@@ -99,6 +99,23 @@ _ERRORS = {
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
 }
 
+# The FAQ's own words (What investors said).
+_REASONS_OFF = "What investors said isn't switched on in this environment yet."
+_FAQ_ERRORS = {
+    "unavailable": _REASONS_OFF,
+    "http_404": _REASONS_OFF,
+    "not_included": "The Raise kit isn't included in this brand's plan.",
+    "forbidden": "Only an admin can add questions to the FAQ or answer them.",
+    "question_not_found": "I couldn't find that question. I'll read the FAQ again with get_raise_faq.",
+    "figures": "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out",
+    "dashes": "I didn't save that answer: it uses a dash as punctuation. Write it again without one",
+    "ai_tells": "I didn't save that answer: it uses stock phrases. Say it plainly",
+    "rate_limited": "I've changed the FAQ several times just now. Please try again in a few minutes.",
+    "invalid_input": "The request was missing something",
+    "canvas_auth_unconfigured": "The FAQ from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
+}
+
 # Investor updates have their own words: none of the deck's.
 _UPDATE_OFF = "Investor updates from chat aren't switched on in this environment yet."
 _UPDATE_ERRORS = {
@@ -414,7 +431,7 @@ def get_faq(state: "dict | None") -> dict:
     body = _json(body_text)
     if 200 <= status_code < 300:
         return {"status": "success", **body}
-    return error_result(status_code, body)
+    return error_result(status_code, body, _FAQ_ERRORS)
 
 
 def add_faq(state: "dict | None", questions: "list | None") -> dict:
@@ -431,7 +448,7 @@ def add_faq(state: "dict | None", questions: "list | None") -> dict:
     body = _json(body_text)
     if 200 <= status_code < 300:
         return {"status": "success", **body}
-    return error_result(status_code, body)
+    return error_result(status_code, body, _FAQ_ERRORS)
 
 
 def answer_faq(state: "dict | None", question_id: str, answer: str) -> dict:
@@ -447,7 +464,7 @@ def answer_faq(state: "dict | None", question_id: str, answer: str) -> dict:
     body = _json(body_text)
     if 200 <= status_code < 300:
         return {"status": "success", **body}
-    return error_result(status_code, body)
+    return error_result(status_code, body, _FAQ_ERRORS)
 
 
 # ----- Investor updates (RAISE_UPDATES_ENABLED) -------------------------------------------------

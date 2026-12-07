@@ -1,16 +1,23 @@
 import { z } from "zod";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { listDecksForSearch } from "@/lib/raise/docs/store";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { FAQ_LIMITS as L, FAQ_QUESTION_ID, addFaqQuestions, answerFaqQuestion, readFaq, removeFaqQuestion, type FaqQuestion } from "./faq";
 import { isVizzyRaiseReasonsEnabled } from "./flags";
+import { madeUpFigures } from "./intro";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
 /**
  * The FAQ's APIs (RAISE_REASONS_ENABLED). Admin: any member reads it; an admin writes or clears an
  * answer, or removes a question. Vizzy (/api/agent/raise/faq): reads it, adds the questions an
  * investor asked (the question only, never who asked) and drafts an answer, admins only, as the
- * chat changes decks. The brand comes from the session or the signed canvas token, never the body.
+ * chat changes decks, for a brand with the Raise kit. Vizzy's answer keeps to the figures the
+ * brand's decks show and the question asks, with no dashes or AI tells, as an intro does; a
+ * person's own answer is theirs. The brand comes from the session or the signed canvas token,
+ * never the body.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -29,6 +36,25 @@ const AgentBody = z.discriminatedUnion("op", [
 export interface FaqDeps {
   db?: FirestoreLike;
   now?: () => Date;
+  /** The Raise kit grant (tests pass their own). */
+  granted?: (ctx: TenantContext) => Promise<boolean>;
+}
+
+const NOT_INCLUDED: ApiResult = { status: 403, body: { error: "not_included" } };
+const hasKit = (ctx: TenantContext, deps: FaqDeps) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
+
+/** Every number the brand's decks show, as "Name: display", for checking Vizzy's answers. */
+async function deckFigures(ctx: TenantContext, deps: FaqDeps): Promise<string[]> {
+  const decks = await listDecksForSearch(ctx, { db: deps.db }).catch(() => []);
+  return decks.flatMap((d) => d.current.slides.flatMap((s) => s.blocks.filter((b) => b.value !== null && b.display && !b.none).map((b) => `${b.name}: ${b.display}${b.periodWords ? ` (${b.periodWords})` : ""}`)));
+}
+
+/** Why Vizzy's answer can't be saved, or null: a figure the decks and the question don't show, a dash or an AI tell. */
+async function answerProblem(ctx: TenantContext, answer: string, question: string, deps: FaqDeps): Promise<string | null> {
+  if (madeUpFigures(answer, [question, ...(await deckFigures(ctx, deps))]).length) return "figures";
+  if (dashesIn(answer).length) return "dashes";
+  if (aiTellsIn(answer).length) return "ai_tells";
+  return null;
 }
 
 const limited = (ctx: TenantContext, deps: FaqDeps) => isRateLimited(`tenant:${ctx.tenantId}`, FAQ_LIMIT, { db: deps.db });
@@ -68,11 +94,13 @@ export async function faqAgentGate(req: Request, deps: FaqDeps = {}): Promise<{ 
 }
 
 export async function faqAgentRead(ctx: TenantContext, deps: FaqDeps = {}): Promise<ApiResult> {
+  if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   return { status: 200, body: { questions: out(await readFaq(ctx, deps.db), ctx), note: FAQ_NOTE } };
 }
 
 export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: FaqDeps & { made?: LoopStamp | null } = {}): Promise<ApiResult> {
   if (ctx.role !== "admin") return { status: 403, body: { error: "forbidden" } };
+  if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   const body = AgentBody.safeParse(raw);
   if (!body.success) return { status: 400, body: { error: "invalid_input", issues: body.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const now = deps.now?.();
@@ -80,6 +108,10 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
   }
+  const question = (await readFaq(ctx, deps.db)).find((q) => q.id === body.data.id);
+  if (!question) return { status: 404, body: { error: "question_not_found" } };
+  const problem = await answerProblem(ctx, body.data.answer, question.q, deps);
+  if (problem) return { status: 400, body: { error: problem } };
   const r = await answerFaqQuestion(ctx, { id: body.data.id, answer: body.data.answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
   return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };

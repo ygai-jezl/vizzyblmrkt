@@ -368,3 +368,21 @@ def test_faq_adds_questions_only_and_answers_by_id(monkeypatch):
     c.answer_faq(state, "fq_abcdefgh", "Clinics moved online.")
     assert calls[-1][2] == {"op": "answer", "id": "fq_abcdefgh", "answer": "Clinics moved online."}
     assert c.get_faq(state)["status"] == "success"
+
+
+def test_faq_errors_name_the_faq(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    cases = [
+        (403, {"error": "forbidden"}, "Only an admin can add questions to the FAQ or answer them."),
+        (403, {"error": "not_included"}, "The Raise kit isn't included in this brand's plan."),
+        (404, {"error": "question_not_found"}, "I couldn't find that question. I'll read the FAQ again with get_raise_faq."),
+        (400, {"error": "figures"}, "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out"),
+        (400, {"error": "dashes"}, "I didn't save that answer: it uses a dash as punctuation. Write it again without one"),
+        (503, {"error": "unavailable"}, "What investors said isn't switched on in this environment yet."),
+    ]
+    for status, body, message in cases:
+        monkeypatch.setattr(c, "_request", lambda *a, _s=status, _b=body, **k: (_s, json.dumps(_b)))
+        assert c.answer_faq(state, "fq_abcdefgh", "An answer.")["message"] == message, body

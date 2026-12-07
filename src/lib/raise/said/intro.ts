@@ -124,23 +124,27 @@ export function figuresOf(text: string): string[] {
   return [...new Set([...scaled, ...updateNumbersIn(t.replace(SCALED, " "))].map(figureKey))];
 }
 
+/** The figures in `text` that aren't exactly one of the facts' figures (one with no currency sign may match one with). Pure. */
+export function madeUpFigures(text: string, facts: readonly string[]): string[] {
+  const allowed = new Set<string>();
+  const bare = new Set<string>();
+  for (const line of facts) {
+    for (const k of figuresOf(line)) {
+      allowed.add(k);
+      bare.add(k.replace(CURRENCY, ""));
+    }
+  }
+  return figuresOf(text).filter((k) => !allowed.has(k) && (CURRENCY.test(k) || !bare.has(k)));
+}
+
 /**
  * Why a model draft can't be used, or null: a figure that isn't exactly one of the facts' figures
  * (a figure with no currency sign may match one with), words about terms, a dash as punctuation,
  * or an AI tell. Pure.
  */
 export function introProblem(d: { subject: string; body: string }, f: IntroFacts): string | null {
-  const allowed = new Set<string>();
-  const bare = new Set<string>();
-  for (const line of [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand]) {
-    for (const k of figuresOf(line)) {
-      allowed.add(k);
-      bare.add(k.replace(CURRENCY, ""));
-    }
-  }
   const text = `${d.subject}\n${d.body}`;
-  const figures = figuresOf(text).filter((k) => !allowed.has(k) && (CURRENCY.test(k) || !bare.has(k)));
-  if (figures.length) return "figure";
+  if (madeUpFigures(text, [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand]).length) return "figure";
   if (termsIn({ title: d.subject, intro: d.body, wins: [], hard: [], help: [] }).length) return "terms";
   if (dashesIn(text).length) return "dashes";
   if (aiTellsIn(text).length) return "ai_tells";

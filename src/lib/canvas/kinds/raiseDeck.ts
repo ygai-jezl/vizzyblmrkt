@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
-import { DRAFT_LIMIT, NUMBERS_LIMIT, REVISE_LIMIT, canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
+import { DRAFT_LIMIT, NUMBERS_LIMIT, REVISE_LIMIT, SAVE_LIMIT, canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { clip, draftDeck, type DraftDeps, type Drafted } from "@/lib/raise/docs/draft";
 import { evidenceView } from "@/lib/raise/docs/evidenceView";
@@ -9,7 +9,10 @@ import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { onlyRefresh, parseOps, reviseDeck, type ReviseDeps } from "@/lib/raise/docs/revise";
-import { countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
+import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
+import { defaultLookOf } from "@/lib/raise/docs/looks";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { getTenantById } from "@/lib/tenant";
 import { DECK_AUDIENCES, INVESTOR_STAGES, RAISE_DOC_ID, RAISE_DOC_LIMITS as L, type RaiseDoc } from "@/lib/raise/docs/types";
 import { CARD_NOTE, CHAT_WORDS } from "@/lib/raise/docs/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasSaved } from "../types";
@@ -29,7 +32,10 @@ const RaiseDeckInput = z.object({
   scope: z
     .object({ kind: z.literal("raise_deck").optional(), docId: z.string().regex(RAISE_DOC_ID).nullish() })
     .optional(),
-  mode: z.enum(["draft", "revise"]),
+  mode: z.enum(["draft", "revise", "copy"]),
+  /** copy (RAISE_REASONS_ENABLED): the fund a deck is made for, and its company record. */
+  fund: z.string().trim().min(1).max(L.fundName).optional(),
+  companyId: z.string().trim().max(128).optional(),
   /** draft */
   audience: z.enum(DECK_AUDIENCES).optional(),
   /** draft, investor only */
@@ -113,14 +119,24 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   const req = parsed.data;
   if (req.mode === "draft" && !req.audience) return refused(400, "invalid_input", ["audience: investor or lender"]);
   if (req.mode === "revise" && !req.ops) return refused(400, "invalid_input", ["ops: at least one change"]);
+  if (req.mode === "copy" && !isRaiseReasonsEnabled()) return refused(503, "unavailable");
+  if (req.mode === "copy" && (!req.fund || !req.scope?.docId)) return refused(400, "invalid_input", ["fund and scope.docId: the deck to copy and the fund it is for"]);
   // Slides are named by their place in the version Vizzy read: without it, a slide number could
   // land on a different slide after someone moved them. Only a refresh names no slide.
   if (req.mode === "revise" && req.baseVersion === undefined && !onlyRefresh(req.ops ?? [])) {
     return refused(400, "invalid_input", ["baseVersion: read the deck first"]);
   }
   if (!(await canUseRaiseKit(ctx, deps))) return refused(403, "not_included");
-  const limit = req.mode === "draft" ? DRAFT_LIMIT : onlyRefresh(req.ops ?? []) ? NUMBERS_LIMIT : REVISE_LIMIT;
+  const limit = req.mode === "draft" ? DRAFT_LIMIT : req.mode === "copy" ? SAVE_LIMIT : onlyRefresh(req.ops ?? []) ? NUMBERS_LIMIT : REVISE_LIMIT;
   if (await overLimit(ctx, limit, deps)) return refused(429, "rate_limited");
+
+  if (req.mode === "copy") {
+    if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
+    const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+    const r = await copyRaiseDoc(ctx, req.scope!.docId!, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
+    if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);
+    return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.version), statusLine(r.value)].join(" "), [], "none");
+  }
 
   if (req.mode === "draft") {
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");

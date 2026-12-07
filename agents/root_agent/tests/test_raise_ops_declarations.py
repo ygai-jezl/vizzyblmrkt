@@ -15,6 +15,10 @@ from google.adk.tools import FunctionTool, ToolContext  # noqa: E402
 
 from root_agent_pkg.sub_agents.raise_ops.agent import raise_ops_agent  # noqa: E402
 from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E402
+    add_raise_faq_questions,
+    answer_raise_faq,
+    copy_raise_doc_for_fund,
+    get_raise_faq,
     draft_raise_doc,
     draft_raise_update,
     get_raise_doc,
@@ -24,7 +28,19 @@ from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E40
     revise_raise_update,
 )
 
-TOOLS = [draft_raise_doc, get_raise_doc, get_raise_evidence, revise_raise_doc, draft_raise_update, get_raise_update, revise_raise_update]
+TOOLS = [
+    draft_raise_doc,
+    get_raise_doc,
+    get_raise_evidence,
+    revise_raise_doc,
+    draft_raise_update,
+    get_raise_update,
+    revise_raise_update,
+    copy_raise_doc_for_fund,
+    get_raise_faq,
+    add_raise_faq_questions,
+    answer_raise_faq,
+]
 
 
 def _params(declaration) -> "tuple[dict, list]":
@@ -57,7 +73,7 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {
         "change", "slide", "after", "to", "ask", "section", "layout", "meaning", "weeks", "months", "days", "launch", "product",
         "name", "value", "unit", "currency", "per", "source_note", "quote", "about", "period", "none", "series_labels", "series_values",
-        "evidence", "tool", "note", "version", "doc_id",
+        "evidence", "tool", "look", "note", "version", "doc_id",
     }
     assert required == ["change"]
     props, required = _params(FunctionTool(draft_raise_update)._get_declaration())
@@ -66,9 +82,17 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"update_id"} and not required
     props, required = _params(FunctionTool(revise_raise_update)._get_declaration())
     assert set(props) == {"version", "update_id", "title", "intro", "wins", "hard", "help_lines"} and required == ["version"]
+    props, required = _params(FunctionTool(copy_raise_doc_for_fund)._get_declaration())
+    assert set(props) == {"fund", "doc_id", "company_id"} and required == ["fund"]
+    props, required = _params(FunctionTool(get_raise_faq)._get_declaration())
+    assert not props and not required
+    props, required = _params(FunctionTool(add_raise_faq_questions)._get_declaration())
+    assert set(props) == {"questions"} and required == ["questions"]
+    props, required = _params(FunctionTool(answer_raise_faq)._get_declaration())
+    assert set(props) == {"question_id", "answer"} and sorted(required) == ["answer", "question_id"]
 
 
-def test_raise_ops_carries_its_seven_tools_and_the_root_delegates_to_it():
+def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
     from root_agent_pkg.agent import root_agent
 
     assert raise_ops_agent.name == "raise_ops_agent"
@@ -80,6 +104,12 @@ def test_raise_ops_carries_its_seven_tools_and_the_root_delegates_to_it():
         "draft_raise_update",
         "get_raise_update",
         "revise_raise_update",
+        "copy_raise_doc_for_fund",
+        "get_raise_faq",
+        "add_raise_faq_questions",
+        "answer_raise_faq",
+        "person_fields_read",
+        "person_fields_propose",
     ]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

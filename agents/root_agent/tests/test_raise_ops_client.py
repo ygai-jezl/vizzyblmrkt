@@ -318,3 +318,52 @@ def test_update_errors_speak_of_updates_never_decks(monkeypatch):
 def test_update_tools_without_a_session_say_updates():
     assert rc.get_update({}, "")["message"] == "Investor updates from chat aren't available in this session yet."
     assert rc.draft_update({}, "")["status"] == "unavailable"
+
+
+# ----- What investors said (RAISE_REASONS_ENABLED) ------------------------------------------------
+
+
+def test_build_op_makes_a_look_change():
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    assert c.build_op("look", look=" Clean ") == {"change": "look", "look": "clean"}
+
+
+def test_copy_for_fund_needs_a_fund_and_a_deck_and_posts_copy(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    assert c.copy_for_fund(state, "")["status"] == "needs_fund"
+    assert c.copy_for_fund(state, "Meadow", "nope")["status"] == "needs_deck"
+    sent = {}
+
+    def fake(method, url, token, payload=None):
+        sent.update({"method": method, "url": url, "payload": payload})
+        return 200, '{"ok": true, "id": "rd_bbbbbbbbbbbb", "card": {"stats": [{"label": "version", "value": 1}]}, "summary": "Made."}'
+
+    monkeypatch.setattr(c, "_request", fake)
+    out = c.copy_for_fund(state, "Meadow Seed Fund", "rd_aaaaaaaaaaaa", "co_0123456789abcdef")
+    assert sent["payload"] == {"kind": "raise_deck", "action": "save_draft", "mode": "copy", "fund": "Meadow Seed Fund", "scope": {"kind": "raise_deck", "docId": "rd_aaaaaaaaaaaa"}, "companyId": "co_0123456789abcdef"}
+    assert out["status"] == "success"
+
+
+def test_faq_adds_questions_only_and_answers_by_id(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    assert c.add_faq(state, [])["status"] == "needs_questions"
+    assert c.answer_faq(state, "bad", "x")["status"] == "needs_question"
+    calls = []
+
+    def fake(method, url, token, payload=None):
+        calls.append((method, url, payload))
+        return 200, '{"questions": []}'
+
+    monkeypatch.setattr(c, "_request", fake)
+    c.add_faq(state, ["Why now? jo@example.com", " "])
+    assert calls[-1] == ("POST", "https://app.example.test/api/agent/raise/faq", {"op": "add", "questions": ["Why now?"]})
+    c.answer_faq(state, "fq_abcdefgh", "Clinics moved online.")
+    assert calls[-1][2] == {"op": "answer", "id": "fq_abcdefgh", "answer": "Clinics moved online."}
+    assert c.get_faq(state)["status"] == "success"

@@ -21,11 +21,12 @@ import urllib.request
 CANVAS_PATH = "/api/agent/canvas"
 DOCS_PATH = "/api/agent/raise/docs"
 UPDATES_PATH = "/api/agent/raise/updates"
+FAQ_PATH = "/api/agent/raise/faq"
 _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
 STAGES = ("pre_seed", "seed")
-CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers", "tool_wanted")
+CHANGES = ("rewrite", "notes", "add", "remove", "move", "layout", "number", "typed_number", "refresh_numbers", "tool_wanted", "look")
 # What get_raise_evidence asks about: the deck kind's outline.
 EVIDENCE_KINDS = ("investor_pre_seed", "investor_seed", "lender_loan")
 _KIND_WORDS = {
@@ -261,6 +262,7 @@ def build_op(
     series_values: "list | None" = None,
     evidence: str = "",
     tool: str = "",
+    look: str = "",
 ) -> "dict | None":
     """One change for the canvas endpoint, with only the fields it takes (empty ones dropped)."""
     kind = _norm(change)
@@ -328,6 +330,8 @@ def build_op(
         op["slide"] = int(slide)
         op["evidence"] = _norm(evidence)
         text("tool", tool, 60)
+    elif kind == "look":
+        op["look"] = _norm(look)[:24]
     return op
 
 
@@ -336,7 +340,7 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         return {
             "status": "error",
             "code": "invalid_change",
-            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers or tool_wanted.",
+            "message": "That change isn't one I can make. Use rewrite, notes, add, remove, move, layout, number, typed_number, refresh_numbers, tool_wanted or look.",
         }
     if op.pop("_problem", None) == "series_mismatch":
         return {
@@ -368,6 +372,80 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         payload["note"] = note.strip()[:200]
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
+
+
+_DOC_ID = re.compile(r"^rd_[a-z0-9]{12}$")
+_COMPANY_ID = re.compile(r"^co_[0-9a-f]{16,64}$")
+
+
+def copy_for_fund(state: "dict | None", fund: str, doc_id: str = "", company_id: str = "") -> dict:
+    """A deck for one fund (RAISE_REASONS_ENABLED): a linked copy of a deck in the brand's default look."""
+    name = (fund or "").strip()[:80]
+    if not name:
+        return {"status": "needs_fund", "message": "Which fund is this deck for? Use the fund's name as People shows it."}
+    wanted = _doc_id(state, doc_id)
+    if not _DOC_ID.match(wanted or ""):
+        return {"status": "needs_deck", "message": "Which deck should I copy? Read the decks with get_raise_doc and pass its id."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    payload: dict = {"kind": "raise_deck", "action": "save_draft", "mode": "copy", "fund": name, "scope": {"kind": "raise_deck", "docId": wanted}}
+    if _COMPANY_ID.match((company_id or "").strip()):
+        payload["companyId"] = company_id.strip()
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    return parse_author_response(status_code, body_text)
+
+
+# ----- The FAQ (RAISE_REASONS_ENABLED) ----------------------------------------------------------
+
+_QUESTION_ID = re.compile(r"^fq_[a-z0-9]{8}$")
+_EMAIL = re.compile(r"\S+@\S+\.\S+")
+
+
+def get_faq(state: "dict | None") -> dict:
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("GET", base + FAQ_PATH, token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body)
+
+
+def add_faq(state: "dict | None", questions: "list | None") -> dict:
+    """The questions an investor asked, the question only: an email address is taken out here too."""
+    asked = [_EMAIL.sub("", str(q)).strip()[:400] for q in (questions or []) if str(q or "").strip()][:5]
+    asked = [q for q in asked if q]
+    if not asked:
+        return {"status": "needs_questions", "message": "Pass the questions they asked, each as they asked it, never who asked."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("POST", base + FAQ_PATH, token, {"op": "add", "questions": asked})
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body)
+
+
+def answer_faq(state: "dict | None", question_id: str, answer: str) -> dict:
+    qid = (question_id or "").strip()
+    text = (answer or "").strip()[:1200]
+    if not _QUESTION_ID.match(qid) or not text:
+        return {"status": "needs_question", "message": "Read the FAQ with get_raise_faq and pass a question's id and the answer."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("POST", base + FAQ_PATH, token, {"op": "answer", "id": qid, "answer": text})
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body)
 
 
 # ----- Investor updates (RAISE_UPDATES_ENABLED) -------------------------------------------------

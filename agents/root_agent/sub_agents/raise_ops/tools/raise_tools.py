@@ -107,6 +107,7 @@ def revise_raise_doc(
     series_values: Optional[list[float]] = None,
     evidence: str = "",
     tool: str = "",
+    look: str = "",
     note: str = "",
     version: int = 0,
     doc_id: str = "",
@@ -121,7 +122,8 @@ def revise_raise_doc(
             "layout", "number" (one of YouGrow's numbers), "typed_number" (a number the person
             said in this chat), "refresh_numbers" (YouGrow's numbers again, as of now) or
             "tool_wanted" (the tool a person says a missing number lives in, kept on the slide's
-            Need for it).
+            Need for it) or "look" (the deck's look, one of get_raise_doc's `looks`; the slides
+            stay as they are).
         slide: The slide's number in the version read.
         after: "add" only: the slide the new one follows (0 = first).
         to: "move" only: the slide's new place.
@@ -153,6 +155,7 @@ def revise_raise_doc(
         series_values: "typed_number" only: each month's figure, as the person said it.
         evidence: "tool_wanted" only: the Need's evidence key, such as recurring_revenue.
         tool: "tool_wanted" only: the tool the person named, in their words. Never a key.
+        look: "look" only: the look's key, such as "clean".
         note: A short change note for the version, such as "Led slide 5 with the weekly growth."
         version: The version you read with get_raise_doc. Needed for every change except
             "refresh_numbers".
@@ -164,9 +167,61 @@ def revise_raise_doc(
     op = client.build_op(
         change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote,
         months=months, days=days, product=product, about=about, period=period, none=none,
-        series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool,
+        series_labels=series_labels, series_values=series_values, evidence=evidence, tool=tool, look=look,
     )
     return client.revise(_state(tool_context), op, note, version, doc_id)
+
+
+def copy_raise_doc_for_fund(fund: str, tool_context: ToolContext, doc_id: str = "", company_id: str = "") -> dict:
+    """Make a deck for one fund: a copy of a deck's newest version, linked to it, in the brand's
+    default look, saved as a draft deck of its own (it counts toward the 20 decks). Then read it and
+    tune it to the fund with revise_raise_doc, using only the fund's own fields.
+
+    Args:
+        fund: The fund's name, as People shows it.
+        doc_id: The deck to copy. Leave empty for the deck on screen.
+        company_id: The fund's company id (co_...), when you read it.
+
+    Returns:
+        The new deck's card and link, as draft_raise_doc returns them.
+    """
+    return client.copy_for_fund(_state(tool_context), fund, doc_id, company_id)
+
+
+def get_raise_faq(tool_context: ToolContext) -> dict:
+    """Read the brand's FAQ: the questions investors asked, most asked first, with any answers.
+
+    Returns:
+        status "success" with `questions` (id, question, asked, answer, answerBy) and a `note`.
+    """
+    return client.get_faq(_state(tool_context))
+
+
+def add_raise_faq_questions(questions: list[str], tool_context: ToolContext) -> dict:
+    """Add the questions an investor asked to the FAQ, each as they asked it. Never who asked,
+    their firm or their email. A question asked before adds to its count. At most 5 at once.
+
+    Args:
+        questions: The questions, in their words.
+
+    Returns:
+        status "success" with the FAQ's `questions`, how many were `added` and `askedAgain`.
+    """
+    return client.add_faq(_state(tool_context), questions)
+
+
+def answer_raise_faq(question_id: str, answer: str, tool_context: ToolContext) -> dict:
+    """Draft an answer to one FAQ question, from what the founder said and the deck's own facts.
+    It shows as drafted by Vizzy until the founder changes it.
+
+    Args:
+        question_id: The question's id (fq_...) from get_raise_faq.
+        answer: The answer, in the founder's voice, with no figure the deck doesn't show.
+
+    Returns:
+        status "success" with the FAQ's `questions`.
+    """
+    return client.answer_faq(_state(tool_context), question_id, answer)
 
 
 def draft_raise_update(tool_context: ToolContext, brief: str = "") -> dict:

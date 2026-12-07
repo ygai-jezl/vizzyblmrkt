@@ -11,6 +11,8 @@ import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } fro
 import { isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
 import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
 import { KIND_LABEL } from "./words";
+import { lookChoices, lookOf } from "./looks";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { kindLabel } from "./outlines";
 import { raiseDocHref } from "./paths";
 import { deckTotals, listRaiseDocs, readRaiseDoc, type StoreDeps } from "./store";
@@ -198,6 +200,15 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       versions: doc.changes.slice(0, VERSIONS_SHOWN).map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at })),
       // How many older changes are left out, so Vizzy never answers as if these were all of them.
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
+      // RAISE_REASONS_ENABLED: its look and the looks it can change to, the fund it is for, and the versions someone was sent.
+      ...(isRaiseReasonsEnabled()
+        ? {
+            look: lookOf(doc.look).key,
+            looks: lookChoices().map((c) => c.key),
+            ...(doc.fund ? { fund: doc.fund.name, ...(doc.copyOf ? { madeFrom: { docId: doc.copyOf.docId, version: doc.copyOf.n } } : {}) } : {}),
+            sentVersions: doc.sent ?? [],
+          }
+        : {}),
     },
     // Which numbers YouGrow can put on a slide (never their values), and the launches by name.
     numbers: real

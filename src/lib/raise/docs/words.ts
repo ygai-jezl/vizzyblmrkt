@@ -570,6 +570,8 @@ export const CHAT_WORDS = {
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
   cta: "Open deck",
+  /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
+  copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read it, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, using only the fund's own fields.`,
 } as const;
 
 /** Soft issues after a change: the version still saved. */
@@ -615,6 +617,7 @@ export const OP_ISSUES = {
   /** A run of months typed from chat: every figure must be in what the person said. */
   seriesNotInQuote: (digits: string) => `the number ${digits} in the months isn't in what the person said`,
   numbersOff: "that change isn't on here",
+  unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 
 // ----- What investors and lenders look for, and asking for the rest (RAISE_NUMBERS_ENABLED) -------

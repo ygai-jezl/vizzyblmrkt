@@ -1,0 +1,52 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { createRaiseDoc, readRaiseDoc } from "@/lib/raise/docs/store";
+import { ACME, ACME_MEMBER, NOW, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
+import type { TenantContext } from "@/lib/tenant/types";
+import { authorRaiseDeck, type RaiseDeckDeps } from "./raiseDeck";
+
+// Vizzy's deck for one fund and a deck's look (RAISE_REASONS_ENABLED with VIZZY_RAISE_ENABLED).
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+
+let db: FakeFirestore;
+beforeEach(() => {
+  db = new FakeFirestore();
+  store.db = db;
+  reasonsOn(["VIZZY_RAISE_ENABLED"]);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const deps = (): RaiseDeckDeps => ({ db, now: () => NOW, granted: async () => true, limited: async () => false });
+const author = (input: Record<string, unknown>, ctx: TenantContext = ACME) => authorRaiseDeck({ ctx, input: { kind: "raise_deck", action: "save_draft", ...input }, brief: "", made: { unstamped: "loops_off" } }, deps());
+
+async function main() {
+  const r = await createRaiseDoc(ACME, { audience: "investor", stage: "seed", title: "Acme seed deck", slides: preSeedSlides(), sources: [], outline: "investor_seed", by: "vizzy", note: "First draft by Vizzy." }, { db });
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+}
+
+describe("raise_deck copy and look", () => {
+  it("makes a deck for one fund from chat, admins only, gone with the switch off", async () => {
+    const doc = await main();
+    const out = await author({ mode: "copy", fund: "Meadow Seed Fund", scope: { kind: "raise_deck", docId: doc.id } });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const copy = (await readRaiseDoc(ACME, out.id, { db }))!;
+    expect(copy).toMatchObject({ title: "Acme seed deck for Meadow Seed Fund", look: "clean", fund: { name: "Meadow Seed Fund" }, copyOf: { docId: doc.id, n: 1 } });
+    expect((await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } }, ACME_MEMBER)).ok).toBe(false);
+    expect(await author({ mode: "copy", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 400 });
+    vi.stubEnv("RAISE_REASONS_ENABLED", "false");
+    expect(await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("changes a deck's look in code, refusing a look this build doesn't have", async () => {
+    const doc = await main();
+    expect(await author({ mode: "revise", baseVersion: 1, scope: { docId: doc.id }, ops: [{ change: "look", look: "neon" }] })).toMatchObject({ ok: false, status: 422 });
+    const same = await author({ mode: "revise", baseVersion: 1, scope: { docId: doc.id }, ops: [{ change: "look", look: "clean" }] });
+    // Already drawn in Clean: no new version.
+    expect(same.ok).toBe(true);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(1);
+  });
+});

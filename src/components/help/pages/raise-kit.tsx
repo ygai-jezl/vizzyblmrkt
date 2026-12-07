@@ -480,7 +480,7 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
           [RAISE_MESSAGES.outlineOnly, "Fill in the slides yourself, or make a new draft later."],
           [RAISE_MESSAGES.stale, "Reload the page, then make your change again on the newest version."],
           [RAISE_MESSAGES.deckLimit, "Delete a deck you no longer need, then make the new one."],
-          [RAISE_MESSAGES.deckFull, "Make a copy of the deck for the next funds and change the copy. The versions you already sent stay as they were."],
+          [RAISE_MESSAGES.deckFull, "On the next investor's page, press Make one for this fund under Intro, or ask Vizzy to copy this deck for their fund, and change the copy. The versions you already sent stay as they were."],
           [RAISE_MESSAGES.memberOnly, "Ask an admin on your team to make the change."],
           [RAISE_MESSAGES.tooLong, "Shorten the headline, a point or the notes on the slide, then choose Save changes again."],
           [EDITOR_WORDS.noRoom, "A number's chip takes room in the field. Shorten the words, or put the number in the speaker notes."],

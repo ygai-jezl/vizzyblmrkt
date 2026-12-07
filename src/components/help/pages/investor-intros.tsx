@@ -105,8 +105,8 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         When three funds pass for the same reason on the same version of your main deck, or on fund copies made from that version,
         Review shows a card under <strong>{THREE_ALIKE_WORDS.section}</strong> with <strong>{THREE_ALIKE_WORDS.fixLabel}</strong>.
         Choose <strong>{THREE_ALIKE_WORDS.make(3)}</strong> and Vizzy saves the next version of the main deck as a draft, or{" "}
-        <strong>{THREE_ALIKE_WORDS.notNow}</strong>. Fund copies you already sent stay as they were; make a fresh copy for the next
-        funds. &quot;No reason given&quot; never counts, and only reasons a deck can answer raise one. A deck gets at most one card a
+        <strong>{THREE_ALIKE_WORDS.notNow}</strong>. Fund copies you already sent stay as they were; for the next funds, make a fresh copy with{" "}
+        <strong>{INTRO_WORDS.makeForFund}</strong> on their Intro. &quot;No reason given&quot; never counts, and only reasons a deck can answer raise one. A deck gets at most one card a
         week, and a card goes after 14 days.
       </P>
 
@@ -139,8 +139,8 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
           [SAID_MESSAGES.no_linkedin!, "Pick Email under Send by."],
           [SAID_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
           [SAID_MESSAGES.deck_limit!, "Delete a deck you no longer need, then make the fund's deck."],
-          [SAID_MESSAGES.sent_full!, "Every version you send is kept, so a deck has room for so many. Open the deck, make a copy of it for the next funds, and send that."],
-          [SAID_MESSAGES.deck_full!, "Make a copy of the deck for the next funds and change the copy. The versions you already sent stay as they were."],
+          [SAID_MESSAGES.sent_full!, `Every version you send is kept, so a deck has room for so many. On the next investor's page, press ${INTRO_WORDS.makeForFund} under Intro, or ask Vizzy to copy this deck for their fund, and send the copy.`],
+          [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
         ]}
       />

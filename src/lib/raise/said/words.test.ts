@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { readFileSync } from "node:fs";
+import { RAISE_MESSAGES } from "@/lib/raise/docs/words";
 import * as words from "./words";
 
 /** Every string in words.ts, with each function called on sample values. */
@@ -34,6 +36,18 @@ describe("What investors said's words", () => {
   it("say every error the routes answer with in words", () => {
     for (const e of ["setup_needed", "no_email", "no_linkedin", "not_included", "rate_limited", "deck_not_found", "version_not_kept", "sent_full", "deck_limit", "not_found", "stale"]) {
       expect(words.saidMessage(e)).not.toBe(words.saidMessage(undefined));
+    }
+  });
+});
+
+describe("a full deck's words", () => {
+  it("name the real ways to a fresh copy: Make one for this fund on a person's Intro, or asking Vizzy", () => {
+    for (const m of [words.SAID_MESSAGES.sent_full!, words.SAID_MESSAGES.deck_full!, RAISE_MESSAGES.deckFull]) {
+      expect(m).toContain(words.INTRO_WORDS.makeForFund);
+      expect(m).toContain("ask Vizzy");
+    }
+    for (const page of ["src/components/help/pages/investor-intros.tsx", "src/components/help/pages/raise-kit.tsx"]) {
+      expect(readFileSync(page, "utf8")).not.toMatch(/Open the deck, make a copy|make a copy of it for the next funds/i);
     }
   });
 });

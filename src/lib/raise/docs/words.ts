@@ -438,7 +438,7 @@ export const RAISE_MESSAGES = {
   failed: "Something went wrong. Try again.",
   tooLong: "Something on a slide is too long to save. Shorten it and try again.",
   versionNotKept: "This version isn't kept any more. Its note stays in the list.",
-  deckFull: "This deck is full: the versions you sent take all its room. Make a fresh copy of it for the next funds.",
+  deckFull: "This deck is full: the versions you sent take all its room. For the next funds, press Make one for this fund on a person's Intro, or ask Vizzy for a copy of this deck.",
 } as const;
 
 // ----- The deck studio -------------------------------------------------------------------------

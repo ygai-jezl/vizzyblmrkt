@@ -138,7 +138,7 @@ def test_errors_become_plain_messages(monkeypatch):
         (404, {"error": "doc_not_found"}, "I couldn't find that deck. Ask me to list your decks."),
         (409, {"error": "stale_version", "version": 4}, "Someone saved a newer version of this deck. I'll read it again before changing it."),
         (409, {"error": "deck_limit"}, "This brand has 20 decks, the most it can keep. Delete one to make another."),
-        (409, {"error": "deck_full"}, "This deck is full: the versions the person sent take all its room. Offer to make a fresh copy of it for the next funds"),
+        (409, {"error": "deck_full"}, "This deck is full: the versions the person sent take all its room. Offer to copy it for the next fund with copy_raise_doc_for_fund, or say they can press Make one for this fund on that investor's Intro"),
         (429, {"error": "rate_limited"}, "I've drafted several decks just now. Please try again in a few minutes."),
         (422, {"error": "quote_mismatch"}, "That number isn't in what the person said. Ask them for it and pass their own words."),
         (503, {"error": "canvas_auth_unconfigured"}, "Decks from chat aren't set up in this environment yet."),

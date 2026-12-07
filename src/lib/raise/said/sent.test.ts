@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { createRaiseDoc, readRaiseDoc } from "@/lib/raise/docs/store";
+import { setFieldValues } from "@/lib/audience/fields";
+import { createRaiseDoc, readRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
 import { preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { personValues } from "@/lib/raise/pipeline/followups";
+import { applyRaiseSetup } from "@/lib/raise/pipeline/setup";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import { sentRequest } from "./sent";
 import { reasonsOn } from "./testing/env";
@@ -53,12 +55,45 @@ describe("I sent it", () => {
     expect((await sentRequest(w.ctx, { personId: "jo", docId, n: 1 }, deps)).status).toBe(400);
     expect((await sentRequest(w.ctx, { personId: jo, docId, n: 9 }, deps)).body).toEqual({ error: "version_not_kept" });
     expect((await sentRequest(w.ctx, { personId: "ct_" + "0".repeat(40), docId, n: 1 }, deps)).status).toBe(404);
-    // Another brand's deck is not found.
-    expect((await sentRequest({ ...w.ctx, tenantId: "ten_b" }, { personId: jo, docId, n: 1 }, deps)).status).toBe(409);
+    // Another brand's deck is not found, with that brand set up and its own person.
+    const b = await boardWorld(db, { ctx: { ...w.ctx, tenantId: "ten_b" } });
+    const bo = await b.add({ email: "bo@example.com", stage: "research" });
+    expect((await sentRequest(b.ctx, { personId: bo, docId, n: 1 }, deps)).body).toEqual({ error: "deck_not_found" });
+    expect((await readRaiseDoc(w.ctx, docId, { db }))!.sent).toBeUndefined();
     vi.stubEnv("RAISE_REASONS_ENABLED", "false");
     const other = new FakeFirestore();
     const plain = await boardWorld(other, { ctx: { ...w.ctx, tenantId: "ten_c" } });
     const pat = await plain.add({ email: "pat@example.com", stage: "research" });
     expect((await sentRequest(plain.ctx, { personId: pat, docId, n: 1 }, { ...deps, db: other })).body).toEqual({ error: "setup_needed" });
+  });
+});
+
+describe("I sent it, more", () => {
+  it("records the deck's newest version when no version is named, not one an open page held", async () => {
+    const { w, docId, deps } = await setUp();
+    const doc = (await readRaiseDoc(w.ctx, docId, { db }))!;
+    // Vizzy tuned the deck after the page loaded: it is at version 3 now.
+    for (const base of [1, 2]) {
+      const r = await saveRaiseVersion(w.ctx, docId, { baseVersion: base, title: `${doc.title} ${base}`, slides: doc.current.slides, by: "vizzy" }, { db });
+      expect(r.ok).toBe(true);
+    }
+    const jo = await w.add({ email: "jo@example.com", stage: "research" });
+    const r = await sentRequest(w.ctx, { personId: jo, docId }, deps);
+    expect(r.body).toMatchObject({ deckSent: `Acme seed deck 2, version 3, Clean look (${docId})` });
+    expect((await readRaiseDoc(w.ctx, docId, { db }))!.sent).toEqual([3]);
+  });
+
+  it("moves Plan to Applied on a brand set up for raising and funding, and Research to Contacted", async () => {
+    const { w, docId, deps } = await setUp();
+    const set = await applyRaiseSetup(w.ctx, { kit: "funding", currency: "GBP", by: { type: "member", id: "u_admin" } }, db);
+    expect(set.ok).toBe(true);
+    const rf = await w.refresh();
+    const option = (preset: string) => rf.stage!.options.find((o) => o.preset === preset)!;
+    const bank = await w.add({ email: "bank@example.com" });
+    expect((await setFieldValues(w.ctx, { object: "person", recordId: bank, changes: { [w.ids.stage]: option("plan").optionId }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
+    expect((await sentRequest(w.ctx, { personId: bank, docId }, deps)).body).toMatchObject({ stage: option("applied").label });
+    expect((await personValues(w.ctx, bank, db))![w.ids.stage]).toBe(option("applied").optionId);
+    const jo = await w.add({ email: "jo@example.com", stage: "research" });
+    expect((await sentRequest(w.ctx, { personId: jo, docId }, deps)).body).toMatchObject({ stage: option("contacted").label });
   });
 });

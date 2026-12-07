@@ -86,7 +86,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     if (!deck) return;
     setBusy("sent");
     setNote(null);
-    const r = await post<{ stage?: string | null; deckSent?: string }>("/api/admin/raise/said/sent", { personId: ctx.personId, docId: deck.id, n: deck.version });
+    // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
+    const r = await post<{ stage?: string | null; deckSent?: string }>("/api/admin/raise/said/sent", { personId: ctx.personId, docId: deck.id });
     setBusy(null);
     if (r.ok) {
       setCtx({ ...ctx, deckSent: r.data.deckSent ?? ctx.deckSent });

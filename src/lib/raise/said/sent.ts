@@ -16,10 +16,12 @@ import { deckSentValue } from "./deckSent";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
- * through the field writer Stage moves forward to Contacted (only from Research, or none: a later
- * stage is never moved back), Last touch is today in the brand's time zone, and Deck sent names the
- * deck version and its look. That version is marked sent on the deck first, so it is never trimmed
- * (decision 8). Needs Deck sent on the list (Set up for raising adds it). Nothing is sent from here.
+ * through the field writer Stage moves forward (Research or none to Contacted, Plan to Applied on the
+ * funding kit; a later stage is never moved back), Last touch is today in the brand's time zone, and
+ * Deck sent names the deck version and its look. The version is the deck's newest when the request
+ * names none (the Intro panel never does, so a deck Vizzy tuned after the page loaded is recorded as
+ * it is now). That version is marked sent on the deck first, so it is never trimmed (decision 8).
+ * Needs Deck sent on the list (Set up for raising adds it). Nothing is sent from here.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -30,12 +32,13 @@ const SentBody = z
   .object({
     personId: z.string().regex(CONTACT_PERSON_ID),
     docId: z.string().regex(RAISE_DOC_ID),
-    n: z.number().int().min(1),
+    /** Left out: the deck's newest version. */
+    n: z.number().int().min(1).optional(),
   })
   .strict();
 
-/** The stage presets "contacted" means on each kit: Contacted for raising, Applied for funding. */
-const FORWARD = ["contacted", "applied"] as const;
+/** Where each not-started stage moves: Research to Contacted (raising), Plan to Applied (funding). None moves to Contacted, or Applied on a funding-only list. */
+const FORWARD: Readonly<Record<string, readonly string[]>> = { research: ["contacted"], plan: ["applied"], none: ["contacted", "applied"] };
 
 export interface SentDeps {
   db?: FirestoreLike;
@@ -47,7 +50,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   const body = SentBody.safeParse(raw);
   if (!body.success) return { status: 400, body: { error: "invalid_input" } };
   if (await isRateLimited(`tenant:${ctx.tenantId}`, SENT_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
-  const { personId, docId, n } = body.data;
+  const { personId, docId } = body.data;
   const rf = raiseFieldsOf((await readFieldList(ctx, "person", deps.db)).items);
   const lastTouch = rf.byPreset["raise.last_touch"];
   const deckSent = rf.byPreset["raise.deck_sent"];
@@ -56,6 +59,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   if (!values) return { status: 404, body: { error: "not_found" } };
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return { status: 404, body: { error: "deck_not_found" } };
+  const n = body.data.n ?? doc.version;
   const version = doc.versions.find((v) => v.n === n);
   if (!version) return { status: 404, body: { error: "version_not_kept" } };
   const marked = await markVersionSent(ctx, docId, n, deps);
@@ -65,8 +69,10 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const stageField = rf.stage.field.key;
   const current = typeof values[stageField] === "string" ? (values[stageField] as string) : null;
-  const role = current ? (rf.stage.options.find((o) => o.optionId === current)?.role ?? "active") : "open";
-  const forward = rf.stage.options.find((o) => !o.archived && FORWARD.includes(o.preset as (typeof FORWARD)[number]));
+  const at = current ? rf.stage.options.find((o) => o.optionId === current) : null;
+  const role = current ? (at?.role ?? "active") : "open";
+  const targets = FORWARD[current ? (at?.preset ?? "") : "none"] ?? [];
+  const forward = targets.map((preset) => rf.stage!.options.find((o) => !o.archived && o.preset === preset)).find(Boolean);
   const moveStage = role === "open" && !!forward && forward.optionId !== current;
   const changes: Record<string, unknown> = {
     [lastTouch.key]: todayFor(tenant?.timeZone, now),

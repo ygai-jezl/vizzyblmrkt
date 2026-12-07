@@ -11,7 +11,7 @@ import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/f
 import { REVIEW_WORDS as FOLLOW_UP_WORDS } from "@/lib/raise/pipeline/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsVizzyEnabled } from "@/lib/lists/flags";
-import { LIST_REVIEW } from "@/lib/lists/words";
+import { LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
@@ -217,7 +217,8 @@ export default function ReviewAndApprovalsHelp({
             <li>
               <strong>{LIST_REVIEW.sectionAdd}</strong>: {LIST_REVIEW.sectionAddDescription} Listed for admins only. A card such as
               &quot;{LIST_REVIEW.addTitle(12, "person", "Beta testers", "Invited")}&quot; finds the people again when an admin
-              presses Add, so anyone who joined since is added too.
+              presses Add, so anyone who joined since is added too. A suggested move has <strong>{LIST_WORDS.dismiss}</strong> beside{" "}
+              <strong>{LIST_REVIEW.moveAction}</strong>, where an admin confirms it.
             </li>
           </>
         ) : null}

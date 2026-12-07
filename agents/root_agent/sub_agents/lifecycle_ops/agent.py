@@ -47,8 +47,8 @@ lifecycle_ops_agent = LlmAgent(
     model=DEFAULT_MODEL,
     description=(
         "Lifecycle Ops Agent: builds and edits lifecycle journeys for a client's "
-        "CONNECTED PRODUCT users — post-signup onboarding sequences that nudge people "
-        "who haven't finished onboarding and educate people who have — and saves them "
+        "CONNECTED PRODUCT users (post-signup onboarding sequences that nudge people "
+        "who haven't finished onboarding and educate people who have) and saves them "
         "as drafts for human review. Delegate here for anything about product users, "
         "onboarding progress, lifecycle email or a journey page under Lifecycle, and for "
         "anything about one person's fields (their plan, seats, status and the like), "

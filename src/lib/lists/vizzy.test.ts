@@ -7,9 +7,10 @@ import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import type { EmailJob } from "@/lib/types/emailJob";
 import { changeList, createList, readableList } from "./definitions";
-import { cardErrorStatus, decideCardRequest, readCardRequest } from "./adminApi";
+import { cardErrorStatus, decideCardRequest, decideMoveRequest, readCardRequest } from "./adminApi";
 import { LIST_MESSAGES, listErrorText } from "./words";
 import { closeListDraft, draftList, readListDraft } from "./drafts";
+import { loadPersonTimeline } from "@/lib/audience/personTimelineView";
 import { addFromCard, decideMove, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
 
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
@@ -179,6 +180,42 @@ describe("propose_list_entries", () => {
     await authorListEntries({ ctx: admin, input: { kind: "list_entry", action: "save_draft", list: "Beta testers", moveTo: "Gave feedback", personId: priya }, brief: "", made }, { db, nowMs: T0 });
     const items = await listReviewItems(admin, db);
     expect(items.find((i) => i.title.startsWith("Move to"))?.detail).toBe("For Priya (p1@example.com). Vizzy suggested it on their page. Nothing moves until an admin confirms.");
+  });
+
+  it("gives Review's move suggestion a Dismiss, through the same decision as their page's, and nothing moves", async () => {
+    const { db, list } = await world();
+    const priya = person(db, 1);
+    await addListEntries({ ...admin, source: "idtoken" }, { listId: list.key, recordIds: [priya], by: { type: "member", id: "u_admin" }, how: "hand" }, { db });
+    await authorListEntries({ ctx: admin, input: { kind: "list_entry", action: "save_draft", list: "Beta testers", moveTo: "Gave feedback", personId: priya }, brief: "", made }, { db, nowMs: T0 });
+    person(db, 2);
+    await proposeListEntries(admin, { list: "Beta testers", stage: "Accepted", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    const action = (await forTenant(admin, db).agentActions.find({ where: [["action", "==", "list_entry.suggest"]] }))[0]!;
+    const items = await listReviewItems(admin, db);
+    const move = items.find((i) => i.title.startsWith("Move to"));
+    expect(move?.listMove).toEqual({ id: action.id, rev: action.rev });
+    // An add card is added or dismissed on its list, so it has no Dismiss here.
+    expect(items.find((i) => i.title.startsWith("Add "))?.listMove).toBeUndefined();
+    const ctx = { ...admin, source: "idtoken" as const };
+    expect(await decideMoveRequest(ctx, move!.listMove!.id, { decision: "dismiss", rev: move!.listMove!.rev }, { db, now: () => new Date(T0 + 60_000) })).toEqual({ status: 200, body: { ok: true } });
+    expect((await listReviewItems(admin, db)).some((i) => i.title.startsWith("Move to"))).toBe(false);
+    expect(await forTenant(admin, db).agentActions.getById(action.id)).toMatchObject({ state: "declined", declined: { reason: "dismissed" } });
+    expect(await forTenant(admin, db).listEntries.getById(deterministicListEntryId("ten_A", list.key, priya))).toMatchObject({ stage: list.stage.options[0]!.id });
+  });
+
+  it("puts one entry on the person's timeline for a dismissed move: what Vizzy suggested and who dismissed it", async () => {
+    const { db, list } = await world();
+    const priya = person(db, 1);
+    db.seed("tenant_users", "ten_A_u_admin", { tenantId: "ten_A", userId: "u_admin", role: "admin" });
+    await addListEntries({ ...admin, source: "idtoken" }, { listId: list.key, recordIds: [priya], by: { type: "member", id: "u_admin" }, how: "hand", nowIso: new Date(T0).toISOString() }, { db });
+    await authorListEntries({ ctx: admin, input: { kind: "list_entry", action: "save_draft", list: "Beta testers", moveTo: "Gave feedback", personId: priya }, brief: "", made }, { db, nowMs: T0 + 60_000 });
+    const action = (await forTenant(admin, db).agentActions.find({ where: [["action", "==", "list_entry.suggest"]] }))[0]!;
+    expect(await decideMove({ ...admin, source: "idtoken" }, action.id, "dismiss", action.rev, { db, nowMs: T0 + 120_000 })).toEqual({ ok: true });
+    const lookup = async (uids: string[]) => uids.map((uid) => ({ uid, displayName: "Maya Patel" }));
+    const page = await loadPersonTimeline(admin, priya, { db, lookup, nowMs: T0 + 180_000 });
+    const agent = (page?.entries ?? []).filter((e) => e.kind === "agent").map((e) => [e.text, e.detail]);
+    expect(agent).toEqual([["Vizzy suggested a change", "Dismissed by Maya Patel"]]);
+    // Nothing moved: their join is the only list entry.
+    expect((page?.entries ?? []).filter((e) => e.kind === "field").map((e) => e.text)).toEqual(["Added to Beta testers at Invited"]);
   });
 
   it("goes with the person's erase when it is about them", async () => {

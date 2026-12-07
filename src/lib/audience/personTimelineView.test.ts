@@ -247,8 +247,11 @@ describe("loadPersonTimeline", () => {
     const s = await suggestFieldChanges(agent, { personId: id, changes: { [PLAN]: STARTER } }, { db, nowMs: T0 + 6 * DAY });
     if (!s.ok) throw new Error(s.error);
     expect(await decideFieldSuggestion(admin, id, { id: s.action.id, rev: s.action.rev, decision: "dismiss" }, { db, nowMs: T0 + 7 * DAY })).toMatchObject({ ok: true });
-    const dismissed = (await loadPersonTimeline(ctx, id, { db, lookup, nowMs: T0 + 7 * DAY }))!.entries.find((e) => e.text === "Vizzy suggested a change");
+    const page = (await loadPersonTimeline(ctx, id, { db, lookup, nowMs: T0 + 7 * DAY }))!;
+    const dismissed = page.entries.find((e) => e.text === "Vizzy suggested a change");
     expect(dismissed?.detail).toBe("Dismissed by Alex Morgan");
+    // One dismissal, one entry: the suggestion's own says who dismissed it, so its agent.declined step isn't shown too.
+    expect(page.entries.filter((e) => e.kind === "agent").map((e) => [e.text, e.detail])).toEqual([["Vizzy suggested a change", "Dismissed by Alex Morgan"]]);
 
     const { db: db2, id: id2 } = await world();
     const t = await suggestFieldChanges(agent, { personId: id2, changes: { [PLAN]: STARTER } }, { db: db2, nowMs: T0 + 6 * DAY });
@@ -261,6 +264,28 @@ describe("loadPersonTimeline", () => {
     const after = (await loadPersonTimeline(ctx, id2, { db: db2, lookup, nowMs: later }))!.entries.find((e) => e.text === "Vizzy suggested a change");
     expect(after?.detail).toBe("Expired before anyone decided");
     for (const e of [dismissed, before, after]) expect(e?.detail).not.toContain("Nothing changes");
+    // The sweep's set aside is one entry too: the suggestion's own says it expired.
+    const swept = (await loadPersonTimeline(ctx, id2, { db: db2, lookup, nowMs: later }))!;
+    expect(swept.entries.filter((e) => e.kind === "agent").map((e) => [e.text, e.detail])).toEqual([["Vizzy suggested a change", "Expired before anyone decided"]]);
+  });
+
+  it("keeps a set aside step on its own only when the suggestion itself is gone", async () => {
+    const { db, id } = await world();
+    vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_VIZZY_FIELDS_ENABLED", "true");
+    const agent = { ...ctx, source: "agent" as const, userId: "usr_1", role: "admin" as const };
+    const admin = { ...ctx, userId: "usr_1", role: "admin" as const };
+    const s = await suggestFieldChanges(agent, { personId: id, changes: { [PLAN]: STARTER } }, { db, nowMs: T0 + 6 * DAY });
+    if (!s.ok) throw new Error(s.error);
+    expect(await decideFieldSuggestion(admin, id, { id: s.action.id, rev: s.action.rev, decision: "dismiss" }, { db, nowMs: T0 + 7 * DAY })).toMatchObject({ ok: true });
+    // As though it were erased: the brand can no longer read the action.
+    db.seed("agent_actions", s.action.id, { tenantId: "ten_gone" });
+    const page = (await loadPersonTimeline(ctx, id, { db, lookup, nowMs: T0 + 7 * DAY }))!;
+    // Nothing left to say what came of it, so the step says it was set aside.
+    expect(page.entries.filter((e) => e.kind === "agent").map((e) => [e.text, e.detail])).toEqual([
+      ["A suggestion from Vizzy was set aside", null],
+      ["Vizzy suggested a change", null],
+    ]);
   });
 
   it("orders entries at the same moment by a fixed kind order, then id", () => {
@@ -321,14 +346,14 @@ describe("follow-ups from the investor board", () => {
 
     const page = await loadPersonTimeline(w.ctx, sam, { db, lookup, nowMs: Date.parse("2026-11-26T10:00:00.000Z") });
     const agent = page!.entries.filter((e) => e.kind === "agent").map((e) => [e.text, e.detail]);
+    // One entry each: the dismissed one says who dismissed it, with no "was cleared" step beside it.
     expect(agent).toEqual(
       expect.arrayContaining([
         ["A follow-up came up: they were quiet for 14 days", "Followed up by Alex Morgan"],
         ["A follow-up came up: their next step date passed", "Dismissed by Alex Morgan"],
-        ["A follow-up was cleared", null],
       ]),
     );
-    expect(agent).toHaveLength(3);
+    expect(agent).toHaveLength(2);
     const touch = page!.entries.find((e) => e.kind === "field" && e.text.startsWith("Last touch changed"));
     expect(touch?.detail).toBe("By Alex Morgan, from a follow-up");
     expect(JSON.stringify(page!.entries)).not.toContain("Vizzy");

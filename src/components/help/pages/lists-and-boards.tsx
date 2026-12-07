@@ -4,7 +4,7 @@ import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isListsVizzyEnabled } from "@/lib/lists/flags";
 import { STALE_DAYS, STAGE_ROLE_LABEL, STAGE_ROLES } from "@/lib/lists/stages";
 import { LIST_TEMPLATES } from "@/lib/lists/templates";
-import { FREE_NOTICE, LIST_ERRORS, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_TIMELINE, LIST_WORDS, TEMPLATE_HINT } from "@/lib/lists/words";
+import { addedText, FREE_NOTICE, LIST_ERRORS, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_TIMELINE, LIST_WORDS, TEMPLATE_HINT } from "@/lib/lists/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LIST_LIMITS } from "@/lib/types/list";
 import { peopleArea } from "@/lib/nav/terms";
@@ -135,6 +135,10 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           [LIST_WORDS.pasteTab, `${LIST_WORDS.pasteHint}`],
         ]}
       />
+      <P>
+        Once they are in, it says what it added, such as &quot;{addedText("person", 3, 1)}&quot;, and{" "}
+        <strong>{LIST_WORDS.done}</strong> closes it.
+      </P>
       <P>You can also add from where you are:</P>
       <UL>
         <li>
@@ -219,7 +223,10 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           <li>
             On a person&apos;s page, it can suggest a move: <strong>{LIST_WORDS.vizzySuggests}</strong> &quot;
             {LIST_WORDS.suggestionLine("Gave feedback", "Beta testers", "Active")}&quot; Press <strong>{LIST_WORDS.confirm}</strong>{" "}
-            or <strong>{LIST_WORDS.dismiss}</strong>. A confirmed move can be undone for a day.
+            or <strong>{LIST_WORDS.dismiss}</strong>. A confirmed move can be undone for a day. It waits in Review too, under{" "}
+            {LIST_REVIEW.sectionAdd}, as &quot;{LIST_REVIEW.moveTitle("Beta testers", "Gave feedback")}&quot;, where an admin can press{" "}
+            <strong>{LIST_WORDS.dismiss}</strong>, or <strong>{LIST_REVIEW.moveAction}</strong> to confirm it. Their timeline shows the
+            suggestion once, with what came of it, such as who dismissed it.
           </li>
           <li>Its drafts and cards wait 7 days. Only admins can act on them.</li>
         </UL>

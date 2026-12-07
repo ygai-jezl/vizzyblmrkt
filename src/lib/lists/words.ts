@@ -119,6 +119,7 @@ export const LIST_WORDS = {
   suggestionDone: (to: string, list: string) => `Moved to ${to} in ${list}, as Vizzy suggested.`,
   confirm: "Confirm",
   dismiss: "Dismiss",
+  dismissing: "Dismissing…",
   draftBanner: "Vizzy filled this in. Nothing is made until you save it.",
   pasteHint: "Code reads the rows. One card waits in Review until an admin adds them, into People or Companies and into this list.",
   nobodyFound: "Nobody by that name.",

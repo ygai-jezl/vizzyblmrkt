@@ -289,7 +289,6 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
     names,
     launches: (contact.campaigns ?? []).filter((l) => l.status !== "deleted").map((l) => ({ campaignId: l.campaignId, status: l.status })),
     products: (contact.products ?? []).map((p) => p.connectionId),
-    addressBlock,
   });
   const { entries, stops } = readRecord(contact.consents);
   const here = user ? decide(entries, stops, { purpose: "product_email", scope: `product:${user.connectionId}`, addressBlock, productAllows: brief.canEmail.marketing }) : null;

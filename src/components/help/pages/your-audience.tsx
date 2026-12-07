@@ -295,7 +295,9 @@ export default function YourAudienceHelp({
           {consentRecord ? (
             <P>
               How they agreed is on their page, under <Open href="/help/your-audience#consent">Consent</Open>. An admin can press{" "}
-              <strong>Record that they agreed</strong> there later, or <strong>Withdraw</strong> from a marketing row&apos;s proof.
+              <strong>Record that they agreed</strong> there later, or <strong>Withdraw</strong> from a marketing row&apos;s proof. A
+              Withdraw works as it always has: what your team recorded no longer lets them be emailed, and whatever they agreed to on{" "}
+              {w.a} or in your product still stands.
             </P>
           ) : (
             <>
@@ -375,10 +377,11 @@ export default function YourAudienceHelp({
         <>
           <H2 id="consent">Consent</H2>
           <P>
-            The <strong>Consent</strong> card on a person&apos;s page has one row for each purpose and place: marketing email for each{" "}
-            {w.one} they joined, marketing email for all of your brand, product email for each product they use, and transactional
-            email (sign-in links, receipts, confirmations), which always goes. Each row says how and when they agreed and where it
-            stands now: Agreed, Not yet, Not confirmed, Unsubscribed, Withdrawn or Marked as spam.
+            The <strong>Consent</strong> card on a person&apos;s page keeps what they agreed to and every change since, as proof. It has
+            one row for each purpose and place: marketing email for each {w.one} they joined, marketing email for all of your brand,
+            product email for each product they use, and transactional email (sign-in links, receipts, confirmations), which always
+            goes. Each row says the last change recorded for that place and when: Agreed, Not yet, Not confirmed, Withdrawn or Your
+            app says no. Unsubscribes and spam reports are listed under the rows, as they happened.
           </P>
           <UL>
             <li>
@@ -386,23 +389,20 @@ export default function YourAudienceHelp({
               them, and every change since. Nothing is deleted when they change their mind: each change is added.
             </li>
             <li>
-              One unsubscribe from everything, or a spam report, stops all of your marketing and product email to them. If they
-              confirm one {w.one} again later, only that {w.one} is on again.
+              An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
+              record with their name and the time, and it doesn&apos;t change who gets emails yet.
             </li>
             <li>
-              An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It counts for all of your
-              marketing email and is saved with their name and the time.
-            </li>
-            <li>
-              To stop their marketing email, an admin opens a marketing row&apos;s <strong>Proof</strong>, presses{" "}
-              <strong>Withdraw</strong>, adds a note if they like, and presses <strong>Withdraw</strong> again. Product emails keep
-              going: they carry useful information about using the product.
+              For someone added by hand, an admin can still withdraw what your team recorded: open a marketing row&apos;s{" "}
+              <strong>Proof</strong> and press <strong>Withdraw</strong>, as before. Whatever they agreed to on {w.a} or in your product
+              still stands, so they may still get emails from there.
             </li>
             <li>Everyone on your team sees the card and its proof. Vizzy can read where it stands, but can&apos;t record or withdraw.</li>
           </UL>
           <P>
-            Their export has the record and every change, and erasing them removes both; their unsubscribe keeps holding, without
-            their address. Sends don&apos;t read the record yet: each still checks its own settings, as before.
+            Who gets each email doesn&apos;t change yet: sends still check what they always have, and the page&apos;s Can email says
+            what they do. Their export has the record and every change, and erasing them removes both; their unsubscribe keeps
+            holding, without their address.
           </P>
           <Messages rows={[[CONSENT_WORDS.loadFailed, "Close it and press Proof again. If it keeps happening, reload the page."]]} />
         </>

@@ -58,14 +58,19 @@ change.
    sends read it; the record keeps the stop.
 8. **Admins record that anyone agreed** (decision 10), to all of the brand's marketing email, with
    how and a note; for someone added by hand, B's own entry and their reach change in the same
-   commit, so People and every sync agree. Members read the card and its Proof. Vizzy never records
-   or withdraws: its canvas token is never a session, and a test checks that no agent route reaches
-   the writer.
-9. **The screens read the record.** The person page's Consent card lists a row per purpose and place
-   (how, when, the state, a Proof), the Proof sheet says who, when, how, where, the words and version
-   when known, and the history from the timeline's own query, filtered in code. The timeline shows
-   every consent change, unsubscribes and spam reports included. People's Can email says the record's
-   why. `consentStatus` is still written but no longer shown.
+   commit, so People and every sync agree. Until F2's check is on, nothing that says whether someone
+   can be emailed, or promises a send's effect, reads the record: **Withdraw stays where B offered it**
+   (someone added by hand), with B's effect and words (a launch or product of theirs still stands),
+   and keeps `stop|marketing|brand` on the record as history; decision 5's effect on every marketing
+   email comes with F2. Members read the card and its Proof. Vizzy never records or withdraws: its
+   canvas token is never a session, and a test checks that no agent route reaches the writer.
+9. **The screens show the record as history.** The person page's Consent card lists a row per
+   purpose and place with the last change recorded for it (how, when, a Proof; an admin's Withdraw is
+   a change on all of the brand) and the stops beneath, as they happened; it never answers whether
+   someone can be emailed, which stays today's reach on the page and in People until F2. The Proof
+   sheet says who, when, how, where, the words and version when known, and the history from the
+   timeline's own query, filtered in code. The timeline shows every consent change, unsubscribes and
+   spam reports included. `consentStatus` is still written but no longer shown.
 10. **Erase removes the record and its events with the person; the hashed opt-out row stays** so they
     are never emailed again (decision 8). The person's export carries the record and every event.
 11. **The backfill** (`scripts/consent-backfill.ts`, dry run by default) writes one event per signal

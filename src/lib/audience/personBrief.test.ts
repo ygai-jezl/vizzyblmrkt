@@ -175,7 +175,7 @@ describe("loadPersonBrief for a whole person (the one view)", () => {
       const r = await loadPersonBrief(ctx, asked, { db, nowMs: T0 + 2 * MIN });
       const brief = (r as unknown as { brief: { canEmail: { why: string | null; record?: Array<Record<string, unknown>> } } }).brief;
       expect(brief.canEmail.why).toBe(WHY_SENTENCE.unsubscribed);
-      expect(brief.canEmail.record).toEqual([{ purpose: "Marketing email", place: expect.any(String), state: "Unsubscribed", how: "Joined, then confirmed by email", on: iso(T0).slice(0, 10) }]);
+      expect(brief.canEmail.record).toEqual([{ purpose: "Marketing email", place: expect.any(String), state: "Agreed", how: "Joined, then confirmed by email", on: iso(T0).slice(0, 10) }]);
       expect(JSON.stringify(brief)).not.toContain("Byron");
       expect(JSON.stringify(brief)).not.toContain("ada@customer.test");
     }

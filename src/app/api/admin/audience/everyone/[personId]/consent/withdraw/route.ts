@@ -19,11 +19,11 @@ const noStore = { "cache-control": "no-store" };
  * Anyone not added by hand answers 409 consent_elsewhere, and someone with nothing recorded 409
  * nothing_to_withdraw, and another brand's person 404. Withdrawn already: 200, nothing written.
  *
- * With the consent record on (CONSENT_RECORD_ENABLED), Withdraw stops all of the brand's marketing
- * email for anyone (withdrawForAnyone): product emails keep going (decision 5).
+ * With the consent record on (CONSENT_RECORD_ENABLED), Withdraw does the same through the record's
+ * writer (withdrawWithRecord), and also keeps `stop|marketing|brand` on the record as history.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ personId: string }> }) {
-  if (isConsentRecordEnabled()) return withdrawForAnyone(req, params);
+  if (isConsentRecordEnabled()) return withdrawWithRecord(req, params);
   const gate = await addPersonAdmin(req);
   if (!gate.ok) return gate.response;
   const { personId } = await params;
@@ -44,11 +44,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ personI
 
 /**
  * The consent record's Withdraw (CONSENT_RECORD_ENABLED): same origin, the switch, a session, the
- * admin role, then `{ note? }`. A stop on all of the brand's marketing email for anyone in this
- * brand, kept as its own event; another brand's person and nobody answer 404. Withdrawn already:
- * 200, nothing written.
+ * admin role, then `{ note? }`. Where B offered it and with B's effect, plus the stop as history:
+ * anyone not added by hand answers 409 consent_elsewhere, nothing recorded 409 nothing_to_withdraw,
+ * another brand's person and nobody 404. Withdrawn already: 200, nothing written.
  */
-async function withdrawForAnyone(req: Request, params: Promise<{ personId: string }>): Promise<Response> {
+async function withdrawWithRecord(req: Request, params: Promise<{ personId: string }>): Promise<Response> {
   const gate = await consentAdmin(req, { mutate: true });
   if (!gate.ok) return gate.response;
   const { personId } = await params;
@@ -60,7 +60,8 @@ async function withdrawForAnyone(req: Request, params: Promise<{ personId: strin
     throw err;
   });
   if (r.outcome === "rejected") {
-    return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
+    const status = r.error === "no_user" ? 403 : r.error === "not_found" ? 404 : 409;
+    return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status, headers: noStore });
   }
   return NextResponse.json({ consent: r.item, withdrawn: r.outcome === "withdrawn" }, { headers: noStore });
 }

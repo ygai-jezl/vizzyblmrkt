@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type { ConsentCard, ConsentCardRow, ConsentProof, ConsentTone } from "@/lib/consent/view";
 import { CONSENT_WORDS } from "@/lib/consent/words";
-import { CONSENT_WAYS, NEW_PERSON_MESSAGES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
+import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass, Section } from "../connect/ui";
 import { Dialog } from "../settings/Dialog";
@@ -13,10 +13,11 @@ import { day, dayTime } from "../people/format";
 
 /**
  * The person page's Consent card while the consent record is on (CONSENT_RECORD_ENABLED): one row
- * per purpose and place (how, when, the state and a Proof), the footnote, and for admins Record that
- * they agreed (to all of the brand's marketing email, for anyone). Proof opens a sheet with who,
- * when, how, where, the words they saw when known and the history, and for admins Withdraw on a
- * marketing row. Members read it all. Vizzy has no way to record or withdraw.
+ * per purpose and place (how, when, the last change and a Proof), the stops as they happened, the
+ * footnote, and for admins Record that they agreed (for anyone). Proof opens a sheet with who, when,
+ * how, where, the words they saw when known and the history, and for admins Withdraw where piece B
+ * offers it. Members read it all. Vizzy has no way to record or withdraw. It is history: whether
+ * someone can be emailed stays today's reach, on the page's header, until F2.
  */
 
 const DOT: Record<ConsentTone, string> = {
@@ -97,10 +98,21 @@ export function ConsentRecordCard({ personId, card, canEdit, onChanged }: { pers
           </li>
         ))}
       </ul>
-      {card.topics.length ? (
-        <p className="text-xs text-neutral-500">
-          {CONSENT_WORDS.topicsStopped}: {card.topics.join(", ")}.
-        </p>
+      {card.stops.length ? (
+        <div className="space-y-1 text-sm">
+          <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{CONSENT_WORDS.stopsTitle}</p>
+          <ol className="space-y-1">
+            {card.stops.map((st, i) => (
+              <li key={`${st.at}:${i}`} className="grid grid-cols-[4.5rem_auto_1fr] items-baseline gap-2">
+                <time className="text-xs text-neutral-500">{day(st.at)}</time>
+                <i className={`inline-block h-1.5 w-1.5 rounded-full ${DOT.red}`} aria-hidden />
+                <span>
+                  {st.text} <span className="text-xs text-neutral-500">· {st.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
       ) : null}
       <p className="text-xs text-neutral-500">{card.footnote}</p>
       {open ? (
@@ -232,13 +244,16 @@ function ProofSheet({ personId, proofKey, canEdit, onClose, onWithdrawn }: { per
           <p className="text-neutral-500">{CONSENT_WORDS.historyEmpty}</p>
         )}
       </div>
-      {canEdit && p.withdraw ? <WithdrawMarketing personId={personId} onWithdrawn={onWithdrawn} /> : null}
+      {canEdit && p.withdraw ? <WithdrawMarketing personId={personId} elsewhere={p.elsewhere} onWithdrawn={onWithdrawn} /> : null}
     </Dialog>
   );
 }
 
-/** Withdraw all of the brand's marketing email for them, with an optional note. Admins only. */
-function WithdrawMarketing({ personId, onWithdrawn }: { personId: string; onWithdrawn: () => void }) {
+/**
+ * Withdraw what the team recorded, where piece B offers it (someone added by hand), with B's words:
+ * a launch or product they came from keeps its own agreement. Admins only.
+ */
+function WithdrawMarketing({ personId, elsewhere, onWithdrawn }: { personId: string; elsewhere: boolean; onWithdrawn: () => void }) {
   const { ideas } = useWords();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -250,7 +265,6 @@ function WithdrawMarketing({ personId, onWithdrawn }: { personId: string; onWith
         <Button tone="danger" onClick={() => setOpen(true)}>
           {CONSENT_WORDS.withdraw}
         </Button>
-        <span className="text-xs text-neutral-500">{CONSENT_WORDS.withdrawHint}</span>
       </div>
     );
   }
@@ -267,11 +281,10 @@ function WithdrawMarketing({ personId, onWithdrawn }: { personId: string; onWith
   };
   return (
     <fieldset className="space-y-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
-      <legend className="px-1 text-xs font-medium text-neutral-600 dark:text-neutral-400">{CONSENT_WORDS.withdrawAsk}</legend>
+      <legend className="px-1 text-xs font-medium text-neutral-600 dark:text-neutral-400">{NEW_PERSON_NOTES.withdrawAsk}</legend>
       <input type="text" aria-label="Note" placeholder={CONSENT_WORDS.notePlaceholder} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={inputClass} />
-      <p className="text-xs text-neutral-500">
-        {CONSENT_WORDS.withdrawHint} {CONSENT_WORDS.withdrawService}
-      </p>
+      <p className="text-xs text-neutral-500">{NEW_PERSON_NOTES.withdrawHint}</p>
+      {elsewhere ? <p className="text-xs text-neutral-500">{ideas ? NEW_PERSON_AS_IDEAS.withdrawElsewhere : NEW_PERSON_NOTES.withdrawElsewhere}</p> : null}
       {error ? <Banner tone="err">{error}</Banner> : null}
       <div className="flex gap-2">
         <Button tone="danger" disabled={busy} onClick={() => void withdraw()}>

@@ -15,9 +15,13 @@ import { WITHDRAWN_HOW, type ConsentWay } from "./newPerson";
  * - Record that they agreed: for anyone, not only people added by hand, to all of the brand's
  *   marketing email (`marketing_email|brand`), with how and an optional note. Recorded already
  *   (a grant no stop came after) writes nothing.
- * - Withdraw: a stop on all of the brand's marketing email (`stop|marketing|brand`, decision 5),
- *   so every marketing place granted before it stops and product (service) emails keep going.
- *   Withdrawn already (no marketing grant since the last stop) writes nothing.
+ * - Withdraw: where piece B offers it, someone added by hand with an agreement recorded, and with
+ *   B's effect: B's entry becomes withdrawn and their reach is worked out again, while whatever they
+ *   agreed to on a launch or in a product still stands. No send reads the record until F2, so it
+ *   promises no more than that; the record keeps `stop|marketing|brand` as history (decision 5's
+ *   effect on every marketing email comes with F2's check). Anyone not added by hand is refused
+ *   (consent_elsewhere), and someone with nothing recorded (nothing_to_withdraw), as B does.
+ *   Withdrawn already writes nothing.
  *
  * For someone added by hand, B's own entry (`consent.marketing_email`) and their reach change in
  * the same commit, so the People list and every later sync agree with what was recorded.
@@ -25,7 +29,7 @@ import { WITHDRAWN_HOW, type ConsentWay } from "./newPerson";
 
 export type AdminConsentResult =
   | { outcome: "recorded" | "withdrawn" | "unchanged"; item: ConsentItem | null }
-  | { outcome: "rejected"; error: "not_found" | "no_user" };
+  | { outcome: "rejected"; error: "not_found" | "no_user" | "consent_elsewhere" | "nothing_to_withdraw" };
 
 /** B's entry and reach for someone added by hand, after this change; null for anyone else, or nothing to change. */
 function handPatch(contact: Contact, entry: ContactConsentEntry | null): Partial<Contact> | null {
@@ -38,14 +42,6 @@ function handPatch(contact: Contact, entry: ContactConsentEntry | null): Partial
 /** Whether marketing email to all of the brand stands now: a brand grant no stop came after. */
 function brandAgreed(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): boolean {
   return decide(entries, stops, { purpose: "marketing_email", scope: "brand" }).ok;
-}
-
-/** Whether a Withdraw already stands: a marketing stop with no marketing grant after it. */
-export function marketingWithdrawn(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): boolean {
-  const ms = (iso: string) => Date.parse(iso);
-  const withdraw = stops.filter((s) => s.stop === "marketing").sort((a, b) => ms(b.at) - ms(a.at))[0];
-  if (!withdraw) return false;
-  return !entries.some((e) => e.purpose === "marketing_email" && e.state === "granted" && ms(e.at) > ms(withdraw.at));
 }
 
 /** Record that someone agreed to all of the brand's marketing email. Admins only (the route checks). */
@@ -75,7 +71,7 @@ export async function recordAgreed(
   return { outcome: "recorded", item: r.item };
 }
 
-/** Withdraw all of the brand's marketing email for someone: a stop, kept as its own event. Admins only. */
+/** Withdraw what the team recorded for someone added by hand, as B does, with the stop kept as history. Admins only. */
 export async function withdrawMarketing(
   ctx: TenantContext,
   personId: string,
@@ -92,17 +88,14 @@ export async function withdrawMarketing(
     {
       db: deps.db,
       nowIso: at,
-      unless: ({ entries, stops }) => marketingWithdrawn(entries, stops),
-      alsoPatch: (contact) =>
-        handPatch(
-          contact,
-          contact.consent?.marketing_email?.state === "granted"
-            ? { state: "withdrawn", how: WITHDRAWN_HOW, note: input.note, recordedBy: userId, at, agreedAt: null }
-            : null,
-        ),
+      refuse: (contact) => (!contact.addedBy ? "consent_elsewhere" : !contact.consent?.marketing_email ? "nothing_to_withdraw" : null),
+      unless: (_record, contact) => contact?.consent?.marketing_email?.state === "withdrawn",
+      alsoPatch: (contact) => handPatch(contact, { state: "withdrawn", how: WITHDRAWN_HOW, note: input.note, recordedBy: userId, at, agreedAt: null }),
     },
   );
-  if (r.outcome === "rejected") return { outcome: "rejected", error: "not_found" };
+  if (r.outcome === "rejected") {
+    return { outcome: "rejected", error: r.reason === "consent_elsewhere" || r.reason === "nothing_to_withdraw" ? r.reason : "not_found" };
+  }
   if (r.outcome === "unchanged") return { outcome: "unchanged", item: r.stops.find((s) => s.stop === "marketing") ?? null };
   if (r.outcome === "duplicate") return { outcome: "unchanged", item: null };
   return { outcome: "withdrawn", item: r.item };

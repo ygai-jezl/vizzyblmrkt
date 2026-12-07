@@ -54,7 +54,7 @@ async function recordForAnyone(req: Request, params: Promise<{ personId: string 
     throw err;
   });
   if (r.outcome === "rejected") {
-    return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
+    return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : "not_found" }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
   }
   return NextResponse.json({ consent: r.item, recorded: r.outcome === "recorded" }, { headers: noStore });
 }

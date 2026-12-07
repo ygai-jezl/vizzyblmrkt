@@ -1,15 +1,13 @@
 import {
-  decide,
   entryKey,
   isStop,
   readRecord,
-  recordReach,
   stopNames,
+  withdrawnWhy,
   type ConsentEntry,
   type ConsentItem,
   type ConsentScope,
   type ConsentStop,
-  type ConsentWhy,
   type RecordedPurpose,
 } from "@/lib/ontology/consent";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
@@ -17,9 +15,14 @@ import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AG
 
 /**
  * The consent record as people read it (CONSENT_RECORD_ENABLED): the Consent card's rows, one per
- * purpose and place, the Proof sheet for one row, and the words one change takes on the timeline.
- * Pure: the loaders (src/lib/consent/load.ts, src/lib/audience/wholePerson.ts) read and name things,
- * this decides what each says, with `decide` as a send will.
+ * purpose and place, the stops beneath them, the Proof sheet for one row, and the words one change
+ * takes on the timeline. Pure: the loaders (src/lib/consent/load.ts, src/lib/audience/wholePerson.ts)
+ * read and name things.
+ *
+ * In F1 no send reads the record, so the card is history: each row says the last change recorded
+ * for that place (an admin's Withdraw is a change on all of the brand), and stops are listed as
+ * they happened. It never says whether someone can be emailed: that is today's reach, on the page's
+ * header and in People, until F2's check makes `decide` the answer.
  */
 
 export type ConsentTone = "green" | "neutral" | "red" | "always";
@@ -41,11 +44,9 @@ export interface ConsentCardRow {
 
 export interface ConsentCard {
   rows: ConsentCardRow[];
-  /** Categories a product's one-click stopped, by name. */
-  topics: string[];
+  /** The stops on the record, newest first, as they happened: unsubscribes, spam reports, a Withdraw, a one-click. */
+  stops: Array<{ text: string; detail: string; at: string }>;
   footnote: string;
-  /** Whether anything but transactional email may reach them, and if not why (People's Can email reads the same). */
-  reach: { ok: boolean; why: ConsentWhy | null };
 }
 
 export interface ConsentNames {
@@ -63,7 +64,6 @@ export interface CardInput {
   launches: ReadonlyArray<{ campaignId: string; status: string }>;
   /** The products they use: one that said nothing shows as Your app hasn't said. */
   products: readonly string[];
-  addressBlock: "spam" | "hard_bounce" | null;
 }
 
 const placeId = (scope: ConsentScope) => scope.slice(scope.indexOf(":") + 1);
@@ -75,34 +75,49 @@ export function placeName(scope: ConsentScope, names: ConsentNames): string {
   return names.products.get(placeId(scope)) ?? "A product";
 }
 
-function stateOf(ok: boolean, why: ConsentWhy | null): { state: string; tone: ConsentTone } {
-  if (ok) return { state: STATE_AGREED, tone: "green" };
-  if (!why || why === "never_agreed" || why === "not_confirmed") return { state: WHY_LABEL[why ?? "never_agreed"], tone: "neutral" };
-  return { state: WHY_LABEL[why], tone: "red" };
+const ms = (iso: string) => Date.parse(iso);
+
+/**
+ * The last change recorded for one place, and how the card says it: the place's own entry, or for
+ * all of the brand an admin's Withdraw that came after it. Never a cross effect (a stop on one
+ * place, or on everything, never rewrites another place's row): F1 promises nothing a send doesn't do.
+ */
+function placeState(
+  entries: readonly ConsentEntry[],
+  stops: readonly ConsentStop[],
+  purpose: RecordedPurpose,
+  scope: ConsentScope,
+  waiting: boolean,
+): { state: string; tone: ConsentTone; shown: ConsentEntry | ConsentStop | null } {
+  const e = entries.find((x) => x.purpose === purpose && x.scope === scope) ?? null;
+  if (purpose === "marketing_email" && scope === "brand") {
+    const withdraw = stops.filter((st) => st.stop === "marketing").sort((a, b) => ms(b.at) - ms(a.at))[0];
+    if (withdraw && (!e || ms(withdraw.at) > ms(e.at))) return { state: WHY_LABEL.withdrew, tone: "red", shown: withdraw };
+  }
+  if (e?.state === "granted") return { state: STATE_AGREED, tone: "green", shown: e };
+  if (e) return { state: WHY_LABEL[withdrawnWhy(e)], tone: "red", shown: e };
+  return { state: WHY_LABEL[waiting ? "not_confirmed" : "never_agreed"], tone: "neutral", shown: null };
 }
 
-/** The Consent card: each place they agreed to or were asked about, all of the brand, each product, and transactional. */
+/** The Consent card: each place they agreed to or were asked about, all of the brand, each product, and transactional, then the stops. */
 export function consentCard(input: CardInput): ConsentCard {
   const { entries, stops } = readRecord(input.record);
   const names = input.names;
-  const byKey = new Map(entries.map((e) => [entryKey(e.purpose, e.scope), e]));
   const awaiting = new Set(input.launches.filter((l) => l.status === "unverified").map((l) => l.campaignId));
   const row = (purpose: RecordedPurpose, scope: ConsentScope, emptyHow: string): ConsentCardRow => {
-    const e = byKey.get(entryKey(purpose, scope));
-    const waiting = scope.startsWith("idea:") && awaiting.has(placeId(scope));
-    const d = decide(entries, stops, { purpose, scope, addressBlock: input.addressBlock, awaitingConfirm: waiting });
-    // A place with nothing recorded says Not yet (or Not confirmed), as the mockup does, whatever a stop says:
-    // the stop shows on the places it stopped, and only an address's own block names every row.
-    const why = !e && !d.ok && d.why !== "spam" && d.why !== "bounced" ? (waiting ? "not_confirmed" : "never_agreed") : d.why;
+    const e = entries.find((x) => x.purpose === purpose && x.scope === scope);
+    const now = placeState(entries, stops, purpose, scope, scope.startsWith("idea:") && awaiting.has(placeId(scope)));
+    const shown = now.shown;
     return {
       key: entryKey(purpose, scope),
       purpose: PURPOSE_LABEL[purpose],
       place: placeName(scope, names),
-      how: e ? howText(e.how, e.basis) : emptyHow,
-      at: e?.at ?? null,
-      firstAt: e?.firstAt && e.firstAt !== e.at ? e.firstAt : null,
-      ...stateOf(d.ok, why),
-      proof: !!e,
+      how: shown ? howText(shown.how, "basis" in shown ? shown.basis : null) : emptyHow,
+      at: shown?.at ?? null,
+      firstAt: e && shown === e && e.firstAt && e.firstAt !== e.at ? e.firstAt : null,
+      state: now.state,
+      tone: now.tone,
+      proof: !!shown,
     };
   };
   const ideaIds = new Set([...entries.filter((e) => e.purpose === "marketing_email" && e.scope.startsWith("idea:")).map((e) => placeId(e.scope)), ...input.launches.map((l) => l.campaignId)]);
@@ -114,9 +129,13 @@ export function consentCard(input: CardInput): ConsentCard {
     ...[...productIds].map((id) => row("product_email", `product:${id}` as ConsentScope, CONSENT_WORDS.appSaidNothing)).sort(byName),
     { key: "transactional", purpose: PURPOSE_LABEL.transactional, place: CONSENT_WORDS.everywhere, how: CONSENT_WORDS.transactional, at: null, firstAt: null, state: STATE_ALWAYS, tone: "always" as const, proof: false },
   ];
-  const topics = stops.filter((s) => s.stop.startsWith("topic:")).map((s) => s.stop.slice("topic:".length));
-  const reach = recordReach(entries, stops, { addressBlock: input.addressBlock, awaitingConfirm: awaiting.size > 0 });
-  return { rows, topics, footnote: consentFootnote(names.brand), reach: { ok: reach.ok, why: reach.why } };
+  const stopLines = [...stops]
+    .sort((a, b) => ms(b.at) - ms(a.at))
+    .map((st) => {
+      const w = consentChangeWords(st, names);
+      return { text: w.text, detail: w.detail, at: st.at };
+    });
+  return { rows, stops: stopLines, footnote: consentFootnote(names.brand) };
 }
 
 // --- One change, in words -----------------------------------------------------------------------
@@ -193,8 +212,10 @@ export interface ConsentProof {
   /** The words they saw and its version (F3); null until then. */
   words: { text: string; version: string } | null;
   history: Array<{ id: string; at: string; text: string; tone: Exclude<ConsentTone, "always"> }>;
-  /** Withdraw stands for marketing email only. */
+  /** Withdraw is offered where piece B offers it: a marketing row of someone added by hand whose agreement stands. */
   withdraw: boolean;
+  /** They also joined a launch or use a product, whose agreement a Withdraw leaves alone. */
+  elsewhere: boolean;
 }
 
 export interface ProofInput {
@@ -208,8 +229,10 @@ export interface ProofInput {
   people: Readonly<Record<string, string>>;
   /** A version's words, from F3's settings; none yet. */
   wordsFor?: (version: string) => string | null;
-  addressBlock: "spam" | "hard_bounce" | null;
   awaitingConfirm: boolean;
+  /** Someone added by hand whose recorded agreement stands (B's entry granted): Withdraw is offered. */
+  handAgreed: boolean;
+  elsewhere: boolean;
 }
 
 /** Whether a change belongs in a place's history: the place itself, all of the brand for an idea, and the stops that name its purpose. */
@@ -227,8 +250,7 @@ export function consentProof(input: ProofInput): ConsentProof | null {
   if ((purpose !== "marketing_email" && purpose !== "product_email") || !scope) return null;
   const { entries, stops } = readRecord(input.record);
   const entry: ConsentEntry | undefined = entries.find((e) => e.purpose === purpose && e.scope === scope);
-  const d = decide(entries, stops, { purpose, scope, addressBlock: input.addressBlock, awaitingConfirm: input.awaitingConfirm });
-  const blockedBy: ConsentStop | undefined = !d.ok && d.proof ? stops.find((s) => s.eventId === d.proof) : undefined;
+  const now = placeState(entries, stops, purpose, scope, input.awaitingConfirm);
   const mine = input.history.filter((i) => touches(i, purpose, scope));
   // Oldest first, to tell a first grant from agreeing again.
   const seen = new Set<string>();
@@ -243,12 +265,13 @@ export function consentProof(input: ProofInput): ConsentProof | null {
   });
   const words = entry?.textVersion ? { version: entry.textVersion, text: input.wordsFor?.(entry.textVersion) ?? "" } : null;
   const place = placeName(scope, input.names);
-  const shown = blockedBy ?? entry;
+  const shown = now.shown;
   return {
     key: input.key,
     title: `${PURPOSE_LABEL[purpose]} · ${place}`,
-    ...stateOf(d.ok, d.why),
-    since: (blockedBy?.at ?? entry?.at) || null,
+    state: now.state,
+    tone: now.tone,
+    since: shown?.at ?? null,
     who: input.who ?? CONSENT_WORDS.noAddress,
     when: shown?.at ?? null,
     how: shown ? howText(shown.how, "basis" in shown ? shown.basis : null) : CONSENT_WORDS.neverAsked,
@@ -257,6 +280,7 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     note: shown?.note ?? null,
     words: words && words.text ? words : null,
     history: lines.reverse(),
-    withdraw: purpose === "marketing_email",
+    withdraw: purpose === "marketing_email" && input.handAgreed,
+    elsewhere: input.elsewhere,
   };
 }

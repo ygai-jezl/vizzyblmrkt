@@ -20,7 +20,7 @@ const withdrawRoute = await import("./withdraw/route");
 const personRoute = await import("../route");
 const timelineRoute = await import("../timeline/route");
 const { deterministicContactId } = await import("@/lib/crm/identifiers");
-const { decide, readRecord } = await import("@/lib/ontology/consent");
+const { readRecord } = await import("@/lib/ontology/consent");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u_admin", role: "admin" } as const;
 const member = { ...admin, userId: "u_member", role: "member" };
@@ -41,6 +41,8 @@ const proof = (personId: string, key: string, headers: Record<string, string> = 
   route.GET(new Request(`http://localhost/x?key=${encodeURIComponent(key)}`, { headers }), { params: Promise.resolve({ personId }) });
 const whole = (personId: string) => personRoute.GET(new Request("http://localhost/x"), { params: Promise.resolve({ personId }) });
 const timeline = (personId: string) => timelineRoute.GET(new Request("http://localhost/x"), { params: Promise.resolve({ personId }) });
+
+const HAND = { addedBy: { kind: "member", id: "u_admin", at: "2026-09-03T10:00:00.000Z", via: "form" } };
 
 let db: FakeFirestore;
 const consentRows = () => db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
@@ -124,41 +126,46 @@ describe("PATCH Record that they agreed, for anyone", () => {
   });
 });
 
-describe("POST Withdraw, for anyone", () => {
-  it("stops all marketing email from the brand and lets product emails go, with every event kept", async () => {
+describe("POST Withdraw, where piece B offered it (people added by hand)", () => {
+
+  it("refuses anyone not added by hand, and anyone with nothing recorded, as B did: no send reads the record yet", async () => {
+    seedPerson(ADA);
+    const elsewhere = await withdraw(ADA, {});
+    expect(elsewhere.status).toBe(409);
+    expect(await elsewhere.json()).toEqual({ error: "consent_elsewhere" });
+    seedPerson(SAM, { ...HAND, campaigns: [] });
+    const none = await withdraw(SAM, {});
+    expect(none.status).toBe(409);
+    expect(await none.json()).toEqual({ error: "nothing_to_withdraw" });
+    expect(consentRows()).toEqual([]);
+  });
+
+  it("withdraws what the team recorded, as B did, and keeps the stop on the record as history", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-11-21T09:00:00.000Z"));
+    seedPerson(SAM, { ...HAND, reach: "no" });
+    await agree(SAM, { how: "in_person" });
+    expect(db.raw("contacts", SAM)).toMatchObject({ reach: "yes", consent: { marketing_email: { state: "granted" } } });
     vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
-    seedPerson(ADA, {
-      consents: {
-        "marketing_email|idea:camp1": { purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "before_f", at: "2026-09-03T10:00:00.000Z", firstAt: null, agreedAt: null, textVersion: null, eventId: "ev_a", refs: null, recordedBy: null, note: null },
-        "product_email|product:pc_1": { purpose: "product_email", scope: "product:pc_1", state: "granted", basis: "consent", how: "your_app", source: "your_app", at: "2026-09-03T10:00:00.000Z", firstAt: null, agreedAt: null, textVersion: null, eventId: "ev_p", refs: null, recordedBy: null, note: null },
-      },
-    });
-    const res = await withdraw(ADA, { note: "Asked us to stop" });
+    const res = await withdraw(SAM, { note: "Asked us to stop" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ withdrawn: true, consent: { stop: "marketing", note: "Asked us to stop", recordedBy: "u_admin" } });
-    const { entries, stops } = recordOf(ADA);
-    expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: false, why: "withdrew" });
-    expect(decide(entries, stops, { purpose: "product_email", scope: "product:pc_1", productAllows: true })).toMatchObject({ ok: true });
+    // B's entry and reach, exactly as B's Withdraw leaves them: a launch they joined still stands.
+    expect(db.raw("contacts", SAM)).toMatchObject({ reach: "yes", consent: { marketing_email: { state: "withdrawn", note: "Asked us to stop" } } });
+    expect(recordOf(SAM).stops).toEqual([expect.objectContaining({ stop: "marketing", source: "hand" })]);
     // Withdrawn already: nothing written.
-    expect(await (await withdraw(ADA, {})).json()).toMatchObject({ withdrawn: false });
-    expect(consentRows()).toHaveLength(1);
-    // Agreeing again afterwards is a new grant, newer than the stop.
-    vi.setSystemTime(Date.parse("2026-11-21T10:05:00.000Z"));
-    await agree(ADA, { how: "in_person" });
-    const after = recordOf(ADA);
-    expect(decide(after.entries, after.stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: true });
+    expect(await (await withdraw(SAM, {})).json()).toMatchObject({ withdrawn: false });
     expect(consentRows()).toHaveLength(2);
   });
 
   it("needs an admin, and never touches another brand's person", async () => {
-    seedPerson(ADA);
+    seedPerson(SAM, HAND);
     session.getAdminContext.mockResolvedValue(member);
-    expect((await withdraw(ADA, {})).status).toBe(403);
+    expect((await withdraw(SAM, {})).status).toBe(403);
     session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_B" });
-    expect((await withdraw(ADA, {})).status).toBe(404);
+    expect((await withdraw(SAM, {})).status).toBe(404);
     session.getAdminContext.mockResolvedValue(admin);
-    expect((await withdraw(ADA, { note: 42 })).status).toBe(400);
+    expect((await withdraw(SAM, { note: 42 })).status).toBe(400);
     expect(consentRows()).toEqual([]);
   });
 });
@@ -166,16 +173,22 @@ describe("POST Withdraw, for anyone", () => {
 describe("GET a row's Proof, and the page's card and timeline", () => {
   it("lets anyone on the team read who, when, how, where and the history", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    seedPerson(SAM, HAND);
     seedPerson(ADA);
     vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
+    await agree(SAM, { how: "email_reply" });
     await agree(ADA, { how: "email_reply" });
+    const proofOf = async (id: string) => ((await (await proof(id, "marketing_email|brand")).json()) as { proof: Record<string, unknown> & { history: Array<{ text: string }> } }).proof;
+    // Withdraw is offered where B offered it: someone added by hand whose agreement stands.
+    expect(await proofOf(SAM)).toMatchObject({ withdraw: true, elsewhere: true });
+    expect(await proofOf(ADA)).toMatchObject({ withdraw: false });
     vi.setSystemTime(Date.parse("2026-11-22T10:00:00.000Z"));
-    await withdraw(ADA, { note: "Asked us to stop" });
+    await withdraw(SAM, { note: "Asked us to stop" });
     session.getAdminContext.mockResolvedValue(member);
-    const res = await proof(ADA, "marketing_email|brand");
+    const res = await proof(SAM, "marketing_email|brand");
     expect(res.status).toBe(200);
     const { proof: p } = (await res.json()) as { proof: Record<string, unknown> & { history: Array<{ text: string }> } };
-    expect(p).toMatchObject({ title: "Marketing email · All of your brand", state: "Withdrawn", who: "ada@example.com", how: "Withdrawn by your team", note: "Asked us to stop", withdraw: true });
+    expect(p).toMatchObject({ title: "Marketing email · All of your brand", state: "Withdrawn", who: "sam@example.com", how: "Withdrawn by your team", note: "Asked us to stop", withdraw: false });
     expect(p.history.map((h) => h.text)).toEqual(["Withdrawn from all marketing email, recorded by your team", "Agreed, recorded by your team"]);
   });
 
@@ -183,9 +196,9 @@ describe("GET a row's Proof, and the page's card and timeline", () => {
     vi.stubEnv("AUDIENCE_TIMELINE_ENABLED", "true");
     seedPerson(ADA);
     await agree(ADA, { how: "in_person" });
-    // The launch they joined is on too: all of the brand's marketing covers every one of its launches.
+    // Each row says what was recorded for that place: nothing yet for the launch they joined.
     const body = (await (await whole(ADA)).json()) as { person: { consent?: { rows: Array<{ place: string; state: string }> } } };
-    expect(body.person.consent?.rows.map((r) => `${r.place}: ${r.state}`)).toEqual(["A launch: Agreed", "All of your brand: Agreed", "Everywhere: Always"]);
+    expect(body.person.consent?.rows.map((r) => `${r.place}: ${r.state}`)).toEqual(["A launch: Not yet", "All of your brand: Agreed", "Everywhere: Always"]);
     const { recordConsent } = await import("@/lib/tenant");
     await recordConsent({ tenantId: "ten_A", region: "us", source: "system" }, { personId: ADA, stop: "brand", how: "unsubscribed", source: "one_click", at: new Date(Date.now() + 60_000).toISOString() });
     const t = (await (await timeline(ADA)).json()) as { entries: Array<{ kind: string; text: string; detail: string | null }> };

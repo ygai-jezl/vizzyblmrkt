@@ -185,13 +185,11 @@ export async function loadWholePerson(
       },
       db,
     );
-    const blocked = contact.optOuts?.blocked;
     consent = consentCard({
       record: contact.consents,
       names,
       launches: links.map((l) => ({ campaignId: l.campaignId, status: l.status })),
       products: (contact.products ?? []).map((p) => p.connectionId),
-      addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
     });
   }
   return {

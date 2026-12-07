@@ -832,10 +832,12 @@ describe("the consent record's sections (CONSENT_RECORD_ENABLED)", () => {
     "lists-and-boards": "never changes it",
   };
 
-  it("show while it is on: the card, Proof, Record that they agreed for anyone, and Withdraw stopping marketing email only", () => {
+  it("show while it is on: the card as history, Proof, Record that they agreed for anyone, and Withdraw as B had it", () => {
     const text = md("your-audience", true);
     expect(text).toContain("## Consent");
-    for (const words of ["**Proof**", "**Record that they agreed** for anyone", "Product emails keep going", "can't record or withdraw", "only that"]) expect(text).toContain(words);
+    for (const words of ["**Proof**", "**Record that they agreed** for anyone", "can't record or withdraw", "doesn't change who gets emails yet"]) expect(text).toContain(words);
+    // Nothing promised that sends don't do until F2: Withdraw's effect and confirming again are today's.
+    for (const promise of ["only that", "To stop their marketing email", "Product emails keep going"]) expect(text).not.toContain(promise);
     expect(text).toContain("every change to their consent");
     for (const [slug, line] of Object.entries(lines)) expect(md(slug, true), slug).toContain(line);
   });

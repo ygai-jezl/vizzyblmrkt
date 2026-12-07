@@ -88,8 +88,8 @@ export async function loadConsentProof(
     consentNames(ctx, contact.consents, { extraIdeas: [ideaOf(scope)].filter((v): v is string => !!v), extraProducts: [productOf(scope)].filter((v): v is string => !!v) }, deps.db),
     teamMemberNames(ctx, history.map((i) => i.recordedBy), { db: deps.db, lookup: deps.lookup }),
   ]);
-  const blocked = contact.optOuts?.blocked;
   const idea = ideaOf(scope);
+  const live = (contact.campaigns ?? []).filter((l) => l.status !== "deleted");
   return consentProof({
     key,
     record: contact.consents,
@@ -97,7 +97,9 @@ export async function loadConsentProof(
     names,
     who: contact.email ?? contact.phone ?? null,
     people,
-    addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
-    awaitingConfirm: !!idea && (contact.campaigns ?? []).some((l) => l.campaignId === idea && l.status === "unverified"),
+    awaitingConfirm: !!idea && live.some((l) => l.campaignId === idea && l.status === "unverified"),
+    // Withdraw where piece B offers it: someone added by hand whose recorded agreement stands.
+    handAgreed: !!contact.addedBy && contact.consent?.marketing_email?.state === "granted",
+    elsewhere: live.length > 0 || (contact.products ?? []).length > 0,
   });
 }

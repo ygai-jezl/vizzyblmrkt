@@ -94,3 +94,13 @@ def test_a_decks_page_hands_this_deck_and_this_slide_to_raise_ops():
     # No deck in view ("" once the operator leaves) or anything that isn't a deck id: nothing added.
     for state in ({"page": page}, {"page": page, "raiseDocId": ""}, {"page": page, "raiseDocId": "rd_../x"}):
         assert DECK_IN_VIEW_BLOCK not in build_dynamic_instruction(_ctx(state))
+
+
+def test_pasted_investor_replies_and_the_faq_go_to_raise_ops_only_while_the_brand_has_them():
+    from root_agent_pkg.context.brand_context import RAISE_REASONS_BLOCK
+
+    on = build_dynamic_instruction(_ctx({"raiseReasons": "1"}))
+    assert on.endswith(RAISE_REASONS_BLOCK)
+    assert "raise_ops_agent" in RAISE_REASONS_BLOCK and "pastes" in RAISE_REASONS_BLOCK and "FAQ" in RAISE_REASONS_BLOCK
+    for state in ({}, {"raiseReasons": ""}, {"raiseReasons": "0"}, {"raiseReasons": 1}):
+        assert RAISE_REASONS_BLOCK not in build_dynamic_instruction(_ctx(state))

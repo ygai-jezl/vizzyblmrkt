@@ -49,3 +49,12 @@ def test_a_funds_deck_is_tuned_from_what_fund_read_returned():
     assert "read the fund with `fund_read`" in text
     assert "the rewrite only knows what you put in its `ask`" in text
     assert "never invent a portfolio company" in text
+
+
+def test_the_static_description_routes_no_pasted_reply_or_faq_here():
+    pytest.importorskip("google.adk")
+    from root_agent_pkg.sub_agents.raise_ops.agent import raise_ops_agent
+
+    text = raise_ops_agent.description.lower()
+    for word in ("reply", "replies", "pasted", "faq", "questions investors"):
+        assert word not in text, word

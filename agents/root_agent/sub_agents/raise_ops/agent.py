@@ -41,9 +41,7 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund, a deck's look, an investor's pasted reply (proposed Stage and Pass reason for the "
-        "founder to confirm) "
-        "or the FAQ of questions investors asked."
+        "fund or a deck's look."
     ),
     instruction=build_raise_ops_instruction,
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).

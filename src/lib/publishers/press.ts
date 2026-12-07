@@ -25,7 +25,7 @@ import {
 import { parsePublisherArticle, type Publisher, type PublisherArticle } from "@/lib/types/publisher";
 import { watchedCompetitorSites, type WatchedCompetitorSite } from "./competitorNames";
 import { isPublisherSourcesEnabled } from "./flags";
-import { isPlatform } from "./platforms";
+import { isNeverOriginal } from "./platforms";
 import { listPublishers } from "./store";
 
 /**
@@ -44,7 +44,9 @@ import { listPublishers } from "./store";
  *    and found the figure on it: the page's own sentence holding it is the fact. A figure with
  *    neither is no source. MAX_PRESS_FETCHES pages a look at most.
  * 4. Never kept: a watched competitor's site, as the original or as the publisher (then nothing from
- *    that article is used), and a big platform (isPlatform); nor a figure from two or more years ago.
+ *    that article is used), and a big platform (isNeverOriginal: Google, Microsoft and Apple's own
+ *    docs, blogs and newsrooms may be originals, their search, stores and forums never); nor a figure
+ *    from two or more years ago.
  *    Each figure left out is kept with why (`leftOut`), so the brief can say it.
  *
  * Everything here came from other people's pages: callers fence it as UNTRUSTED DATA.
@@ -401,8 +403,9 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     const site = siteOf(url);
     const name = rival.get(site);
     if (name) left(c, "competitor", { name: name.slice(0, 120), domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
-    else if (isPlatform(site)) left(c, "platform", { domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
-    return Boolean(name) || isPlatform(site);
+    const platform = !name && isNeverOriginal(site, hostOf(url));
+    if (platform) left(c, "platform", { domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
+    return Boolean(name) || platform;
   };
 
   // The pages named, read once each, MAX_PRESS_FETCHES at most; the rest are left out as not checked.

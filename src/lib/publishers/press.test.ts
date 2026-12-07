@@ -297,6 +297,34 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(press.leftOut.map((l) => l.reason)).toEqual(["old"]);
   });
 
+  it("keeps a figure from Google, Microsoft or Apple's own page, never from their search, stores or pages anyone writes", async () => {
+    on();
+    seedPublishers();
+    const DOCS = "https://developers.google.com/search/docs/knees";
+    await article(A, RW, "0123456789abcdef", {
+      points: ["Clicking without pain is usually harmless"],
+      stats: [
+        named("62%", DOCS, { about: "people with clicking knees who reported no pain" }),
+        named("30%", "https://play.google.com/store/apps/details?id=knee"),
+        named("40%", "https://sites.google.com/view/knees"),
+        named("45%", "https://www.google.co.uk/search?q=knees"),
+        named("50%", "https://www.google.com/search?q=knees"),
+      ],
+    });
+    const { fetch, fetched } = sites({ [DOCS]: { status: 200, body: ORIGINAL_HTML, type: "text/html" } });
+    const press = await pressOn(A, QUESTION, deps({ fetch: fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((s) => [s.figure, s.url, s.kind, s.fact])).toEqual([["62%", DOCS, "named", "Of them, 62% of people with clicking knees reported no pain at all."]]);
+    expect(press.leftOut.map((l) => [l.figure, l.reason, l.domain])).toEqual([
+      ["30%", "platform", "play.google.com"],
+      ["40%", "platform", "sites.google.com"],
+      ["45%", "platform", "google.co.uk"],
+      ["50%", "platform", "google.com"],
+    ]);
+    // Only the company's own page is read; its search, store and the pages anyone writes never are.
+    expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([DOCS]);
+  });
+
   it("never finds another brand's publisher articles, nor one from a publisher no longer watched", async () => {
     on();
     seedPublishers();

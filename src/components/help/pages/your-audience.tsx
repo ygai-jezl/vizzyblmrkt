@@ -542,7 +542,7 @@ export default function YourAudienceHelp({
             and changes nothing. A newer
             suggestion for a field replaces the one waiting, and one nobody decides is set aside after 30 days. Only admins can ask
             Vizzy for a suggestion, or confirm, dismiss or undo one; everyone else on your team can read them. Suggestions are in the
-            person&apos;s export and go when they are erased.{timeline ? " Each step shows on their timeline." : ""}
+            person&apos;s export and go when they are erased.{timeline ? " Each one shows on their timeline once, with what came of it." : ""}
           </P>
           {vizzyAdds ? (
             <P>

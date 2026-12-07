@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { addedText, LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
 import { liveStages, type ListDefinition } from "@/lib/types/list";
+import type { RecordFieldObject } from "@/lib/types/recordField";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Modal } from "../email/Modal";
 import { addEntries, errorWords, findCandidates, loadIndex, type Candidate, type IndexList, type ListSource } from "./listsApi";
+import { PickButtons } from "./PickListDialog";
 import { useDebounced } from "./useDebounced";
 
 /**
@@ -14,10 +16,20 @@ import { useDebounced } from "./useDebounced";
  * sign-ups, a product's people or another list's stage, up to 2,000, resolved on the server; or
  * paste rows (the existing Paste a list, now with a list and a stage). Adding is safe to repeat:
  * someone already in the list is never added twice. Joining a list never adds marketing consent,
- * and no email goes to a list.
+ * and no email goes to a list. Once it adds, it says what it added and shows Done alone, as the
+ * Add to list dialog on People does.
  */
 
 type Tab = "find" | "source" | "paste";
+
+/**
+ * The sheet's buttons, the Add to list dialog's own (PickButtons): Cancel and Add 2 people (or Add
+ * people from a view or group, nothing to add on Paste rows), or once added, Done alone.
+ */
+export function AddSheetButtons({ object, tab, picked, canAdd, done, onClose, onAdd }: { object: RecordFieldObject; tab: Tab; picked: number; canAdd: boolean; done: boolean; onClose: () => void; onAdd: () => void }) {
+  const addLabel = tab === "paste" ? null : tab === "find" ? LIST_WORDS.addN(object, picked) : LIST_WORDS.addSome(object);
+  return <PickButtons done={done} canAdd={canAdd} addLabel={addLabel} onClose={onClose} onAdd={onAdd} />;
+}
 const tabClass = (active: boolean) => `rounded-md px-2.5 py-1 text-sm ${active ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : "hover:bg-neutral-100 dark:hover:bg-neutral-900"}`;
 const label = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
 
@@ -57,6 +69,8 @@ export function AddToListSheet({ list, onClose, onAdded, onPaste }: { list: List
   const [source, setSource] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // Once added, the sheet shows what happened and a Done button: nothing to add twice.
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     if (tab === "source" && sources === null) void loadSources(list).then(setSources);
@@ -88,9 +102,10 @@ export function AddToListSheet({ list, onClose, onAdded, onPaste }: { list: List
     const r = await addEntries(list.key, tab === "find" ? { recordIds: [...picked], stage } : { source: chosen!.source, stage });
     setBusy(false);
     if (!r.ok) return setMsg({ tone: "err", text: errorWords(r.data) });
-    setMsg({ tone: "ok", text: addedText(list.object, r.data.added, r.data.already) });
+    setMsg({ tone: "ok", text: `${addedText(list.object, r.data.added, r.data.already)}${r.data.capped ? ` ${LIST_MESSAGES.addCap}` : ""}` });
     setPicked(new Set());
     setFound((f) => (f ? f.map((c) => (picked.has(c.recordId) ? { ...c, alreadyIn: true } : c)) : f));
+    setDone(true);
     onAdded();
   }
 
@@ -183,14 +198,7 @@ export function AddToListSheet({ list, onClose, onAdded, onPaste }: { list: List
         </div>
         <p className="text-xs text-neutral-500">{LIST_MESSAGES.consent}</p>
         {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>{LIST_WORDS.cancel}</Button>
-          {tab !== "paste" ? (
-            <Button tone="primary" disabled={busy || !count} onClick={() => void add()}>
-              {tab === "find" ? LIST_WORDS.addN(list.object, picked.size) : LIST_WORDS.addSome(list.object)}
-            </Button>
-          ) : null}
-        </div>
+        <AddSheetButtons object={list.object} tab={tab} picked={picked.size} canAdd={!busy && !!count} done={done} onClose={onClose} onAdd={() => void add()} />
       </div>
     </Modal>
   );

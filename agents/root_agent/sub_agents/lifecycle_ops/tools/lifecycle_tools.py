@@ -48,8 +48,8 @@ def draft_lifecycle_journey(
     the product's catalog (so it is always valid) and writes on-brand copy for
     every email. Use the `product_onboarding` template for any post-signup
     onboarding sequence: it welcomes the person, then on each step checks whether
-    onboarding is complete — nudging people who aren't towards their exact next
-    step, and educating people who are.
+    onboarding is complete, nudging people who aren't towards their exact next
+    step and educating people who are.
 
     Args:
         connection_id: The connected product (from get_lifecycle_context). If
@@ -101,12 +101,12 @@ def save_lifecycle_graph(
 
     For edits: call get_lifecycle_journey, change what the operator asked for,
     and pass back the FULL graph, pools and settings. If the result has issues,
-    fix them and save again (at most twice). This only ever changes the DRAFT —
+    fix them and save again (at most twice). This only ever changes the DRAFT:
     the published version is untouched until a human publishes.
 
     Args:
         connection_id: The connected product (empty = the page's product).
-        graph: {"nodes": [...], "edges": [...]} — see your instruction for the shape.
+        graph: {"nodes": [...], "edges": [...]}. See your instruction for the shape.
         brief: What you changed, in a sentence.
         journey_id: The journey to edit (empty = the page's journey, or a new one).
         pools: The content pools (omit to keep the journey's current pools).
@@ -137,7 +137,7 @@ def learn_product_from_repo(
 
     Reads the connected GitHub/GitLab repositories (we never change them) and
     proposes the product's onboarding steps and how each is done, the events it
-    can send, traits, facts and glossary — each backed by code. It runs in the
+    can send, traits, facts and glossary, each backed by code. It runs in the
     background for a few minutes. It does NOT change the catalog: a person reviews
     the results and chooses what to keep on the product's "Learn from repo" tab.
 
@@ -158,7 +158,7 @@ def get_repo_analysis(tool_context: ToolContext, connection_id: str = "") -> dic
     can be detected on the server), events, traits, facts, glossary, the
     integration hooks and gaps found in the code, and whether each item is backed
     by verified code. No code is included. Point the operator to `reviewUrl` to
-    review and accept items — you can't accept them yourself.
+    review and accept items. You can't accept them yourself.
     """
     return client.get_repo_analysis(_state(tool_context), connection_id)
 
@@ -169,9 +169,9 @@ def get_person_brief(tool_context: ToolContext, product_user_id: str = "") -> di
     Returns a brief of that person: the stage they're at (onboarding steps done, the
     step they're on and for how long, whether they've gone quiet), whether they can be
     emailed and why not, their onboarding checklist, what they have (brands,
-    workspaces…) and the facts the product reports, each journey they're in — what
+    workspaces…) and the facts the product reports, each journey they're in (what
     was sent, whether each email was opened or clicked (null = it wasn't tracked),
-    what is held and why, and the emails ahead with their dates — and how many AI
+    what is held and why, and the emails ahead with their dates) and how many AI
     lines are waiting in Approvals.
 
     It never contains their name, their email address or the product's id for them,
@@ -199,7 +199,7 @@ def save_person_plan(
     then does it shape that person's personalised line (which still goes through
     Approvals). It sends nothing and changes no journey.
 
-    Never put the person's name or an email address in any of it — say "they". A plan
+    Never put the person's name or an email address in any of it. Say "they". A plan
     that names them is refused.
 
     Args:

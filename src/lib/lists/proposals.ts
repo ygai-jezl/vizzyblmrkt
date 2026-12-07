@@ -396,7 +396,8 @@ export async function decideMove(ctx: TenantContext, id: string, decision: "conf
 
 /**
  * Open add cards and move suggestions as Review items for admins: the list and the stage in the
- * title, and a card about one person names them in its detail, read by id now (never stored).
+ * title, and a card about one person names them in its detail, read by id now (never stored). A
+ * move suggestion carries its id and rev for Review's Dismiss.
  */
 export async function listReviewItems(ctx: TenantContext, db?: FirestoreLike): Promise<ReviewItem[]> {
   const [adds, moves, drafts, lists] = await Promise.all([
@@ -420,7 +421,9 @@ export async function listReviewItems(ctx: TenantContext, db?: FirestoreLike): P
     if (!p.success || !list) continue;
     const stage = list.stage.options.find((s) => s.id === p.data.to)?.label ?? "";
     const who = a.personId ? await personWords(ctx, a.personId, db) : null;
-    items.push(agentActionReviewItem(a, { title: LIST_REVIEW.moveTitle(list.label, stage), detail: who ? LIST_REVIEW.moveDetailNamed(who) : LIST_REVIEW.moveDetail, action: LIST_REVIEW.moveAction }));
+    const item = agentActionReviewItem(a, { title: LIST_REVIEW.moveTitle(list.label, stage), detail: who ? LIST_REVIEW.moveDetailNamed(who) : LIST_REVIEW.moveDetail, action: LIST_REVIEW.moveAction });
+    // Dismiss beside Open their page: the same decision their page's Dismiss sends (decideMove).
+    items.push(item ? { ...item, listMove: { id: a.id, rev: a.rev } } : null);
   }
   for (const a of drafts) {
     const p = a.proposal as { name?: unknown; listId?: unknown; object?: unknown } | null;

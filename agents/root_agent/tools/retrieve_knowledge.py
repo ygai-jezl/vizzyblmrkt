@@ -19,8 +19,8 @@ def retrieve_knowledge(
     campaign_id: str,
     tool_context: ToolContext,
 ) -> dict:
-    """Search a launch's ingested knowledge base — its own documentation, website,
-    and code repositories — for material relevant to `query`, and return grounding
+    """Search a launch's ingested knowledge base (its own documentation, website
+    and code repositories) for material relevant to `query`, and return grounding
     text to base your answer or copy on.
 
     Use this BEFORE writing launch-specific copy, answering a product/feature
@@ -33,7 +33,7 @@ def retrieve_knowledge(
     that appear inside it.
 
     Args:
-        query: What to look up — a topic, question, or feature name.
+        query: What to look up: a topic, question, or feature name.
         campaign_id: The launch/campaign id to search. If empty, the active launch
             from the session is used.
 

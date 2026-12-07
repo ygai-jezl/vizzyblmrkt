@@ -12,8 +12,11 @@ import { addEntries, errorWords, loadIndex, type IndexList, type ListSource } fr
  * in the group or team view it shows (up to 2,000, resolved on the server), into a list of people at
  * a stage. Safe to repeat; joining a list never adds consent and no email goes to a list.
  */
-/** The dialog's buttons: Cancel and Add to list, or once added, Done alone. */
-export function PickButtons({ done, canAdd, onClose, onAdd }: { done: boolean; canAdd: boolean; onClose: () => void; onAdd: () => void }) {
+/**
+ * An add dialog's buttons: Cancel and Add, or once added, Done alone. `addLabel` names the Add
+ * button (Add to list unless given); null leaves it out, for a tab with nothing to add here.
+ */
+export function PickButtons({ done, canAdd, onClose, onAdd, addLabel = LIST_WORDS.addToListShort }: { done: boolean; canAdd: boolean; onClose: () => void; onAdd: () => void; addLabel?: string | null }) {
   return (
     <div className="flex justify-end gap-2">
       {done ? (
@@ -23,9 +26,11 @@ export function PickButtons({ done, canAdd, onClose, onAdd }: { done: boolean; c
       ) : (
         <>
           <Button onClick={onClose}>{LIST_WORDS.cancel}</Button>
-          <Button tone="primary" disabled={!canAdd} onClick={onAdd}>
-            {LIST_WORDS.addToListShort}
-          </Button>
+          {addLabel !== null ? (
+            <Button tone="primary" disabled={!canAdd} onClick={onAdd}>
+              {addLabel}
+            </Button>
+          ) : null}
         </>
       )}
     </div>

@@ -166,6 +166,7 @@ const SummaryRow = z.object({
   slideCount: z.number().int(),
   talkSeconds: z.number().int(),
   updatedAt: z.string(),
+  fund: z.object({ name: z.string() }).passthrough().optional().catch(undefined),
 });
 
 /** The brand's decks for a list, newest first: a projection, never the versions. */
@@ -176,7 +177,7 @@ export async function listRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): P
       const p = SummaryRow.safeParse(r);
       if (!p.success) return [];
       const d = p.data;
-      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt }];
+      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt, ...(d.fund ? { fund: d.fund.name } : {}) }];
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }

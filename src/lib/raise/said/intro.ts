@@ -1,0 +1,220 @@
+import { z } from "zod";
+import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
+import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { readFieldList } from "@/lib/audience/fieldList";
+import { agentCompany } from "@/lib/audience/agentCompanies";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
+import { readRaiseDoc } from "@/lib/raise/docs/store";
+import { renderText } from "@/lib/raise/docs/text";
+import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { termsIn, updateNumbersIn } from "@/lib/raise/updates/checks";
+import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
+import { PRIVACY_LINE } from "./words";
+
+/**
+ * An intro to one investor (RAISE_REASONS_ENABLED, decisions 2 to 4): one model call (prompt
+ * raise.intro_draft, counted under raise_write and as a deck draft's credits) writes a subject and a
+ * body for email, or a LinkedIn connection note, from facts only: the brand's name, the deck's own
+ * numbers as shown, and the investor's first name, firm, Route in and the fund fields Vizzy may read.
+ * Code checks the answer: a figure that isn't in those facts, words about terms, dashes or AI tells
+ * fall back to a short plain draft. The privacy line is added by code. YouGrow never sends it: the
+ * admin opens it in Gmail or their mail app, or copies it. LinkedIn only people are never emailed.
+ */
+
+export const INTRO_PROMPT = { id: "raise.intro_draft", version: 1 } as const;
+export const INTRO_LIMIT: RateLimitConfig = { prefix: "raise_intro", burstLimit: 6, hourlyLimit: 60 };
+export const INTRO_TIMEOUT_MS = 30_000;
+const L = { subject: 120, body: 1400, firm: 80, fund: 8, fundLine: 160, numbers: 4 } as const;
+
+export type ApiResult = { status: number; body: unknown };
+
+const IntroBody = z
+  .object({
+    personId: z.string().regex(CONTACT_PERSON_ID),
+    docId: z.string().regex(RAISE_DOC_ID).optional(),
+    channel: z.enum(["email", "linkedin"]),
+    privacy: z.boolean().default(true),
+  })
+  .strict();
+
+export interface IntroDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+  generate?: typeof generateJsonWithSchema;
+  granted?: (ctx: TenantContext) => Promise<boolean>;
+  limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The fund's fields Vizzy may read (tests pass their own). */
+  fund?: (ctx: TenantContext, companyId: string) => Promise<string[]>;
+}
+
+export interface IntroFacts {
+  brand: string;
+  firstName: string;
+  firm: string;
+  routeIn: string;
+  fund: string[];
+  deckTitle: string;
+  cover: string;
+  numbers: string[];
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
+
+/** A deck's numbers as shown on its slides, each with what it counts: the only figures an intro may use. */
+export function deckNumbers(doc: Pick<RaiseDoc, "current">): string[] {
+  const out: string[] = [];
+  for (const s of doc.current.slides) {
+    for (const b of s.blocks) {
+      if (b.value === null || !b.display || b.none) continue;
+      out.push(`${b.name}: ${b.display}${b.periodWords ? ` (${b.periodWords})` : ""}`);
+      if (out.length >= L.numbers) return out;
+    }
+  }
+  return out;
+}
+
+/** The fund's readable fields as "Label: value" lines, through Vizzy's company read (its toggles and scrubbing). */
+async function fundLines(ctx: TenantContext, companyId: string, db?: FirestoreLike): Promise<string[]> {
+  const r = await agentCompany(ctx, { companyId }, db).catch(() => null);
+  const body = r?.status === 200 ? (r.body as { fields?: Array<{ label?: unknown; value?: unknown }> }) : null;
+  const words = (v: unknown): string => (Array.isArray(v) ? v.map(words).filter(Boolean).join(", ") : typeof v === "string" || typeof v === "number" ? String(v) : v && typeof v === "object" && "label" in v ? str((v as { label: unknown }).label) : "");
+  return (body?.fields ?? [])
+    .map((f) => ({ label: str(f.label), value: words(f.value) }))
+    .filter((f) => f.label && f.value)
+    .slice(0, L.fund)
+    .map((f) => clip(`${f.label}: ${f.value}`, L.fundLine));
+}
+
+/** The plain draft when the model can't write one, or its answer fails a check: facts only. */
+export function plainIntro(f: IntroFacts, channel: "email" | "linkedin"): { subject: string; body: string } {
+  const hi = f.firstName ? `Hi ${f.firstName},` : "Hi,";
+  const what = f.cover ? `I'm building ${f.brand}: ${f.cover.replace(/[.!?]+$/, "")}.` : `I'm building ${f.brand}.`;
+  if (f.routeIn) {
+    return { subject: `Could you introduce me to ${f.firm || "them"}?`, body: `Hi,\n\n${what} Would you be happy to introduce me to ${f.firstName || "them"}${f.firm ? ` at ${f.firm}` : ""}? I can send a short note you could forward.` };
+  }
+  const ask = channel === "linkedin" ? "Could I send you our deck?" : "Could I send you our deck, or find 20 minutes for a call?";
+  return { subject: `${f.brand}${f.firm ? ` and ${f.firm}` : ""}`.slice(0, L.subject), body: `${hi}\n\n${what} ${ask}` };
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[\s,]/g, "");
+
+/**
+ * Why a model draft can't be used, or null: a figure not in the facts (any figure, in any form, must
+ * appear in them), words about terms, a dash as punctuation, or an AI tell. Pure.
+ */
+export function introProblem(d: { subject: string; body: string }, f: IntroFacts): string | null {
+  const facts = norm([f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand].join(" "));
+  const text = `${d.subject}\n${d.body}`;
+  const figures = updateNumbersIn(text).filter((n) => !facts.includes(norm(n)));
+  if (figures.length) return "figure";
+  if (termsIn({ title: d.subject, intro: d.body, wins: [], hard: [], help: [] }).length) return "terms";
+  if (dashesIn(text).length) return "dashes";
+  if (aiTellsIn(text).length) return "ai_tells";
+  return null;
+}
+
+/** A LinkedIn note cut at a sentence so it fits with the privacy line. Pure. */
+export function fitNote(body: string, privacy: string | null): string {
+  const room = LINKEDIN_NOTE_MAX - (privacy ? privacy.length + 2 : 0);
+  if (body.length <= room) return body;
+  const sentences = body.match(/[^.!?]+[.!?]+\s*/g) ?? [body];
+  let out = "";
+  for (const s of sentences) {
+    if ((out + s).trim().length > room) break;
+    out += s;
+  }
+  return (out.trim() || body.slice(0, Math.max(0, room - 1)).trim()).slice(0, room);
+}
+
+export async function introRequest(ctx: TenantContext, raw: unknown, deps: IntroDeps = {}): Promise<ApiResult> {
+  const body = IntroBody.safeParse(raw);
+  if (!body.success) return { status: 400, body: { error: "invalid_input" } };
+  const { personId, docId, channel, privacy } = body.data;
+  if (!(await canUseRaiseKit(ctx, deps).catch(() => false))) return { status: 403, body: { error: "not_included" } };
+  if (await overLimit(ctx, INTRO_LIMIT, deps)) return { status: 429, body: { error: "rate_limited" } };
+  const person = (await forTenant(ctx, deps.db).contacts.getById(personId)) as unknown as Record<string, unknown> | null;
+  if (!person) return { status: 404, body: { error: "not_found" } };
+  const email = str(person.email).includes("@") ? str(person.email) : null;
+  const profile = linkedInProfileUrl(person.linkedin);
+  // LinkedIn only people are never emailed.
+  if (channel === "email" && !email) return { status: 409, body: { error: "no_email" } };
+  if (channel === "linkedin" && !profile) return { status: 409, body: { error: "no_linkedin" } };
+  const doc = docId ? await readRaiseDoc(ctx, docId, deps) : null;
+  if (docId && !doc) return { status: 404, body: { error: "deck_not_found" } };
+
+  const now = deps.now?.() ?? new Date();
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const rf = raiseFieldsOf((await readFieldList(ctx, "person", deps.db)).items);
+  const values = (person.fields ?? {}) as Record<string, unknown>;
+  const text = (preset: "raise.firm" | "raise.route_in") => {
+    const f = rf.byPreset[preset];
+    return f ? clip(str(values[f.key]), L.firm) : "";
+  };
+  const companyId = str(person.companyId);
+  const fund = companyId ? await (deps.fund ?? ((c, id) => fundLines(c, id, deps.db)))(ctx, companyId).catch(() => []) : [];
+  const cover = doc?.current.slides.find((s) => s.section === "cover");
+  const facts: IntroFacts = {
+    brand: str(tenant?.tenantName) || "our company",
+    firstName: clip(str(person.firstName), 40),
+    firm: text("raise.firm"),
+    routeIn: text("raise.route_in"),
+    fund,
+    deckTitle: doc?.title ?? "",
+    cover: cover ? clip(renderText(cover.headline, cover.blocks), 200) : "",
+    numbers: doc ? deckNumbers(doc) : [],
+  };
+  const privacyLine = privacy ? PRIVACY_LINE(facts.brand) : null;
+
+  let words: { subject: string; body: string } | null = null;
+  const prompt = renderPrompt(INTRO_PROMPT.id, {
+    brand_name: facts.brand.replace(/"/g, "'"),
+    channel_rule:
+      channel === "linkedin"
+        ? `a LinkedIn connection note: no subject needed (return ""), the body at most ${LINKEDIN_NOTE_MAX - (privacyLine ? privacyLine.length + 2 : 0)} characters, 2 or 3 sentences.`
+        : "an email: a subject of at most 8 words, and a body of 3 to 5 short sentences.",
+    warm_rule: facts.routeIn ? `Route in names someone who can introduce the founder: write to them instead, asking for the intro, with a short blurb they can forward.` : "",
+    first_name: facts.firstName || "(unknown)",
+    firm: facts.firm || "(unknown)",
+    fund: facts.fund.map((l) => `- ${l}`).join("\n") || "(none)",
+    deck_title: facts.deckTitle || "(none)",
+    cover: facts.cover || "(none)",
+    numbers: facts.numbers.map((l) => `- ${l}`).join("\n") || "(none)",
+  });
+  const answer = await (deps.generate ?? generateJsonWithSchema)(prompt, {
+    schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },
+    timeoutMs: INTRO_TIMEOUT_MS,
+    temperature: 0.5,
+    usage: aiUsage(ctx, "raise_write", { db: deps.db, tenant }),
+  }).catch(() => null);
+  const parsed = answer ? (parseFirstJson(answer) as { subject?: unknown; body?: unknown } | null) : null;
+  if (parsed && str(parsed.body)) {
+    const draft = { subject: clip(str(parsed.subject), L.subject), body: clip(str(parsed.body), L.body) };
+    if (!introProblem(draft, facts)) words = draft;
+  }
+  const out = words ?? plainIntro(facts, channel);
+  const bodyText = channel === "linkedin" ? fitNote(out.body, privacyLine) : out.body;
+  // AI credits: a draft with the model's words counts once, like a deck draft; the plain one costs nothing.
+  if (words) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
+  return {
+    status: 200,
+    body: {
+      channel,
+      subject: channel === "email" ? out.subject || plainIntro(facts, channel).subject : "",
+      body: bodyText,
+      privacyLine,
+      to: channel === "email" && !facts.routeIn ? email : null,
+      profile: channel === "linkedin" ? profile : null,
+      warm: facts.routeIn || null,
+      drafted: Boolean(words),
+    },
+  };
+}

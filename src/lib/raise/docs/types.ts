@@ -340,7 +340,7 @@ export function parseRaiseDoc(raw: unknown): RaiseDoc | null {
 }
 
 /** The fields a list reads (a projection: never `versions`). */
-export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline"] as const;
+export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline", "fund"] as const;
 
 /** A deck in a list. */
 export interface RaiseDocSummary {
@@ -354,6 +354,8 @@ export interface RaiseDocSummary {
   slideCount: number;
   talkSeconds: number;
   updatedAt: string;
+  /** A fund's deck (RAISE_REASONS_ENABLED): the fund it is for. */
+  fund?: string;
 }
 
 /** The stage a deck is for: a lender pack is always a loan, an investor deck pre-seed unless seed. */

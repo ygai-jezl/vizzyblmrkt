@@ -7,6 +7,9 @@ import { personIdOf, personKeyOf } from "@/lib/audience/personSync";
 import { forTenant } from "@/lib/tenant";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { PersonView } from "@/components/admin/people/PersonView";
+import { IntroPanel } from "@/components/admin/investors/IntroPanel";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { introContext } from "@/lib/raise/said/introContext";
 import { WholePersonView } from "@/components/admin/audience/WholePersonView";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +26,8 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
   const oneView = isOneViewEnabled();
   if (personId.startsWith("ct_")) {
     if (!oneView || !isPersonId(personId)) notFound();
+    // RAISE_REASONS_ENABLED: an admin's Intro panel, for someone on the investor board (it has a Stage).
+    const intro = isRaiseReasonsEnabled() && ctx.role === "admin" ? await introContext(ctx, personId).catch(() => null) : null;
     return (
       <WholePersonView
         personId={personId}
@@ -35,6 +40,7 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
         timeline={isTimelineEnabled()}
         vizzyFields={isVizzyFieldsEnabled()}
         lists={isListsEnabled()}
+        intro={intro?.onBoard && (intro.email || intro.profile) ? <IntroPanel initial={intro} /> : null}
       />
     );
   }

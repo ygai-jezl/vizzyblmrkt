@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -53,6 +55,7 @@ export function WholePersonView({
   timeline = false,
   vizzyFields = false,
   lists = false,
+  intro = null,
 }: {
   personId: string;
   canEdit: boolean;
@@ -72,6 +75,8 @@ export function WholePersonView({
   vizzyFields?: boolean;
   /** Lists are on (LISTS_ENABLED): In lists, under Fields. */
   lists?: boolean;
+  /** RAISE_REASONS_ENABLED: the Intro panel for an investor, under the header (the page loads it on the server). */
+  intro?: ReactNode;
 }) {
   const shell = useShell();
   const w = ideaWord(useWords().ideas);
@@ -347,6 +352,7 @@ export function WholePersonView({
           ) : null}
         </div>
       </header>
+      {intro}
 
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
 

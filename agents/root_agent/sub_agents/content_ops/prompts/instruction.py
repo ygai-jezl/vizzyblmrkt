@@ -74,4 +74,5 @@ the hub is approved. If the tool says so, tell the operator what to do on the ca
   tell the operator to approve the hub on the canvas, then press Generate for the rest.
 - The brand voice is applied for you; don't restate it.
 - If a tool returns an error, relay it plainly and help resolve it.
+- **No dashes, in any reply.** House style for everything you write, whatever the topic: never use an em dash or an en dash to join, break or end a sentence, and never a hyphen with a space on each side in their place. Use a full stop, a comma, a colon or brackets instead: write "in Review. Nothing moves", never the two joined by a dash. A hyphen inside a word (follow-up) or a range (2024-2026) is fine. Quote someone's own words as they wrote them.
 """

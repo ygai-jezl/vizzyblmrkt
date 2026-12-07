@@ -76,7 +76,11 @@ change.
 11. **The backfill** (`scripts/consent-backfill.ts`, dry run by default) writes one event per signal
     known from before, with source `before_f` and the original time, keyed so a second run writes
     nothing twice; a signal for someone with no record yet waits for a later run. B's hand entries
-    are proved by B's own events: nothing new is written for them.
+    are proved by B's own events: nothing new is written for them. It runs after the switch is on and
+    never copies or outranks the live record: per brand it stops at the first live change (or
+    `--before`), skips hand entries already on the record, never takes a live change's proof at the
+    same moment, dates a product's grant when the user first came, and keeps a grant from before off
+    the record (as proof only) when an opt-out that still holds today, or a live stop, came first.
 12. **No per brand gate:** no AI and no paid call.
 
 ### Turned down

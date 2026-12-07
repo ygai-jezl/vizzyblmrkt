@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { appendEvents, forTenant } from "@/lib/tenant";
+import { appendEvents, forTenant, recordConsent } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { CONNECTION_ID, seedWorld, TENANT_ID } from "@/lib/lifecycle/testing/fixtures";
 import { categorySuppressionDocId, suppressionDocId } from "@/lib/email/suppression";
@@ -79,7 +79,7 @@ describe("the consent backfill", () => {
     expect(c.bySignal).toEqual({ sign_up: 3, confirmed_again: 1, unsubscribed: 2, spam_report: 1, topic: 1, product: 1, hand: 1 });
     expect(c.written).toBe(0);
     expect(consentRows(db)).toHaveLength(1); // B's own row only
-    expect(countsLine(c, false)).toBe("sign_up 3, confirmed_again 1, unsubscribed 2, spam_report 1, topic 1, product 1, hand 1; skipped 4");
+    expect(countsLine(c, false)).toBe("sign_up 3, confirmed_again 1, unsubscribed 2, spam_report 1, topic 1, product 1, hand 1; recorded live 0, skipped 4");
   });
 
   it("apply: one event per signal from before F, at the original time, on each person's record", async () => {
@@ -94,7 +94,9 @@ describe("the consent backfill", () => {
 
     const ada = recordOf(db, ADA);
     expect(ada.entries.find((e) => e.scope === "idea:camp1")).toMatchObject({ at: T("09-03"), how: "confirmed_by_email", source: "before_f" });
-    expect(ada.entries.find((e) => e.scope === `product:${CONNECTION_ID}`)).toMatchObject({ state: "granted", at: T("11-12"), basis: "consent" });
+    // Her product came after an unsubscribe that still holds today: its grant is proof, kept off the record.
+    expect(ada.entries.find((e) => e.scope === `product:${CONNECTION_ID}`)).toBeUndefined();
+    expect(consentRows(db).some((e) => (e.properties as { scope?: string }).scope === `product:${CONNECTION_ID}`)).toBe(true);
     expect(decide(ada.entries, ada.stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: false, why: "unsubscribed" });
 
     // Bea confirmed camp1 again after unsubscribing (the row was lifted): camp1 only is on.
@@ -138,5 +140,51 @@ describe("the consent backfill", () => {
     expect((db.raw("contacts", personIdOf("ten_other", "ada@customer.test")) as Contact).consents).toBeUndefined();
     const theirs = await backfillConsent(other, { apply: false, db });
     expect(theirs.bySignal).toMatchObject({ sign_up: 1, unsubscribed: 1, product: 0, hand: 0 });
+  });
+});
+
+describe("the consent backfill never outranks what holds today", () => {
+  it("dates a product's grant when the user first came, not at the product's last consent write", async () => {
+    const db = await world();
+    // The product re-sent consent on 12 Nov (consent.at moves on every write), after Ada's unsubscribe on 20 Oct.
+    db.seed("product_users", "pu_ada", { tenantId: TENANT_ID, connectionId: CONNECTION_ID, externalUserId: "u_1", email: "ada@customer.test", emailNormalized: "ada@customer.test", status: "active", consent: { basis: "consent", at: T("11-12") }, firstSeenAt: T("09-05"), updatedAt: T("11-12"), createdAt: T("09-05") });
+    await backfillConsent(ctx, { apply: true, db });
+    const ada = recordOf(db, ADA);
+    expect(ada.entries.find((e) => e.purpose === "product_email")).toMatchObject({ at: T("09-05") });
+    expect(decide(ada.entries, ada.stops, { purpose: "product_email", scope: `product:${CONNECTION_ID}`, productAllows: true })).toMatchObject({ ok: false, why: "unsubscribed" });
+  });
+
+  it("keeps a grant from before off the record when an opt-out that still holds came before it", async () => {
+    const db = await world();
+    // Ada joined another list after unsubscribing from everything: today her opt-out still stops it.
+    signup(db, "sig_ada2", "ada@customer.test", { campaignId: "camp2", createdAt: T("11-05") });
+    const c = await backfillConsent(ctx, { apply: true, db });
+    expect(c.failed).toBe(0);
+    const ada = recordOf(db, ADA);
+    expect(decide(ada.entries, ada.stops, { purpose: "marketing_email", scope: "idea:camp2" })).toMatchObject({ ok: false, why: "unsubscribed" });
+    // Its event is still written, as proof of the sign-up.
+    expect(consentRows(db).some((e) => (e.refs as { signupId?: string } | null)?.signupId === "sig_ada2")).toBe(true);
+  });
+});
+
+describe("the consent backfill after the switch is on", () => {
+  it("writes nothing from the first live change on: no copy of a live sign-up, stop or Record", async () => {
+    const db = await world();
+    const live = T("12-01");
+    // Live changes once the switch is on: Bea's unsubscribe, and an admin's Record for Dev (with B's entry, as the action writes it).
+    await recordConsent(ctx, { personId: BEA, stop: "brand", how: "unsubscribed", source: "one_click", at: live }, { db });
+    db.seed("signups", "sig_new", { tenantId: TENANT_ID, campaignId: "camp1", email: "cal@customer.test", status: "verified_active", verified: true, verificationToken: null, createdAt: T("12-02") });
+    const recorded = await recordConsent(ctx, { personId: DEV, purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: "email_reply", source: "hand", at: T("12-03"), recordedBy: "u_admin" }, { db });
+    const proofBefore = recordOf(db, DEV).entries.find((e) => e.scope === "brand")!.eventId;
+    expect(recorded.outcome).toBe("recorded");
+    await forTenant(ctx, db).contacts.update(DEV, { consent: { marketing_email: { state: "granted", how: "email_reply", note: null, recordedBy: "u_admin", at: T("12-03"), agreedAt: null } } });
+    const c = await backfillConsent(ctx, { apply: true, db });
+    expect(c.afterCutoff).toBeGreaterThanOrEqual(2);
+    // Nothing from the live window was copied, and the live Record keeps its own proof.
+    expect(consentRows(db).filter((e) => (e.properties as { source?: string }).source === "before_f" && String(e.at) >= live)).toEqual([]);
+    expect(recordOf(db, DEV).entries.find((e) => e.scope === "brand")!.eventId).toBe(proofBefore);
+    // An explicit cut off works the same.
+    const dry = await backfillConsent(ctx, { apply: false, db, before: T("10-01") });
+    expect(dry.bySignal.unsubscribed).toBe(0);
   });
 });

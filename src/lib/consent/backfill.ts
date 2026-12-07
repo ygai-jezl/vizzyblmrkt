@@ -1,7 +1,7 @@
 import { forTenant, recordConsent, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { consentRecordedEvent } from "@/lib/ontology/eventBuilders";
-import { isConsentScope, isConsentStopKind, type ConsentChange } from "@/lib/ontology/consent";
+import { isConsentScope, isConsentStopKind, stopNames, type ConsentChange, type ConsentEntry, type ConsentStop } from "@/lib/ontology/consent";
 import { isContactPersonId, type ContactPersonId } from "@/lib/ontology/person";
 import { personIdForAddress, personIdForProductUser, personIdForSignup } from "@/lib/ontology/personRef";
 import { isPeopleConnection } from "@/lib/audience/personSync";
@@ -12,6 +12,7 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { Signup } from "@/lib/types/signup";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
+import { deterministicEventId } from "@/lib/crm/identifiers";
 import { productConsentState } from "./product";
 
 /**
@@ -23,12 +24,21 @@ import { productConsentState } from "./product";
  * - an unsubscribe kept on a sign-up (unsubscribedAt) when the brand-wide row has since been lifted;
  * - an opt-out row: an unsubscribe or a spam report is a stop on everything at its createdAt, a
  *   category is a stop on that category; a hard bounce is the address's alone and makes none;
- * - a product user: their product's grant at consent.at, or their withdrawal;
+ * - a product user: their product's grant, dated when the user first came (consent.at moves on to
+ *   every write that carries consent), or their withdrawal;
  * - a hand entry (piece B): its own consent.recorded event is the proof, so no new row is written.
  * Keys are deterministic (`consent|<person>|<key>|<state>|bf:<id>`), so a second run writes no
  * event twice. A signal for someone with no person record yet is left for a later run, once the
  * sync has made one: nothing is filed under a person no record holds. The dry run reads and counts,
  * writing nothing. Never an address in a count or a log.
+ *
+ * It never copies or outranks what the record took live, so turning the switch on first is safe:
+ * - a cut off per brand (`before`, else the first change the record took live, from any source but
+ *   this backfill): a signal at or after it is skipped, as the live writers recorded it;
+ * - a hand entry already on the record (an admin's Record or Withdraw) is skipped;
+ * - at the same moment, a change from before never takes a live change's proof (applyToRecord);
+ * - a grant from before is kept off the record (its event is still the proof) when an opt-out that
+ *   still holds today, or any live stop, came before it: today nothing reaches them from it.
  */
 
 export const BACKFILL_SIGNALS = ["sign_up", "confirmed_again", "unsubscribed", "spam_report", "topic", "product", "hand"] as const;
@@ -44,6 +54,8 @@ export interface ConsentBackfillCounts {
   noRecord: number;
   /** Rows read that make no change: unconfirmed, bounced, no address, test users. */
   skipped: number;
+  /** Signals at or after the cut off, or already on the record: the live writers recorded them. */
+  afterCutoff: number;
   failed: number;
 }
 
@@ -57,6 +69,7 @@ const emptyCounts = (): ConsentBackfillCounts => ({
   onRecord: 0,
   noRecord: 0,
   skipped: 0,
+  afterCutoff: 0,
   failed: 0,
 });
 
@@ -113,7 +126,9 @@ function fromProductUser(tenantId: string, u: ProductUser, connection: ProductCo
   const personId = personIdForProductUser(tenantId, u, connection);
   const scope = `product:${connection.id}`;
   if (!said || !personId || !isConsentScope(scope)) return null;
-  const at = said.state === "granted" ? (when(u.consent?.at) ?? when(u.updatedAt)) : (when(u.stateUpdatedAt) ?? when(u.updatedAt));
+  // A grant is dated when the user first came: consent.at moves on to every write that carries consent.
+  const first = [when(u.createdAt), when(u.firstSeenAt)].filter((t): t is string => !!t).sort()[0] ?? null;
+  const at = said.state === "granted" ? first : (when(u.stateUpdatedAt) ?? when(u.updatedAt));
   if (!at) return null;
   return {
     signal: "product",
@@ -179,20 +194,91 @@ async function eachPage<T extends { id: string }>(read: (after: string | null) =
   }
 }
 
-/** Backfill one brand. `apply: false` is the dry run: it reads and counts, writing nothing. */
-export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean; db?: FirestoreLike; nowIso?: string }): Promise<ConsentBackfillCounts> {
+/**
+ * When the record started taking changes live in this brand: the earliest consent.recorded row from
+ * any piece F source but this backfill (B's rows have no source and are from before). Equality on
+ * the kind, paged by id: no composite index. Null when nothing was recorded live yet.
+ */
+export async function liveCutoff(ctx: TenantContext, db?: FirestoreLike): Promise<string | null> {
+  const repo = forTenant(ctx, db);
+  let first: string | null = null;
+  let after: string | null = null;
+  for (;;) {
+    const rows = await repo.ontologyEvents.find({ where: [["kind", "==", "consent.recorded"]], orderBy: [["__name__", "asc"]], ...(after ? { startAfter: [after] } : {}), limit: PAGE });
+    for (const row of rows) {
+      const source = (row.properties as { source?: unknown } | undefined)?.source;
+      const at = when(row.at);
+      if (typeof source === "string" && source !== "before_f" && at && (!first || at < first)) first = at;
+    }
+    if (rows.length < PAGE) return first;
+    after = rows[rows.length - 1]!.id;
+  }
+}
+
+/** Whether a grant from before would outrank a stop that holds today: an opt-out row still there, or any live stop. */
+function outranksAStop(change: ConsentChange, holdsToday: boolean): ((record: { stops: ConsentStop[] }) => boolean) | undefined {
+  if ("stop" in change || change.state !== "granted") return undefined;
+  const purpose = change.purpose;
+  const at = Date.parse(change.at);
+  return ({ stops }) => stops.some((st) => stopNames(st.stop, purpose) && Date.parse(st.at) < at && (holdsToday || st.source !== "before_f"));
+}
+
+/**
+ * A hand entry the record already holds at this moment from a live change: an admin's Record (the
+ * brand entry, proved by another event than B's) or Withdraw (the stop).
+ */
+function handOnRecord(rec: { entries: ConsentEntry[]; stops: ConsentStop[] }, at: string, proofId: string): boolean {
+  const t = Date.parse(at);
+  return (
+    rec.entries.some((e) => e.scope === "brand" && e.purpose === "marketing_email" && e.eventId !== proofId && Date.parse(e.at) === t) ||
+    rec.stops.some((st) => st.stop === "marketing" && Date.parse(st.at) === t)
+  );
+}
+
+/**
+ * Backfill one brand. `apply: false` is the dry run: it reads and counts, writing nothing. `before`
+ * is the cut off (default: the first change the record took live, see liveCutoff).
+ */
+export async function backfillConsent(
+  ctx: TenantContext,
+  opts: { apply: boolean; db?: FirestoreLike; nowIso?: string; before?: string | null },
+): Promise<ConsentBackfillCounts> {
   const repo = forTenant(ctx, opts.db);
   const counts = emptyCounts();
   const page = (after: string | null) => ({ orderBy: [["__name__", "asc"]] as Array<[string, "asc"]>, ...(after ? { startAfter: [after] } : {}), limit: PAGE });
+  const cutoff = when(opts.before ?? null) ?? (await liveCutoff(ctx, opts.db));
+  // Opt-outs that hold today, by address: a grant from before never outranks one.
+  const stillStopped = new Set<string>();
 
-  const apply = async (p: Planned) => {
+  const apply = async (p: Planned, address: string | null = null) => {
+    if (cutoff && Date.parse(p.change.at) >= Date.parse(cutoff)) {
+      counts.afterCutoff += 1;
+      return;
+    }
     counts.bySignal[p.signal] += 1;
     if (!opts.apply) return;
+    const keepOffRecord = outranksAStop(p.change, !!address && stillStopped.has(address));
     try {
-      const r = await recordConsent(ctx, p.change, { db: opts.db, nowIso: opts.nowIso, actor: SYSTEM, recordOnDuplicate: true, ...(p.proof ? { proof: p.proof } : {}) });
+      const r = await recordConsent(ctx, p.change, {
+        db: opts.db,
+        nowIso: opts.nowIso,
+        actor: SYSTEM,
+        recordOnDuplicate: true,
+        ...(p.proof ? { proof: p.proof } : {}),
+        ...(keepOffRecord ? { keepOffRecord } : {}),
+        // An admin's Record or Withdraw already on the record (its B entry at the same moment) is not copied.
+        ...(p.signal === "hand" && p.proof
+          ? { unless: (rec: { entries: ConsentEntry[]; stops: ConsentStop[] }) => handOnRecord(rec, p.change.at, deterministicEventId(ctx.tenantId, p.proof!.key)) }
+          : {}),
+      });
       if (r.outcome === "recorded") counts.written += 1;
       else if (r.outcome === "duplicate") counts.already += 1;
       else if (r.outcome === "rejected") counts.noRecord += 1;
+      else {
+        // Already on the record live: counted with the cut off's.
+        counts.bySignal[p.signal] -= 1;
+        counts.afterCutoff += 1;
+      }
       if ((r.outcome === "recorded" || r.outcome === "duplicate") && r.onRecord) counts.onRecord += 1;
     } catch (err) {
       counts.failed += 1;
@@ -201,7 +287,6 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
   };
 
   // Opt-out rows first: a sign-up's unsubscribe is written only when its brand-wide row is gone.
-  const stillStopped = new Set<string>();
   await eachPage(
     (after) => repo.emailSuppressions.find(page(after)),
     async (rows) => {
@@ -220,7 +305,7 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
       for (const s of rows) {
         const planned = fromSignup(ctx.tenantId, s, stillStopped);
         if (!planned.length) counts.skipped += 1;
-        for (const p of planned) await apply(p);
+        for (const p of planned) await apply(p, s.email ? normalizeEmail(s.email) : null);
       }
     },
   );
@@ -231,7 +316,7 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
     async (rows) => {
       for (const u of rows) {
         const planned = fromProductUser(ctx.tenantId, u, connections.get(u.connectionId));
-        if (planned) await apply(planned);
+        if (planned) await apply(planned, u.emailNormalized ?? null);
         else counts.skipped += 1;
       }
     },
@@ -253,6 +338,6 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
 export function countsLine(c: ConsentBackfillCounts, applied: boolean): string {
   const signals = BACKFILL_SIGNALS.map((s) => `${s} ${c.bySignal[s]}`).join(", ");
   return applied
-    ? `${signals}; written ${c.written}, already there ${c.already}, on the record ${c.onRecord}, no record yet ${c.noRecord}, skipped ${c.skipped}, failed ${c.failed}`
-    : `${signals}; skipped ${c.skipped}`;
+    ? `${signals}; written ${c.written}, already there ${c.already}, on the record ${c.onRecord}, no record yet ${c.noRecord}, recorded live ${c.afterCutoff}, skipped ${c.skipped}, failed ${c.failed}`
+    : `${signals}; recorded live ${c.afterCutoff}, skipped ${c.skipped}`;
 }

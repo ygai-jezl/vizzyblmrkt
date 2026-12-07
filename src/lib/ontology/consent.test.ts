@@ -221,6 +221,13 @@ describe("the record", () => {
     expect(r.record).toBe(newer);
   });
 
+  it("never lets a change from before the record take the proof of a live change at the same moment", () => {
+    const live = applyToRecord({}, grant({ scope: "brand", source: "hand", eventId: "ev_live" })).record;
+    const copy = applyToRecord(live, grant({ scope: "brand", source: "before_f", eventId: "ev_copy" }));
+    expect(copy.changed).toBe(false);
+    expect(copy.record["marketing_email|brand"]).toMatchObject({ eventId: "ev_live" });
+  });
+
   it("keeps the first grant's time when they agree again", () => {
     let r = applyToRecord({}, grant({ at: "2026-09-03T00:00:00.000Z" })).record;
     r = applyToRecord(r, grant({ at: "2026-11-02T00:00:00.000Z", eventId: "ev_again" })).record;

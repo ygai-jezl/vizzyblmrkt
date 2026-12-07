@@ -248,6 +248,8 @@ export function applyToRecord(record: ConsentRecord, item: ConsentItem): { recor
   if (was && time(was.at) > time(item.at)) return { record, changed: false, movedOut: [] };
   // The same proof again (a backfill run twice): nothing to change.
   if (was && was.eventId === item.eventId && was.at === item.at) return { record, changed: false, movedOut: [] };
+  // At the same moment, a change from before the record never takes a live change's proof.
+  if (was && item.source === "before_f" && was.source !== "before_f" && time(was.at) === time(item.at)) return { record, changed: false, movedOut: [] };
   let value: ConsentItem = item;
   if (!isStop(item) && was && !isStop(was) && item.state === "granted") {
     const first = was.firstAt ?? (was.state === "granted" ? was.at : null);

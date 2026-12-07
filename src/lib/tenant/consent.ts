@@ -70,6 +70,11 @@ export interface RecordConsentOptions {
    * not a new piece F row. Must be consent.recorded about the same person.
    */
   proof?: EventWrite;
+  /**
+   * The backfill: write the event as proof, but leave the record as it is when this holds for it
+   * (a grant from before that would outrank an opt-out still holding today).
+   */
+  keepOffRecord?: (record: { entries: ConsentEntry[]; stops: ConsentStop[] }) => boolean;
 }
 
 /** Record one change to a person's consent: its event and its entry or stop, together. */
@@ -105,7 +110,8 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
       const prepared = fresh[0];
       if (!prepared && !opts.recordOnDuplicate) return { outcome: "duplicate", eventId, onRecord: false };
       const item = itemOf(change, eventId, event.at);
-      const applied = applyToRecord(current, item);
+      const keepOff = opts.keepOffRecord?.(readRecord(current)) === true;
+      const applied = keepOff ? { record: current, changed: false, movedOut: [] as string[] } : applyToRecord(current, item);
       const extra = opts.alsoPatch?.(contact, applied.record) ?? null;
       const patch: Record<string, unknown> = { ...(extra ?? {}), ...(applied.changed ? { consents: applied.record } : {}) };
       if (Object.keys(patch).length) txn.update(ref, { ...patch, updatedAt: nowIso });

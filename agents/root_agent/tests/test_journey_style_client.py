@@ -6,7 +6,7 @@ import asyncio
 import json
 import types
 
-from root_agent_pkg.callbacks.context_envelope import apply_context_envelope
+from root_agent_pkg.callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
 from root_agent_pkg.sub_agents.lifecycle_ops.instruction_builder import build_lifecycle_ops_instruction
 from root_agent_pkg.sub_agents.lifecycle_ops.tools import lifecycle_client as lc
@@ -94,11 +94,13 @@ def test_no_journey_asks_which_without_calling_the_app(monkeypatch):
 
 
 def _turn(state, envelope):
-    """One message through the real envelope callback, the way the app's chat route prefixes it."""
+    """One message through the real envelope callbacks, the way the app's chat route prefixes it."""
     text = f"[ctx:{json.dumps(envelope)}] make this launch's welcome emails navy"
+    message = types.SimpleNamespace(role="user", parts=[types.SimpleNamespace(text=text)])
+    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=message)))
     part = types.SimpleNamespace(text=text)
     request = types.SimpleNamespace(contents=[types.SimpleNamespace(role="user", parts=[part])])
-    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state), request))
+    asyncio.run(strip_context_envelope(types.SimpleNamespace(state=state), request))
     assert part.text == "make this launch's welcome emails navy"
 
 

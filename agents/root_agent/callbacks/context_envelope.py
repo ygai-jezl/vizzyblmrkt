@@ -1,31 +1,37 @@
-"""Context envelope callback — hydrate session state from a leading message prefix.
+"""Context envelope: read this turn's leading message prefix into session state, and keep it from the model.
 
 Vertex AI's streamQuery API doesn't accept arbitrary `metadata` at the request
 root (it rejects unknown fields with HTTP 400). To pass tenantId / userId /
-region / traceId from the Next.js proxy to this Python agent, we embed a JSON
-envelope as a leading prefix on the user message:
+region / traceId / ctxToken from the Next.js proxy to this Python agent, the app
+puts a JSON envelope and the chat mode at the very start of the user message
+(src/lib/agents/agentRuntime.ts, contextEnvelope):
 
-    [ctx:{"tenantId":"...","userId":"...","region":"...","traceId":"..."}] {original message}
+    [ctx:{"tenantId":"...","userId":"...","region":"...","traceId":"..."}] [mode:fast] {original message}
 
-This callback:
-  1. Parses the envelope from the latest user-role message
-  2. Writes each key into `callback_context.state` so tools/instructions can read it
-  3. Strips the envelope from the message in place — Gemini sees only the real text
+Two callbacks, on all 5 agents:
 
-Layered with `apply_chat_mode` (which strips a `[mode:X]` prefix); both run in
-the `before_model_callback` chain BEFORE Gemini, so the model never sees either
-marker.
+1. `apply_context_envelope` (before_agent_callback) reads this turn's message once
+   and writes each envelope key into session state. It runs before ADK builds the
+   instruction, so the first model call of a turn already sees this turn's page,
+   locale, person and deck. It runs on the sub-agents too, because a turn can start
+   on the sub-agent that answered last.
+2. `strip_context_envelope` (the first before_model_callback) removes the app's
+   prefix from every user text part of the request, earlier turns included. ADK
+   rebuilds the request from the session on every call, so stripping only the
+   latest message left the token in the model's context after a tool call.
 
-Ported verbatim from the sibling supervisor agent. ADK types are imported only
-under TYPE_CHECKING (annotations are strings via `from __future__`), so the pure
-`_extract_envelope` helper stays unit-testable without ADK installed.
+Only the app's own prefix at the very start is read: a `[ctx:` or `[mode:` the
+person typed after it stays as their words and never changes state.
+
+ADK types are imported only under TYPE_CHECKING (annotations are strings via
+`from __future__`), so the pure helpers stay unit-testable without ADK installed.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..agent_logging.logger import logger
 
@@ -37,6 +43,9 @@ if TYPE_CHECKING:
 # Match `[ctx:{...}]` with a single JSON object. Non-greedy so `}]` ends at the
 # first close-brace + close-bracket pair after the opening `[ctx:`.
 _ENVELOPE_RE = re.compile(r"^\s*\[ctx:(\{.*?\})\]\s*", re.DOTALL)
+
+# The chat mode the app puts straight after the envelope (callbacks/chat_mode.py applies it).
+MODE_RE = re.compile(r"^\s*\[mode:(fast|thinking)\]\s*", re.IGNORECASE)
 
 
 def _extract_envelope(text: str) -> Tuple[str, Optional[dict]]:
@@ -53,40 +62,78 @@ def _extract_envelope(text: str) -> Tuple[str, Optional[dict]]:
     return cleaned, ctx_data
 
 
-async def apply_context_envelope(
+def split_app_prefix(text: str) -> Tuple[str, Optional[dict], Optional[str]]:
+    """The person's words, the envelope and the mode from the app's prefix at the very start.
+
+    The mode counts only straight after an envelope. With no envelope at the start, the text
+    is all the person's words: (text, None, None).
+    """
+    rest, ctx_data = _extract_envelope(text)
+    if ctx_data is None:
+        return text, None, None
+    m = MODE_RE.match(rest)
+    if not m:
+        return rest, ctx_data, None
+    return rest[m.end():], ctx_data, m.group(1).lower()
+
+
+def _first_text(content: Any) -> Optional[str]:
+    for part in getattr(content, "parts", None) or []:
+        text = getattr(part, "text", None)
+        if text:
+            return text
+    return None
+
+
+def turn_prefix(callback_context: Any) -> Tuple[Optional[dict], Optional[str]]:
+    """This turn's envelope and mode, read from the message that started the turn."""
+    text = _first_text(getattr(callback_context, "user_content", None))
+    if not text:
+        return None, None
+    _, ctx_data, mode = split_app_prefix(text)
+    return ctx_data, mode
+
+
+async def apply_context_envelope(callback_context: "CallbackContext") -> None:
+    """Write this turn's envelope keys into session state, before the instruction is built."""
+    ctx_data, _ = turn_prefix(callback_context)
+    if not ctx_data:
+        return None
+    state = getattr(callback_context, "state", None)
+    if state is None:
+        return None
+    changed = []
+    for key, value in ctx_data.items():
+        try:
+            if state.get(key) != value:
+                state[key] = value
+                changed.append(key)
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warn("Failed to write state key", key=key, error=str(e))
+    if changed:
+        logger.info(
+            "Context envelope applied",
+            agent=getattr(callback_context, "agent_name", ""),
+            tenant_id=ctx_data.get("tenantId", "unknown"),
+            trace_id=ctx_data.get("traceId", ""),
+            keys=changed,
+        )
+    return None
+
+
+async def strip_context_envelope(
     callback_context: "CallbackContext",
     llm_request: "LlmRequest",
 ) -> "Optional[LlmResponse]":
-    """Hydrate session state from a `[ctx:{...}]` prefix on the latest user message."""
-    contents = getattr(llm_request, "contents", None) or []
-    if not contents:
-        return None
-
-    for content in reversed(contents):
+    """Take the app's prefix off every user text part, so the model never sees the envelope or its token."""
+    for content in getattr(llm_request, "contents", None) or []:
         if getattr(content, "role", None) != "user":
             continue
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
+        for part in getattr(content, "parts", None) or []:
             text = getattr(part, "text", None)
             if not text:
                 continue
-            cleaned, ctx_data = _extract_envelope(text)
-            if ctx_data:
-                state = getattr(callback_context, "state", None)
-                if state is not None:
-                    for key, value in ctx_data.items():
-                        try:
-                            state[key] = value
-                        except Exception as e:  # pragma: no cover - defensive
-                            logger.warn("Failed to write state key", key=key, error=str(e))
-                part.text = cleaned  # mutate in place
-                logger.info(
-                    "Context envelope applied",
-                    tenant_id=ctx_data.get("tenantId", "unknown"),
-                    trace_id=ctx_data.get("traceId", ""),
-                    keys=list(ctx_data.keys()),
-                )
-            break
-        break
-
+            rest, ctx_data, _ = split_app_prefix(text)
+            if ctx_data is not None:
+                part.text = rest  # this request's own copy: ADK rebuilds it from the session each call
     return None

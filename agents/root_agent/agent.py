@@ -23,7 +23,7 @@ from google.adk.agents import LlmAgent
 
 from .callbacks.business_profile import apply_business_profile
 from .callbacks.chat_mode import apply_chat_mode
-from .callbacks.context_envelope import apply_context_envelope
+from .callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from .context import brand_context as _core_brand_context
 from .context import business_profile as _core_business_profile
 from .context import language as _core_language
@@ -76,10 +76,13 @@ root_agent = LlmAgent(
         "email broadcasts/journeys, creative, signups, and analytics."
     ),
     instruction=build_dynamic_instruction,
-    # Order matters: strip the [ctx:] envelope first, then the [mode:] directive, then append
-    # what the brand told Vizzy (it needs the envelope's profileRev; see callbacks/business_profile.py).
-    # note_model_call stays last, so the version stamp records the thinking setting actually applied.
-    before_model_callback=[apply_context_envelope, apply_chat_mode, apply_business_profile, note_model_call],
+    # This turn's [ctx:] envelope goes into state before the instruction is built (callbacks/context_envelope.py).
+    before_agent_callback=apply_context_envelope,
+    # Order matters: take the app's [ctx:] and [mode:] prefix off every message first, then apply this
+    # turn's mode, then append what the brand told Vizzy (it needs the envelope's profileRev; see
+    # callbacks/business_profile.py). note_model_call stays last, so the version stamp records the
+    # thinking setting actually applied.
+    before_model_callback=[strip_context_envelope, apply_chat_mode, apply_business_profile, note_model_call],
     # Writes Vizzy's version stamp into each finished model response (harness/turn_stamp.py).
     after_model_callback=stamp_model_response,
     # retrieve_knowledge grounds answers on the launch's ingested docs/site/repos

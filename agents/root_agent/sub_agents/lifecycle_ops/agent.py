@@ -38,6 +38,7 @@ from .tools.lifecycle_tools import (
     save_person_plan,
 )
 from .tools.raise_pipeline import get_raise_pipeline
+from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 from ...tools.journey_style import get_journey_email_style, set_journey_email_style
@@ -58,8 +59,11 @@ lifecycle_ops_agent = LlmAgent(
         "brand's investor or funding board (by stage, why people passed, how many are overdue)."
     ),
     instruction=build_lifecycle_ops_instruction,
+    # This turn's [ctx:] envelope into state, and the app's prefix off every message
+    # (callbacks/context_envelope.py): a turn can start here when this agent answered last.
+    before_agent_callback=apply_context_envelope,
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
-    before_model_callback=[note_model_call],
+    before_model_callback=[strip_context_envelope, note_model_call],
     after_model_callback=stamp_model_response,
     tools=[
         get_lifecycle_context,

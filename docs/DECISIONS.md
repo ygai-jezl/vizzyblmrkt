@@ -4460,7 +4460,8 @@ Gaps and follow-ups:
   learned from it (a call left open isn't learned from at all): no screen leads back to an
   unconfirmed call's review. Its words are in About your business.
 - Existing, not new: the `page` and `personId` instruction blocks lag one model call, because ADK
-  builds the instruction before the envelope callback runs.
+  builds the instruction before the envelope callback runs. Fixed on 7 December 2026: the envelope
+  is now read in a before agent callback (`agents/root_agent/callbacks/context_envelope.py`).
 
 ---
 

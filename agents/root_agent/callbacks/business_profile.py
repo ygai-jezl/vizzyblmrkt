@@ -1,9 +1,9 @@
 """Before-model callback: what the brand told Vizzy, appended to every model call's instruction.
 
 The chat proxy sends the brand profile's rev (`profileRev`, digits) in the `[ctx:]` envelope while
-ONBOARDING_ENABLED is on; `apply_context_envelope` has written it into state by the time this
-runs (it goes third: envelope, mode, then this). ADK builds the instruction before callbacks run,
-so the block is appended here with `llm_request.append_instructions`, in the same call, with no lag.
+ONBOARDING_ENABLED is on; `apply_context_envelope` (a before agent callback) has written it into
+state by the time this runs (third: the envelope's strip, the mode, then this). The block is
+appended here with `llm_request.append_instructions`, in the same call.
 
 - No rev (the switch is off, or an older app): nothing is added, so the instruction is as it was.
 - A rev ("" with no profile yet): how to use what the brand told Vizzy (`PROFILE_INSTRUCTION`,

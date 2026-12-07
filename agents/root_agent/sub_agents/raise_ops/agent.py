@@ -30,6 +30,7 @@ from .tools.raise_tools import (
     revise_raise_doc,
     revise_raise_update,
 )
+from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
@@ -44,8 +45,11 @@ raise_ops_agent = LlmAgent(
         "fund or a deck's look."
     ),
     instruction=build_raise_ops_instruction,
+    # This turn's [ctx:] envelope into state, and the app's prefix off every message
+    # (callbacks/context_envelope.py): a turn can start here when this agent answered last.
+    before_agent_callback=apply_context_envelope,
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
-    before_model_callback=[note_model_call],
+    before_model_callback=[strip_context_envelope, note_model_call],
     after_model_callback=stamp_model_response,
     tools=[
         draft_raise_doc,

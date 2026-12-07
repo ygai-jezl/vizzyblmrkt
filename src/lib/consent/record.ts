@@ -75,7 +75,8 @@ export async function consentOnSignup(
 /**
  * A stop for an address: an unsubscribe from everything or a spam report (`brand`), or a
  * product's one-click for one category (`topic:<category>`). The person is the address's, as the
- * brand-wide opt-out is.
+ * brand-wide opt-out is. A webhook passes the event's own time and a key from the event (`keyPart`:
+ * its message and type), so a retried batch records it once and never as newer than it was.
  */
 export async function consentOnStop(
   ctx: TenantContext,
@@ -84,14 +85,15 @@ export async function consentOnStop(
   how: "unsubscribed" | "unsubscribed_topic" | "reported_spam",
   source: Extract<ConsentSource, "unsubscribe_link" | "one_click" | "spam_report" | "mailchimp">,
   refs: ConsentRefs | null = null,
-  deps: Deps = {},
+  deps: Deps & { keyPart?: string } = {},
 ): Promise<void> {
   // A category no key can hold (not a short plain id) is left to the opt-out row alone.
   if (!isConsentRecordEnabled() || !isConsentStopKind(stop)) return;
   const personId = personIdForAddress(ctx.tenantId, email);
   if (!personId) return;
   const clean = refs ? (Object.fromEntries(Object.entries(refs).filter(([, v]) => !!v)) as ConsentRefs) : null;
-  await recordConsentSafely(ctx, { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean }, deps);
+  const keyPart = deps.keyPart ? deps.keyPart.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 120) : undefined;
+  await recordConsentSafely(ctx, { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean, ...(keyPart ? { keyPart } : {}) }, deps);
 }
 
 /** Each product user write that changed their basis or `subscribed`: a grant or withdrawal for that product. */

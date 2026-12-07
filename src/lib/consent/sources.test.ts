@@ -122,6 +122,18 @@ describe("with the consent record on", () => {
     expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:camp2" })).toMatchObject({ ok: false, why: "unsubscribed" });
   });
 
+  it("records a retried webhook's stop once, at its own time, so a later confirm still stands", async () => {
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnStop(ctx, "ada@customer.test", "brand", "reported_spam", "spam_report", null, { db, nowIso: "2026-10-20T08:00:00.000Z", keyPart: "mandrill:m_7:spam" });
+    await consentOnSignup(ctx, signup, "site_confirm", { db, nowIso: "2026-11-02T10:00:00.000Z" });
+    // The same event arrives again later: no second stop, and the confirm after it stands.
+    await consentOnStop(ctx, "ada@customer.test", "brand", "reported_spam", "spam_report", null, { db, nowIso: "2026-10-20T08:00:00.000Z", keyPart: "mandrill:m_7:spam" });
+    expect(consentEvents(db)).toHaveLength(2);
+    const { entries, stops } = recordOf(db);
+    expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: true });
+  });
+
   it("records a product's one-click as a stop on its category only", async () => {
     const db = new FakeFirestore();
     seedAda(db);

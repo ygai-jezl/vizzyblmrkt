@@ -152,7 +152,11 @@ describe("POST /api/webhooks/mandrill: the consent record", () => {
 
   it("records a spam report as a stop on everything with the email it came from, and a bounce as nothing", async () => {
     await POST(post([{ event: "spam", ts: 1_790_000_000, msg: { _id: "m_7", email: "sam@customer.test", metadata: { t: "ten_a", s: "es_AAAAAAAAAAAAAAAAAAAAAA" } } }]));
-    expect(consentOnStop).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_a" }), "sam@customer.test", "brand", "reported_spam", "spam_report", { emailSendId: "es_AAAAAAAAAAAAAAAAAAAAAA" });
+    // At the time Mandrill says it happened, keyed by the message and the event, so a retried batch records it once.
+    expect(consentOnStop).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_a" }), "sam@customer.test", "brand", "reported_spam", "spam_report", { emailSendId: "es_AAAAAAAAAAAAAAAAAAAAAA" }, {
+      nowIso: new Date(1_790_000_000_000).toISOString(),
+      keyPart: "mandrill:m_7:spam",
+    });
     consentOnStop.mockClear();
     await POST(post([{ event: "hard_bounce", ts: 1_790_000_000, msg: { _id: "m_8", email: "sam@customer.test", metadata: { t: "ten_a" } } }]));
     expect(suppressEmail).toHaveBeenCalled();

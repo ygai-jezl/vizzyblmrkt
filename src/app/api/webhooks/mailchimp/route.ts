@@ -47,6 +47,9 @@ export async function POST(req: Request) {
   const email = form.get("data[email]") ?? "";
   const listId = (form.get("data[list_id]") ?? "").trim();
   const dataReason = (form.get("data[reason]") ?? "").toLowerCase();
+  // When Mailchimp says it happened ("2026-10-20 08:00:00", UTC), for the consent record.
+  const fired = Date.parse(`${(form.get("fired_at") ?? "").trim().replace(" ", "T")}Z`);
+  const firedAt = Number.isFinite(fired) ? new Date(fired).toISOString() : null;
 
   // The key is bound to THIS audience id — a key for one audience can never
   // authorise a write for another list_id (and the URL leaks no tenant ids).
@@ -75,7 +78,10 @@ export async function POST(req: Request) {
       await suppressEmail(ctx, { email, reason, source: `mailchimp-${type}` });
       // Consent in one place (CONSENT_RECORD_ENABLED): an unsubscribe or abuse report in Mailchimp is
       // a stop on everything. A cleaned address is a bounce, the address's alone.
-      if (reason !== "hard_bounce") await consentOnStop(ctx, email, "brand", reason === "spam" ? "reported_spam" : "unsubscribed", "mailchimp");
+      // At the time Mailchimp fired it, keyed by the event, so a retried one is recorded once.
+      if (reason !== "hard_bounce") {
+        await consentOnStop(ctx, email, "brand", reason === "spam" ? "reported_spam" : "unsubscribed", "mailchimp", null, firedAt ? { nowIso: firedAt, keyPart: `mailchimp:${type}:${firedAt}` } : {});
+      }
     } catch (err) {
       console.error("[mailchimp-webhook] failed to suppress", err);
     }

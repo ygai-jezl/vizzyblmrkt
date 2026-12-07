@@ -20,17 +20,15 @@ export function deckSentValue(d: { title: string; n: number; lookLabel: string; 
   return `${title}, version ${d.n}, ${d.lookLabel} look (${d.docId})`;
 }
 
-const ID_AT_END = new RegExp(`\\((${RAISE_DOC_ID.source.replace(/^\^|\$$/g, "")})\\)\\s*$`);
-const VERSION = /,\s*version (\d{1,6}),/;
-const LOOK = /,\s*([A-Za-z][A-Za-z ]{0,23}) look \(/;
+/** The end of the value, after the title: ", version 2, Clean look (rd_abcdefghijkl)". Anchored, so a title saying ", version 3," never counts. */
+const TAIL = new RegExp(`,\\s*version (\\d{1,6}),\\s*([A-Za-z][A-Za-z ]{0,23}) look \\((${RAISE_DOC_ID.source.replace(/^\^|\$$/g, "")})\\)\\s*$`);
 
 /** The deck id, version and look in a Deck sent value, or null for a value a person typed some other way. */
 export function parseDeckSent(value: unknown): DeckSent | null {
   if (typeof value !== "string") return null;
-  const id = ID_AT_END.exec(value);
-  const n = VERSION.exec(value);
-  if (!id || !n) return null;
-  const version = Number(n[1]);
+  const m = TAIL.exec(value);
+  if (!m) return null;
+  const version = Number(m[1]);
   if (!Number.isInteger(version) || version < 1) return null;
-  return { docId: id[1]!, n: version, look: LOOK.exec(value)?.[1]?.trim() ?? null };
+  return { docId: m[3]!, n: version, look: m[2]!.trim() };
 }

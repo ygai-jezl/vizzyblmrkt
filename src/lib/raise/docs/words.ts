@@ -459,6 +459,7 @@ export const STUDIO_WORDS = {
   lookSaveFirst: "Save your changes first, then change the look.",
   fundDeck: (fund: string) => `For ${fund}`,
   fundFrom: "Made from",
+  fundFromGone: "Made from a deck that was deleted",
   openBrand: "Open Brand",
   askVizzy: "Ask Vizzy",
   present: "Present",

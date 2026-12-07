@@ -36,7 +36,7 @@ import {
 } from "./metrics";
 import { kindLabel } from "./outlines";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
-import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
+import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listDeckLinks, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from "./theme";
 import { defaultLookOf, isLookKey, lookChoices, lookKeyOf, lookOf, lookTheme } from "./looks";
@@ -164,8 +164,8 @@ export interface DeckView {
    * default for new decks and fund copies (decision 9); null when off.
    */
   look: LookView | null;
-  /** RAISE_REASONS_ENABLED: a fund's deck, with the deck it was made from; null when it is none, or off. */
-  fund: { name: string; copyOf: { docId: string; n: number } | null } | null;
+  /** RAISE_REASONS_ENABLED: a fund's deck, with the deck it was made from and whether that deck was deleted since; null when it is none, or off. */
+  fund: { name: string; copyOf: { docId: string; n: number } | null; sourceGone: boolean } | null;
   canEdit: boolean;
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
   canDraft: boolean;
@@ -229,11 +229,14 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
  */
 export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const [options, brand, granted, menu] = await Promise.all([
+  const reasonsOn = isRaiseReasonsEnabled();
+  const [options, brand, granted, menu, links] = await Promise.all([
     numberOptions(r),
     themeInputOf(ctx, deps),
     canUseRaiseKit(ctx, deps).catch(() => false),
     opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
+    // A fund's deck: whether the deck it was made from is still there (a projection of the brand's decks, never their versions).
+    reasonsOn && doc.fund && doc.copyOf ? listDeckLinks(ctx, deps).catch(() => null) : null,
   ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
@@ -241,7 +244,6 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
   const totals = deckTotals(slides);
   // Every deck draws in its own look; one with none (made before looks, or with the switch off) is Clean.
   const theme = lookTheme(doc.look, brand.input);
-  const reasonsOn = isRaiseReasonsEnabled();
   const lookKey = lookKeyOf(doc.look);
   return {
     id: doc.id,
@@ -263,7 +265,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     evidence: menu?.evidence ?? null,
     theme,
     look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookChoices(), defaultKey: defaultLookOf(brand.tenant) } : null,
-    fund: reasonsOn && doc.fund ? { name: doc.fund.name, copyOf: doc.copyOf ?? null } : null,
+    fund: reasonsOn && doc.fund ? { name: doc.fund.name, copyOf: doc.copyOf ?? null, sourceGone: !!doc.copyOf && !!links && !links.has(doc.copyOf.docId) } : null,
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
@@ -534,9 +536,12 @@ export async function versionFromRequest(ctx: TenantContext, docId: string, rawN
   if (!doc) return json({ error: "not_found" }, 404);
   const v = n === null ? undefined : doc.versions.find((x) => x.n === n);
   if (!v) return json({ error: "version_not_kept" }, 404);
+  const base = { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }) };
+  // Off, as before: the drawer draws it in the deck's own theme, and nothing more is read.
+  if (!isRaiseReasonsEnabled()) return json({ version: base });
   // Drawn in its own look, so a sent version shows as they saw it.
   const theme = lookTheme(v.look, (await themeInputOf(ctx, deps)).input);
-  return json({ version: { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }), look: lookKeyOf(v.look), theme } });
+  return json({ version: { ...base, look: lookKeyOf(v.look), theme } });
 }
 
 /** Put a kept version back, as a new version. */

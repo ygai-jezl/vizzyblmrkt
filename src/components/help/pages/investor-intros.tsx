@@ -68,7 +68,10 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
       <P>{INTRO_WORDS.never}</P>
       <UL>
         <li>Vizzy writes only from your deck&apos;s own numbers and the fund&apos;s own records. A draft that adds a figure of its own is replaced by a short plain one.</li>
-        <li>When Route in names someone, the draft asks them for the intro instead.</li>
+        <li>
+          When Route in names someone, the draft asks them for the intro instead, by email or LinkedIn, even when the investor has
+          only one of those. Put in the introducer&apos;s own address or find their profile yourself; no privacy line is added.
+        </li>
         <li>
           <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list. Ask your lawyer about its wording.
         </li>

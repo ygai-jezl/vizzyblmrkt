@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { setFieldValues } from "@/lib/audience/fields";
 import { createRaiseDoc } from "@/lib/raise/docs/store";
 import { block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
@@ -105,6 +106,22 @@ describe("introRequest", () => {
     expect((await introRequest(w.ctx, { personId: "x", channel: "email" }, deps)).status).toBe(400);
     expect((await introRequest(w.ctx, { personId: pat, channel: "linkedin" }, { ...deps, granted: async () => false })).status).toBe(403);
     expect((await introRequest({ ...w.ctx, tenantId: "ten_b" }, { personId: pat, channel: "linkedin" }, deps)).status).toBe(404);
+  });
+});
+
+describe("a warm intro, when Route in names someone", () => {
+  it("is written to the introducer: no investor profile or address, no privacy line, and email works for a LinkedIn only investor", async () => {
+    const { w, docId, deps } = await world();
+    const pat = await w.add({ email: "pat@example.com", first: "Pat", stage: "research", firm: "Meadow Seed Fund" });
+    db.seed("contacts", pat, { ...(db.raw("contacts", pat) as object), email: null, linkedin: "https://www.linkedin.com/in/pat-example" });
+    const routeKey = w.rf.byPreset["raise.route_in"]!.key;
+    expect((await setFieldValues(w.ctx, { object: "person", recordId: pat, changes: { [routeKey]: "Sam Rivera" }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
+    const plain = { ...deps, generate: (async () => null) as never };
+    const li = await introRequest(w.ctx, { personId: pat, docId, channel: "linkedin" }, plain);
+    expect(li.body).toMatchObject({ profile: null, to: null, privacyLine: null, warm: "Sam Rivera" });
+    const email = await introRequest(w.ctx, { personId: pat, docId, channel: "email" }, plain);
+    expect(email.status).toBe(200);
+    expect(email.body).toMatchObject({ to: null, privacyLine: null, warm: "Sam Rivera", subject: "Could you introduce me to Meadow Seed Fund?" });
   });
 });
 

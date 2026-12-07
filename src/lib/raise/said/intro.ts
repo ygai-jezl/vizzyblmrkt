@@ -170,20 +170,22 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   if (!person) return { status: 404, body: { error: "not_found" } };
   const email = str(person.email).includes("@") ? str(person.email) : null;
   const profile = linkedInProfileUrl(person.linkedin);
-  // LinkedIn only people are never emailed.
-  if (channel === "email" && !email) return { status: 409, body: { error: "no_email" } };
-  if (channel === "linkedin" && !profile) return { status: 409, body: { error: "no_linkedin" } };
-  const doc = docId ? await readRaiseDoc(ctx, docId, deps) : null;
-  if (docId && !doc) return { status: 404, body: { error: "deck_not_found" } };
-
-  const now = deps.now?.() ?? new Date();
-  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const rf = raiseFieldsOf((await readFieldList(ctx, "person", deps.db)).items);
   const values = (person.fields ?? {}) as Record<string, unknown>;
   const text = (preset: "raise.firm" | "raise.route_in") => {
     const f = rf.byPreset[preset];
     return f ? clip(str(values[f.key]), L.firm) : "";
   };
+  // A warm intro goes to whoever Route in names, so the investor's own address and profile aren't used.
+  const routeIn = text("raise.route_in");
+  // LinkedIn only people are never emailed.
+  if (!routeIn && channel === "email" && !email) return { status: 409, body: { error: "no_email" } };
+  if (!routeIn && channel === "linkedin" && !profile) return { status: 409, body: { error: "no_linkedin" } };
+  const doc = docId ? await readRaiseDoc(ctx, docId, deps) : null;
+  if (docId && !doc) return { status: 404, body: { error: "deck_not_found" } };
+
+  const now = deps.now?.() ?? new Date();
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const companyId = str(person.companyId);
   const fund = companyId ? await (deps.fund ?? ((c, id) => fundLines(c, id, deps.db)))(ctx, companyId).catch(() => []) : [];
   const cover = doc?.current.slides.find((s) => s.section === "cover");
@@ -191,13 +193,14 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     brand: str(tenant?.tenantName) || "our company",
     firstName: clip(str(person.firstName), 40),
     firm: text("raise.firm"),
-    routeIn: text("raise.route_in"),
+    routeIn,
     fund,
     deckTitle: doc?.title ?? "",
     cover: cover ? clip(renderText(cover.headline, cover.blocks), 200) : "",
     numbers: doc ? deckNumbers(doc) : [],
   };
-  const privacyLine = privacy ? PRIVACY_LINE(facts.brand) : null;
+  // The privacy line is for an investor who didn't give you their details: never on a note to an introducer.
+  const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand) : null;
 
   let words: { subject: string; body: string } | null = null;
   // What was learned for Vizzy's raise writing (nothing learns it yet, so the prompt is the same).
@@ -240,7 +243,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       body: bodyText,
       privacyLine,
       to: channel === "email" && !facts.routeIn ? email : null,
-      profile: channel === "linkedin" ? profile : null,
+      profile: channel === "linkedin" && !facts.routeIn ? profile : null,
       warm: facts.routeIn || null,
       drafted: Boolean(words),
     },

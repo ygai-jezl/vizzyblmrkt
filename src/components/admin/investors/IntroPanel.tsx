@@ -40,7 +40,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
   const [ctx, setCtx] = useState(initial);
   const [deckId, setDeckId] = useState(initial.decks[0]?.id ?? "");
-  const [channel, setChannel] = useState<Channel>(initial.email ? "email" : "linkedin");
+  // A warm intro goes to whoever Route in names, by either channel, whatever the investor's own details.
+  const warm = !!initial.routeIn;
+  const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
+  const [channel, setChannel] = useState<Channel>(initial.email || warm ? "email" : "linkedin");
   const [privacy, setPrivacy] = useState(initial.fromPaste);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<null | "draft" | "copy" | "sent">(null);
@@ -129,7 +132,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               type="button"
               role="radio"
               aria-checked={channel === c}
-              disabled={c === "email" ? !ctx.email : !ctx.profile}
+              disabled={!can(c)}
               onClick={() => {
                 setChannel(c);
                 setDraft(null);
@@ -140,14 +143,22 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
             </button>
           ))}
         </div>
-        {!ctx.email ? <span className="text-xs text-neutral-500">{W.linkedinOnly}</span> : !ctx.profile ? <span className="text-xs text-neutral-500">{W.noLinkedin}</span> : null}
+        {warm ? (
+          <span className="text-xs text-neutral-500">{W.warm(initial.routeIn!)}</span>
+        ) : !ctx.email ? (
+          <span className="text-xs text-neutral-500">{W.linkedinOnly}</span>
+        ) : !ctx.profile ? (
+          <span className="text-xs text-neutral-500">{W.noLinkedin}</span>
+        ) : null}
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
-        {W.privacy}
-      </label>
+      {warm ? null : (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
+          {W.privacy}
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={PRIMARY} disabled={busy !== null || (channel === "email" ? !ctx.email : !ctx.profile)} onClick={() => void makeDraft()}>
+        <button type="button" className={PRIMARY} disabled={busy !== null || !can(channel)} onClick={() => void makeDraft()}>
           {busy === "draft" ? W.drafting : draft ? W.redraft : W.draft}
         </button>
       </div>

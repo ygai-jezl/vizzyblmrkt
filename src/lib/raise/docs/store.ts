@@ -52,6 +52,20 @@ export function deckTotals(slides: readonly Slide[]): { slideCount: number; word
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** Room a save needs on top of its version: its line in `changes` and the counts. */
+const SAVE_ROOM = 1_000;
+
+/**
+ * The smallest the deck can be after its next save with `pins` sent: everything but the versions,
+ * version 1 and the pinned versions, and room for one more version the size of the newest. Pure.
+ */
+export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): number {
+  const keep = new Set<number>([1, ...pins]);
+  const { versions, ...rest } = doc;
+  const kept = versions.filter((v) => keep.has(v.n));
+  const newest = versions.find((v) => v.n === doc.version);
+  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + SAVE_ROOM;
+}
 
 /**
  * Version 1, the newest 11 and every version someone was sent (`pinned`) kept whole; then, while
@@ -331,6 +345,12 @@ export async function saveRaiseVersion(ctx: TenantContext, id: string, input: Ve
       outcome = fail(400, "invalid_deck");
       return null;
     }
+    // Trimming never drops version 1, the newest or a sent version, so a deck whose sent versions
+    // fill it can't take another: refused rather than written past the budget (Firestore's 1 MiB).
+    if (bytesOf(next) > L.bytes) {
+      outcome = fail(409, "deck_full");
+      return null;
+    }
     outcome = { ok: true, value: { doc: next, saved: true } };
     const { id: _i, tenantId: _t, createdAt: _c, ...patch } = next;
     return patch;
@@ -397,7 +417,9 @@ export async function copyRaiseDoc(
 
 /**
  * Mark version `n` as sent (I sent it, decision 8): it is never trimmed after this, so Deck sent
- * always opens what they saw. Refused when that version isn't kept, or the deck has its most sent.
+ * always opens what they saw. Refused when that version isn't kept, or the deck has its most sent:
+ * L.sent versions, or so many that version 1, the sent versions and one more version would pass
+ * the byte budget (the next save would have no room). Then a fresh copy takes the next sends.
  */
 export async function markVersionSent(ctx: TenantContext, id: string, n: number, deps: StoreDeps = {}): Promise<RaiseResult<RaiseDoc>> {
   if (!isRaiseDocId(id)) return fail(404, "not_found");
@@ -417,7 +439,7 @@ export async function markVersionSent(ctx: TenantContext, id: string, n: number,
       outcome = { ok: true, value: doc };
       return null;
     }
-    if (sent.length >= L.sent) {
+    if (sent.length >= L.sent || bytesAfterNextSave(doc, [...sent, n]) > L.bytes) {
       outcome = fail(409, "sent_full");
       return null;
     }

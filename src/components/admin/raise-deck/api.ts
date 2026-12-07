@@ -92,6 +92,8 @@ export function messageFor(error: string | undefined): string {
       return RAISE_MESSAGES.stale;
     case "version_not_kept":
       return RAISE_MESSAGES.versionNotKept;
+    case "deck_full":
+      return RAISE_MESSAGES.deckFull;
     default:
       return RAISE_MESSAGES.failed;
   }

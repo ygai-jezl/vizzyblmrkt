@@ -87,6 +87,8 @@ _ERRORS = {
     "doc_not_found": "I couldn't find that deck. Ask me to list your decks.",
     "stale_version": "Someone saved a newer version of this deck. I'll read it again before changing it.",
     "deck_limit": "This brand has 20 decks, the most it can keep. Delete one to make another.",
+    "deck_full": "This deck is full: the versions the person sent take all its room. Offer to make a fresh copy of it for the next funds",
+    "sent_full": "This deck has been sent in as many versions as it can keep. Offer to make a fresh copy of it for the next funds",
     "rate_limited": "I've drafted several decks just now. Please try again in a few minutes.",
     "invalid_ops": "Some of that change wasn't valid",
     "invalid_input": "The request was missing something",

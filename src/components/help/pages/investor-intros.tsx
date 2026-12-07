@@ -132,7 +132,8 @@ export default function InvestorIntrosHelp({ ideaWords }: HelpBodyProps = {}) {
           [SAID_MESSAGES.no_linkedin!, "Pick Email under Send by."],
           [SAID_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
           [SAID_MESSAGES.deck_limit!, "Delete a deck you no longer need, then make the fund's deck."],
-          [SAID_MESSAGES.sent_full!, "Make a new deck for the next sends."],
+          [SAID_MESSAGES.sent_full!, "Every version you send is kept, so a deck has room for so many. Open the deck, make a copy of it for the next funds, and send that."],
+          [SAID_MESSAGES.deck_full!, "Make a copy of the deck for the next funds and change the copy. The versions you already sent stay as they were."],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
         ]}
       />

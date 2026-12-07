@@ -141,3 +141,27 @@ describe("the Add to list dialog once it has added", () => {
     expect(after).not.toContain(LIST_WORDS.addToListShort);
   });
 });
+
+describe("a list's Add people once it has added", () => {
+  const buttons = async (over: Record<string, unknown>) => {
+    const { AddSheetButtons } = await import("./AddToListSheet");
+    return renderToStaticMarkup(createElement(AddSheetButtons, { object: "person", tab: "find", picked: 2, canAdd: true, done: false, onClose: () => {}, onAdd: () => {}, ...over } as never));
+  };
+
+  it("finishes as the Add to list dialog does: Done alone, no Cancel and no Add 0 people", async () => {
+    const before = await buttons({});
+    expect(before).toContain(`>${LIST_WORDS.cancel}</button>`);
+    expect(before).toContain(`>${LIST_WORDS.addN("person", 2)}</button>`);
+    const after = await buttons({ picked: 0, done: true });
+    expect(after).toContain(`>${LIST_WORDS.done}</button>`);
+    expect(after).not.toContain(LIST_WORDS.cancel);
+    expect(after).not.toContain(LIST_WORDS.addN("person", 0));
+  });
+
+  it("says Add companies from a view or group, and offers only Cancel on Paste rows until it adds", async () => {
+    expect(await buttons({ object: "company", tab: "source", picked: 0 })).toContain(`>${LIST_WORDS.addSome("company")}</button>`);
+    const paste = await buttons({ tab: "paste", picked: 0, canAdd: false });
+    expect(paste).toContain(`>${LIST_WORDS.cancel}</button>`);
+    expect(paste).not.toContain("Add ");
+  });
+});

@@ -26,7 +26,7 @@ import { VIZZY_READS_HINT } from "@/components/admin/audience/fieldsApi";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { VIEW_MESSAGES } from "@/lib/views/words";
 import { RESTORE_MESSAGES } from "@/components/admin/settings/historyWords";
-import { FREE_NOTICE, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
+import { addedText, FREE_NOTICE, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import {
   ABOUT_WORDS,
   BASICS_WORDS,
@@ -2875,6 +2875,11 @@ describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
       }
     }
     expect(md("history-and-restore", { lists: true })).toContain(RESTORE_MESSAGES.lists_limit);
+  });
+
+  it("says how Add people finishes: what it added, then Done", () => {
+    const text = md("lists-and-boards", { listsVizzy: true, people: true });
+    expect(text).toContain(`it says what it added, such as "${addedText("person", 3, 1)}", and **${LIST_WORDS.done}** closes it`);
   });
 
   it("names the person page's own controls: the Add to a list menu and the Add to list button", () => {

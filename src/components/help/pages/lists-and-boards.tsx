@@ -4,7 +4,7 @@ import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isListsVizzyEnabled } from "@/lib/lists/flags";
 import { STALE_DAYS, STAGE_ROLE_LABEL, STAGE_ROLES } from "@/lib/lists/stages";
 import { LIST_TEMPLATES } from "@/lib/lists/templates";
-import { FREE_NOTICE, LIST_ERRORS, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_TIMELINE, LIST_WORDS, TEMPLATE_HINT } from "@/lib/lists/words";
+import { addedText, FREE_NOTICE, LIST_ERRORS, LIST_MESSAGES, LIST_PLAN, LIST_REVIEW, LIST_TIMELINE, LIST_WORDS, TEMPLATE_HINT } from "@/lib/lists/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LIST_LIMITS } from "@/lib/types/list";
 import { peopleArea } from "@/lib/nav/terms";
@@ -135,6 +135,10 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
           [LIST_WORDS.pasteTab, `${LIST_WORDS.pasteHint}`],
         ]}
       />
+      <P>
+        Once they are in, it says what it added, such as &quot;{addedText("person", 3, 1)}&quot;, and{" "}
+        <strong>{LIST_WORDS.done}</strong> closes it.
+      </P>
       <P>You can also add from where you are:</P>
       <UL>
         <li>

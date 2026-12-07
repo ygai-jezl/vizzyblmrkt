@@ -5,6 +5,7 @@ import { suppressEmail, suppressEmailCategory } from "@/lib/email/suppression";
 import { resolveMailchimpConfig, archiveMember } from "@/lib/mailchimp";
 import type { UnsubscribeClaims, UnsubscribeClaimsV2 } from "@/lib/email/unsubscribeToken";
 import { enqueueConnectionWebhook } from "@/lib/lifecycle/webhooksOut";
+import { consentOnStop } from "@/lib/consent/record";
 
 /**
  * Apply a TENANT-WIDE unsubscribe from verified token claims — the single write
@@ -17,6 +18,8 @@ import { enqueueConnectionWebhook } from "@/lib/lifecycle/webhooksOut";
 export async function applyUnsubscribe(
   claims: UnsubscribeClaims,
   source: string,
+  /** How it reached us, for the consent record (CONSENT_RECORD_ENABLED): an inbox's one-click POST, or the page's button. */
+  opts: { oneClick?: boolean } = {},
 ): Promise<{ ok: boolean; tenant: Tenant | null }> {
   const tenant = await getTenantById(claims.tenantId).catch(() => null);
   if (!tenant) return { ok: false, tenant: null };
@@ -45,6 +48,9 @@ export async function applyUnsubscribe(
   if (cfg.ok) {
     await archiveMember(cfg.config, claims.email).catch(() => {});
   }
+
+  // Consent in one place: a stop on everything, as its own event. Never fails the unsubscribe.
+  await consentOnStop(ctx, claims.email, "brand", "unsubscribed", opts.oneClick ? "one_click" : "unsubscribe_link", claims.signupId ? { signupId: claims.signupId } : null);
 
   return { ok: true, tenant };
 }
@@ -85,6 +91,12 @@ export async function applyLifecycleUnsubscribe(
       db,
     );
   }
+
+  // Consent in one place: everything, or the category alone, recorded as one-click when the inbox
+  // sent it (the List-Unsubscribe header) and as the unsubscribe link from the page. Never fails it.
+  const consentSource = source === "list-unsubscribe" ? "one_click" : "unsubscribe_link";
+  if (scope === "all") await consentOnStop(ctx, claims.email, "brand", "unsubscribed", consentSource, { connectionId: claims.connectionId }, { db });
+  else await consentOnStop(ctx, claims.email, `topic:${claims.category}`, "unsubscribed_topic", consentSource, { connectionId: claims.connectionId }, { db });
 
   const user = await forTenant(ctx, db).productUsers.getById(claims.recipientId).catch(() => null);
   if (user && user.connectionId === claims.connectionId) {

@@ -19,6 +19,9 @@ import { suppressEmail } from "@/lib/email/suppression";
 import { deterministicSignupId } from "./identifiers";
 import { createSiteKey, siteKeyView } from "./siteKeys";
 import { addSiteSignup, confirmSiteSignup, launchHasWeeklyStep, peekSiteConfirm } from "./siteSignup";
+import { consentOnStop } from "@/lib/consent/record";
+import { decide, readRecord } from "@/lib/ontology/consent";
+import { deterministicContactId } from "@/lib/crm/identifiers";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "api_key" };
 const NOW = Date.parse("2026-10-22T10:00:00Z");
@@ -251,6 +254,41 @@ describe("confirming a site sign-up", () => {
     expect(syncAudience).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true });
     expect(syncWeekly).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true });
     expect(enrol).not.toHaveBeenCalled(); // a journey takes a person once
+  });
+
+  it("with the consent record on, confirming again turns on this list only, and keeps the unsubscribe as proof", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      const sam = deterministicContactId("ten_A", "sam@example.com");
+      w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+      await w.add({ email: "sam@example.com" });
+      await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW });
+      await suppressEmail(ctx, { email: "sam@example.com", reason: "unsubscribe", source: "footer" }, w.db);
+      await consentOnStop(ctx, "sam@example.com", "brand", "unsubscribed", "one_click", null, { db: w.db, nowIso: new Date(NOW + DAY).toISOString() });
+      await w.add({ email: "sam@example.com" }, NOW + 2 * DAY);
+      await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[1]!), { db: w.db, nowMs: NOW + 2 * DAY });
+      const rows = w.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+      expect(rows.map((e) => [(e.properties as { source: string }).source, (e.properties as { state: string }).state])).toEqual([
+        ["site_confirm", "granted"],
+        ["one_click", "withdrawn"],
+        ["site_confirm", "granted"],
+      ]);
+      const { entries, stops } = readRecord(w.db.raw("contacts", sam)?.consents);
+      expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:news" })).toMatchObject({ ok: true });
+      expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: false, why: "unsubscribed" });
+      // As today: the brand-wide row is lifted while sends read it (F2 changes that).
+      expect(await forTenant(ctx, w.db).emailSuppressions.find({})).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("with the consent record off, confirming writes no consent event", async () => {
+    const w = await world();
+    await w.add({ email: "sam@example.com" });
+    await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW });
+    expect(w.db.dump("ontology_events")).toEqual([]);
   });
 
   it("only an unsubscribe is ever lifted", async () => {

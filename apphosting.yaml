@@ -688,6 +688,15 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Consent in one place (piece F): one record per person, purpose and place, every change kept as a
+  # consent.recorded event, written by sign-ups, confirms, unsubscribes, spam reports, products and
+  # admins; the Consent card, its Proof and the timeline read it. Sends don't check it yet (F2).
+  # Needs AUDIENCE_ONE_VIEW_ENABLED and ONTOLOGY_PERSON_IDS_ENABLED. Off: nothing is written, and the
+  # screens are as before.
+  - variable: CONSENT_RECORD_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Vizzy reads a person's select, multi select, status, checkbox, number, currency and date fields
   # and suggests changes that an admin confirms (needs AUDIENCE_FIELDS_ENABLED). Off in production
   # until the DPA.

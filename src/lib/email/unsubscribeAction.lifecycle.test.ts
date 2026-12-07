@@ -113,3 +113,36 @@ describe("applyLifecycleUnsubscribe", () => {
     expect(await webhooks(db)).toHaveLength(0);
   });
 });
+
+describe("applyLifecycleUnsubscribe and the consent record", () => {
+  const SWITCHES = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const consentRows = (db: FakeFirestore) => db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+
+  it("records an inbox's one-click as one-click, on that category only", async () => {
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    try {
+      const db = new FakeFirestore();
+      seed(db);
+      await applyLifecycleUnsubscribe(claims, "category", "list-unsubscribe", db);
+      expect(consentRows(db)).toEqual([
+        expect.objectContaining({ refs: { connectionId: "pcn_1" }, properties: expect.objectContaining({ stop: "topic:onboarding", source: "one_click", state: "withdrawn" }) }),
+      ]);
+      // The page's Unsubscribe from everything is the unsubscribe link, a stop on everything.
+      await applyLifecycleUnsubscribe(claims, "all", "preferences-page", db);
+      expect(consentRows(db).map((e) => (e.properties as { stop: string; source: string }).stop + ":" + (e.properties as { source: string }).source).sort()).toEqual([
+        "brand:unsubscribe_link",
+        "topic:onboarding:one_click",
+      ]);
+      expect(JSON.stringify(consentRows(db))).not.toContain("alex@acme.test");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("records nothing while the switch is off", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    await applyLifecycleUnsubscribe(claims, "all", "preferences-page", db);
+    expect(consentRows(db)).toEqual([]);
+  });
+});

@@ -3,6 +3,7 @@ import { getTenantById, getTenantsByMailchimpAudience } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { suppressEmail } from "@/lib/email/suppression";
+import { consentOnStop } from "@/lib/consent/record";
 import type { EmailSuppressionReason } from "@/lib/types/emailSuppression";
 import {
   deriveMailchimpWebhookKey,
@@ -72,6 +73,9 @@ export async function POST(req: Request) {
     const ctx: TenantContext = { tenantId: tenant.id, region: tenant.region, source: "system" };
     try {
       await suppressEmail(ctx, { email, reason, source: `mailchimp-${type}` });
+      // Consent in one place (CONSENT_RECORD_ENABLED): an unsubscribe or abuse report in Mailchimp is
+      // a stop on everything. A cleaned address is a bounce, the address's alone.
+      if (reason !== "hard_bounce") await consentOnStop(ctx, email, "brand", reason === "spam" ? "reported_spam" : "unsubscribed", "mailchimp");
     } catch (err) {
       console.error("[mailchimp-webhook] failed to suppress", err);
     }

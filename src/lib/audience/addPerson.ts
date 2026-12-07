@@ -6,10 +6,12 @@ import type { EventWrite } from "@/lib/types/ontologyEvent";
 import { checkFieldValue } from "@/lib/types/recordField";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isPublicEmailProvider } from "@/lib/domains/registrableDomain";
-import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
+import { deterministicCompanyId, deterministicEventId, domainFromEmail } from "@/lib/crm/identifiers";
 import { buildSearchTokens } from "@/lib/crm/searchTokens";
 import { actorOf } from "@/lib/ontology/events";
-import { consentRecordedEvent, recordCreatedEvent } from "@/lib/ontology/eventBuilders";
+import { consentChangeEvent, consentRecordedEvent, recordCreatedEvent } from "@/lib/ontology/eventBuilders";
+import { applyToRecord, itemOf, type ConsentEntryChange } from "@/lib/ontology/consent";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { isContactPersonId, type ContactPersonId } from "@/lib/ontology/person";
 import { checkAllowance, type UsageDeps } from "@/lib/plans/usage";
 import { readFieldList } from "./fieldList";
@@ -121,6 +123,15 @@ export async function addPerson(
   const profile = pasted?.linkedin ? linkedinProfile(pasted.linkedin) : null;
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: input.via, ...(pasted ? { source: pasted.source } : {}) };
   const consent = input.agreed ? { marketing_email: consentEntry(input.agreed, userId, nowIso) } : undefined;
+  // Consent in one place (CONSENT_RECORD_ENABLED): their agreement is also the record's entry for all
+  // of the brand's marketing, proved by one piece F event (in place of B's, never beside it).
+  const agreedChange: ConsentEntryChange | null =
+    input.agreed && isConsentRecordEnabled()
+      ? { personId, purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: input.agreed.how, source: "hand", at: nowIso, note: input.agreed.note, recordedBy: userId }
+      : null;
+  const agreedEvent = agreedChange ? consentChangeEvent(agreedChange, actor) : null;
+  const consents =
+    agreedChange && agreedEvent ? applyToRecord({}, itemOf(agreedChange, deterministicEventId(ctx.tenantId, agreedEvent.key), agreedEvent.at)).record : undefined;
   // Read before the transaction: an address that unsubscribed keeps them unreachable from the start.
   const optOuts = optOutsOf(await optOutRowsFor(ctx, key, deps.db));
   const summary = summarize([], [], optOuts, handAddedOf({ addedBy, consent, email }));
@@ -147,6 +158,7 @@ export async function addPerson(
     retentionUntil: null,
     addedBy,
     ...(consent ? { consent } : {}),
+    ...(consents ? { consents } : {}),
     products: [],
     memberOf: withCarriedTags(summary.memberOf, []),
     reach: summary.reach,
@@ -168,7 +180,8 @@ export async function addPerson(
       at: nowIso,
       ...(pasted ? { source: pasted.source, agentActionId: pasted.agentActionId } : {}),
     }),
-    ...(input.agreed
+    ...(agreedEvent ? [agreedEvent] : []),
+    ...(input.agreed && !agreedEvent
       ? [
           consentRecordedEvent({
             personId,

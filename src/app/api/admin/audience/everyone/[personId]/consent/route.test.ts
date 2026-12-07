@@ -1,0 +1,183 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+
+// The consent record's routes on a person (CONSENT_RECORD_ENABLED): an admin records that anyone
+// agreed, or withdraws all of the brand's marketing email; members read. Vizzy can do neither.
+const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => store.db,
+}));
+
+const route = await import("./route");
+const withdrawRoute = await import("./withdraw/route");
+const { deterministicContactId } = await import("@/lib/crm/identifiers");
+const { decide, readRecord } = await import("@/lib/ontology/consent");
+
+const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u_admin", role: "admin" } as const;
+const member = { ...admin, userId: "u_member", role: "member" };
+const ADA = deterministicContactId("ten_A", "ada@example.com");
+const SAM = deterministicContactId("ten_A", "sam@example.com");
+const SWITCHES = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+
+const agree = (personId: string, body: unknown, headers: Record<string, string> = {}) =>
+  route.PATCH(new Request("http://localhost/x", { method: "PATCH", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), {
+    params: Promise.resolve({ personId }),
+  });
+const withdraw = (personId: string, body: unknown, headers: Record<string, string> = {}) =>
+  withdrawRoute.POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), {
+    params: Promise.resolve({ personId }),
+  });
+
+let db: FakeFirestore;
+const consentRows = () => db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+const recordOf = (id: string) => readRecord((db.raw("contacts", id) as { consents?: unknown } | undefined)?.consents);
+
+function seedPerson(id: string, extra: Record<string, unknown> = {}) {
+  db.seed("contacts", id, {
+    tenantId: "ten_A",
+    contactKey: id === ADA ? "ada@example.com" : "sam@example.com",
+    email: id === ADA ? "ada@example.com" : "sam@example.com",
+    status: "active",
+    consentStatus: "verified_active",
+    campaigns: [{ campaignId: "camp1", signupId: "sig_1", status: "verified_active", joinedAt: "2026-09-03T10:00:00.000Z", joinedVia: "form" }],
+    reach: "yes",
+    memberOf: ["all"],
+    firstSeenAt: "2026-09-03T10:00:00.000Z",
+    updatedAt: "2026-09-03T10:00:00.000Z",
+    createdAt: "2026-09-03T10:00:00.000Z",
+    ...extra,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db = new FakeFirestore();
+  store.db = db;
+  for (const s of SWITCHES) vi.stubEnv(s, "true");
+  session.getAdminContext.mockResolvedValue(admin);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("PATCH Record that they agreed, for anyone", () => {
+  it("needs the same origin, the switch, a session and an admin, in that order, then good input", async () => {
+    seedPerson(ADA);
+    expect((await agree(ADA, { how: "in_person" }, { origin: "https://evil.example.com" })).status).toBe(403);
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
+    vi.stubEnv("AUDIENCE_ADD_PERSON_ENABLED", "false");
+    // Off, the route is today's New person route: off too, so it doesn't exist.
+    expect((await agree(ADA, { how: "in_person" })).status).toBe(404);
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await agree(ADA, { how: "in_person" })).status).toBe(401);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await agree(ADA, { how: "in_person" })).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await agree(ADA, { how: "nodded" })).status).toBe(400);
+    expect((await agree(ADA, { how: "other" })).status).toBe(400);
+    expect((await agree("ct_..%2F", { how: "in_person" })).status).toBe(404);
+    expect(consentRows()).toEqual([]);
+  });
+
+  it("records it for someone who wasn't added by hand, at the brand level, with how", async () => {
+    seedPerson(ADA);
+    const res = await agree(ADA, { how: "signed_form", note: "At the stand" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ recorded: true, consent: { purpose: "marketing_email", scope: "brand", how: "signed_form", source: "hand", recordedBy: "u_admin" } });
+    expect(consentRows()).toEqual([expect.objectContaining({ actor: { type: "member", id: "u_admin" }, properties: expect.objectContaining({ scope: "brand", source: "hand", note: "At the stand" }) })]);
+    // Recorded already: nothing written.
+    const again = await agree(ADA, { how: "in_person" });
+    expect(await again.json()).toMatchObject({ recorded: false });
+    expect(consentRows()).toHaveLength(1);
+    // B's own entry is only for people added by hand.
+    expect((db.raw("contacts", ADA) as { consent?: unknown }).consent).toBeUndefined();
+  });
+
+  it("keeps B's entry and reach in step for someone added by hand", async () => {
+    seedPerson(SAM, { campaigns: [], reach: "no", addedBy: { kind: "member", id: "u_admin", at: "2026-09-03T10:00:00.000Z", via: "form" } });
+    await agree(SAM, { how: "email_reply" });
+    expect(db.raw("contacts", SAM)).toMatchObject({ reach: "yes", consent: { marketing_email: { state: "granted", how: "email_reply" } } });
+  });
+
+  it("answers 404 for nobody here and for another brand's person, writing nothing", async () => {
+    seedPerson(ADA);
+    expect((await agree(SAM, { how: "in_person" })).status).toBe(404);
+    session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_B" });
+    expect((await agree(ADA, { how: "in_person" })).status).toBe(404);
+    expect(consentRows()).toEqual([]);
+  });
+});
+
+describe("POST Withdraw, for anyone", () => {
+  it("stops all marketing email from the brand and lets product emails go, with every event kept", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
+    seedPerson(ADA, {
+      consents: {
+        "marketing_email|idea:camp1": { purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "before_f", at: "2026-09-03T10:00:00.000Z", firstAt: null, agreedAt: null, textVersion: null, eventId: "ev_a", refs: null, recordedBy: null, note: null },
+        "product_email|product:pc_1": { purpose: "product_email", scope: "product:pc_1", state: "granted", basis: "consent", how: "your_app", source: "your_app", at: "2026-09-03T10:00:00.000Z", firstAt: null, agreedAt: null, textVersion: null, eventId: "ev_p", refs: null, recordedBy: null, note: null },
+      },
+    });
+    const res = await withdraw(ADA, { note: "Asked us to stop" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ withdrawn: true, consent: { stop: "marketing", note: "Asked us to stop", recordedBy: "u_admin" } });
+    const { entries, stops } = recordOf(ADA);
+    expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: false, why: "withdrew" });
+    expect(decide(entries, stops, { purpose: "product_email", scope: "product:pc_1", productAllows: true })).toMatchObject({ ok: true });
+    // Withdrawn already: nothing written.
+    expect(await (await withdraw(ADA, {})).json()).toMatchObject({ withdrawn: false });
+    expect(consentRows()).toHaveLength(1);
+    // Agreeing again afterwards is a new grant, newer than the stop.
+    vi.setSystemTime(Date.parse("2026-11-21T10:05:00.000Z"));
+    await agree(ADA, { how: "in_person" });
+    const after = recordOf(ADA);
+    expect(decide(after.entries, after.stops, { purpose: "marketing_email", scope: "idea:camp1" })).toMatchObject({ ok: true });
+    expect(consentRows()).toHaveLength(2);
+  });
+
+  it("needs an admin, and never touches another brand's person", async () => {
+    seedPerson(ADA);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await withdraw(ADA, {})).status).toBe(403);
+    session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_B" });
+    expect((await withdraw(ADA, {})).status).toBe(404);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await withdraw(ADA, { note: 42 })).status).toBe(400);
+    expect(consentRows()).toEqual([]);
+  });
+});
+
+describe("Vizzy and the consent record", () => {
+  it("can't record or withdraw: its canvas token is no session", async () => {
+    seedPerson(ADA);
+    session.getAdminContext.mockResolvedValue(null);
+    const token = { "x-canvas-context": "a-real-looking.token" };
+    expect((await agree(ADA, { how: "in_person" }, token)).status).toBe(401);
+    expect((await withdraw(ADA, {}, token)).status).toBe(401);
+    expect(consentRows()).toEqual([]);
+  });
+
+  it("has no route of its own that writes consent", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.ts$/.test(name) && !/\.test\.ts$/.test(name)) files.push(p);
+      }
+    };
+    walk(join(process.cwd(), "src", "app", "api", "agent"));
+    expect(files.length).toBeGreaterThan(10);
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      expect(/recordConsent|consentActions|consent\/record|recordHandConsent|withdrawHandConsent|consentChangeEvent/.test(text), f).toBe(false);
+    }
+  });
+});

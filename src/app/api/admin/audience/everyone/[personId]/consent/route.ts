@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { addPersonAdmin } from "@/lib/audience/admin";
+import { addPersonAdmin, consentAdmin } from "@/lib/audience/admin";
 import { recordHandConsent } from "@/lib/audience/addPerson";
+import { recordAgreed } from "@/lib/audience/consentActions";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { TenantIsolationError } from "@/lib/tenant";
 import { parseAgreed } from "@/lib/audience/newPerson";
 import { isPersonId } from "@/lib/audience/paths";
 
@@ -13,8 +16,12 @@ const noStore = { "cache-control": "no-store" };
  * Record how someone added by hand agreed to marketing email (AUDIENCE_ADD_PERSON_ENABLED),
  * admins only: PATCH `{ how, note? }`. Anyone not added by hand answers 409 consent_elsewhere:
  * their consent comes from their launch or product. Recorded already: 200, nothing written.
+ *
+ * With the consent record on (CONSENT_RECORD_ENABLED), an admin records that anyone agreed, to
+ * all of the brand's marketing email, through the record's one writer (recordForAnyone).
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ personId: string }> }) {
+  if (isConsentRecordEnabled()) return recordForAnyone(req, params);
   const gate = await addPersonAdmin(req);
   if (!gate.ok) return gate.response;
   const { personId } = await params;
@@ -27,4 +34,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ person
     return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status, headers: noStore });
   }
   return NextResponse.json({ consent: r.consent, recorded: r.outcome === "recorded" }, { headers: noStore });
+}
+
+/**
+ * The consent record's PATCH (CONSENT_RECORD_ENABLED): same origin, the switch, a session, the
+ * admin role, then `{ how, note? }`. Anyone in this brand, added by hand or not; another brand's
+ * person and nobody answer 404. Recorded already: 200, nothing written.
+ */
+async function recordForAnyone(req: Request, params: Promise<{ personId: string }>): Promise<Response> {
+  const gate = await consentAdmin(req, { mutate: true });
+  if (!gate.ok) return gate.response;
+  const { personId } = await params;
+  if (!isPersonId(personId)) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+  const agreed = parseAgreed(await req.json().catch(() => null));
+  if (!agreed.ok) return NextResponse.json({ error: agreed.error }, { status: 400, headers: noStore });
+  const r = await recordAgreed(gate.ctx, personId, agreed.value).catch((err: unknown) => {
+    if (err instanceof TenantIsolationError) return { outcome: "rejected" as const, error: "not_found" as const };
+    throw err;
+  });
+  if (r.outcome === "rejected") {
+    return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
+  }
+  return NextResponse.json({ consent: r.item, recorded: r.outcome === "recorded" }, { headers: noStore });
 }

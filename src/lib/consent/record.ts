@@ -1,0 +1,128 @@
+import { recordConsent, type RecordConsentResult } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { isConsentScope, isConsentStopKind, type ConsentChange, type ConsentRefs, type ConsentSource, type ConsentStopKind } from "@/lib/ontology/consent";
+import { personIdForAddress, personIdForProductUser, personIdForSignup } from "@/lib/ontology/personRef";
+import type { ProductConnection } from "@/lib/types/productConnection";
+import type { ProductUser } from "@/lib/types/productUser";
+import type { Signup } from "@/lib/types/signup";
+import { isConsentRecordEnabled } from "./flags";
+import type { ProductConsentChange } from "./product";
+
+/**
+ * Where every source writes a person's consent (CONSENT_RECORD_ENABLED): sign-ups, confirms,
+ * unsubscribes, spam reports, Mailchimp, products. Each does nothing while the switch is off,
+ * and never throws: the user's own action (signing up, confirming, unsubscribing) never fails
+ * because the record couldn't be written. A failure logs the brand, the source and the error,
+ * never an address. Called after the person record is made or updated, so the change lands on it.
+ */
+
+interface Deps {
+  db?: FirestoreLike;
+  nowIso?: string;
+}
+
+/** One change, best effort. Exported for the admin actions and tests; sources use the helpers below. */
+export async function recordConsentSafely(ctx: TenantContext, change: ConsentChange | null, deps: Deps = {}): Promise<RecordConsentResult | null> {
+  if (!change || !isConsentRecordEnabled()) return null;
+  try {
+    return await recordConsent(ctx, change, { db: deps.db, nowIso: deps.nowIso });
+  } catch (err) {
+    console.warn(`[consent] ${change.source} not recorded tenant=${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`);
+    return null;
+  }
+}
+
+/** How each sign-up step is said, as a short code the screens put into words. */
+const SIGNUP_HOW = { sign_up_form: "signed_up", confirm_link: "confirmed_by_email", site_confirm: "confirmed_on_site" } as const;
+
+/**
+ * A sign-up agreed to its idea's emails: at once on an idea that needs no confirming
+ * (sign_up_form), or when they confirm by the email's link (confirm_link) or on the Confirm
+ * subscription page (site_confirm). A first grant is keyed by the sign-up, so it is recorded once;
+ * a site confirm is keyed by its moment, so confirming again after an unsubscribe is a new grant,
+ * newer than the stop, for this idea only.
+ */
+export async function consentOnSignup(
+  ctx: TenantContext,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone">,
+  source: keyof typeof SIGNUP_HOW,
+  deps: Deps = {},
+): Promise<void> {
+  if (!isConsentRecordEnabled() || !signup.email) return;
+  const personId = personIdForSignup(ctx.tenantId, signup);
+  const scope = `idea:${signup.campaignId}`;
+  if (!personId || !isConsentScope(scope)) return;
+  const at = deps.nowIso ?? new Date().toISOString();
+  await recordConsentSafely(
+    ctx,
+    {
+      personId,
+      purpose: "marketing_email",
+      scope,
+      state: "granted",
+      basis: "consent",
+      how: SIGNUP_HOW[source],
+      source,
+      at,
+      refs: { signupId: signup.id },
+      ...(source === "site_confirm" ? {} : { keyPart: signup.id }),
+    },
+    deps,
+  );
+}
+
+/**
+ * A stop for an address: an unsubscribe from everything or a spam report (`brand`), or a
+ * product's one-click for one category (`topic:<category>`). The person is the address's, as the
+ * brand-wide opt-out is.
+ */
+export async function consentOnStop(
+  ctx: TenantContext,
+  email: string | null | undefined,
+  stop: Extract<ConsentStopKind, "brand" | `topic:${string}`>,
+  how: "unsubscribed" | "unsubscribed_topic" | "reported_spam",
+  source: Extract<ConsentSource, "unsubscribe_link" | "one_click" | "spam_report" | "mailchimp">,
+  refs: ConsentRefs | null = null,
+  deps: Deps = {},
+): Promise<void> {
+  // A category no key can hold (not a short plain id) is left to the opt-out row alone.
+  if (!isConsentRecordEnabled() || !isConsentStopKind(stop)) return;
+  const personId = personIdForAddress(ctx.tenantId, email);
+  if (!personId) return;
+  const clean = refs ? (Object.fromEntries(Object.entries(refs).filter(([, v]) => !!v)) as ConsentRefs) : null;
+  await recordConsentSafely(ctx, { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean }, deps);
+}
+
+/** Each product user write that changed their basis or `subscribed`: a grant or withdrawal for that product. */
+export async function consentAfterProductWrites(
+  ctx: TenantContext,
+  connection: Pick<ProductConnection, "id" | "kind" | "status">,
+  writes: ReadonlyArray<{ user: ProductUser; consentChange?: ProductConsentChange | null }>,
+  deps: Deps = {},
+): Promise<void> {
+  if (!isConsentRecordEnabled()) return;
+  const scope = `product:${connection.id}`;
+  if (!isConsentScope(scope)) return;
+  const at = deps.nowIso ?? new Date().toISOString();
+  for (const w of writes) {
+    const c = w.consentChange;
+    if (!c) continue;
+    const personId = personIdForProductUser(ctx.tenantId, w.user, connection);
+    if (!personId) continue;
+    await recordConsentSafely(
+      ctx,
+      {
+        personId,
+        purpose: "product_email",
+        scope,
+        state: c.state,
+        basis: c.state === "granted" ? c.basis : null,
+        how: c.how,
+        source: "your_app",
+        at,
+        refs: { connectionId: connection.id },
+      },
+      deps,
+    );
+  }
+}

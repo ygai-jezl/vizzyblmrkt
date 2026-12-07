@@ -13,8 +13,8 @@ rows, Mailchimp and email events), proof existed only for people added by hand, 
 checked something different. This is F1, the record: one writer, every source, the screens and
 the backfill. Sends don't read it yet; F2 does, behind its own switches, and F3 adds the words
 people agree to and their versions. One switch, `CONSENT_RECORD_ENABLED` (server, off; needs the
-one People list and the person ids). No new collection, index, service, secret, dependency or rule
-change.
+one People list and the person ids). One field exemption, `contacts.consents` (approved by the
+owner); no new collection, composite index, service, secret, dependency or rule change.
 
 ### Decided
 
@@ -99,12 +99,11 @@ change.
 
 - Until F2, sends read their own checks, not the record.
 - A category whose name no record key can hold is kept on its opt-out row alone.
-- `contacts.consents` is indexed automatically like any field: an exemption would save index
-  writes (asked first, not in this change).
 
 ### Before the prod flip (outside the code)
 
-The dev sync turns the switch on; the backfill's dry run, then `--apply`, on dev, a click through,
+The `contacts.consents` exemption deployed on each project (asked first). The dev sync turns the
+switch on; the backfill's dry run, then `--apply`, on dev, a click through,
 then the same on prod after the owner agrees, then the private prod flip. Vizzy's brief reads the
 record in the app, so no Vizzy redeploy is needed.
 

@@ -26,10 +26,11 @@ import { entryMap } from "./selfhost/envfile.mjs";
  * those kinds; the rest are left alone.
  *
  * The dry run reads every brand's records and the index and prints, per brand, how many records
- * there are by kind, how many would be indexed and removed, and what --apply would embed: chunks,
- * tokens and cost (gemini-embedding-001 in the brand's region, about $0.15 per million tokens),
- * and how many records already indexed would only get their status. Nothing is embedded or
- * written. --apply embeds what changed and writes it, and writes statuses on records already
+ * there are by kind, how many would be indexed and why (not indexed yet, text changed, status
+ * only, version only, kept without vectors, gone or unreadable), how many removed, and what
+ * --apply would embed: chunks, tokens and cost (gemini-embedding-001 in the brand's region, about
+ * $0.15 per million tokens), and how many records already indexed would only get their status.
+ * Nothing is embedded or written. --apply embeds what changed and writes it, and writes statuses on records already
  * indexed. Safe to run again: unchanged records are skipped. Needs ADC
  * (`gcloud auth application-default login`) that can read the project's databases, the search
  * databases (search, search-eu, search-asia) and call Vertex AI.
@@ -62,7 +63,7 @@ async function main() {
   // Library code reads the settled environment, so it loads after it.
   const { listAllTenants } = await import("@/lib/tenant");
   const { sweepBrand } = await import("@/lib/search/sweep");
-  const { backfillTargets, costWords, parseKinds } = await import("@/lib/search/backfill");
+  const { backfillTargets, costWords, parseKinds, whyWords } = await import("@/lib/search/backfill");
 
   const kindNames = args.all("kinds");
   const parsed = kindNames.length ? parseKinds(kindNames) : null;
@@ -93,7 +94,7 @@ async function main() {
         `  ${t.id} (${t.region})${familyOnly ? " family only" : ""}: ${c.records} records [${byKind || "none"}]; ` +
           (APPLY
             ? `indexed ${c.indexed}, unchanged ${c.unchanged}, removed ${c.removed}, failed ${c.failed}`
-            : `would index ${c.changed}, would remove ${c.removed}${c.estimate ? `; would embed ${costWords(c.estimate)}` : ""}`) +
+            : `would index ${c.changed}${c.why && c.changed ? ` (${whyWords(c.why)})` : ""}, would remove ${c.removed}${c.estimate ? `; would embed ${costWords(c.estimate)}` : ""}`) +
           // A kind whose read failed is neither filled nor removed: a failure to run again for.
           (c.unread.length ? `; couldn't read ${c.unread.join(", ")}` : ""),
       );

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { estimateIndex, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
+import { stubOf } from "./feeders";
+import { estimateIndex, indexChange, indexInBackground, indexSource, indexSources, removeFromIndex, storedKindOf, storedSourceKey } from "./indexer";
 import { MemorySearchIndex } from "./memoryStore";
+import { sourceVersion } from "./text";
 import type { SearchSource } from "./types";
 
 // Tests pass their own store, except where one sets `defaultStore` to check the brand's own path.
@@ -300,6 +302,101 @@ describe("the brand map family and statuses (ADR-0025)", () => {
     expect(calls).toHaveLength(1);
     expect(again.map((r) => r.outcome)).toEqual(["unchanged", "unchanged"]);
     expect(again.map((r) => r.vector)).toEqual(first.map((r) => r.vector));
+  });
+
+  describe("the version write-through keeps (4 Dec addendum)", () => {
+    it("is the one the scheduled check works out from the same record", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      expect((await store.getManifest("subject:sub_1"))?.version).toBe(stubOf(subject).version);
+      expect(sourceVersion(subject)).toBe(stubOf(subject).version);
+    });
+
+    it("moves with a status written on its own, with nothing embedded", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      const decided = { ...subject, status: "decided" as const };
+      expect((await indexSources(ctxA, [decided], { store, embed })).map((r) => r.outcome)).toEqual(["unchanged"]);
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(await store.getManifest("subject:sub_1")).toMatchObject({ status: "decided", version: stubOf(decided).version });
+    });
+
+    it("is written once on an entry kept without one, and not again while nothing changes", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSources(ctxA, [subject], { store, embed });
+      // An entry written through before versions were kept on write-through.
+      const { version: _v, ...kept } = (await store.getManifest("subject:sub_1"))!;
+      await store.putManifest(kept);
+      const put = vi.spyOn(store, "stampManifest");
+      await indexSources(ctxA, [subject], { store, embed });
+      expect((await store.getManifest("subject:sub_1"))?.version).toBe(stubOf(subject).version);
+      await indexSources(ctxA, [subject], { store, embed });
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(embed).toHaveBeenCalledTimes(1);
+    });
+
+    it("is the kind's own when its write-through after a save gives one (a deck's, a list's)", async () => {
+      const index = new MemorySearchIndex();
+      searchIndex.defaultStore = (ctx) => index.storeFor(ctx);
+      try {
+        const { embed } = fakeEmbed();
+        await indexSource(ctxA, subject, { embed });
+        indexInBackground(ctxA, subject, "kind_v1");
+        await vi.waitFor(async () => expect((await index.storeFor(ctxA).getManifest("subject:sub_1"))?.version).toBe("kind_v1"));
+        expect(embed).toHaveBeenCalledTimes(1);
+      } finally {
+        searchIndex.defaultStore = null;
+      }
+    });
+
+    it("writes only the version, and when, on an entry read moments ago, so a save landed since keeps its text", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSource(ctxA, subject, { store, embed, granted: true });
+      const read = (await store.getManifest("subject:sub_1"))!;
+      // A save lands after that read: longer text, two chunks.
+      const longer = { ...subject, body: `${"Repotting figs in spring. ".repeat(60)}When do I repot a fig?` };
+      await indexSource(ctxA, longer, { store, embed, granted: true });
+      const landed = (await store.getManifest("subject:sub_1"))!;
+      expect(landed.chunks).toBe(2);
+      // The check, with the entry it read before that save and the record as it was then, its version moved.
+      expect(await indexSource(ctxA, subject, { store, embed, granted: true, prev: read, version: "v_check" })).toBe("unchanged");
+      expect(await store.getManifest("subject:sub_1")).toMatchObject({ hash: landed.hash, chunks: 2, version: "v_check", indexedAt: landed.indexedAt });
+    });
+
+    it("never writes an entry back that was removed after it was read", async () => {
+      const store = new MemorySearchIndex().storeFor(ctxA);
+      const { embed } = fakeEmbed();
+      await indexSource(ctxA, subject, { store, embed, granted: true });
+      const read = (await store.getManifest("subject:sub_1"))!;
+      await store.removeSource("subject:sub_1");
+      await indexSource(ctxA, subject, { store, embed, granted: true, prev: read, version: "v_check" });
+      expect(await store.getManifest("subject:sub_1")).toBeNull();
+    });
+
+    it("counts a record's parts only when it has them, so no version kept before moves", () => {
+      const deck: SearchSource = { kind: "raise_doc", ref: "rd_1", title: "Pre-seed", body: "", parts: [{ title: "Slide 1", text: "We sell figs." }] };
+      expect(sourceVersion(deck)).not.toBe(sourceVersion({ ...deck, parts: [{ title: "Slide 1", text: "We sell pears." }] }));
+      const { parts: _p, ...plain } = deck;
+      expect(sourceVersion(plain)).toBe(stubOf(plain).version);
+    });
+  });
+
+  it("says why a changed record would be indexed: no entry, text, status, version, no vectors or other", async () => {
+    const store = new MemorySearchIndex().storeFor(ctxA);
+    const { embed } = fakeEmbed();
+    expect(indexChange(subject, null)).toBe("no_entry");
+    await indexSource(ctxA, subject, { store, embed, granted: true });
+    const m = (await store.getManifest("subject:sub_1"))!;
+    expect(indexChange({ ...subject, body: "Repotting figs in spring" }, m)).toBe("text");
+    expect(indexChange({ ...subject, status: "decided" }, m)).toBe("status");
+    expect(indexChange(subject, m)).toBe("version");
+    expect(indexChange(subject, { ...m, embedded: false })).toBe("no_vectors");
+    expect(indexChange(null, m)).toBe("other");
+    expect(indexChange({ ...subject, title: "", body: "" }, m)).toBe("other");
   });
 
   it("says what --apply would do on a dry run: embed, rewrite the status only, or nothing", async () => {

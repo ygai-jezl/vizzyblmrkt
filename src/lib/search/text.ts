@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { htmlToText } from "@/lib/content/create/siteText";
+import type { SearchSource } from "./types";
 
 /**
  * Text helpers for brand search: plain text out of what a brand wrote, chunks to embed, the
@@ -76,6 +77,27 @@ export function contentHash(...parts: Array<string | string[] | undefined>): str
   const h = createHash("sha256");
   for (const p of parts) h.update(Array.isArray(p) ? p.join("\u0000") : (p ?? "")).update("\u0001");
   return h.digest("hex").slice(0, 32);
+}
+
+/**
+ * A record's version as the scheduled check compares it with its manifest: a hash of the record
+ * itself, and of its status only when it has one, so no other kind's version moved when statuses
+ * came (ADR-0025). Its parts count only when it has them, so no version kept before moves. The
+ * check works it out from what it reads (stubOf) and write-through from what it saves (the
+ * indexer), so a record saved since the last check is unchanged to it (ADR-0025, 4 Dec addendum).
+ */
+export function sourceVersion(source: SearchSource): string {
+  return contentHash(
+    source.kind,
+    source.ref,
+    source.title,
+    source.body,
+    source.format,
+    source.url,
+    source.lang,
+    ...(source.status ? [`status:${source.status}`] : []),
+    ...(source.parts ? [`parts:${JSON.stringify(source.parts)}`] : []),
+  );
 }
 
 /** Words a search drops: on their own they match almost everything, and Firestore ANDs every term. */

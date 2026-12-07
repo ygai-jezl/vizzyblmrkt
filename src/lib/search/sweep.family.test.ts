@@ -19,6 +19,8 @@ const { forTenant } = await import("@/lib/tenant");
 const { ensureMoved } = await import("@/lib/brandMap/move");
 const { addQuestion, createSubject } = await import("@/lib/brandMap/records");
 const { monitorCompetitor } = await import("@/lib/competitors/store");
+const { indexPublisherArticle } = await import("@/lib/publishers/articleIndex");
+const { parsePublisher } = await import("@/lib/types/publisher");
 const { readBrandStubs } = await import("./feeders");
 const { MemorySearchIndex } = await import("./memoryStore");
 const { sweepBrand } = await import("./sweep");
@@ -87,4 +89,82 @@ describe("a brand without brand search, on its family turn", () => {
     expect(await store.getManifest(`competitor:${competitorId}`)).toBeNull();
     expect((await store.listManifests()).map((m) => `${m.sourceKey}:${m.status}`).sort()).toEqual([`competitor:${competitorId}/art_repot:kept`, `subject:${subjectId}:decided`]);
   });
+
+  it("keeps an article's entry while it is read again, and after a read again that saved nothing new (4 Dec addendum)", async () => {
+    const { competitorId } = await plantShop();
+    const db = shared.db as FakeFirestore;
+    const articles = forTenant(A, db).competitorArticles;
+    await articles.update("art_repot", { readAt: "2026-11-17T01:00:00.000Z" } as never);
+    const store = new MemorySearchIndex().storeFor(A);
+    await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    const key = `competitor:${competitorId}/art_repot`;
+    expect(await store.getManifest(key)).not.toBeNull();
+    // Taken to read again by a newer reader (claimArticle with refresh): `reading`, its earlier read kept.
+    await articles.update("art_repot", { status: "reading", leaseId: "lease_1", leaseUntil: "2026-11-20T10:01:30.000Z" } as never);
+    const during = await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    expect(during).toMatchObject({ removed: 0, failed: 0 });
+    expect(await store.getManifest(key)).not.toBeNull();
+    // The read again saved nothing new: back to read, and still found, with nothing embedded again.
+    await articles.update("art_repot", { status: "read", leaseId: null, leaseUntil: null } as never);
+    embed.mockClear();
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ changed: 0, removed: 0 });
+    expect(embed).not.toHaveBeenCalled();
+    // A first read in progress (no earlier read) is not in brand search.
+    await articles.create("art_new", { competitorId, url: "https://leafy.example/blog/new", title: "New post", publishedAt: "2026-11-19", queuedAt: "2026-11-19T00:00:00.000Z", status: "reading", readAt: null, summary: "", question: "", angle: "", subjectIds: [] } as never);
+    await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed });
+    expect(await store.getManifest(`competitor:${competitorId}/art_new`)).toBeNull();
+  });
+
+  it("reads publisher articles on its family turn: a missed write is put right, as write-through writes it, and a gone publisher's entries go (4 Dec addendum)", async () => {
+    const db = shared.db as FakeFirestore;
+    const PUB = { id: "pub_aaaaaaaaaaaa", name: "The Garden Desk" };
+    const article = { id: "pa_pub_aaaaaaaaaaaa_0123456789abcdef", title: "Repot in spring", summary: "Spring is the time to repot.", question: "When should I repot a fig?", angle: "Roots first" };
+    const ref = `${PUB.id}/${article.id}`;
+    db.seed("publishers", PUB.id, { tenantId: A.tenantId, name: PUB.name });
+    db.seed("publisher_articles", article.id, { tenantId: A.tenantId, publisherId: PUB.id, status: "read", ...article });
+    // A first read in progress: nothing to keep yet.
+    db.seed("publisher_articles", "pa_pub_aaaaaaaaaaaa_fedcba9876543210", { tenantId: A.tenantId, publisherId: PUB.id, status: "reading", title: "Next one", summary: "" });
+
+    const { stubs, complete } = await readBrandStubs(A, { familyOnly: true, familyNow: true });
+    expect(stubs.filter((st) => st.kind === "publisher").map((st) => st.ref)).toEqual([ref]);
+    expect(complete.has("publisher")).toBe(true);
+    // Off its turn, neither read nor removed.
+    expect((await readBrandStubs(A, { familyNow: false })).complete.has("publisher")).toBe(false);
+
+    // The write after the read was missed: the turn writes what write-through would have, version too.
+    const store = new MemorySearchIndex().storeFor(A);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ failed: 0, unread: [] });
+    const swept = await store.getManifest(`publisher:${ref}`);
+    expect(swept).toMatchObject({ kind: "publisher", status: "kept" });
+    const through = new MemorySearchIndex().storeFor(A);
+    await indexPublisherArticle(A, PUB, article, { search: through, embedSearch: embed });
+    expect((await through.getManifest(`publisher:${ref}`))?.version).toBe(swept?.version);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store: through, embed })).toMatchObject({ changed: 0 });
+
+    // Its publisher gone, its records left for the daily clean up: its entry goes on the next turn.
+    await forTenant(A, db).publishers.delete(PUB.id);
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ removed: 1 });
+    expect(await store.getManifest(`publisher:${ref}`)).toBeNull();
+
+    // Without the family switch they are never read, as write-through never writes them.
+    vi.stubEnv("SEARCH_FAMILY_INDEX_ENABLED", "false");
+    expect((await readBrandStubs(A, {})).complete.has("publisher")).toBe(false);
+  });
+
+  it("names a publisher's articles as write-through does when the publisher has no name, so nothing is embedded again (review)", async () => {
+    const db = shared.db as FakeFirestore;
+    const article = { id: "pa_pub_bbbbbbbbbbbb_0123456789abcdef", title: "Repot in spring", summary: "Spring is the time to repot.", question: "", angle: "" };
+    const stored = { id: "pub_bbbbbbbbbbbb", tenantId: A.tenantId, name: "", site: "garden-desk.example" };
+    db.seed("publishers", stored.id, stored);
+    db.seed("publisher_articles", article.id, { tenantId: A.tenantId, publisherId: stored.id, status: "read", ...article });
+    // Write-through gets the publisher as the read lane parses it: no name, so its site.
+    const parsed = parsePublisher(stored)!;
+    expect(parsed.name).toBe("garden-desk.example");
+    const store = new MemorySearchIndex().storeFor(A);
+    await indexPublisherArticle(A, parsed, article, { search: store, embedSearch: embed });
+    embed.mockClear();
+    expect(await sweepBrand(A, { familyOnly: true, familyNow: true }, { store, embed })).toMatchObject({ changed: 0 });
+    expect(embed).not.toHaveBeenCalled();
+  });
 });
+

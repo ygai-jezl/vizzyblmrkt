@@ -12,6 +12,7 @@ import {
   monthsBack,
   publisherReadArticlesIn,
   publisherReadsThisMonth,
+  readArticlesForSearch,
   readArticlesIn,
   tryAgain,
 } from "./articleStore";
@@ -91,5 +92,31 @@ describe("publisher articles, stored", () => {
     expect((await publisherArticleIds(A, "pub_aaaaaaaaaaaa", { db })).read).toEqual([ID]);
     expect(await deletePublisherArticles(A, "pub_aaaaaaaaaaaa", { db })).toBe(2);
     expect(db.dump("publisher_articles").map((d) => d.tenantId)).toEqual(["ten_B"]);
+  });
+});
+
+describe("publisher articles for brand search's check (ADR-0025, 4 Dec addendum)", () => {
+  const seed = (db: FakeFirestore, n: number, tenantId = "ten_A", status = "read", from = 0) => {
+    for (let i = from; i < from + n; i++) {
+      const id = publisherArticleId(POST.publisherId, i.toString(16).padStart(16, "0"));
+      db.seed("publisher_articles", id, { tenantId, publisherId: POST.publisherId, status, title: `Post ${i}`, summary: "A summary.", question: "", angle: "", links: [{ url: "https://x.example/" }] });
+    }
+  };
+
+  it("reads every read article, page by page, with only what search keeps, and only the brand's own", async () => {
+    const db = new FakeFirestore();
+    seed(db, 1_203);
+    seed(db, 3, "ten_A", "reading", 10_000);
+    seed(db, 2, "ten_B", "read", 20_000);
+    const rows = await readArticlesForSearch(A, { db });
+    expect(rows).toHaveLength(1_203);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(1_203);
+    expect(Object.keys(rows[0]!).sort()).toEqual(["angle", "id", "publisherId", "question", "summary", "title"]);
+  });
+
+  it("refuses past its bound, so the check removes none of them", async () => {
+    const db = new FakeFirestore();
+    seed(db, 5_001);
+    await expect(readArticlesForSearch(A, { db })).rejects.toThrow("publisher_articles_too_many");
   });
 });

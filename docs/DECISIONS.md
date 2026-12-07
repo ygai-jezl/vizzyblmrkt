@@ -3139,6 +3139,74 @@ Removing the old code, the read switches, `brandMapVectors.ts` and its index ent
 `performance_exemplars`, `post_perf_vectors`, Next up's repeats, detect's `nearQuestions`, trending
 topics and the content strategy's grouping off `text-embedding-005` (their own card).
 
+### Addendum (2026-12-04): write-through keeps the check's version, and a turn that runs out of time carries on
+
+Context: a dry run of `scripts/search-backfill.ts` on one brand said 90 of its 568 records "would
+index", though every one was findable. Write-through wrote each manifest with no `version`, and a
+status written on its own kept the old one, so every record saved since the brand's last family
+turn counted as changed on the next: one more manifest read and write each, every turn. A turn
+that ran out of the check's shared 30 seconds said so nowhere and waited 36 checks for its next
+turn, and the search job judged its tick after the journeys, which can take 80 seconds. A few
+other gaps let a record go missing from brand search with nothing to put it back. No new switch:
+each change makes what the switches already allow work as decided (decision 6), and rolling back
+is reverting the pull request. No new collection, index, rules change, service or secret.
+
+- **One version for the check and write-through.** `sourceVersion` (`src/lib/search/text.ts`) is
+  the hash `stubOf` made: the record, and its status only when it has one. A record's `parts` count
+  only when it has them, so no version kept before moves. The indexer works it out when a caller
+  gives none, and writes it in the status-only branch too, merged (`stampManifest`: the version, and
+  when, through `update()`), never the whole manifest from a copy read moments before, so a save
+  landed since keeps its hash and chunks and an entry removed since stays removed. Decks and lists
+  write through with their own stub's version (`raiseDocVersion`, `listVersion`). An entry written
+  through before this gets its version once (the manifest alone, nothing embedded), at its next
+  save or family turn.
+- **The dry run says why.** The sweep's dry run counts each changed record as not indexed yet,
+  text changed, status only, version only, kept without vectors, or gone or unreadable
+  (`indexChange`, `INDEX_CHANGES`), and the backfill prints that beside "would index". It reads
+  each changed record that has an entry, as `--apply` would.
+- **A turn that runs out of time shows and carries on.** `SearchTickResult` lists each unfinished
+  brand: partial, records left and their kinds, the kinds not read, and whether its family runs
+  again. A family turn that ran out of time with records of the family left (`FAMILY_TURN_KINDS`;
+  other kinds left don't count, as they are read every check or not at all), or that time ran out
+  before, logs one WARNING line a check with counts only (`code: SEARCH_FAMILY_PARTIAL`), and the
+  brand gets a note in its own `search_sources` (`FAMILY_RESUME_ID`, an id no manifest has, with
+  no kind, so `listManifests` never lists it and `clear()` takes it).
+  - **One carried turn a check, after the others.** At most one turn is carried on a check, the
+    carried brands taking turns by check, and it runs after every other brand with the time they
+    leave, so a carry never takes a check from another brand. A carried brand with `brand_search`
+    that isn't picked is checked as usual. Brands on their own turn still go first, as before.
+  - **Bounded.** A brand is carried for up to `FAMILY_RESUMES` (6) checks in a row; past that it
+    waits for its own turn, so a brand whose family never fits a check can't read it every 10
+    minutes. A note kept more than `FAMILY_RESUMES` + 1 checks ago (by its `at`), or with no time,
+    counts as none, so one whose delete keeps failing stops all the same; any note is taken away
+    once the brand's family is done. A carried check that fails drops its note. A family read that
+    failed (the kinds not read) is listed but not carried on: the reader already logs it.
+  - **Cost.** With the family switch on, each check reads brands' notes, 16 at a time, for 5
+    seconds at most (`NOTE_READS_MS`) and never into the last 8 seconds of the check: brands on
+    their own turn first, then the rest from a place that moves each check. A note not read counts
+    as none that check. That is up to one document read a brand every 10 minutes. Reading or
+    keeping a note never throws, so one brand's note never stops the check.
+  - **When.** The tick passes when it began (`startedMs`), and whether it is a check and whose
+    family turn it is are judged then.
+- **Questions saved when one fails stay.** `askQuestions` makes them with `allSettled`: those saved
+  are returned and written to brand search, a warning counts the rest, and it throws only when none
+  were saved. The article shows those not saved the old way, as asks.
+- **The gone pass looks again.** Before removing an entry it reads its manifest again: one written
+  since the check began reading stands, and one already removed is done. A competitor article
+  being read again (`reading`, with an earlier read) is read by the check as present
+  (`listSearchableArticles`), so its entry stays while it is read and after a read again that saved
+  nothing new.
+- **Publisher articles on the family turn.** With the family switch on, the turn reads every read
+  publisher article (equality on status, paged by id, 5,000 at most, only the fields the search
+  source needs) with its publisher's name as write-through titles it (`parsePublisher`: no name,
+  its site), so a missed write is put right and a written one is unchanged. Past the bound the kind isn't read in full and nothing of it is removed. One whose
+  publisher is gone has no stub, so its entry goes. With the family switch off they are neither
+  read nor removed, as write-through never writes them.
+
+Still as decision 6 accepted: the brand map's own questions (`q_` refs) and competitors' summaries
+have no write-through, and reach people's search for granted brands on the family turn. Voice
+chats (ADR-0032) are still read on the brand's own turn only, not when a turn is carried on.
+
 ---
 
 ## ADR-0024 · Views on People: in memory up to 5,000 people, team views in the settings log (piece C) (2026-11-26)

@@ -294,7 +294,9 @@ export const QUESTION_TITLE = "A question for the team";
 
 /**
  * Keep an article's questions for its team as open questions, linked to it. [] when the brand is
- * near its backstop: the article still shows them, they just aren't kept.
+ * near its backstop: the article still shows them, they just aren't kept. When some can't be
+ * saved, those that were are returned and written to brand search (a warning counts the rest);
+ * when none can be, it throws.
  */
 export async function askQuestions(ctx: TenantContext, args: { questions: string[]; article: NoteArticle }, deps: NotesDeps = {}): Promise<BrandNote[]> {
   const notes = notesOf(ctx, deps);
@@ -303,7 +305,7 @@ export async function askQuestions(ctx: TenantContext, args: { questions: string
   if (!questions.length) return [];
   if ((await notes.count()) + questions.length > BRAND_NOTE_LIMITS.MAX_NOTES - QUESTION_HEADROOM) return [];
   const at = nowIso(deps);
-  const made = await Promise.all(
+  const settled = await Promise.allSettled(
     questions.map((question) =>
       notes.create(`bn_${randomUUID().replace(/-/g, "").slice(0, 24)}`, {
         text: "",
@@ -324,6 +326,13 @@ export async function askQuestions(ctx: TenantContext, args: { questions: string
       }),
     ),
   );
+  const made = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const lost = settled.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (lost.length) {
+    if (!made.length) throw lost[0]!.reason;
+    console.warn(`[notes] ${lost.length} of ${settled.length} questions not saved for ${ctx.tenantId}; the ${made.length} saved are kept`);
+  }
+  // Those saved go to brand search, whatever happened to the rest.
   if (isSearchFamilyIndexEnabled()) await indexFamily(ctx, made.flatMap((n) => noteSearchSources(n)), deps);
   return made;
 }

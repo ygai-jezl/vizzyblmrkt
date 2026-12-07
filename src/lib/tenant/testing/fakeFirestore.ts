@@ -314,7 +314,8 @@ class FakeCollection extends FakeQuery implements CollectionLike {
     const store = this.store;
     const owner = this.owner;
     const docId = id ?? `auto_${(autoIdSeq += 1)}`; // never reused, even after deletes
-    const vkey = `${this.colName}::${docId}`;
+    const colName = this.colName;
+    const vkey = `${colName}::${docId}`;
     const bump = () => owner._bumpVersion(vkey);
     const ref: VersionedDocRef = {
       id: docId,
@@ -324,6 +325,7 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         return { id: docId, exists: store.has(docId), data: () => data };
       },
       async create(data: Doc) {
+        if (owner.createFails?.(colName, docId)) throw Object.assign(new Error(`UNAVAILABLE: create() of ${docId} turned down`), { code: 14 });
         if (store.has(docId)) {
           throw Object.assign(new Error(`ALREADY_EXISTS: ${docId}`), { code: 6 });
         }
@@ -362,6 +364,11 @@ export class FakeFirestore implements FirestoreLike {
    * abort/retry path (proves exactly-once). Cleared after it fires once.
    */
   onBeforeCommit?: () => Promise<void> | void;
+  /**
+   * TEST HOOK: a plain (non-transactional) create() in a collection throws, as a write the
+   * database turned down (UNAVAILABLE), whenever this says so for its collection and id.
+   */
+  createFails?: (collection: string, id: string) => boolean;
   /** Commits are serialised, so a commit's conflict check and its writes are atomic (as in Firestore). */
   private commitChain: Promise<void> = Promise.resolve();
 

@@ -3,7 +3,7 @@ import type { Firestore } from "@google-cloud/firestore";
 import type { PipelineResult, PipelineSource } from "@google-cloud/firestore/pipelines";
 import type { Region } from "@/lib/types/tenant";
 import { localWordsScore } from "@/lib/search/text";
-import type { IndexKind, NearestHit, RankedChunk, ReaderKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
+import type { FamilyResume, IndexKind, NearestHit, RankedChunk, ReaderKind, SearchManifest, SearchStatus, SearchStore } from "@/lib/search/types";
 import { isSearchStatus, PEOPLE_STATUSES, readIndexKind, readReaderKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "@/lib/search/types";
 import { searchDatabaseIdForRegion } from "./region";
 import type { TenantContext } from "./types";
@@ -81,6 +81,25 @@ export function searchChunkId(sourceKey: string, chunk: number): string {
 
 export function searchManifestId(sourceKey: string): string {
   return `s_${createHash("sha256").update(sourceKey).digest("hex").slice(0, 32)}`;
+}
+
+/**
+ * The scheduled check's note to read a brand's family again at a later check (FamilyResume, ADR-0025
+ * 4 Dec addendum), kept in search_sources beside the manifests. No manifest's id is this (theirs
+ * start `s_`), and it has no kind or sourceKey, so listManifests never lists it and clear() takes it
+ * with the rest.
+ */
+export const FAMILY_RESUME_ID = "sweep_family_resume";
+
+/** The stored note as a FamilyResume, or null when there is none, it isn't this brand's, or it is malformed. */
+export function familyResumeFrom(data: Record<string, unknown> | undefined, tenantId: string): FamilyResume | null {
+  if (!data || data.tenantId !== tenantId || typeof data.resumes !== "number" || !Number.isFinite(data.resumes)) return null;
+  return { resumes: Math.max(0, Math.floor(data.resumes)), at: typeof data.at === "string" ? data.at : "" };
+}
+
+/** Firestore's answer to an update of a document that isn't there (gRPC NOT_FOUND). */
+function isNotFound(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === 5;
 }
 
 function onEmulator(): boolean {
@@ -279,6 +298,15 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
       await (await sources()).doc(searchManifestId(manifest.sourceKey)).set({ ...manifest, tenantId });
     },
 
+    async stampManifest(sourceKey, fields) {
+      // update(), not set(): only these fields, and never a manifest made again once it is gone.
+      try {
+        await (await sources()).doc(searchManifestId(sourceKey)).update({ version: fields.version, ...(fields.indexedAt ? { indexedAt: fields.indexedAt } : {}) });
+      } catch (err) {
+        if (!isNotFound(err)) throw err;
+      }
+    },
+
     async setStatus(sourceKey, status) {
       const fs = await db();
       const { FieldValue } = await import("@google-cloud/firestore");
@@ -380,6 +408,17 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
       const fs = await db();
       await fs.recursiveDelete(fs.doc(root));
       return before.data().count;
+    },
+
+    async familyResume() {
+      const snap = await (await sources()).doc(FAMILY_RESUME_ID).get();
+      return familyResumeFrom(snap.data(), tenantId);
+    },
+
+    async setFamilyResume(resume) {
+      const ref = (await sources()).doc(FAMILY_RESUME_ID);
+      if (resume) await ref.set({ tenantId, resumes: resume.resumes, at: resume.at });
+      else await ref.delete();
     },
   };
 }

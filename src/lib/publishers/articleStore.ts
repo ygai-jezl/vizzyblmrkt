@@ -245,6 +245,39 @@ export async function publisherArticleIds(ctx: TenantContext, publisherId: strin
   return { all: rows.map((r) => r.id), read: rows.filter((r) => r.status === "read").map((r) => r.id) };
 }
 
+/** Read records brand search's check reads a page at a time, and the most pages it reads. */
+const SEARCH_PAGE = 500;
+const SEARCH_PAGES = 10;
+
+/** What brand search keeps of a read article (publisherArticleSource): never its quotes, links or asks. */
+export type SearchableArticle = Pick<PublisherArticle, "id" | "publisherId" | "title" | "summary" | "question" | "angle">;
+
+/**
+ * Every article the brand has read, for brand search's scheduled check on the family turn (ADR-0025,
+ * 4 Dec addendum): by equality on the status, paged by id, so no composite index, reading only what
+ * the search source needs. Past SEARCH_PAGES pages it throws: the kind isn't read in full, so the
+ * check removes none of it.
+ */
+export async function readArticlesForSearch(ctx: TenantContext, deps: ArticleStoreDeps = {}): Promise<SearchableArticle[]> {
+  const repo = repoOf(ctx, deps);
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const out: SearchableArticle[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < SEARCH_PAGES; page += 1) {
+    const rows: Array<Pick<PublisherArticle, "id" | "publisherId" | "status" | "title" | "summary" | "question" | "angle">> = await repo.findFields(
+      ["publisherId", "status", "title", "summary", "question", "angle"],
+      { where: [["status", "==", "read"]], orderBy: [["__name__", "asc"]], ...(after ? { startAfter: [after] } : {}), limit: SEARCH_PAGE },
+    );
+    for (const r of rows) {
+      if (r.status !== "read" || typeof r.publisherId !== "string" || !r.publisherId) continue;
+      out.push({ id: r.id, publisherId: r.publisherId, title: text(r.title), summary: text(r.summary), question: text(r.question), angle: text(r.angle) });
+    }
+    if (rows.length < SEARCH_PAGE) return out;
+    after = rows[rows.length - 1]!.id;
+  }
+  throw new Error("publisher_articles_too_many");
+}
+
 /** One record goes (a read whose publisher was stopped meanwhile). */
 export async function deletePublisherArticle(ctx: TenantContext, id: string, deps: ArticleStoreDeps = {}): Promise<void> {
   await repoOf(ctx, deps).delete(id).catch(() => undefined);

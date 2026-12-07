@@ -661,8 +661,11 @@ describe("each job's code loads only when its switch is on", () => {
     const res = await post(machine());
     expect(await res.json()).toMatchObject({ ok: true, search: { scanned: 1 }, liveWatch: { brands: 1 } });
     expect(new Set(loaded)).toEqual(new Set(["search", "live-watch"]));
-    const [{ deadlineMs: searchDeadline }] = search.runSearchSweeps.mock.calls[0] as unknown as [{ deadlineMs: number }];
+    const [{ deadlineMs: searchDeadline, startedMs }] = search.runSearchSweeps.mock.calls[0] as unknown as [{ deadlineMs: number; startedMs: number }];
     expect(searchDeadline - before).toBeLessThanOrEqual(30_000 + 50);
+    // Its check and family turns are judged when the tick began, not when its job starts.
+    expect(startedMs).toBeGreaterThanOrEqual(before);
+    expect(startedMs).toBeLessThanOrEqual(searchDeadline - 30_000);
     const [{ deadlineMs: watchDeadline }] = liveWatch.runLiveWatch.mock.calls[0] as unknown as [{ deadlineMs: number }];
     expect(watchDeadline - before).toBeLessThanOrEqual(25_000 + 50);
   });

@@ -11,6 +11,7 @@ import { ApproveLanguagesButton } from "./ApproveLanguagesButton";
 import { MarkSeenButton } from "./MarkSeenButton";
 import { FollowUpButtons } from "../investors/FollowUpButtons";
 import { DismissMoveButton } from "../lists/DismissMoveButton";
+import { ThreeAlikeButtons } from "../investors/ThreeAlikeButtons";
 import { SignalRow } from "./SignalActions";
 import { GoBackRow } from "./GoBackRow";
 import { WorkRow } from "./WorkRows";
@@ -124,6 +125,7 @@ export async function ReviewHub() {
                       {item.notNow && ctx.role === "admin" ? <SuggestNotNow suggestionKey={item.notNow.key} /> : null}
                       {item.followUp && ctx.role === "admin" ? <FollowUpButtons id={item.followUp.id} rev={item.followUp.rev} quiet={item.followUp.quiet} /> : null}
                       {item.listMove && ctx.role === "admin" ? <DismissMoveButton id={item.listMove.id} rev={item.listMove.rev} /> : null}
+                      {item.threeAlike && ctx.role === "admin" ? <ThreeAlikeButtons id={item.threeAlike.id} rev={item.threeAlike.rev} next={item.threeAlike.next} /> : null}
                       {item.approveLanguages && ctx.role === "admin" ? <ApproveLanguagesButton endpoint={item.approveLanguages.endpoint} revs={item.approveLanguages.revs} /> : null}
                       <Link
                         href={item.href}

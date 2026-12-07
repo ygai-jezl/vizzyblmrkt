@@ -13,6 +13,8 @@
  * the key.
  * "retro" is the weekly retro (learning loops step 6, LOOPS_RETRO_ENABLED): once a week it suggests up
  * to 3 Work tasks in Review for the people who run the copy, and requestedBy names it.
+ * "raise_three_alike" is YouGrow's Three alike rule (RAISE_REASONS_ENABLED): when three funds pass for
+ * one reason on one deck version, it offers the fix in Review.
  */
-export const AGENT_NAMES = ["vizzy", "autopilot", "connector_signals", "lifecycle", "research", "raise_followups", "paste", "learning", "coding_agent", "retro"] as const;
+export const AGENT_NAMES = ["vizzy", "autopilot", "connector_signals", "lifecycle", "research", "raise_followups", "paste", "learning", "coding_agent", "retro", "raise_three_alike"] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];

@@ -85,6 +85,8 @@ import type { BrandStrategyDoc, StrategyCheck, StrategySuggestion } from "@/lib/
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { REVIEW_WORDS } from "@/lib/raise/pipeline/words";
+import { THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
 /**
  * Review (nav v2 phase 2): every decision waiting on a person, in one place,
@@ -119,6 +121,7 @@ export type ReviewKind =
   | "work_retro"
   | "work_agent"
   | "raise_followup"
+  | "raise_three_alike"
   | "paste_batch"
   | "list_draft"
   | "list_add"
@@ -158,6 +161,8 @@ export interface ReviewItem {
   followUp?: { id: string; rev: number; quiet: boolean };
   /** A move in a list Vizzy suggested for one person (LISTS_VIZZY_ENABLED): Dismiss beside Open their page (admins only). */
   listMove?: { id: string; rev: number };
+  /** Three funds passed for one reason on one deck version (RAISE_REASONS_ENABLED): Make the next version with this fix, and Not now (admins only). */
+  threeAlike?: { id: string; rev: number; next: number; fix: string };
   /** A journey's translations to check (ASSET_TRANSLATIONS_ENABLED): Approve all languages beside the link (admins only). */
   approveLanguages?: { endpoint: string; revs: Record<string, number> };
 }
@@ -296,6 +301,11 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: REVIEW_WORDS.description,
     from: ["investor_quiet"],
   },
+  raise_three_alike: {
+    title: THREE_ALIKE_WORDS.section,
+    description: THREE_ALIKE_WORDS.sectionLine,
+    from: ["three_alike"],
+  },
   list_draft: {
     title: LIST_REVIEW.sectionDraft,
     description: LIST_REVIEW.sectionDraftDescription,
@@ -355,6 +365,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "raise_followup",
   "paste_batch",
   "business_fact",
+  "raise_three_alike",
   "list_add",
   "list_draft",
   "repo_results",
@@ -1145,6 +1156,14 @@ export async function loadReview(
         [] as ReviewItem[],
       )
     : [];
+  // Three funds passed for one reason on one deck version (RAISE_REASONS_ENABLED): counted now, from the board's own fields.
+  const threeAlike = isRaiseReasonsEnabled()
+    ? await soft(
+        "three alike",
+        import("@/lib/raise/said/threeAlike").then((m) => m.threeAlikeReviewItems(ctx, db)),
+        [] as ReviewItem[],
+      )
+    : [];
   // Articles and sign-up pages in other languages waiting to be checked (PAGE_LANGUAGES_ENABLED).
   const pageTranslations = isPageLanguagesEnabled()
     ? await soft(
@@ -1208,6 +1227,7 @@ export async function loadReview(
     ...personSuggestions,
     ...work,
     ...raiseFollowUps,
+    ...threeAlike,
     ...translationChecks,
     ...pageTranslations,
     ...businessFacts,

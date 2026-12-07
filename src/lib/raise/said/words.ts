@@ -75,3 +75,18 @@ export const FAQ_WORDS = {
   remove: "Remove question",
   askVizzy: "Ask Vizzy to draft answers",
 } as const;
+
+export const THREE_ALIKE_WORDS = {
+  section: "Your deck",
+  sectionLine: "When three funds pass for the same reason on one version of a deck, the fix Vizzy would make. Nothing changes until an admin makes the next version.",
+  title: (n: number, reason: string) => `Three funds passed on version ${n} for the same reason: ${reason}`,
+  detail: (count: number, deck: string, n: number) => `${count} passes on ${deck} version ${n} gave this reason.`,
+  fixLabel: "The fix Vizzy would make",
+  make: (next: number) => `Make version ${next} with this fix`,
+  notNow: "Not now",
+  open: "Open the deck",
+  made: (n: number) => `Saved version ${n}. Check it before you send it.`,
+  fixSlide: (section: string, reason: string) => `Rewrite the ${section} slide and its talk track so it answers "${reason}", using the deck's own numbers.`,
+  addSlide: (section: string, reason: string) => `Add a ${section} slide that answers "${reason}", with its talk track, using the deck's own numbers.`,
+  ask: (reason: string) => `Three investors passed on this version for this reason: "${reason}". Answer it plainly on this slide, using only the deck's own numbers and what YouGrow knows about the brand.`,
+} as const;

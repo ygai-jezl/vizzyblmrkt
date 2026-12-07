@@ -29,8 +29,9 @@ import { CLEAN_LOOK } from "./looks";
 /**
  * The raise_docs store, through forTenant(ctx).raiseDocs only. Every change is a new version with a
  * note, never an overwrite: a save names the version it was made from and is refused as stale when
- * the deck has moved on. Each deck keeps version 1 and the newest 11 whole, inside its own
- * document and under 700 KB, and a line for every version ever in `changes`. Lists read a
+ * the deck has moved on. Each deck keeps version 1, the newest 11 and every sent version whole,
+ * inside its own document and under 700 KB, and a line for every version in `changes` (at most
+ * 200; when a deck is full, the oldest lines of versions no longer kept go first). Lists read a
  * projection and sort in memory, so no composite index is needed.
  */
 
@@ -52,25 +53,54 @@ export function deckTotals(slides: readonly Slide[]): { slideCount: number; word
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-/** Room a save needs on top of its version: its line in `changes` and the counts. */
+/** Room a save needs on top of its version and its line in `changes`: the counts and dates. */
 const SAVE_ROOM = 1_000;
+const AT = "2026-12-07T10:00:00.000Z";
+/** A `changes` line as big as one can be (a full typed note), for a writer id as long as `by`. */
+const changeLineMax = (by: string) => bytesOf({ n: 999_999, note: "x".repeat(L.note), by, at: AT }) + 1;
+/** A context line as big as one can be. */
+const SOURCE_LINE_MAX = bytesOf({ id: "P30", text: "x".repeat(L.sourceText), label: "brand_strategy", url: "x".repeat(600), at: AT }) + 1;
 
 /**
- * The smallest the deck can be after its next save with `pins` sent: everything but the versions,
- * version 1 and the pinned versions, and room for one more version the size of the newest. Pure.
+ * The most the deck can be after more saves with `pins` sent: everything but the versions, version
+ * 1 and the pinned versions, room for one more version the size of the newest, and room for
+ * `changes` to grow to its 200 lines and `sources` to its 30, each as big as a line can be. While
+ * this is within the budget, every later save of the same size fits. Pure.
  */
 export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): number {
   const keep = new Set<number>([1, ...pins]);
   const { versions, ...rest } = doc;
   const kept = versions.filter((v) => keep.has(v.n));
   const newest = versions.find((v) => v.n === doc.version);
-  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + SAVE_ROOM;
+  const by = doc.changes.reduce((a, c) => (c.by.length > a.length ? c.by : a), "x".repeat(40));
+  const changesRoom = Math.max(0, L.changes - doc.changes.length) * changeLineMax(by);
+  const sourcesRoom = Math.max(0, L.sources - doc.sources.length) * SOURCE_LINE_MAX;
+  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + changesRoom + sourcesRoom + SAVE_ROOM;
+}
+
+/**
+ * While the deck is over its byte budget, the oldest `changes` lines of versions no longer kept go,
+ * so a full deck still takes its next save. A kept version's line always stays, so the Versions
+ * list can open it. Pure.
+ */
+export function trimChanges(doc: RaiseDoc): RaiseDoc {
+  let over = bytesOf(doc) - L.bytes;
+  if (over <= 0) return doc;
+  const kept = new Set(doc.versions.map((v) => v.n));
+  const changes = [...doc.changes];
+  // Newest first, so the oldest are at the end.
+  for (let i = changes.length - 1; i >= 0 && over > 0; i -= 1) {
+    if (kept.has(changes[i]!.n)) continue;
+    over -= bytesOf(changes[i]) + 1;
+    changes.splice(i, 1);
+  }
+  return { ...doc, changes };
 }
 
 /**
  * Version 1, the newest 11 and every version someone was sent (`pinned`) kept whole; then, while
  * the deck is over its byte budget, the oldest kept version that is not version 1, not sent and
- * not the newest goes. Dropped versions keep their line in `changes`. Pure.
+ * not the newest goes. Dropped versions keep their line in `changes` (trimChanges takes the oldest only when the deck is still over its budget). Pure.
  */
 export function trimVersions(versions: readonly DeckVersion[], rest: Record<string, unknown> = {}, pinned: readonly number[] = []): DeckVersion[] {
   const sorted = [...versions].sort((a, b) => a.n - b.n);
@@ -153,16 +183,27 @@ interface NextVersion {
   look?: string;
 }
 
+/**
+ * At most 200 `changes` lines, newest first: every kept version's line, then the newest of the rest.
+ * Version 1 and a sent version are kept for good, so their lines never age out of the list. Pure.
+ */
+export function capChanges(lines: readonly DeckChange[], kept: ReadonlySet<number>): DeckChange[] {
+  const room = L.changes - lines.filter((l) => kept.has(l.n)).length;
+  let others = 0;
+  return lines.filter((l) => kept.has(l.n) || others++ < room);
+}
+
 /** The deck with a new version on top: versions trimmed, its line in `changes`, the counts again. Pure. */
 export function withVersion(doc: RaiseDoc, v: NextVersion): RaiseDoc {
   const n = doc.version + 1;
   const look = v.look ?? doc.look;
   const version: DeckVersion = { n, note: v.note.slice(0, L.note), by: v.by, at: v.at, title: v.title, slides: v.slides, ...(look ? { look } : {}) };
-  const changes: DeckChange[] = [{ n, note: version.note, by: v.by, at: v.at }, ...doc.changes].slice(0, L.changes);
+  const lines: DeckChange[] = [{ n, note: version.note, by: v.by, at: v.at }, ...doc.changes];
   const sources = v.sources ? v.sources.slice(0, L.sources) : doc.sources;
-  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes, sources, ...deckTotals(v.slides), ...(look ? { look } : {}), updatedAt: v.at, updatedBy: v.by };
+  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes: lines.slice(0, L.changes), sources, ...deckTotals(v.slides), ...(look ? { look } : {}), updatedAt: v.at, updatedBy: v.by };
   const { versions: _v, ...rest } = next;
-  return { ...next, versions: trimVersions([...doc.versions, version], rest, doc.sent ?? []) };
+  const versions = trimVersions([...doc.versions, version], rest, doc.sent ?? []);
+  return trimChanges({ ...next, versions, changes: capChanges(lines, new Set(versions.map((x) => x.n))) });
 }
 
 // ----- Reads -----------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { UnsubscribeClaimsV2 } from "./unsubscribeToken";
 import { isSuppressed, isSuppressedFor } from "./suppression";
+import { deterministicContactId } from "@/lib/crm/identifiers";
 
 const archiveMember = vi.fn(async () => {});
 vi.mock("@/lib/mailchimp", () => ({
@@ -123,6 +124,7 @@ describe("applyLifecycleUnsubscribe and the consent record", () => {
     try {
       const db = new FakeFirestore();
       seed(db);
+      db.seed("contacts", deterministicContactId("ten_a", "alex@acme.test"), { tenantId: "ten_a", contactKey: "alex@acme.test", email: "alex@acme.test" });
       await applyLifecycleUnsubscribe(claims, "category", "list-unsubscribe", db);
       expect(consentRows(db)).toEqual([
         expect.objectContaining({ refs: { connectionId: "pcn_1" }, properties: expect.objectContaining({ stop: "topic:onboarding", source: "one_click", state: "withdrawn" }) }),

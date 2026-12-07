@@ -94,6 +94,14 @@ describe("with the consent record on", () => {
     expect(recordOf(db).entries).toEqual([expect.objectContaining({ scope: "idea:camp1", state: "granted", source: "sign_up_form" })]);
   });
 
+  it("writes nothing for someone with no person record: after an erase, a late webhook or an old link reaches nobody", async () => {
+    const db = new FakeFirestore();
+    await consentOnStop(ctx, "gone@customer.test", "brand", "reported_spam", "spam_report", null, { db });
+    await consentOnStop(ctx, "gone@customer.test", "brand", "unsubscribed", "mailchimp", null, { db });
+    await consentOnSignup(ctx, { ...signup, email: "gone@customer.test" }, "confirm_link", { db });
+    expect(consentEvents(db)).toEqual([]);
+  });
+
   it("records nothing for a sign-up with no address", async () => {
     const db = new FakeFirestore();
     await consentOnSignup(ctx, { ...signup, email: null, phone: "+44 7700 900000" }, "sign_up_form", { db });

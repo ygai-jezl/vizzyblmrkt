@@ -118,11 +118,13 @@ describe("the consent backfill", () => {
   it("is safe to run again: nothing is written twice, and a record made since takes its changes", async () => {
     const db = await world();
     await forTenant(ctx, db).contacts.delete(CAL);
-    await backfillConsent(ctx, { apply: true, db });
+    expect(await backfillConsent(ctx, { apply: true, db })).toMatchObject({ written: 7, noRecord: 2, failed: 0 });
     expect(recordOf(db, CAL).stops).toEqual([]);
+    // Nothing is filed under Cal while no record holds them.
+    expect(consentRows(db).filter((e) => e.personId === CAL)).toEqual([]);
     contact(db, CAL, "cal@customer.test");
     const again = await backfillConsent(ctx, { apply: true, db });
-    expect(again).toMatchObject({ written: 0, already: 10, failed: 0 });
+    expect(again).toMatchObject({ written: 2, already: 8, noRecord: 0, failed: 0 });
     expect(consentRows(db)).toHaveLength(10);
     expect(recordOf(db, CAL).stops.map((s) => s.stop).sort()).toEqual(["brand", "topic:onboarding"]);
     // The third run changes no record either.

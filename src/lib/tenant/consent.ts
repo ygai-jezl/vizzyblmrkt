@@ -27,20 +27,23 @@ import type { EventWrite } from "@/lib/types/ontologyEvent";
  * their mind: a new event is added, and the record keeps the newest change per key, so an older
  * change (the backfill's original times) never undoes a newer one.
  *
- * A person with no record yet keeps the event alone as the proof: the backfill puts it on their
- * record once the sync has made one. An admin's change asks for the record (`requireRecord`).
+ * Nothing is written for someone with no person record (after an erase, a late webhook or an old
+ * unsubscribe link, or a sync that hasn't run): an event filed under a person id no record holds is
+ * one that erase and export never reach. The opt-out row already holds a stop; the backfill puts
+ * earlier changes on a record once the sync has made one.
  * The record holds at most CONSENT_RECORD_CAP keys: past it the oldest withdrawn idea entries
  * live in the event history only.
  */
 
 export type RecordConsentResult =
-  /** The event was written; `onRecord` when the person record took it too (false: no record, or an older change). */
+  /** The event was written; `onRecord` when the person record took it too (false: an older change). */
   | { outcome: "recorded"; eventId: string; item: ConsentItem; onRecord: boolean; movedOut: string[] }
   /** The same event key was stored before: no event written (`onRecord`: the record took it, with recordOnDuplicate). */
   | { outcome: "duplicate"; eventId: string; onRecord: boolean }
   /** `unless` held for the record as it stands: nothing written. */
   | { outcome: "unchanged"; entries: ConsentEntry[]; stops: ConsentStop[] }
-  | { outcome: "rejected"; reason: "not_found" };
+  /** No person record (not_found), or `refuse` said why. */
+  | { outcome: "rejected"; reason: string };
 
 export interface RecordConsentOptions {
   db?: FirestoreLike;
@@ -48,8 +51,8 @@ export interface RecordConsentOptions {
   nowIso?: string;
   /** Who made the change; actorOf(ctx) unless said. */
   actor?: EventActor;
-  /** Refuse with not_found when there is no person record (an admin's change on their page). */
-  requireRecord?: boolean;
+  /** Refuse with this reason, from the person record as it stands (an admin's Withdraw for someone not added by hand). */
+  refuse?: (contact: Contact) => string | null;
   /** Write nothing when this holds for the record as the transaction reads it (recorded already). */
   unless?: (record: { entries: ConsentEntry[]; stops: ConsentStop[] }, contact: Contact | null) => boolean;
   /**
@@ -89,8 +92,10 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
         if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${ref.id} belongs to another tenant`);
         contact = { ...data, id: snap.id } as unknown as Contact;
       }
-      if (!contact && opts.requireRecord) return { outcome: "rejected", reason: "not_found" };
-      const current = (contact?.consents ?? {}) as ConsentRecord;
+      if (!contact) return { outcome: "rejected", reason: "not_found" };
+      const refused = opts.refuse?.(contact) ?? null;
+      if (refused) return { outcome: "rejected", reason: refused };
+      const current = (contact.consents ?? {}) as ConsentRecord;
       if (opts.unless) {
         const now = readRecord(current);
         if (opts.unless(now, contact)) return { outcome: "unchanged", ...now };
@@ -100,16 +105,12 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
       const prepared = fresh[0];
       if (!prepared && !opts.recordOnDuplicate) return { outcome: "duplicate", eventId, onRecord: false };
       const item = itemOf(change, eventId, event.at);
-      let onRecord = false;
-      let movedOut: string[] = [];
-      if (contact) {
-        const applied = applyToRecord(current, item);
-        const extra = opts.alsoPatch?.(contact, applied.record) ?? null;
-        const patch: Record<string, unknown> = { ...(extra ?? {}), ...(applied.changed ? { consents: applied.record } : {}) };
-        if (Object.keys(patch).length) txn.update(ref, { ...patch, updatedAt: nowIso });
-        onRecord = applied.changed;
-        movedOut = applied.movedOut;
-      }
+      const applied = applyToRecord(current, item);
+      const extra = opts.alsoPatch?.(contact, applied.record) ?? null;
+      const patch: Record<string, unknown> = { ...(extra ?? {}), ...(applied.changed ? { consents: applied.record } : {}) };
+      if (Object.keys(patch).length) txn.update(ref, { ...patch, updatedAt: nowIso });
+      const onRecord = applied.changed;
+      const movedOut = applied.movedOut;
       if (!prepared) return { outcome: "duplicate", eventId, onRecord };
       stageEvent(txn, store, ctx, prepared, nowIso);
       return { outcome: "recorded", eventId: prepared.id, item, onRecord, movedOut };

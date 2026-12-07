@@ -77,14 +77,12 @@ describe("recordConsent", () => {
     expect(record(db)["marketing_email|idea:camp1"]).toMatchObject({ state: "granted", at: T2 });
   });
 
-  it("keeps the event alone for someone with no record yet, and refuses an admin's change then", async () => {
+  it("writes nothing for someone with no person record: no event that an erase or an export couldn't reach", async () => {
     const db = new FakeFirestore();
-    expect(await recordConsent(ctx, grant(), { db })).toMatchObject({ outcome: "recorded", onRecord: false });
-    expect(events(db)).toHaveLength(1);
+    expect(await recordConsent(ctx, grant(), { db })).toEqual({ outcome: "rejected", reason: "not_found" });
+    expect(await recordConsent(ctx, unsubscribe(), { db })).toEqual({ outcome: "rejected", reason: "not_found" });
+    expect(events(db)).toEqual([]);
     expect(db.raw("contacts", SAM)).toBeUndefined();
-    const fresh = new FakeFirestore();
-    expect(await recordConsent(ctx, grant(), { db: fresh, requireRecord: true })).toEqual({ outcome: "rejected", reason: "not_found" });
-    expect(events(fresh)).toEqual([]);
   });
 
   it("writes nothing when `unless` holds for the record as it stands", async () => {
@@ -163,6 +161,7 @@ describe("recordConsent keeps brands apart", () => {
     const db = new FakeFirestore();
     const bobA = deterministicContactId("ten_A", "bob@example.com");
     const bobB = deterministicContactId("ten_B", "bob@example.com");
+    for (const [id, tenantId] of [[bobA, "ten_A"], [bobB, "ten_B"]] as const) db.seed("contacts", id, { tenantId, contactKey: "bob@example.com" });
     await recordConsent(ctx, grant({ personId: bobA }), { db });
     await recordConsent(other, grant({ personId: bobB }), { db });
     expect(await forTenant(ctx, db).ontologyEvents.count()).toBe(1);

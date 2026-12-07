@@ -65,7 +65,6 @@ export async function recordAgreed(
     {
       db: deps.db,
       nowIso: at,
-      requireRecord: true,
       unless: ({ entries, stops }) => brandAgreed(entries, stops),
       alsoPatch: (contact) => handPatch(contact, contact.consent?.marketing_email?.state === "granted" ? null : consentEntry(agreed, userId, at)),
     },
@@ -93,7 +92,6 @@ export async function withdrawMarketing(
     {
       db: deps.db,
       nowIso: at,
-      requireRecord: true,
       unless: ({ entries, stops }) => marketingWithdrawn(entries, stops),
       alsoPatch: (contact) =>
         handPatch(

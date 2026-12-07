@@ -45,8 +45,10 @@ change.
    basis having the final say, and otherwise no, with why.
 6. **One writer**, `recordConsent` in `src/lib/tenant/consent.ts`: one transaction in the brand's
    regional database reads the person and the event's key, appends the event and updates the entry
-   or stop. A person with no record yet keeps the event alone; the backfill puts it on their record
-   once the sync has made one.
+   or stop. Nothing is written for someone with no person record (after an erase, a late webhook or
+   an old unsubscribe link): an event no record holds is one that erase and export never reach, and
+   the opt-out row already holds the stop. The backfill puts earlier changes on a record once the
+   sync has made one.
 7. **Every source writes through it while the switch is on**, after the person record is made or
    updated, and a failure never fails the person's own action: a sign-up on an idea that needs no
    confirming, the confirmation link, the site's Confirm page, the unsubscribe page and the inbox's
@@ -68,8 +70,8 @@ change.
     are never emailed again (decision 8). The person's export carries the record and every event.
 11. **The backfill** (`scripts/consent-backfill.ts`, dry run by default) writes one event per signal
     known from before, with source `before_f` and the original time, keyed so a second run writes
-    nothing twice and still puts each change on a record made since. B's hand entries are proved by
-    B's own events: nothing new is written for them.
+    nothing twice; a signal for someone with no record yet waits for a later run. B's hand entries
+    are proved by B's own events: nothing new is written for them.
 12. **No per brand gate:** no AI and no paid call.
 
 ### Turned down

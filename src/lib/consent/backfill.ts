@@ -26,7 +26,8 @@ import { productConsentState } from "./product";
  * - a product user: their product's grant at consent.at, or their withdrawal;
  * - a hand entry (piece B): its own consent.recorded event is the proof, so no new row is written.
  * Keys are deterministic (`consent|<person>|<key>|<state>|bf:<id>`), so a second run writes no
- * event twice, and still puts each change on a record made since. The dry run reads and counts,
+ * event twice. A signal for someone with no person record yet is left for a later run, once the
+ * sync has made one: nothing is filed under a person no record holds. The dry run reads and counts,
  * writing nothing. Never an address in a count or a log.
  */
 
@@ -36,10 +37,11 @@ export type BackfillSignal = (typeof BACKFILL_SIGNALS)[number];
 export interface ConsentBackfillCounts {
   /** Signals found, by kind: what --apply writes (or found written). */
   bySignal: Record<BackfillSignal, number>;
-  /** Apply only: new events, events already there, changes the person record took. */
+  /** Apply only: new events, events already there, changes the person record took, and signals for someone with no record yet (written by a later run). */
   written: number;
   already: number;
   onRecord: number;
+  noRecord: number;
   /** Rows read that make no change: unconfirmed, bounced, no address, test users. */
   skipped: number;
   failed: number;
@@ -53,6 +55,7 @@ const emptyCounts = (): ConsentBackfillCounts => ({
   written: 0,
   already: 0,
   onRecord: 0,
+  noRecord: 0,
   skipped: 0,
   failed: 0,
 });
@@ -189,6 +192,7 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
       const r = await recordConsent(ctx, p.change, { db: opts.db, nowIso: opts.nowIso, actor: SYSTEM, recordOnDuplicate: true, ...(p.proof ? { proof: p.proof } : {}) });
       if (r.outcome === "recorded") counts.written += 1;
       else if (r.outcome === "duplicate") counts.already += 1;
+      else if (r.outcome === "rejected") counts.noRecord += 1;
       if ((r.outcome === "recorded" || r.outcome === "duplicate") && r.onRecord) counts.onRecord += 1;
     } catch (err) {
       counts.failed += 1;
@@ -249,6 +253,6 @@ export async function backfillConsent(ctx: TenantContext, opts: { apply: boolean
 export function countsLine(c: ConsentBackfillCounts, applied: boolean): string {
   const signals = BACKFILL_SIGNALS.map((s) => `${s} ${c.bySignal[s]}`).join(", ");
   return applied
-    ? `${signals}; written ${c.written}, already there ${c.already}, on the record ${c.onRecord}, skipped ${c.skipped}, failed ${c.failed}`
+    ? `${signals}; written ${c.written}, already there ${c.already}, on the record ${c.onRecord}, no record yet ${c.noRecord}, skipped ${c.skipped}, failed ${c.failed}`
     : `${signals}; skipped ${c.skipped}`;
 }

@@ -28,6 +28,7 @@ import {
   repointBrandWork,
   brandWorkHome,
   WORK_LOG,
+  WORK_LOG_LEAN_FIELDS,
   WORK_TASKS,
   type NewWorkLogRow,
   type WorkStores,
@@ -39,7 +40,8 @@ import { flakyFirestore } from "./testing/flakyFirestore";
 import type { TenantContext } from "./types";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
-import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WORK_LIMITS, type WorkCheckRow } from "@/lib/work/types";
+import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WORK_LIMITS, WorkLogRowSchema, type WorkCheckRow } from "@/lib/work/types";
+import { retroEntry } from "@/lib/loops/retro/testing/entry";
 
 let us: FakeFirestore;
 let eu: FakeFirestore;
@@ -260,8 +262,30 @@ describe("the log", () => {
     const day = await listWorkLog(ORG, { from: "2026-11-20T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z" }, recorded);
     expect(day.rows.map((r) => r.at)).toEqual(["2026-11-20T10:00:00.000Z", "2026-11-20T08:00:00.000Z"]);
     expect(day.unanswered).toEqual([]);
-    expect(ops).toEqual(["where organisationId ==", "where at >=", "where at <", "orderBy at"]);
+    expect(ops).toEqual(["where organisationId ==", "where at >=", "where at <", "orderBy at", `select ${WORK_LOG_LEAN_FIELDS.join(",")}`]);
     expect(await countWorkLog(ORG, { day: "2026-11-20", kind: "entry" }, stores)).toEqual({ count: 2, unanswered: [] });
+  });
+
+  it("reads lean: every row field but the weekly retro's body, which only a read by id loads", async () => {
+    // Every field any log row kind has, but its id (the document's) and the retro's body.
+    const fields = new Set(WorkLogRowSchema.options.flatMap((o) => Object.keys(o.shape)));
+    fields.delete("id");
+    fields.delete("retro");
+    const lean = new Set<string>(WORK_LOG_LEAN_FIELDS);
+    expect([...fields].filter((f) => !lean.has(f)), "a log row field listWorkLog leaves out: add it to WORK_LOG_LEAN_FIELDS").toEqual([]);
+    expect([...lean].filter((f) => !fields.has(f)), "a field no log row has").toEqual([]);
+    expect(lean.has("retro")).toBe(false);
+
+    await appendWorkLog([entry({ note: "Shelves restocked" })], stores);
+    const id = `wl_${"e".repeat(24)}`;
+    us.seed(WORK_LOG, id, { organisationId: ORG, brandId: null, region: "us", day: "2026-11-20", at: "2026-11-20T09:00:00.000Z", source: { who: { kind: "system", id: null }, tool: "loops_retro", session: null }, kind: "retro", retro: retroEntry() });
+    const day = await listWorkLog(ORG, { from: "2026-11-20T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z" }, stores);
+    expect(day.unreadable).toBe(0);
+    expect(day.rows.map((r) => r.kind)).toEqual(["retro", "entry"]);
+    expect(day.rows[0]).not.toHaveProperty("retro");
+    expect(day.rows[1]).toMatchObject({ kind: "entry", note: "Shelves restocked", workstream: "Onboarding emails" });
+    // The body is still kept, for a read by id.
+    expect(us.raw(WORK_LOG, id)).toHaveProperty("retro.week", "2027-W18");
   });
 
   it("names a region that didn't answer, and still reads the others", async () => {
@@ -523,7 +547,7 @@ describe("a brand moving to another organisation", () => {
     expect(await listTaskDecisions(ORG, "us", secret.task.id, stores)).toEqual([expect.objectContaining({ decision: expect.objectContaining({ question: "Raise prices?" }) })]);
     expect(rowsOf(us).filter((x) => x.taskId === mine.task.id).every((x) => x.organisationId === OTHER_ORG)).toBe(true);
     const theirs = await listWorkLog(OTHER_ORG, { from: "2026-11-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z" }, stores);
-    expect(theirs.rows.some((x) => x.taskId === secret.task.id)).toBe(false);
+    expect(theirs.rows.some((x) => "taskId" in x && x.taskId === secret.task.id)).toBe(false);
   });
 
   const flaky = (db: FakeFirestore, failOn: number) => flakyFirestore(db, { failOn });

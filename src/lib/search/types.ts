@@ -187,6 +187,16 @@ export interface SearchStub {
   load(): Promise<SearchSource | null>;
 }
 
+/**
+ * Why the scheduled check would index a record it found changed, for a dry run's breakdown
+ * (scripts/search-backfill.ts): it has no entry yet; its text changed (embedded again); only its
+ * status moved; only its version did (one manifest write, nothing embedded); it was kept without
+ * vectors (embedded again); or `other`, nothing to index now (it would be removed) or it couldn't
+ * be read. The indexer's indexChange says which.
+ */
+export const INDEX_CHANGES = ["no_entry", "text", "status", "version", "no_vectors", "other"] as const;
+export type IndexChange = (typeof INDEX_CHANGES)[number];
+
 /** One stored chunk (brands/{tenantId}/search_docs/{id}). */
 export interface SearchChunkDoc {
   tenantId: string;
@@ -250,14 +260,30 @@ export interface NearestHit {
   score: number;
 }
 
+/**
+ * The scheduled check's note that a brand's family turn ran out of time, or wasn't reached, so its
+ * family is read again at a later check rather than waiting about 6 hours for its turn (ADR-0025, 4 Dec
+ * addendum). `resumes`: how many checks in a row it has been carried on (FAMILY_RESUMES at most).
+ */
+export interface FamilyResume {
+  resumes: number;
+  /** When the check that noted it ran. */
+  at: string;
+}
+
 /** One brand's index. Every method is already bound to one brand (see searchStoreFor). */
 export interface SearchStore {
   getManifest(sourceKey: string): Promise<SearchManifest | null>;
   listManifests(): Promise<SearchManifest[]>;
   /** Replace a record's chunks (and drop chunks past the new count), then its manifest. */
   putSource(manifest: StoredSearchManifest, chunks: SearchChunkDoc[], previousChunks: number): Promise<void>;
-  /** Rewrite only a manifest (its version moved but the text didn't). */
+  /** Rewrite only a manifest, whole. */
   putManifest(manifest: StoredSearchManifest): Promise<void>;
+  /**
+   * Merge a version, and when, into a manifest as it is now (its text didn't change): never the
+   * rest, so a write landed since it was read keeps its hash and chunks. Nothing when it is gone.
+   */
+  stampManifest(sourceKey: string, fields: { version: string; indexedAt?: string }): Promise<void>;
   removeSource(sourceKey: string): Promise<void>;
   /**
    * Rewrite a record's status on its chunks and manifest, with no embedding (null: take it off).
@@ -283,6 +309,13 @@ export interface SearchStore {
   nearest(kinds: ReaderKind[], vector: number[], opts: { statuses: SearchStatus[]; limit: number }): Promise<NearestHit[]>;
   /** Delete everything this brand has in the index; returns how many chunks went. */
   clear(): Promise<number>;
+  /**
+   * The scheduled check's note to read the brand's family again at a later check, or null. Kept
+   * beside the manifests, under an id no manifest has, and never listed as one.
+   */
+  familyResume(): Promise<FamilyResume | null>;
+  /** Keep that note, or take it away (null). */
+  setFamilyResume(resume: FamilyResume | null): Promise<void>;
 }
 
 /** A record's key in the index, from the kind name it is stored under (see storedSourceKey in ./indexer.ts). */

@@ -140,6 +140,7 @@ export const PLAIN: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
+  retroCheck: null,
 };
 
 const decision = (over: Partial<WorkLogRowOf<"decision">["decision"]>, at: string, n: string): WorkLogRowOf<"decision"> => ({
@@ -320,6 +321,7 @@ export const DUE: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
+  retroCheck: null,
 };
 
 export const MEMBER: TaskScreen = {
@@ -399,6 +401,7 @@ export const MEMBER: TaskScreen = {
   draftedDecision: null,
   agents: NO_AGENTS,
   delivery: null,
+  retroCheck: null,
 };
 
 /** The three tasks as list rows, in the list's order: the due check first, then Must have. */

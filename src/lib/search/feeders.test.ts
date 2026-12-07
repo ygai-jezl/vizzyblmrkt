@@ -332,12 +332,12 @@ describe("the brand map family (ADR-0025)", () => {
     const familyOnly = await readBrandStubs(ctx, { familyOnly: true });
     expect(find).not.toHaveBeenCalled();
     expect(content.listIdeaItems).not.toHaveBeenCalled();
-    // The family's reads fail here (no database), so nothing of theirs is complete either.
-    expect(familyOnly).toEqual({ stubs: [], complete: new Set(), failed: new Set(["subject", "question", "situation", "note", "competitor"]) });
+    // The family's reads, and publisher articles beside them, fail here (no database), so nothing of theirs is complete either.
+    expect(familyOnly).toEqual({ stubs: [], complete: new Set(), failed: new Set(["subject", "question", "situation", "note", "competitor", "publisher"]) });
 
     const between = await readBrandStubs(ctx, { familyNow: false });
     expect(between.stubs.map((st) => st.kind)).toEqual(["idea_board"]);
-    for (const k of ["subject", "question", "situation", "note", "competitor"] as const) expect(between.complete.has(k)).toBe(false);
+    for (const k of ["subject", "question", "situation", "note", "competitor", "publisher"] as const) expect(between.complete.has(k)).toBe(false);
     expect(between.complete.has("idea_board")).toBe(true);
 
     const some = await readBrandStubs(ctx, { kinds: new Set(["template"]) });

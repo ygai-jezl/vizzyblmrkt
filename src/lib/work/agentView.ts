@@ -97,7 +97,7 @@ export interface AgentTaskLine {
 
 /** Who wrote a quoted block. */
 export interface QuotedBy {
-  kind: "person" | "import" | "vizzy" | "coding_agent" | "github";
+  kind: "person" | "import" | "vizzy" | "coding_agent" | "github" | "retro";
   keyId?: string;
   name: string;
 }
@@ -134,11 +134,20 @@ export interface WriterNames {
   self?: string | null;
 }
 
-export type WordsWriter = WorkWho | { kind: "import"; file?: string };
+/**
+ * Who first wrote words: a person, Vizzy, a coding agent or the system (WorkWho), an import, or the
+ * weekly retro (learning loops step 6), whose words a task added from its card keeps and every
+ * agent reads quoted as the retro's (a title can hold a check name from this copy's CI).
+ */
+export type WordsWriter = WorkWho | { kind: "import"; file?: string } | { kind: "retro" };
+
+/** Who wrote a task added from the weekly retro's card. */
+export const RETRO_WRITER: QuotedBy = { kind: "retro", name: "The weekly retro" };
 
 /** A writer in words: the reading key "This key"; another key "Claude Code, with Nina's key". */
 export function writerOf(who: WordsWriter, n: WriterNames): QuotedBy {
   if (who.kind === "import") return { kind: "import", name: who.file ? `An import from ${who.file}` : "An import" };
+  if (who.kind === "retro") return RETRO_WRITER;
   if (who.kind === "coding_agent") return { kind: "coding_agent", ...(who.id ? { keyId: who.id } : {}), name: n.self && who.id === n.self ? "This key" : codingAgentWords(who.id, NOBODY, n.names, n.keys) };
   if (who.kind === "vizzy") return { kind: "vizzy", name: "Vizzy" };
   return { kind: "person", name: whoWords(who, NOBODY, n.names) };
@@ -147,7 +156,10 @@ export function writerOf(who: WordsWriter, n: WriterNames): QuotedBy {
 /** Who first wrote a task's words: its people (null), an import, or the agent whose suggestion it was added from. */
 export function wordsWriter(t: Pick<WorkTask, "origin">): WordsWriter | null {
   if (t.origin.kind === "import") return { kind: "import", ...(t.origin.file ? { file: t.origin.file } : {}) };
-  if (t.origin.kind === "suggestion") return t.origin.agent === "coding_agent" ? { kind: "coding_agent", id: t.origin.keyId ?? null } : { kind: "vizzy", id: null };
+  if (t.origin.kind === "suggestion") {
+    if (t.origin.agent === "coding_agent") return { kind: "coding_agent", id: t.origin.keyId ?? null };
+    return t.origin.agent === "retro" ? { kind: "retro" } : { kind: "vizzy", id: null };
+  }
   return null;
 }
 
@@ -170,8 +182,8 @@ export function splitWords<T extends { title?: unknown; description?: unknown; n
 
 /**
  * A task's line for Vizzy: people's words, and Vizzy's own suggestion's, stay where they are; a
- * coding agent's, or an import's (`imports`, while Work keys are on), come in `quoted` with who
- * wrote them, before the pull request titles the line already quotes.
+ * coding agent's, the weekly retro's, or an import's (`imports`, while Work keys are on), come in
+ * `quoted` with who wrote them, before the pull request titles the line already quotes.
  */
 export function quotedTaskWords<T extends { title?: unknown; description?: unknown; notes?: unknown; quoted?: Quoted[] }>(
   t: Pick<WorkTask, "origin">,

@@ -1,7 +1,7 @@
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Tenant } from "@/lib/types/tenant";
 import type { SweepCounts } from "./sweep";
-import { readSearchKind, type SearchKind } from "./types";
+import { INDEX_CHANGES, readSearchKind, type IndexChange, type SearchKind } from "./types";
 
 /**
  * What scripts/search-backfill.ts decides before it reads anything: which brands, which kinds, and
@@ -35,6 +35,25 @@ export function backfillTargets(tenants: Tenant[], opts: { allBrands: boolean; t
     if (!granted && !opts.allBrands) return [];
     return [{ tenant: t, familyOnly: !granted }];
   });
+}
+
+const WHY_WORDS: Record<IndexChange, string> = {
+  no_entry: "not indexed yet",
+  text: "text changed",
+  status: "status only",
+  version: "version only",
+  no_vectors: "kept without vectors",
+  other: "gone or unreadable",
+};
+
+/**
+ * Why a dry run's changed records would be indexed, "3 not indexed yet, 85 version only": only
+ * the reasons with a record, in INDEX_CHANGES' order. Empty when none changed.
+ */
+export function whyWords(why: NonNullable<SweepCounts["why"]>): string {
+  return INDEX_CHANGES.filter((c) => why[c] > 0)
+    .map((c) => `${why[c].toLocaleString("en-US")} ${WHY_WORDS[c]}`)
+    .join(", ");
 }
 
 /** "120 chunks, about 30,000 tokens, about $0.0045" for what a dry run says --apply would embed. */

@@ -142,6 +142,18 @@ describe("the switches npm run selfhost leaves off", () => {
     expect(RUNTIME_ROLES.map((r) => r.role)).toEqual(["roles/aiplatform.user"]);
   });
 
+  it("keep the weekly retro off on a new copy, and no add-on turns it on", () => {
+    // The retro reads the home organisation's Work for the people LOOPS_OPERATOR_EMAILS names, so a
+    // copy turns it on by hand once that is set and an owner picked the home (learning loops step 6).
+    expect(KEPT_OFF.LOOPS_RETRO_ENABLED.addon).toBeNull();
+    expect(KEPT_OFF.LOOPS_RETRO_ENABLED.why).toContain("LOOPS_OPERATOR_EMAILS");
+    expect(dashesIn(KEPT_OFF.LOOPS_RETRO_ENABLED.why)).toEqual([]);
+    expect(aiTellsIn(KEPT_OFF.LOOPS_RETRO_ENABLED.why)).toEqual([]);
+    for (const addon of ["x", "linkedin", "vizzy", "knowledge", "github-app", "bigquery", "recaptcha", "search", "password", "work-transcripts"]) {
+      expect(switchesForAddon(addon), addon).not.toContain("LOOPS_RETRO_ENABLED");
+    }
+  });
+
   it("keep plans off on a new copy, and no add-on turns them on", () => {
     // Plans are the hosted service's (ADR-0009). Off, every brand may use every feature its
     // switch turns on, and GRANTED_ONLY_FEATURES still works.

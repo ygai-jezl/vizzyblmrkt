@@ -1,18 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
 import { readSearchKind, SEARCH_KIND_ALIASES, storedKindsFor } from "@/lib/search/types";
-import { bestPerRecord, brandRoot, manifestFrom, nearestFrom, rankedFrom, resultId, searchChunkId, searchManifestId, searchStoreFor } from "./searchIndex";
+import { bestPerRecord, brandRoot, FAMILY_RESUME_ID, familyResumeFrom, manifestFrom, nearestFrom, rankedFrom, resultId, searchChunkId, searchManifestId, searchStoreFor } from "./searchIndex";
 import { SEARCH_DATABASE_IDS, searchDatabaseIdForRegion } from "./region";
 
 // @google-cloud/firestore 9 and its pipelines, recording when each loads and which clients are made.
-const sdk = vi.hoisted(() => ({ loads: 0, pipelineLoads: 0, made: [] as Array<Record<string, unknown>> }));
+const sdk = vi.hoisted(() => ({
+  loads: 0,
+  pipelineLoads: 0,
+  made: [] as Array<Record<string, unknown>>,
+  // What each document update() does: records its path and fields, or throws.
+  updates: [] as Array<{ path: string; data: Record<string, unknown> }>,
+  updateFails: null as null | { code: number },
+}));
 vi.mock("@google-cloud/firestore", () => {
   sdk.loads++;
   class Firestore {
     constructor(opts: Record<string, unknown>) {
       sdk.made.push(opts);
     }
-    collection() {
-      return { doc: () => ({ get: async () => ({ data: () => undefined }) }) };
+    collection(path: string) {
+      return {
+        doc: (id: string) => ({
+          get: async () => ({ data: () => undefined }),
+          update: async (data: Record<string, unknown>) => {
+            if (sdk.updateFails) throw Object.assign(new Error("update failed"), sdk.updateFails);
+            sdk.updates.push({ path: `${path}/${id}`, data });
+          },
+        }),
+      };
     }
   }
   return { Firestore, FieldValue: { vector: (v: number[]) => ({ vector: v }) } };
@@ -123,6 +138,20 @@ describe("statuses (ADR-0025)", () => {
   });
 });
 
+describe("the scheduled check's note to carry a family turn on (ADR-0025, 4 Dec addendum)", () => {
+  it("is read for its own brand only, and is never listed as a manifest", () => {
+    const note = { tenantId: "ten_A", resumes: 2, at: "2026-12-04T10:00:00.000Z" };
+    expect(familyResumeFrom(note, "ten_A")).toEqual({ resumes: 2, at: "2026-12-04T10:00:00.000Z" });
+    expect(familyResumeFrom(note, "ten_B")).toBeNull();
+    expect(familyResumeFrom({ ...note, resumes: "2" }, "ten_A")).toBeNull();
+    expect(familyResumeFrom(undefined, "ten_A")).toBeNull();
+    expect(manifestFrom(note)).toBeNull();
+    // Manifests' ids start s_, so the note's id is never one of theirs.
+    expect(searchManifestId("subject:sub_1").startsWith("s_")).toBe(true);
+    expect(FAMILY_RESUME_ID.startsWith("s_")).toBe(false);
+  });
+});
+
 describe("loading the search client", () => {
   it("loads @google-cloud/firestore with the index's first use, and makes one client per database", async () => {
     expect(sdk.loads).toBe(0);
@@ -140,5 +169,22 @@ describe("loading the search client", () => {
     expect(sdk.loads).toBe(1);
     // Pipelines load with the first search, not with the client.
     expect(sdk.pipelineLoads).toBe(0);
+  });
+});
+
+describe("stamping a manifest (review: a save landed since it was read keeps its text)", () => {
+  it("merges only the version and when, does nothing for an entry that is gone, and passes other failures on", async () => {
+    const store = searchStoreFor({ tenantId: "ten_fernleaf", region: "us" });
+    await store.stampManifest("subject:sub_1", { version: "v2" });
+    await store.stampManifest("subject:sub_1", { version: "v3", indexedAt: "2026-12-04T10:00:00.000Z" });
+    expect(sdk.updates).toEqual([
+      { path: `brands/ten_fernleaf/search_sources/${searchManifestId("subject:sub_1")}`, data: { version: "v2" } },
+      { path: `brands/ten_fernleaf/search_sources/${searchManifestId("subject:sub_1")}`, data: { version: "v3", indexedAt: "2026-12-04T10:00:00.000Z" } },
+    ]);
+    sdk.updateFails = { code: 5 };
+    await expect(store.stampManifest("subject:sub_1", { version: "v4" })).resolves.toBeUndefined();
+    sdk.updateFails = { code: 14 };
+    await expect(store.stampManifest("subject:sub_1", { version: "v4" })).rejects.toThrow("update failed");
+    sdk.updateFails = null;
   });
 });

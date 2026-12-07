@@ -7,7 +7,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { CARD_SIGNALS } from "./count";
 import { brandWeekReport, creditMark, FleetBuffer } from "./heartbeat";
-import { cardWords, LOOPS_COPY, loopsData, loopsSection, loopsWeeks, planLabel, readLoopsWeeks, weekLabel, type LoopsData, type LoopsSectionView } from "./loopsSection";
+import { cardWords, LOOPS_COPY, LOOPS_ROWS_BY_ID_MAX, loopsData, loopsSection, loopsWeeks, planLabel, readLoopsRowsById, readLoopsWeeks, weekLabel, type LoopsData, type LoopsSectionView } from "./loopsSection";
 import { LOOP_RULES } from "./registry";
 import { ROW_KINDS } from "./stages";
 
@@ -133,6 +133,24 @@ describe("the read", () => {
     const [w, w0] = await readLoopsWeeks([W, W0], fake as unknown as FirestoreLike);
     expect(w!.orgs).toBeUndefined();
     expect(w0!.orgs).toMatchObject({ orgs: 17 });
+  });
+});
+
+describe("reading rows by id for the weekly retro", () => {
+  it("reads the rows a rest or follow up names in one batch, each once, leaving out ids that aren't a row's", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(FLEET_CELLS, `fh:edit_mode:${W}`, { n: { stuck: { signalled: { p: { pro: 8 } } } } });
+    fake.seed(FLEET_CELLS, `fh:_orgs:${W}`, { n: { visited: 40, listed: 52 } });
+    fleetReads.calls.length = 0;
+    const rows = await readLoopsRowsById([`fh:edit_mode:${W}`, `fh:edit_mode:${W}`, `fh:_orgs:${W}`, `fh:post_image:${W}`, "tenants/ten_acme", "fh:Edit:2027-W18"], fake as unknown as FirestoreLike);
+    expect(fleetReads.calls).toEqual([[`fh:edit_mode:${W}`, `fh:_orgs:${W}`, `fh:post_image:${W}`]]);
+    expect([...rows.entries()]).toEqual([
+      [`fh:edit_mode:${W}`, { stuck: { signalled: { p: { pro: 8 } } } }],
+      [`fh:_orgs:${W}`, { visited: 40, listed: 52 }],
+      [`fh:post_image:${W}`, undefined],
+    ]);
+    expect(await readLoopsRowsById(["not a row"], fake as unknown as FirestoreLike)).toEqual(new Map());
+    expect(LOOPS_ROWS_BY_ID_MAX).toBeLessThanOrEqual(FLEET_READ_MAX);
   });
 });
 

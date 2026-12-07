@@ -19,6 +19,7 @@ import { partsLeftWords, partWords, textPart } from "./parts";
 import { readPlan } from "./plans";
 import { filtersOf, LIST_STATUSES } from "./inputs";
 import { logDay, type LogDayView } from "./log";
+import { seesRetroRow } from "./retro";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
@@ -600,7 +601,9 @@ export async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kin
     }
     if (ref.kind === "work_log") {
       const { row } = await findWorkLogRow(scope.organisationId, ref.ref, deps);
-      if (!row || !(scope.view === "organisation" || row.brandId === scope.session.id)) continue;
+      // The Log's own retro filter (mineOf): a weekly retro entry is no one's evidence but an
+      // operator's, so Vizzy or a key can neither cite one nor learn one exists from its id.
+      if (!row || !(scope.view === "organisation" || row.brandId === scope.session.id) || !seesRetroRow(scope, row)) continue;
       logRows.push(row);
     }
     refs.push(ref);

@@ -9,7 +9,11 @@ import { KIND_GROUPS, KIND_LABEL, shownGroups } from "@/lib/search/labels";
 import { SEARCH_KINDS } from "@/lib/search/types";
 import { archiveList, changeList, createList, readableList } from "./definitions";
 import { FREE_NOTICE } from "./words";
-import { listSource, listStub } from "./search";
+import { indexListAfterSave, listSource, listStub } from "./search";
+
+// What a save writes through, without the index itself.
+const indexer = vi.hoisted(() => ({ indexInBackground: vi.fn(), removeInBackground: vi.fn() }));
+vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), ...indexer }));
 
 const admin: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "u_admin" };
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -51,6 +55,15 @@ describe("lists in brand search", () => {
     expect(src.body).not.toContain("Juniper");
     expect(src.body).not.toContain("24000");
     expect(listStub(made.list).version).not.toBe(listStub({ ...made.list, version: 2 }).version);
+  });
+
+  it("are written through with the version the sweep reads, so its next check finds a saved list unchanged", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    const made = await createList(admin, { template: "wholesale_accounts", currency: "GBP", nowIso: T0, newId: id }, new FakeFirestore());
+    if (!made.ok) throw new Error(made.error);
+    indexer.indexInBackground.mockClear();
+    indexListAfterSave(admin, made.list);
+    expect(indexer.indexInBackground).toHaveBeenCalledWith(admin, listSource(made.list), listStub(made.list).version);
   });
 });
 

@@ -678,6 +678,35 @@ On a copy set up before it, deploy the index file first, as for image style vers
 with `--force`: it exempts the counts (`fleet_cells.n`) and each record's stamp
 (`email_sends.made`, `campaign_scheduled_posts.made` and `agent_actions.made`) from indexing.
 
+**The weekly retro.** `LOOPS_RETRO_ENABLED` gives the people who run your copy a weekly retro
+(ADR-0042; the how-to is `/help/weekly-retro`). Every Tuesday, in the loops lane of the lifecycle
+tick, it reads your copy's counts across brands, one organisation's Work and its delivery line, the
+learning registry and the pull requests merged into your copy's repo. It writes one entry into that
+organisation's Work › Log and suggests up to 3 tasks in Review. It never adds a task itself, calls no
+model, and needs no new service, secret, scheduler job or GitHub permission. A new copy keeps it off,
+and `npm run selfhost` leaves it off. To turn it on:
+
+1. Set `LOOPS_OPERATOR_EMAILS` to the addresses of the people who run your copy. Only they see the
+   retro; with none set, nobody does. No coding agent or Work key ever reads it.
+2. Turn on `WORK_ENABLED`, and `WORK_DELIVERY_ENABLED` to read your repo (below). The repo is
+   `LOOPS_SOURCE_REPO`, else the one your copy builds from ([Building from another repo](#building-from-another-repo)):
+   list it on a GitHub App connection of one of the organisation's brands. With `LOOPS_ENABLED` off
+   it reads your Work, delivery line, registry and repo, and says the counts across brands are off.
+3. On a copy set up before it, deploy the index file, never with `--force`:
+   `firebase deploy --only firestore:indexes --non-interactive --project <id>`. It exempts each
+   entry's body (`work_log.retro`) from indexing.
+4. Set the switch to `"true"` in your settings file and roll out. On a copy with Vizzy, run
+   `--apply addon:vizzy` again so Vizzy has `get_retro`, which reads the retro for the people who
+   run the copy in the brand it writes into, with no count across brands.
+5. As an owner of the organisation it should write into, open Settings › Loops in one of its brands
+   and press its Write it into button. Run it now there reads the last closed week once it is ready,
+   from Tuesday 08:00 in that brand's time zone.
+
+The entry keeps counts of 10 or more organisations, in words, in that organisation's own Work, and
+"fewer than 10" for the rest, which stay in the Loops section. If your copy holds other people's
+brands, say in your privacy policy and DPA that the people who run it read these counts weekly and
+keep them in their own Work ([Your privacy policy, terms and DPA](#your-privacy-policy-terms-and-dpa)).
+
 **Upgrading to Work's delivery line.** `WORK_DELIVERY_ENABLED` shows where each Work task's GitHub
 pull request is: Building, In review, Merged, In this copy and On for users (ADR-0038; the how-to is
 `/help/work#delivery`). It reads through your read-only GitHub App, with a token narrowed to one
@@ -695,6 +724,8 @@ it, do these first, then turn it on yourself:
    title, state, branch, commit ids and check counts, never its description, comments, author or
    code, with the title cleared 30 days after YouGrow can no longer read it. A title from a private
    repository is kept with its task, in that task's region ([Your privacy policy, terms and DPA](#your-privacy-policy-terms-and-dpa)).
+   If you turn on the weekly retro, it keeps the numbers of pull requests merged into your branch and
+   the names of checks that failed on them, never their titles, descriptions, authors, files or code.
 4. If your pull requests are in a repo other than the one your copy builds from, set
    `LOOPS_SOURCE_REPO` to it, as owner/name ([Building from another repo](#building-from-another-repo)).
 5. Set the switch to `"true"` in your settings file and roll out.
@@ -715,8 +746,8 @@ before. On a copy whose `addon:search` was set up before this switch, run
 1. Roll the new settings out first: until your app runs with the family switch on, its scheduled
    check takes out what the fill writes.
 2. Fill it: `npx tsx scripts/search-backfill.ts --settings apphosting.live.yaml --all-brands --kinds
-   subject,situation,note,question,competitor` prints each brand's chunks, tokens and cost; run it
-   again with `--apply`. It follows the switches in the settings file you name, and refuses to run
+   subject,situation,note,question,competitor` prints each brand's chunks, tokens and cost, and why
+   each record would be indexed; run it again with `--apply`. It follows the switches in the settings file you name, and refuses to run
    without one or `--all-brands`. Until it has run, the checks find less than they will.
 
 Without `addon:search`, or with the family switch off, nothing is embedded for these checks and the

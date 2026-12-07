@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { Bot, CalendarClock, Clock, FileText, Lightbulb, Link2, Sparkles, Upload } from "lucide-react";
+import { Bot, CalendarClock, Clock, EyeOff, FileText, Lightbulb, Link2, Repeat2, Sparkles, Upload } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip, chipToneClass } from "@/components/admin/people/Chip";
 import { ideaWord } from "@/lib/nav/terms";
@@ -41,6 +41,7 @@ import { useFocusMark, useRowEditor } from "./rowEditors";
 import { BlockedByPicker, CheckPicker, FreeLinksEditor, TypedLinksEditor } from "./TaskFields";
 import { useFocusSwap } from "./useFocusSwap";
 import { SessionsSection } from "./SessionsSection";
+import { RETRO_CARD_COPY } from "@/lib/loops/retro/words";
 
 export { SessionsSection };
 
@@ -130,13 +131,24 @@ export function historyLine(
     ideaWords?: boolean;
     /** Work keys by id (K's Work slice), so a coding agent's change reads "Claude Code, with Nina's key". */
     keys?: Readonly<Record<string, KeyWho>>;
+    /** A task added from a suggestion: the title was changed before adding (the weekly retro's History says so). */
+    titleEdited?: boolean;
   },
 ): { who: string; what: string; when: string; vizzy: boolean; agent: boolean } {
   const who = whoWords(r.who, o.me, o.names, o.keys);
   let what = changeWords(r.field, r.before, r.after, { brandName: o.brandName, ideaWords: o.ideaWords });
   if (r.field === "added" && o.origin.kind === "import") what = `imported it from ${o.origin.file ?? "a sheet"}`;
-  if (r.field === "added" && o.origin.kind === "suggestion") what = o.origin.agent === "coding_agent" ? "added it from a coding agent's suggestion" : "added it from Vizzy's suggestion";
+  if (r.field === "added" && o.origin.kind === "suggestion") {
+    // The weekly retro is its own writer (learning loops step 6): never Vizzy's.
+    if (o.origin.agent === "retro") what = `added it from the weekly retro${o.titleEdited ? ", with a new title" : ""}`;
+    else what = o.origin.agent === "coding_agent" ? "added it from a coding agent's suggestion" : "added it from Vizzy's suggestion";
+  }
   return { who, what, when: whenWords(r.at, o.timeZone, o.today), vizzy: r.who.kind === "vizzy", agent: r.who.kind === "coding_agent" };
+}
+
+/** History's first line on a task added from the weekly retro's card: "Weekly retro suggested it in Review", when the card was made. */
+export function retroSuggestedLine(at: string, o: { timeZone: string; today: string }): { who: string; what: string; when: string } {
+  return { who: RETRO_CARD_COPY.historyWho, what: RETRO_CARD_COPY.historySuggested, when: whenWords(at, o.timeZone, o.today) };
 }
 
 /** The chips beside the title: what it waits for, the idea it became, Must have. */
@@ -157,7 +169,17 @@ export function OriginLine({ screen, task, page }: { screen: TaskScreen; task: W
   return (
     <p className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-300">
       <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold dark:bg-neutral-800">
-        {task.origin.kind === "suggestion" ? <Sparkles size={12} /> : task.origin.kind === "import" ? <Upload size={12} /> : initialsOf(whoWords({ kind: "person", id: "by" in task.origin ? task.origin.by : null }, me, page.names))}
+        {task.origin.kind === "suggestion" ? (
+          task.origin.agent === "retro" ? (
+            <Repeat2 size={12} />
+          ) : (
+            <Sparkles size={12} />
+          )
+        ) : task.origin.kind === "import" ? (
+          <Upload size={12} />
+        ) : (
+          initialsOf(whoWords({ kind: "person", id: "by" in task.origin ? task.origin.by : null }, me, page.names))
+        )}
       </span>
       <span>
         <span className="font-medium">{origin.from}</span> {origin.rest}
@@ -182,12 +204,14 @@ export function VizzySuggested({ screen }: { screen: TaskScreen }) {
   const origin = screen.page.task.origin;
   const key = origin.kind === "suggestion" && origin.agent === "coding_agent" && origin.keyId ? screen.agents.keys[origin.keyId] : undefined;
   const app = origin.kind === "suggestion" && origin.agent === "coding_agent" ? (key ? WORK_KEY_APP_LABEL[key.app] : null) : undefined;
+  // The weekly retro's card (learning loops step 6) says it was the retro's, never Vizzy's.
+  const retro = origin.kind === "suggestion" && origin.agent === "retro";
   return (
     <details className="text-sm text-neutral-600 dark:text-neutral-300" data-qe={mark("vizzy-box")}>
       <summary className="cursor-pointer font-medium" data-qe={mark("vizzy")}>
-        {app === undefined ? WORK_COPY.vizzySuggested : agentSuggestedTitle(app)}
+        {retro ? RETRO_CARD_COPY.suggested : app === undefined ? WORK_COPY.vizzySuggested : agentSuggestedTitle(app)}
       </summary>
-      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{app === undefined ? WORK_COPY.vizzySuggestedHint : agentSuggestedHint(app)}</p>
+      <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{retro ? RETRO_CARD_COPY.suggestedHint : app === undefined ? WORK_COPY.vizzySuggestedHint : agentSuggestedHint(app)}</p>
       <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
         {screen.suggested.edited.map((e) => (
           <div key={e.label} className="contents">
@@ -197,6 +221,52 @@ export function VizzySuggested({ screen }: { screen: TaskScreen }) {
         ))}
       </dl>
     </details>
+  );
+}
+
+/**
+ * On a task added from the weekly retro's card (LOOPS_RETRO_ENABLED), for the people who run the
+ * copy only: why the retro suggested it, the week's entry on the Log, and the Loops section when the
+ * evidence is counts across brands. Nobody else's page carries it.
+ */
+export function RetroEvidence({ screen }: { screen: TaskScreen }) {
+  const why = screen.suggested?.retro?.why;
+  if (!why) return null;
+  return (
+    <section aria-labelledby="wk-retro-why-h" className="space-y-1.5 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+      <h2 id="wk-retro-why-h" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+        <EyeOff size={12} aria-hidden />
+        {RETRO_CARD_COPY.whySuggested}
+      </h2>
+      <p className="whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{why.words}</p>
+      <p className="flex flex-wrap gap-x-1.5 text-xs text-neutral-500">
+        <Link href={why.logHref} className="underline underline-offset-4">
+          {RETRO_CARD_COPY.openWeek}
+        </Link>
+        {why.loopsHref ? (
+          <>
+            <span aria-hidden>·</span>
+            <Link href={why.loopsHref} className="underline underline-offset-4">
+              {RETRO_CARD_COPY.openLoops}
+            </Link>
+          </>
+        ) : null}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The weekly retro's reading of a task it led to, beside Work's check: the retro's count or reading
+ * for an operator, or for anyone else the line that says only the people who run the copy see it.
+ */
+export function RetroCheckLine({ line }: { line: string | null }) {
+  if (!line) return null;
+  return (
+    <p data-retro-check="" className="flex items-start gap-1.5 rounded-md border border-dashed border-amber-400/70 bg-white/60 px-2 py-1.5 text-sm text-neutral-800 dark:border-amber-700 dark:bg-neutral-950/40 dark:text-neutral-200">
+      <Repeat2 size={14} aria-hidden className="mt-0.5 shrink-0" />
+      <span>{line}</span>
+    </p>
   );
 }
 
@@ -243,6 +313,7 @@ export function DueCheckBanner({
           </span>
         )}
       </p>
+      {byMeasure ? <RetroCheckLine line={screen.retroCheck} /> : null}
       <CheckActions taskRef={task.ref} byMeasure={byMeasure} via={via} setAt={task.check.setAt} onStart={onStart} onSaid={onSaid} send={send} />
     </div>
   );
@@ -490,6 +561,8 @@ export function HistorySection({ screen, task, page, limit }: { screen: TaskScre
   const rows = task.recent.filter((r) => r.field !== "ideaBrandId");
   const cut = limit !== undefined && !all && rows.length > limit;
   const shown = cut ? rows.slice(0, limit) : rows;
+  // A task added from the weekly retro's card: its oldest line says when the retro suggested it.
+  const retroAt = task.origin.kind === "suggestion" && task.origin.agent === "retro" ? (screen.suggested?.retro?.at ?? null) : null;
   return (
     <section aria-labelledby="wk-hist-h" className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -501,7 +574,17 @@ export function HistorySection({ screen, task, page, limit }: { screen: TaskScre
       {task.recent.length ? (
         <ol className="space-y-2">
           {shown.map((r, i) => {
-            const h = historyLine(r, { me: screen.me, names: page.names, origin: task.origin, brandName, timeZone: page.timeZone, today: screen.today, ideaWords: screen.ideaWords, keys: screen.agents.keys });
+            const h = historyLine(r, {
+              me: screen.me,
+              names: page.names,
+              origin: task.origin,
+              brandName,
+              timeZone: page.timeZone,
+              today: screen.today,
+              ideaWords: screen.ideaWords,
+              keys: screen.agents.keys,
+              titleEdited: screen.suggested?.edited.some((e) => e.label === "Title") ?? false,
+            });
             return (
               <li key={`${r.at}${i}`} className="flex items-start gap-2 text-sm">
                 <span aria-hidden className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold dark:bg-neutral-800">
@@ -516,6 +599,7 @@ export function HistorySection({ screen, task, page, limit }: { screen: TaskScre
               </li>
             );
           })}
+          {retroAt && !cut ? <RetroSuggestedRow at={retroAt} timeZone={page.timeZone} today={screen.today} /> : null}
         </ol>
       ) : (
         <p className="text-sm text-neutral-500">{WORK_COPY.noHistory}</p>
@@ -526,6 +610,24 @@ export function HistorySection({ screen, task, page, limit }: { screen: TaskScre
         </button>
       ) : null}
     </section>
+  );
+}
+
+/** History's line for when the weekly retro suggested the task, its oldest. */
+function RetroSuggestedRow({ at, timeZone, today }: { at: string; timeZone: string; today: string }) {
+  const h = retroSuggestedLine(at, { timeZone, today });
+  return (
+    <li className="flex items-start gap-2 text-sm">
+      <span aria-hidden className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-neutral-100 text-[10px] font-semibold dark:bg-neutral-800">
+        <Repeat2 size={12} />
+      </span>
+      <div>
+        <p>
+          <span className="font-medium">{h.who}</span> {h.what}
+        </p>
+        <p className="text-xs text-neutral-500">{h.when}</p>
+      </div>
+    </li>
   );
 }
 
@@ -870,6 +972,8 @@ export function MeasureCard({ screen, task, page, busy, onSave }: { screen: Task
         ideaWords={screen.ideaWords}
         from={screen.workDelivery && screen.delivery ? screen.delivery.measureFrom : "done"}
       />
+      {/* The weekly retro's reading shows in the check's banner once it is due; until then, here. */}
+      {!page.due && task.measure && task.measure.kind !== "done" ? <RetroCheckLine line={screen.retroCheck} /> : null}
     </section>
   );
 }

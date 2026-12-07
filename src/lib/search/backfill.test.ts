@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { backfillTargets, costWords, parseKinds } from "./backfill";
+import { backfillTargets, costWords, parseKinds, whyWords } from "./backfill";
 
 // What scripts/search-backfill.ts decides before it reads anything (ADR-0025).
 afterEach(() => vi.unstubAllEnvs());
@@ -31,5 +31,13 @@ describe("the dry run's cost line", () => {
     expect(costWords({ chunks: 120, chars: 400_000, statusOnly: 3 })).toBe("120 chunks, about 100,000 tokens, about $0.0150; 3 records status only");
     expect(costWords({ chunks: 1, chars: 40, statusOnly: 0 })).toBe("1 chunk, about 10 tokens, under $0.0001; 0 records status only");
     expect(costWords({ chunks: 0, chars: 0, statusOnly: 5 })).toBe("0 chunks, about 0 tokens, $0; 5 records status only");
+  });
+});
+
+describe("why the dry run would index a record (4 Dec addendum)", () => {
+  it("names each reason with a record, in order, and nothing for one with none", () => {
+    expect(whyWords({ no_entry: 3, text: 2, status: 0, version: 1_085, no_vectors: 0, other: 1 })).toBe("3 not indexed yet, 2 text changed, 1,085 version only, 1 gone or unreadable");
+    expect(whyWords({ no_entry: 0, text: 0, status: 4, version: 0, no_vectors: 2, other: 0 })).toBe("4 status only, 2 kept without vectors");
+    expect(whyWords({ no_entry: 0, text: 0, status: 0, version: 0, no_vectors: 0, other: 0 })).toBe("");
   });
 });

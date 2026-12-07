@@ -7,7 +7,7 @@ import { isConnectorsScreenEnabled, isConnectorsSharingEnabled } from "@/lib/con
 import { isPasswordSigninAvailable } from "@/lib/auth/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isContentLanguageEnabled } from "@/lib/i18n/flags";
 import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
@@ -38,7 +38,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "paste" | "learning" | "lists";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -151,6 +151,8 @@ export interface HelpBodyProps {
   vizzyChatDays?: number | null;
   /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), a server switch: the drawer gets it from the admin shell). */
   vizzyTrace?: boolean;
+  /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), a server switch: the drawer gets it from the admin shell). */
+  loopsRetro?: boolean;
 }
 
 /** Navigation headings, matching Home's stages, in the words used while launches are called launches. */
@@ -242,6 +244,13 @@ export const HELP_PAGES: HelpPage[] = [
     "learning",
   ),
   page(
+    "weekly-retro",
+    "The weekly retro",
+    "grow",
+    "For the people who run a copy of YouGrow: what the weekly retro reads, the tasks it suggests in Review, how it follows them up, and who sees it.",
+    "loops_retro",
+  ),
+  page(
     "raise-kit",
     "Raise kit",
     "grow",
@@ -328,6 +337,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "password_signin") return isPasswordSigninAvailable();
   // Image style versions, or the learning loops, whose counts across brands a brand can leave here.
   if (p.onlyWhen === "learning") return isImageStyleVersionsOn() || isLoopsEnabled();
+  // The weekly retro (learning loops step 6): its page shows with its switch, so Settings › Loops can link it even with Work off.
+  if (p.onlyWhen === "loops_retro") return isLoopsRetroOn();
   if (p.onlyWhen === "settings_history") return isSettingsHistoryEnabled();
   if (p.onlyWhen === "content_language") return isContentLanguageEnabled();
   if (p.onlyWhen === "work") return isWorkEnabled();

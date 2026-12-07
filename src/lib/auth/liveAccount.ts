@@ -35,3 +35,25 @@ export const liveAccountOf: LiveAccountLookup = async (uid) => {
     throw err;
   }
 };
+
+/** Reads an account's verified address by user id: null when it has none Auth vouches for. */
+export type LiveAddressLookup = (uid: string) => Promise<string | null>;
+
+/**
+ * An account's address as Firebase Auth holds it now, only when Auth says the address was verified
+ * and the account is turned on: null for no account, no address, an unverified one or a turned off
+ * account. Throws when Auth can't be read, so nothing is decided on it. For the weekly retro
+ * (learning loops step 6), which checks each run that the person who picked where it writes still
+ * runs the copy (isLoopsOperatorUser in src/lib/loops/operators.ts). Apart from liveAccountOf, so a
+ * Work key's check (src/lib/work/keys/auth.ts) never reads or keeps an address.
+ */
+export const liveAddressOf: LiveAddressLookup = async (uid) => {
+  try {
+    const u = await adminAuth().getUser(uid);
+    if (u.disabled === true || u.emailVerified !== true || typeof u.email !== "string" || !u.email.trim()) return null;
+    return u.email.trim();
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === "auth/user-not-found") return null;
+    throw err;
+  }
+};

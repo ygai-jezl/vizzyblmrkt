@@ -153,3 +153,57 @@ describe("Settings › Loops", () => {
     expect(renderToStaticMarkup(AccountTabs({ history: true }))).not.toContain("Loops");
   });
 });
+
+// The weekly retro's panel (LOOPS_RETRO_ENABLED, learning loops step 6): at the top of the tab, for
+// operators only, with the tab shown while either loops switch is on. Made up: Acme, a brand on its
+// own run by the operator.
+describe("Settings › Loops' weekly retro", () => {
+  const T = "2027-05-01T09:00:00.000Z";
+  beforeEach(() => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_demo", { tenantName: "Acme", rootDomain: "acme.example", ownerId: "usr_op", status: "active", region: "us", allowedOrigins: [], createdAt: T, updatedAt: T, timeZone: "Europe/London" });
+    store.db = db;
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "true");
+  });
+
+  it("sits at the top, above the counts across brands", async () => {
+    const html = await open();
+    expect(html).toContain("Weekly retro");
+    expect(html).toContain("Write it into Acme&#x27;s Work");
+    expect(html).toContain('href="/help/weekly-retro"');
+    expect(html.indexOf("Weekly retro")).toBeLessThan(html.indexOf("Counts across every brand in this copy"));
+    expect(html).not.toContain("Counts across brands are off on this copy.");
+  });
+
+  it("with only the retro on: the tab shows, and the page is the panel saying counts across brands are off", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "false");
+    expect(await tabs()).toContain('href="/admin/account/loops"');
+    const html = await open();
+    expect(html).toContain("Weekly retro");
+    expect(html).toContain("Counts across brands are off on this copy.");
+    expect(html).not.toContain("Counts across every brand in this copy");
+  });
+
+  it("with Work off says only to turn it on, with no buttons", async () => {
+    vi.stubEnv("WORK_ENABLED", "false");
+    const html = await open();
+    expect(html).toContain("Turn on Work to use the weekly retro.");
+    expect(html).not.toContain("Write it into");
+    expect(html).not.toContain("Run it now");
+  });
+
+  it("is hidden with the retro off, and not found for anyone who isn't an operator or with both switches off", async () => {
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "false");
+    expect(await open()).not.toContain("Weekly retro");
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
+    requireAdminContext.mockResolvedValue(MAYA);
+    await expect(open()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await tabs()).not.toContain("/admin/account/loops");
+    requireAdminContext.mockResolvedValue(OPERATOR);
+    vi.stubEnv("LOOPS_ENABLED", "false");
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "false");
+    await expect(open()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await tabs()).not.toContain("/admin/account/loops");
+  });
+});

@@ -27,6 +27,7 @@ import {
   MustHaveField,
   OriginLine,
   RegionsDownNote,
+  RetroEvidence,
   SessionsSection,
   SIDE_LABEL,
   StageField,
@@ -63,6 +64,9 @@ export function textEdits(seed: TextFields, draft: TextFields): Partial<TextFiel
  * builds software (K's Work slice), it also has a section for coding agents (Agent can build, Next
  * for the agent, Copy for your coding agent), its Sessions, and the decisions agents drafted on it.
  * With Work's delivery line on, a task that links a pull request shows where it is after Links.
+ * A task added from the weekly retro's card (LOOPS_RETRO_ENABLED) says so in its origin and History,
+ * and its check carries the retro's reading; for the people who run the copy it also shows why the
+ * retro suggested it, and for anyone else only that those people see the retro's count.
  */
 export function TaskPage({ screen }: { screen: TaskScreen }) {
   const router = useRouter();
@@ -194,6 +198,8 @@ export function TaskPage({ screen }: { screen: TaskScreen }) {
         <LinksSection screen={screen} task={task} page={page} onTyped={(typedLinks) => void patch({ typedLinks })} onFree={(links) => void patch({ links })} />
 
         {screen.workDelivery && screen.delivery ? <DeliveryLine view={screen.delivery} taskRef={task.ref} /> : null}
+
+        <RetroEvidence screen={screen} />
 
         <SessionsSection sessions={screen.agents.sessions} taskRef={task.ref} />
 

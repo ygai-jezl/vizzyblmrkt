@@ -15,6 +15,7 @@ import { LIST_REVIEW } from "@/lib/lists/words";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
@@ -42,6 +43,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * While Vizzy drafts lists (LISTS_VIZZY_ENABLED, piece E), admins also see its list drafts and adds.
  * While voice chat insights are on (VOICE_INSIGHTS_ENABLED), a suggestion about a person names the
  * sign-up page whose voice chat it came from.
+ * While the weekly retro is on (LOOPS_RETRO_ENABLED, with Work; a server switch, from the shell too),
+ * From the weekly retro follows Tasks Vizzy suggests, for the people who run the copy only.
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -60,6 +63,7 @@ export default function ReviewAndApprovalsHelp({
   listsVizzy = isListsVizzyEnabled(),
   assetTranslations = isAssetTranslationsEnabled(),
   pageLanguages = isPageLanguagesEnabled(),
+  loopsRetro = isLoopsRetroOn(),
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
   const agents = work && workKeys;
@@ -147,6 +151,13 @@ export default function ReviewAndApprovalsHelp({
           <li>
             <strong>Tasks Vizzy suggests</strong>: tasks Vizzy suggested in chat, with Add to Work, Edit then add and Dismiss.
             Nothing goes on Work until someone adds it (<Open href="/help/work#vizzy">Work in Review, and Vizzy</Open>).
+          </li>
+        ) : null}
+        {work && loopsRetro ? (
+          <li>
+            <strong>{WORK_REVIEW_COPY.fromTheWeeklyRetro}</strong>: up to 3 tasks a week that this copy&apos;s weekly retro suggests, with
+            Add to Work, Edit then add and Dismiss. Only the people who run this copy of YouGrow see them, and nothing goes on Work
+            until one of them adds it (<Open href="/help/weekly-retro">The weekly retro</Open>).
           </li>
         ) : null}
         <li>

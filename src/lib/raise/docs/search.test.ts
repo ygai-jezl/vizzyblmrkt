@@ -3,9 +3,12 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
 const store = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+// What a save writes through, without the index itself.
+const indexer = vi.hoisted(() => ({ indexInBackground: vi.fn() }));
+vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), indexInBackground: indexer.indexInBackground }));
 
 const { readBrandStubs } = await import("@/lib/search/feeders");
-const { raiseDocSource, raiseDocStub } = await import("./search");
+const { indexDeckAfterSave, raiseDocSource, raiseDocStub } = await import("./search");
 const { createRaiseDoc, listDecksForSearch } = await import("./store");
 const { ACME, NOW, block, preSeedSlides } = await import("./testing/fixtures");
 
@@ -37,6 +40,14 @@ describe("decks in brand search", () => {
     const d = deck();
     expect(raiseDocStub(d).version).not.toBe(raiseDocStub({ ...d, version: 4 }).version);
     expect(raiseDocStub(d).version).toBe(raiseDocStub(deck()).version);
+  });
+
+  it("are written through with the version the sweep reads, so its next check finds a saved deck unchanged", () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    indexer.indexInBackground.mockClear();
+    indexDeckAfterSave(ACME, deck());
+    expect(indexer.indexInBackground).toHaveBeenCalledWith(ACME, expect.objectContaining({ kind: "raise_doc", ref: deck().id }), raiseDocStub(deck()).version);
   });
 
   it("are fed through the projection while the kit is on, and none while it is off", async () => {

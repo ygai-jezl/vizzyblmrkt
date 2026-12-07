@@ -4,6 +4,7 @@ import { LOOP_RULES, LOOPS, VENDOR, type LoopKind } from "@/lib/loops/registry";
 import { RESOURCES, type ResourcePurpose } from "@/lib/plans/resources";
 import { isCanonicalInstant } from "@/lib/ontology/events";
 import { AgentActionIdSchema, SignalRefSchema } from "@/lib/types/agentAction";
+import { RetroEntrySchema } from "@/lib/loops/retro/types";
 import { EVENT_NAME_RE } from "@/lib/types/productConnection";
 import type { Region } from "@/lib/types/tenant";
 import { COMPANY_STAGE_IDS } from "./stages";
@@ -361,8 +362,11 @@ const RunsBetterFields = { kind: z.literal("runs_better"), what: z.enum(RUNS_BET
 export const ThenSchema = z.discriminatedUnion("kind", [z.object(UsedFields), z.object(MovesFields), z.object(RunsBetterFields)]);
 export type ThenMeasure = z.infer<typeof ThenSchema>;
 
-/** The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's or a coding agent's. */
-export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy", "coding_agent"]) });
+/**
+ * The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's, a coding
+ * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts).
+ */
+export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy", "coding_agent", "retro"]) });
 export type ProposedKind = z.infer<typeof ProposedKindSchema>;
 
 const SetFields = { setBy: MemberId, setAt: Canonical, proposed: ProposedKindSchema.nullable().optional() };
@@ -410,7 +414,8 @@ export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
 /**
  * Where a task came from, set by the path that made it, never read from a request. A suggestion
- * is Vizzy's or a coding agent's (with its Work key's id), added by a person. A coding agent's
+ * is Vizzy's, a coding agent's (with its Work key's id) or the weekly retro's (LOOPS_RETRO_ENABLED,
+ * for the people who run the copy), added by a person. A coding agent's
  * own origin, adding straight to the list, stays refused by the store: agents suggest tasks, and
  * people add them.
  */
@@ -427,7 +432,7 @@ export const OriginSchema = z
   }),
     z.object({
       kind: z.literal("suggestion"),
-      agent: z.enum(["vizzy", "coding_agent"]),
+      agent: z.enum(["vizzy", "coding_agent", "retro"]),
       /** The Work key a coding agent suggested it through. */
       keyId: z.string().regex(WORK_KEY_ID).optional(),
       agentActionId: AgentActionIdSchema,
@@ -939,7 +944,7 @@ export type WorkDecision = z.infer<typeof DecisionSchema>;
 
 // --- Log rows ----------------------------------------------------------------------------------
 
-export const WORK_LOG_KINDS = ["entry", "change", "check", "decision", "delivery"] as const;
+export const WORK_LOG_KINDS = ["entry", "change", "check", "decision", "delivery", "retro"] as const;
 export type WorkLogKind = (typeof WORK_LOG_KINDS)[number];
 
 export const ENTRY_STATES = ["doing", "done", "blocked", "waiting"] as const;
@@ -1019,6 +1024,18 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     before: z.string().max(DELIVERY_LIMITS.value).nullable(),
     after: z.string().max(DELIVERY_LIMITS.value),
     detail: DeliveryDetailSchema,
+  }),
+  /**
+   * The weekly retro's entry (learning loops step 6, LOOPS_RETRO_ENABLED), written by the system
+   * through appendRetroRow: one row per home organisation and ISO week, about no task and no brand,
+   * for the people who run the copy only. The Log's year long reads leave `retro` out (a row then
+   * comes back as its base fields and kind), and only a read by id loads it.
+   */
+  z.object({
+    ...RowBase,
+    kind: z.literal("retro"),
+    brandId: z.null(),
+    retro: RetroEntrySchema.optional(),
   }),
 ]);
 export type WorkLogRow = z.infer<typeof WorkLogRowSchema>;

@@ -1787,6 +1787,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "work_log",
+      "fieldPath": "retro",
+      "indexes": []
+    },
+    {
       "collectionGroup": "work_plans",
       "fieldPath": "text",
       "indexes": []

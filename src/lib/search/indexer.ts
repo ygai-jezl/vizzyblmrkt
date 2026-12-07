@@ -6,8 +6,8 @@ import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isFamilyRecord } from "./family";
 import { isSearchFamilyIndexEnabled, isSearchIndexEnabled, isSearchKindIdeaBoardEnabled } from "./flags";
-import { chunkText, contentHash, toPlainText } from "./text";
-import type { IndexKind, SearchChunkDoc, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
+import { chunkText, contentHash, sourceVersion, toPlainText } from "./text";
+import type { IndexChange, IndexKind, SearchChunkDoc, SearchManifest, SearchSource, SearchStore, StoredSearchKind, StoredSearchManifest } from "./types";
 import { sourceKeyOf, storedKindsFor } from "./types";
 
 /**
@@ -29,7 +29,12 @@ export interface IndexDeps {
   now?: () => Date;
   /** The record's manifest, when the caller already read it (null: not indexed yet). */
   prev?: SearchManifest | null;
-  /** The SearchStub version being indexed, kept on the manifest for the next check. */
+  /**
+   * The version kept on the manifest for the next check: the SearchStub's when the check indexes
+   * it, or a kind's own (a deck's, a list's) from its write-through. None given, it is worked out
+   * from the source as the check works out most kinds' (sourceVersion), so a record saved since
+   * the last check is unchanged to it.
+   */
   version?: string;
 }
 
@@ -102,6 +107,17 @@ export function estimateIndex(source: SearchSource, prev: SearchManifest | null)
   return { action: "embed", chunks: pieces.length, chars: pieces.reduce((n, p) => n + p.text.length + p.title.length, 0) };
 }
 
+/** Which of INDEX_CHANGES a changed record is, given its manifest and its source (null: couldn't be read, or is gone). */
+export function indexChange(source: SearchSource | null, prev: SearchManifest | null): IndexChange {
+  if (!prev) return "no_entry";
+  if (!source) return "other";
+  const { pieces, hash } = piecesOf(source);
+  if (!pieces.length) return "other";
+  if (prev.hash !== hash) return "text";
+  if (!prev.embedded) return "no_vectors";
+  return (prev.status ?? null) !== (source.status ?? null) ? "status" : "version";
+}
+
 /**
  * Index (or re-index) records, embedding everything that changed in ONE embedForSearch call. A
  * record of the brand map family (isFamilyRecord) is indexed for every brand while
@@ -119,7 +135,7 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
     granted ??= await brandCanUse(ctx, "brand_search");
     return granted;
   };
-  const todo: Array<{ i: number; item: IndexItem; kind: StoredSearchKind; sourceKey: string; prev: SearchManifest | null; text: ReturnType<typeof piecesOf> }> = [];
+  const todo: Array<{ i: number; item: IndexItem; kind: StoredSearchKind; sourceKey: string; prev: SearchManifest | null; text: ReturnType<typeof piecesOf>; version: string }> = [];
   let store: SearchStore | null = null;
   for (const [i, item] of items.entries()) {
     const kind = storedKindOf(item.source.kind);
@@ -131,6 +147,8 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
       }
       store ??= deps.store ?? searchStoreFor(ctx);
       const text = piecesOf(item.source);
+      // The version the next check compares: the check's own, or write-through's worked out as the check would.
+      const version = item.version ?? sourceVersion(item.source);
       const prev = item.prev !== undefined ? item.prev : await store.getManifest(sourceKey);
       if (!text.pieces.length) {
         if (prev) await store.removeSource(sourceKey);
@@ -141,22 +159,17 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
         const status = item.source.status ?? null;
         const moved = (prev.status ?? null) !== status;
         if (moved) await store.setStatus(sourceKey, status);
-        // The manifest follows: the version the check read, and, when the status moved, when. A
-        // check that read the record before this write then leaves it alone (sweep.ts).
-        if (moved || (item.version && prev.version !== item.version)) {
-          const { status: _was, ...rest } = prev;
-          await store.putManifest({
-            ...rest,
-            kind,
-            ...(item.version ? { version: item.version } : {}),
-            ...(moved ? { indexedAt: (deps.now ?? (() => new Date()))().toISOString() } : {}),
-            ...(status ? { status } : {}),
-          });
+        // The manifest follows: the version, and, when the status moved, when. A check that read
+        // the record before this write then leaves it alone (sweep.ts), and one that reads it
+        // after finds its version unchanged. Only those fields, merged into the entry as it is
+        // now: `prev` was read moments ago, and a save landed since keeps its text and chunks.
+        if (moved || prev.version !== version) {
+          await store.stampManifest(sourceKey, { version, ...(moved ? { indexedAt: (deps.now ?? (() => new Date()))().toISOString() } : {}) });
         }
         out[i] = { outcome: "unchanged", vector: wantVectors ? await store.vectorOf(sourceKey).catch(() => null) : null };
         continue;
       }
-      todo.push({ i, item, kind, sourceKey, prev, text });
+      todo.push({ i, item, kind, sourceKey, prev, text, version });
     } catch (err) {
       console.warn("[search] indexing failed:", sourceKey, err instanceof Error ? err.message.slice(0, 200) : "error");
     }
@@ -202,7 +215,7 @@ async function indexMany(ctx: Ctx, items: IndexItem[], deps: IndexDeps, wantVect
         chunks: docs.length,
         embedded,
         indexedAt: now,
-        ...(t.item.version ? { version: t.item.version } : {}),
+        version: t.version,
         ...(status ? { status } : {}),
       };
       await store.putSource(manifest, docs, t.prev?.chunks ?? 0);
@@ -277,11 +290,12 @@ function afterResponse(task: () => Promise<unknown>): void {
 
 /**
  * Index a record in the background, after a save: never awaited by the save, never throws.
- * Off (or not granted) does nothing. The scheduled check catches anything this misses.
+ * Off (or not granted) does nothing. The scheduled check catches anything this misses. `version`:
+ * the kind's own, when its stub's isn't sourceVersion's (a deck, a list).
  */
-export function indexInBackground(ctx: Ctx, source: SearchSource): void {
+export function indexInBackground(ctx: Ctx, source: SearchSource, version?: string): void {
   if (!isSearchIndexEnabled()) return;
-  afterResponse(() => indexSource(ctx, source));
+  afterResponse(() => indexSource(ctx, source, version ? { version } : {}));
 }
 
 /** Remove a record in the background, after a delete. */

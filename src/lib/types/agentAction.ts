@@ -82,6 +82,11 @@ export { AGENT_NAMES, type AgentName } from "./agentNames";
  * What a suggestion was based on, by kind of source. "work_log" and "work_task" are the Work rows
  * Vizzy read (ADR-0020): a log row's or a task's id, checked against the organisation.
  * "voice_chat" is a sign-up voice chat AI read (ADR-0032): the sign-up's id.
+ * The weekly retro (learning loops step 6) adds three, ids only: "fleet_cell", a row and cell
+ * across brands (`fh:<kind>:<week>|<path>`, never its value); "loop_line", a learning registry key;
+ * and "repo_pull", a pull request in this copy's own source repo (`github:<number>`, no commit id).
+ * Work's evidence kinds (src/lib/work/agentApi.ts) leave all three out, so neither Vizzy nor a
+ * coding agent can name them.
  */
 export const SIGNAL_KINDS = [
   "field_value",
@@ -97,6 +102,9 @@ export const SIGNAL_KINDS = [
   "work_log",
   "work_task",
   "voice_chat",
+  "fleet_cell",
+  "loop_line",
+  "repo_pull",
 ] as const;
 export type SignalKind = (typeof SIGNAL_KINDS)[number];
 

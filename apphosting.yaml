@@ -98,8 +98,11 @@ env:
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
   #     LOOPS_OPERATOR_EMAILS                                       who sees this copy's own learning loop
+  #                                                                 and its weekly retro
   #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name; also
   #                                                                 the repo Work's delivery line follows here
+  #                                                                 and the repo whose pull requests the weekly
+  #                                                                 retro reads
   #     DATAFORSEO_USERNAME, DATAFORSEO_PASSWORD                    secrets, with SIGNALS_DATAFORSEO_ENABLED
   #   Connections
   #     GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_CLIENT_ID        your read only GitHub App
@@ -393,6 +396,17 @@ env:
   # LOOPS_OPERATOR_EMAILS names. Image learning has its own switch, IMAGE_STYLE_VERSIONS_ENABLED.
   # Off: nothing else is stamped or counted, and nothing is counted across brands, as before.
   - variable: LOOPS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The weekly retro (learning loops step 6, needs WORK_ENABLED): every Tuesday, in the loops lane, it
+  # reads this copy's counts across brands (with LOOPS_ENABLED), the home organisation's Work and its
+  # delivery line, the learning registry and the pull requests merged into this copy's repo (through
+  # Work's delivery line, never code), writes one entry into that organisation's Work Log and suggests
+  # up to 3 tasks in Review, all for the people LOOPS_OPERATOR_EMAILS names only. An operator who owns
+  # the organisation picks it in Settings > Loops. Needs the work_log.retro exemption deployed. No
+  # model call. Off: no retro runs, nobody sees an entry or a card, and its routes answer 404.
+  - variable: LOOPS_RETRO_ENABLED
     value: "false"
     availability:
       - RUNTIME

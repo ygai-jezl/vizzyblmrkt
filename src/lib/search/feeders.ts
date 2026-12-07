@@ -7,7 +7,10 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { listNotes } from "@/lib/brandNotes/store";
 import { listImports } from "@/lib/brandMap/imports";
 import { listCompetitors } from "@/lib/competitors/store";
-import { listReadArticles } from "@/lib/competitors/articles";
+import { listSearchableArticles } from "@/lib/competitors/articles";
+import { readArticlesForSearch } from "@/lib/publishers/articleStore";
+import { MAX_WATCHED } from "@/lib/plans/limits";
+import { parsePublisher } from "@/lib/types/publisher";
 import { isBrandSignalsEnabled } from "@/lib/signals/flags";
 import { marketLabel } from "@/lib/signals/markets";
 import { readySignals } from "@/lib/signals/store";
@@ -46,9 +49,9 @@ import { readBrandPointers } from "@/lib/tenant/loops";
 import { getPatternVersion } from "@/lib/tenant/patternVersions";
 import { IMAGE_STYLE_SCOPES } from "@/lib/loops/registry";
 import { BRAND_LOOK_SCOPE, lookName } from "@/lib/loops/learnedWords";
-import { competitorArticleSource, isFamilyRecord, noteSearchSources, situationBody, situationSearchSource, subjectSearchSource } from "./family";
+import { competitorArticleSource, isFamilyRecord, noteSearchSources, publisherArticleSource, situationBody, situationSearchSource, subjectSearchSource } from "./family";
 import { isSearchFamilyIndexEnabled } from "./flags";
-import { contentHash } from "./text";
+import { contentHash, sourceVersion } from "./text";
 import type { IndexKind, SearchKind, SearchSource, SearchStub } from "./types";
 import type { Signup } from "@/lib/types/signup";
 import { personHref } from "@/lib/audience/paths";
@@ -76,15 +79,14 @@ const list = (label: string, items: unknown) =>
   Array.isArray(items) && items.length ? `${label}\n${items.map((i) => `- ${s(i)}`).filter((i) => i.length > 2).join("\n")}` : "";
 
 /**
- * A stub whose record is already in memory: its version is the hash of the source itself, and of
- * its status only when it has one, so no other kind's version moves.
+ * A stub whose record is already in memory: its version is sourceVersion's, the one write-through
+ * keeps too, so a record saved since the last check is unchanged to it.
  */
 export function stubOf(source: SearchSource): SearchStub {
-  const parts = [source.kind, source.ref, source.title, source.body, source.format, source.url, source.lang];
   return {
     kind: source.kind,
     ref: source.ref,
-    version: contentHash(...parts, ...(source.status ? [`status:${source.status}`] : [])),
+    version: sourceVersion(source),
     ...(source.status ? { status: source.status } : {}),
     load: async () => source,
   };
@@ -367,6 +369,29 @@ export function competitorSources(c: Competitor, articles: CompetitorArticle[], 
   return out;
 }
 
+/**
+ * The publisher articles a brand has read (kind `publisher`, PUBLISHER_ARTICLES_ENABLED), each with
+ * its publisher's name as write-through titles it (indexPublisherArticle, given the publisher as
+ * parsePublisher reads it: no name, its site), so the family's turn puts right a write that was
+ * missed and finds a written one unchanged. An article whose publisher is gone (its records left for
+ * the daily clean up) has no stub, so its entry goes. More publishers than any plan watches: not
+ * read in full.
+ */
+export async function publisherArticleStubs(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<SearchStub[]> {
+  const most = MAX_WATCHED.publishers + 10;
+  const [publishers, articles] = await Promise.all([forTenant(ctx, deps.db).publishers.findFields(["name", "site"], { limit: most }), readArticlesForSearch(ctx, deps)]);
+  if (publishers.length >= most) throw new Error("publishers_too_many");
+  const names = new Map(publishers.flatMap((row) => {
+    const p = parsePublisher({ ...row, tenantId: ctx.tenantId });
+    return p ? [[p.id, p.name] as const] : [];
+  }));
+  return articles.flatMap((a) => {
+    const name = names.get(a.publisherId);
+    const src = name === undefined ? null : publisherArticleSource({ id: a.publisherId, name }, a);
+    return src ? [stubOf(src)] : [];
+  });
+}
+
 /** The latest finished map of a connected product's repo. */
 export function repoMapSource(a: RepoAnalysis): SearchSource | null {
   const map = a.map as { summary?: string; facts?: Array<{ label?: string; description?: string }>; glossary?: Array<{ term?: string; definition?: string }>; events?: Array<{ label?: string; description?: string }> } | null | undefined;
@@ -479,8 +504,10 @@ export interface StubsOptions {
   peopleNow?: boolean;
 }
 
-/** The reads that feed the brand map family's kinds: read on the family turn. */
-const FAMILY_READS: ReadonlyArray<readonly IndexKind[]> = [["subject", "question", "situation", "note"], ["competitor"]];
+/** The reads that feed the brand map family's kinds, and publisher articles beside them: read on the family turn. */
+const FAMILY_READS: ReadonlyArray<readonly IndexKind[]> = [["subject", "question", "situation", "note"], ["competitor"], ["publisher"]];
+/** The kinds a family turn reads: a turn that ran out of time is carried on only when one of these was left. */
+export const FAMILY_TURN_KINDS: ReadonlySet<IndexKind> = new Set(FAMILY_READS.flat());
 const isFamilyRead = (kinds: readonly IndexKind[]) => FAMILY_READS.some((f) => f.length === kinds.length && f.every((k) => kinds.includes(k)));
 
 /**
@@ -548,9 +575,13 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
     ...(await imageLookStubs(ctx)),
   ]);
   await read(["competitor"], async () => {
-    const [competitors, articles] = await Promise.all([listCompetitors(ctx), listReadArticles(ctx)]);
+    // An article being read again is still there: its entry stays while it is read.
+    const [competitors, articles] = await Promise.all([listCompetitors(ctx), listSearchableArticles(ctx)]);
     return competitors.flatMap((c) => competitorSources(c, articles, { family })).map(stubOf);
   });
+  // Publisher articles read, with the family switch on only, as write-through writes them, and on
+  // the family's turn like competitor articles. Off, they are neither read nor removed.
+  if (family) await read(["publisher"], async () => publisherArticleStubs(ctx));
   await read(["repo_map"], async () => {
     const out: SearchStub[] = [];
     for (const conn of await repo.productConnections.find({ limit: 50 })) {

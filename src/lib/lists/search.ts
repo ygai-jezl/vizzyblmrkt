@@ -36,14 +36,20 @@ export function listSource(list: ListDefinition): SearchSource {
   return { kind: "list", ref: list.key, title: list.label, body, url: listUrl(list.key) };
 }
 
+/** A list's version in brand search: it changes with every save. */
+export const listVersion = (list: ListDefinition): string => contentHash("list", list.key, String(list.version), list.label);
+
 /** The sweep's view of a list: its version changes with every save. */
 export function listStub(list: ListDefinition): SearchStub {
-  return { kind: "list", ref: list.key, version: contentHash("list", list.key, String(list.version), list.label), load: async () => listSource(list) };
+  return { kind: "list", ref: list.key, version: listVersion(list), load: async () => listSource(list) };
 }
 
-/** A list was saved: index it after the response, or take it out once archived. Never slows or breaks the save. */
+/**
+ * A list was saved: index it after the response, with the version the sweep reads, or take it out
+ * once archived. Never slows or breaks the save.
+ */
 export function indexListAfterSave(ctx: Ctx, list: ListDefinition): void {
   if (!isListsEnabled() || !isSearchIndexEnabled()) return;
   if (list.archivedAt) removeInBackground(ctx, "list", list.key);
-  else indexInBackground(ctx, listSource(list));
+  else indexInBackground(ctx, listSource(list), listVersion(list));
 }

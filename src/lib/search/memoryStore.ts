@@ -1,5 +1,5 @@
 import { localWordsScore } from "./text";
-import type { IndexKind, NearestHit, RankedChunk, ReaderKind, SearchChunkDoc, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
+import type { FamilyResume, IndexKind, NearestHit, RankedChunk, ReaderKind, SearchChunkDoc, SearchManifest, SearchStore, StoredSearchManifest } from "./types";
 import { readIndexKind, readReaderKind, SEARCH_KINDS, shownToPeople, storedKindsFor } from "./types";
 
 /**
@@ -12,6 +12,8 @@ import { readIndexKind, readReaderKind, SEARCH_KINDS, shownToPeople, storedKinds
 export class MemorySearchIndex {
   readonly chunks = new Map<string, Map<string, SearchChunkDoc>>();
   readonly manifests = new Map<string, Map<string, StoredSearchManifest>>();
+  /** Each brand's note to read its family again on its next check (FamilyResume). */
+  readonly resumes = new Map<string, FamilyResume>();
 
   private brandChunks(tenantId: string) {
     let m = this.chunks.get(tenantId);
@@ -29,6 +31,7 @@ export class MemorySearchIndex {
     const tenantId = ctx.tenantId;
     const chunks = () => this.brandChunks(tenantId);
     const manifests = () => this.brandManifests(tenantId);
+    const resumes = this.resumes;
     const key = (sourceKey: string, n: number) => `${sourceKey}#${n}`;
     // As the real store does: a kind stored under an alias reads as today's kind, and the stored
     // sourceKey stays; a filter matches the kinds and their aliases.
@@ -68,6 +71,10 @@ export class MemorySearchIndex {
       },
       async putManifest(manifest) {
         manifests().set(manifest.sourceKey, { ...manifest });
+      },
+      async stampManifest(sourceKey, fields) {
+        const m = manifests().get(sourceKey);
+        if (m) manifests().set(sourceKey, { ...m, ...fields });
       },
       async setStatus(sourceKey, status) {
         const m = manifests().get(sourceKey);
@@ -120,7 +127,16 @@ export class MemorySearchIndex {
         const n = chunks().size;
         chunks().clear();
         manifests().clear();
+        resumes.delete(tenantId);
         return n;
+      },
+      async familyResume() {
+        const r = resumes.get(tenantId);
+        return r ? { ...r } : null;
+      },
+      async setFamilyResume(resume) {
+        if (resume) resumes.set(tenantId, { ...resume });
+        else resumes.delete(tenantId);
       },
     };
   }

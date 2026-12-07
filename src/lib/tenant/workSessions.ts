@@ -28,7 +28,8 @@ import { WORK_KEY_ID, WORK_TASK_ID } from "@/lib/work/types";
  * which Firestore serves by merging single field indexes; equality on organisationId, linkedAny
  * and lastDay, one read a day of the last 7 (Today's "Not linked to a task yet"); equality on
  * keyId, with state (the keys page), and with lastDay for today and yesterday (a key's active
- * sessions); equality on organisationId and startDay (a day's new sessions, a count); equality on
+ * sessions); equality on organisationId and startDay (a day's new sessions, a count), with linkedAny
+ * too (those not linked to a task, the weekly retro's count); equality on
  * organisationId and sessionId for a session's notes. All sorted in memory, so no composite index.
  * A read capped in document id order (a hash) would keep arbitrary sessions, not the newest, so
  * the reads that want the newest are cut by day first. Never holds the key, a full path on the
@@ -220,9 +221,26 @@ export async function countWorkSessionsOfKey(keyId: string, region: Region, stor
 
 /** How many sessions an organisation started on a day, in every region. Equality alone. */
 export async function countWorkSessionsStarted(organisationId: string, day: string, stores: WorkSessionStores = {}): Promise<{ count: number; unanswered: Region[] }> {
+  return countStarted(organisationId, day, false, stores);
+}
+
+/**
+ * How many of the sessions an organisation started on a day are not linked to a task and not
+ * marked as not task work (`linkedAny` false), closed ones too, in every region: a count, with no
+ * document read (the weekly retro's week). Equality alone.
+ */
+export async function countUnlinkedWorkSessionsStarted(organisationId: string, day: string, stores: WorkSessionStores = {}): Promise<{ count: number; unanswered: Region[] }> {
+  return countStarted(organisationId, day, true, stores);
+}
+
+async function countStarted(organisationId: string, day: string, unlinked: boolean, stores: WorkSessionStores): Promise<{ count: number; unanswered: Region[] }> {
   const regions = provisionedRegions();
   const settled = await Promise.allSettled(
-    regions.map(async (r) => (await regionStore(r, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("startDay", "==", day).count().get()).data().count),
+    regions.map(async (r) => {
+      let q: QueryLike = regionStore(r, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("startDay", "==", day);
+      if (unlinked) q = q.where("linkedAny", "==", false);
+      return (await q.count().get()).data().count;
+    }),
   );
   let count = 0;
   const unanswered: Region[] = [];

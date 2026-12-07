@@ -353,6 +353,9 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
       return { ...base, kind: "agent", text: "Vizzy suggested a change", detail: suggestionOutcome(names.actions.get(e.agentActionId ?? ""), names) };
     case "agent.declined":
       if (e.properties.action === RAISE_FOLLOWUP_ACTION) return { ...base, kind: "agent", text: TIMELINE_WORDS.declined, detail: null };
+      // A person's Dismiss: the suggestion's own entry says it ("Dismissed by Maya Patel"), so one
+      // dismissal is one entry, as a confirm is (agent.approved and agent.acted aren't shown).
+      if (e.properties.reason === "dismissed") return null;
       return { ...base, kind: "agent", text: "A suggestion from Vizzy was set aside", detail: null };
     case "agent.undone":
       return { ...base, kind: "agent", text: "A change was undone", detail: by ? `By ${by}` : null };

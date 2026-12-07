@@ -247,8 +247,11 @@ describe("loadPersonTimeline", () => {
     const s = await suggestFieldChanges(agent, { personId: id, changes: { [PLAN]: STARTER } }, { db, nowMs: T0 + 6 * DAY });
     if (!s.ok) throw new Error(s.error);
     expect(await decideFieldSuggestion(admin, id, { id: s.action.id, rev: s.action.rev, decision: "dismiss" }, { db, nowMs: T0 + 7 * DAY })).toMatchObject({ ok: true });
-    const dismissed = (await loadPersonTimeline(ctx, id, { db, lookup, nowMs: T0 + 7 * DAY }))!.entries.find((e) => e.text === "Vizzy suggested a change");
+    const page = (await loadPersonTimeline(ctx, id, { db, lookup, nowMs: T0 + 7 * DAY }))!;
+    const dismissed = page.entries.find((e) => e.text === "Vizzy suggested a change");
     expect(dismissed?.detail).toBe("Dismissed by Alex Morgan");
+    // One dismissal, one entry: the suggestion's own says who dismissed it, so its agent.declined step isn't shown too.
+    expect(page.entries.filter((e) => e.kind === "agent").map((e) => [e.text, e.detail])).toEqual([["Vizzy suggested a change", "Dismissed by Alex Morgan"]]);
 
     const { db: db2, id: id2 } = await world();
     const t = await suggestFieldChanges(agent, { personId: id2, changes: { [PLAN]: STARTER } }, { db: db2, nowMs: T0 + 6 * DAY });

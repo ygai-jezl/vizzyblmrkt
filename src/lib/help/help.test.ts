@@ -2884,6 +2884,13 @@ describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
     expect(md("review-and-approvals", { listsVizzy: false })).not.toContain(LIST_REVIEW.moveAction);
   });
 
+  it("says a suggestion is one timeline entry with what came of it, on lists and on People", () => {
+    expect(md("lists-and-boards", { listsVizzy: true })).toContain("Their timeline shows the suggestion once, with what came of it, such as who dismissed it.");
+    const people = md("your-audience", { people: true, fields: true, vizzyFields: true, timeline: true });
+    expect(people).toContain("Each one shows on their timeline once, with what came of it.");
+    expect(people).not.toContain("Each step shows on their timeline.");
+  });
+
   it("says how Add people finishes: what it added, then Done", () => {
     const text = md("lists-and-boards", { listsVizzy: true, people: true });
     expect(text).toContain(`it says what it added, such as "${addedText("person", 3, 1)}", and **${LIST_WORDS.done}** closes it`);

@@ -225,7 +225,8 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
             {LIST_WORDS.suggestionLine("Gave feedback", "Beta testers", "Active")}&quot; Press <strong>{LIST_WORDS.confirm}</strong>{" "}
             or <strong>{LIST_WORDS.dismiss}</strong>. A confirmed move can be undone for a day. It waits in Review too, under{" "}
             {LIST_REVIEW.sectionAdd}, as &quot;{LIST_REVIEW.moveTitle("Beta testers", "Gave feedback")}&quot;, where an admin can press{" "}
-            <strong>{LIST_WORDS.dismiss}</strong>, or <strong>{LIST_REVIEW.moveAction}</strong> to confirm it.
+            <strong>{LIST_WORDS.dismiss}</strong>, or <strong>{LIST_REVIEW.moveAction}</strong> to confirm it. Their timeline shows the
+            suggestion once, with what came of it, such as who dismissed it.
           </li>
           <li>Its drafts and cards wait 7 days. Only admins can act on them.</li>
         </UL>

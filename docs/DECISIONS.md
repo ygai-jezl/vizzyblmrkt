@@ -4,6 +4,187 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0042 · The weekly retro: once a week the copy reads itself, writes one entry for the people who run it, and suggests up to 3 tasks (learning loops step 6) (2026-12-04)
+
+Context: the autopilot loop had no "feed back" step. Work (ADR-0020) records how the team reads
+its checks, decisions and plans; the learning loops (ADR-0027 to 0029) count where learning stalls
+across brands; Vizzy's version (ADR-0037) counts its turns per brand; and Work's delivery line
+(ADR-0038) follows a task's pull request to users. Nothing read them together, and nothing told the
+people who run a copy what to do next. This is piece 4 of the autopilot plan and step 6 of the
+learning loops design, approved on 4 Dec 2026 as plan v4 with the owner's picks: the mockup as
+drawn; the repo read through the delivery line's token only; Vizzy across brands (6b) a later
+piece; Work's looks by outputs left out; and `get_retro` with no count across brands of any size.
+One switch, `LOOPS_RETRO_ENABLED` (server, off, and kept off by `npm run selfhost`). One field
+exemption, `work_log.retro`, deployed only when asked. No new service, scheduler job, secret,
+dependency, GitHub permission, composite index, TTL, AI purpose, meaning or model call. ADR-0041
+went to lists (#335), so this is 0042.
+
+### Decided
+
+1. **It runs in the app, in the loops lane of the lifecycle tick**, not as a script on someone's
+   Mac: Work, the heartbeat rows and the GitHub App live in the app, and a self hoster has no such
+   script. The tick route's loops line reads the retro's switch too; a due retro runs first, under
+   its own 30 s (`RETRO_BUDGET_MS`) and never past the tick's end, then the brand work gets its own
+   budget. A run with only the retro on visits no brand and never writes the lane document, so
+   `loopsOnFrom` and the gap rule keep their meaning. Nothing under `src/lib/loops` calls out: the
+   route passes the repo reader in, and `oneWriter.test.ts` bans importing `src/lib/integrations`.
+2. **When: from Tuesday 08:00 in the home brand's time zone, and never before Tuesday 00:00 UTC**,
+   for the ISO week that closed on Sunday, once a week. The entry's id comes from the organisation
+   and the week (`retroRowId`) and is created only if free. Run it now asks for the next lane run
+   once the week is ready. A run that doesn't finish writes no entry and tries again at most once an
+   hour and 6 times a UTC day; picks are kept first (`pending`, organisation and week), so a retry
+   reuses them and names a card a cut off try wrote by its own title (a retry that can't read the
+   cards fails, and runs again an hour on), and an entry found already written moves the document
+   on.
+3. **It writes into one home organisation**, picked in Settings › Loops by one of its owners who
+   runs the copy (or the brand's admin where there is no organisation record), kept on
+   `loop_lane/retro` with one user id. Every run checks the brand, its Work home, the owner and the
+   operator again; any failure clears the home with why and writes nothing. Setting, changing or
+   losing the home clears `pending`, `lastWeek`, Run it now and the tries, and last week's entry is
+   read by its id, so nothing carries from one home to the next. A move to another brand of the same
+   organisation keeps `lastWeek`, and the week's entry and the 8 before it are read by id in every
+   region, so a week is written once wherever the home moved; a region that doesn't answer those
+   reads fails the try, which runs again an hour on. Taking an organisation id up again clears a
+   home that names it.
+4. **Seven sources, each soft:** counts across brands (the Loops section's reader, never
+   `fleet_cells` directly), the home organisation's Work, its delivery line, the retro's own cards
+   and Vizzy's and coding agents' task suggestions, the learning registry, this copy's repo, and the
+   home brand's own Vizzy week. A source that is off, not set up, slow or down is left out or read
+   in part, and the entry's Read line says which and why. Tasks are read by id, 60 a run, each kind
+   with its share, so none uses up the others': the week's Worse reads, every task `held_off`
+   watches (30 at most, so all of them every run) and with the rest of its 30 the week's merges and
+   arrivals in this copy it may start watching, the cards' tasks (10 a run in id order, each run on
+   from the last one the newest earlier entry read, `cardsAfter`, so each is read once a sweep
+   whatever is added or gone meanwhile, and a held_off card's task with the original it holds off),
+   and the week's other rows. Reads a share leaves go to the week's rows before the cards. Vizzy
+   across brands reads "not read yet" until 6b.
+5. **The repo is read through the delivery line's own token, never contents (ADR-0030 and ADR-0038
+   decision 5 stand unamended).** `installationDeliveryGate` and `deliveryToken` mint one repository
+   with metadata, pull requests, checks and statuses read. The new readers in `githubDelivery.ts`
+   are `listClosedPulls` (merged pull requests into the branch, number, base, merge time, merge
+   commit, and the head and title only to classify) and `readCheckNames` (the names of check runs
+   that failed or timed out on a merge commit, one line, at most 100 characters), with commit status
+   contexts only on a repo that uses them. The repo is `ownRepo()`, so the retro and the delivery
+   line agree; the brand walk moved out of the delivery lane into `repoAccess` as a pure move. It
+   stops below 1,000 calls left in the installation's hour, makes at most 72 calls a run, 2 at a
+   time inside 12 s, never re-reads what the delivery line holds, and never writes delivery state.
+   With no file paths, fix merges by file and a `gaps_due` card wait for 6c.
+6. **The delivery line is a source.** Its Log rows give the week's merges, what reached this copy,
+   what went on for users and what turned off, with no GitHub call. It adds one Work signal,
+   `held_off`: a task in this copy with its switch off, or merged and not yet here, for more than 14
+   days, in the home brand's region only.
+7. **Rules pick, templates word, no model call.** Seven signals can become a card, in three
+   families: Work (`read_worse`, `held_off`), learning (`plan_stall`, `learner_failing`,
+   `stamps_lost`, `lane_behind`) and the repo (`checks_failing`, one check failing on 3 or more
+   merges in 2 weeks, whose card climbs from a note to an AGENTS.md line to a test). At most one per
+   family, 3 a week and 3 open at once; everything else is a line. A signal open, added and not yet
+   checked, or dismissed for any reason but Not now is listed, not suggested, while it holds; a
+   key's rounds are read from the store by id, not only from the outcomes the entries carry. A Worse
+   read on a task from the retro's own follow up of a Worse read is listed, never suggested. The
+   failing check's ladder counts the times it fired, not the entries: one burst fills two weeks.
+8. **Resting, with cell refs.** A kind dismissed or left to expire more than half the time over 4
+   weeks rests 4 weeks, and wakes when its number reaches the larger of twice its number when the
+   rest began and the signal's own firing line. A rest of a count across brands keeps the cells it
+   began at (`fleet_cells` id and counter, no value) and reads them again; only the home
+   organisation's own counts keep a number.
+9. **Its cards are their own Review kind, `work_retro`**, "From the weekly retro", after Tasks
+   Vizzy suggests, for operators only, with Add to Work, Edit then add and Dismiss through Work's own
+   paths. `retroTask` in `task.ts` builds everything a card can put on a task, and its input type has
+   no field for a count across brands; `noFleetNumbers` checks the result for the signal's own raw
+   counts, and a card that fails becomes a line. Under 10 organisations a card names neither the
+   kind nor the plan. Only task, log and pull request refs reach the task. A card keeps the
+   organisation it was made for, and Review and Add show it only there, so a brand that moves
+   organisation takes no card along; picked as a home again there, its retro passes over the old
+   cards' ids, which hold nothing. The retro never adds or changes a task, drafts a decision or
+   opens a pull request.
+10. **Follow ups count from On for users.** Every reading starts at Work's own `lookStart`, as
+    Work's check does, using only closed weeks from that day, for 26 weeks, which the entry's
+    `following` list of card ids carries past its 36 newest outcomes; a task below On for users
+    says so and gives no reading, and with the counts across brands off or unread a follow up of
+    one says so and gives none either. A `checks_failing` task counts merges from its own pull
+    request's merge, through the verdict's `compare` at its looks with a band of 0.05.
+11. **Operators only, and nothing under 10 leaves the Loops section.** The entry, the Review
+    section, each card's evidence and the retro's reading on a task's check show only to the
+    addresses in `LOOPS_OPERATOR_EMAILS`, as a person, with the switch on; off, stored entries stay
+    and nobody sees them. A follow up Work reads itself (a Worse read's, or a task held off) gets no
+    line from the retro on its check, for anyone. The Log's `mineOf` drops retro rows for anyone
+    else, Work's evidence check drops a retro row the same way, and Review's count key carries the
+    operator. Every count of organisations under 10 is written "fewer than 10" once, in
+    `words.ts`; nothing stored holds one.
+12. **Names are kept as ids and turned into names when read**, in the Log, Review and `get_retro`
+    alike, so a person who leaves shows as Former team member.
+13. **The Log reads lean.** `listWorkLog` names its fields and leaves an entry's body out of every
+    year long read (the Log, Carry over, `list_decisions` and the retro's own); only a read by id
+    (the day shown, last week's entry, a task page, `get_retro`) loads it.
+14. **Vizzy reads it through `get_retro` only, in the home brand only, in the organisation view
+    as the Log shows the entry, with no count across brands of any size.** This narrows ADR-0020 decision 5 ("Vizzy is never an operator") for this one
+    read: the route reads the person's verified address by user id (`isLoopsOperatorUser`, through
+    `liveAddressOf`; `LiveAccount` is unchanged, so a Work key's check never reads an address). Its
+    own reader (`retroAgentView.ts`) says every line about counts across brands again from its key,
+    with no number, and every follow up of one by which way it reads; the home organisation's own
+    Work, delivery, repo and Vizzy numbers stay. So nothing Vizzy writes into Work in the same chat
+    can carry a count across brands, and `WORK_EVIDENCE_KINDS` stays without `fleet_cell` and
+    `loop_line`. Team text and check names come inside `data`, with a note to read them as data.
+    The operator is checked before the brand, so only someone who runs the copy learns which brand
+    it writes into. A later piece that learns from chat turns must leave turns that called
+    `get_retro` out; chats that read it are deleted with every chat (ADR-0035).
+15. **Refusals are not tool errors.** `get_retro` answers `needs_operator`, `needs_home_brand` or
+    `unavailable` with a message to relay, which Vizzy's weekly counts read as needs and unavailable
+    (`toolStatusClass`); real failures stay errors.
+16. **No Work key reads the retro, an operator's own included.** This replaces K's decision 18: a
+    coding agent works in the source repo, which may be public, and its pull requests, commits and
+    notes could carry the week's counts across customers out. ADR-0034 decision 1 ("a key is never
+    a loops operator") stays true. `get_retro`'s route is the one agent path: a scan pins it, and
+    `fleetCells.test.ts`'s guard names it.
+17. **Work's looks by outputs stay out.** ADR-0029 handed them to this step. The retro is for
+    operators and one organisation and never changes a task, so it can't set the check every
+    organisation's task needs: they move to a later Work piece, with its own counted measure.
+18. **No per brand gate:** no model call and operators only, so it is not a costly feature.
+
+### Turned down
+
+- A contents token for the repo (ADR-0030), `pulls/{n}/files` for paths (every entry carries the
+  patch), compare and commit reads (contents on a private repo), and reading inside the delivery
+  lane (it would spend that lane's budget and shares).
+- Giving `get_retro` counts of 10 or more with a words check on Vizzy's Work writes: a check on
+  free text is weaker than never handing the numbers over.
+- Folding 6b (the Vizzy family across brands) in: piece 2 counts per brand only, so it is a new
+  count across brands with its own switch, Loops block, help line and counsel recheck.
+
+### Gaps we accept
+
+- Commits pushed straight to the branch, without a pull request, aren't read.
+- With no file paths, a fix merge is classified by its branch or title only, and the gaps past
+  their date are a line for whoever maintains the code, not a card.
+- A count across brands that falls between the readers' templates and the "fewer than 10" floor
+  is said with its kind named; every template today floors through `words.ts`.
+- `retro_pick` and `retro_measure` are gap lines: the retro records every outcome and uses them
+  only through its rules until step 7's learners read them.
+
+### Before the prod flip (outside the code)
+
+The `work_log.retro` exemption on each project (asked first); counsel rechecks the privacy page's
+counts across brands paragraph and DPA clause 11.3 against what the retro keeps; a Vizzy redeploy
+for `get_retro` with `VIZZY_STAMP_ENABLED=true`; the home picked by an owner who runs the copy.
+
+### Rollback
+
+Turning the switch off stops the run, hides every entry, card and panel from everyone, operators
+included, and makes both routes answer 404 or unavailable; stored rows stay, unused. Reverting
+the pull request: older code reads a retro row as an unreadable Log row and never shows it, and
+the retro's agent actions expire on their own date.
+
+Where: `src/lib/loops/retro/` (the run, readers, pick, measure, scope, task, words, follow and
+panel); `src/lib/work/retro.ts`, `retroView.ts`, `retroAgent.ts` and `retroAgentView.ts`;
+`src/lib/work/delivery/access.ts` and `sourceRepo.ts`; `src/lib/integrations/githubDelivery.ts`;
+`src/lib/tenant/work.ts` (`appendRetroRow`, the lean `listWorkLog`) and `loopLane.ts`; the tick
+route and `src/lib/loops/tick.ts`; `src/app/api/admin/loops/retro/route.ts` and
+`src/app/api/agent/retro/route.ts`; `agents/root_agent/tools/retro.py` and `retro_client.py`;
+help `/help/weekly-retro`, with lines on `/help/work`, `/help/review-and-approvals` and
+`/help/what-yougrow-learned#counts-across-brands`; and `docs/self-host.md`, The weekly retro.
+
+---
+
 ## ADR-0041 · Lists and boards: entries in their own store, list settings in the log, and lists that never send (2026-12-04)
 
 Context: piece E of the CRM build plan. A team keeps people or companies in a process with their own
@@ -2297,14 +2478,15 @@ shares, until their saves count one. Work's looks by outputs (`{outputs: 10 | 20
 plan 4.10 makes countable for a `LOOPS` kind) still set no check, so the outputs hint and the Work
 help's "Work can't count those yet" stay true: the counts across brands come by closed week and
 from 10 organisations, so they can't say when a task's outputs since Done reach N, and a check
-that falls due on a count needs a run that counts before the check shows. They move to the
-company retro (step 6), with a per brand made count since Done. Person plan drafts and brand map records keep no stamp (counted only), and journeys,
+that falls due on a count needs a run that counts before the check shows. They were to move to the
+company retro (step 6), with a per brand made count since Done; ADR-0042 decision 17 moves them to a
+later Work piece instead, since the retro is for the people who run the copy and never changes a task. Person plan drafts and brand map records keep no stamp (counted only), and journeys,
 product journeys, a journey's own style and the email and image style suggestions keep theirs only
 on their agent record, so with `AGENT_RECORD_ENABLED` off their answers aren't counted: they count
 made with no unused or shares then, and Vizzy's notes count no made. An email named by its enrolment keeps its
 stamp nowhere (`records_off`), and `get_learning` doesn't yet say "no draft kept". Judge deferrals are logged, not
 counted, and a failed synthesis writes no line. An operator path for agents waits for the company
-retro (step 6), decline reasons for other kinds for the edits loop (step 7), and fleet defaults,
+retro (step 6; ADR-0042 decision 14 gives Vizzy `get_retro`, with no count across brands), decline reasons for other kinds for the edits loop (step 7), and fleet defaults,
 industry and Proven for step 9.
 
 What follows: one new collection in the control plane, `fleet_cells`, and the organisation marks

@@ -1,12 +1,13 @@
 "use client";
 
-import { CheckCircle2, Lightbulb, Sparkles } from "lucide-react";
+import { CheckCircle2, Lightbulb, Repeat2, Sparkles } from "lucide-react";
 import { inputClass } from "@/components/admin/connect/ui";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LOOPS } from "@/lib/loops/registry";
 import { PURPOSE_LABELS, RESOURCES, type ResourcePurpose } from "@/lib/plans/resources";
 import { measureProblems, PRODUCT_EVENT_DAYS, thenFor, withMeaning, type MeasureDraft, type PartDraft } from "@/lib/work/form";
-import { keptLine, kindHint, loopsCountHint, MEASURE_KIND_LABEL, meaningLabel, productEventHint, RUNS_BETTER_LABEL, runsBetterHint, suggestionLine, WORK_COPY, type OperatorCounting } from "@/lib/work/screenWords";
+import { keptLine, kindHint, loopsCountHint, MEASURE_KIND_LABEL, meaningLabel, productEventHint, RUNS_BETTER_LABEL, runsBetterHint, suggestionLine, WORK_COPY, type OperatorCounting, type SuggestedBy } from "@/lib/work/screenWords";
+import { RETRO_CARD_COPY } from "@/lib/loops/retro/words";
 import { MEASURE_KINDS, RUNS_BETTER_WHAT, type MeasureKind } from "@/lib/work/types";
 import type { ProductOption } from "@/lib/work/screens";
 
@@ -18,7 +19,8 @@ export interface MeasurePickerProps {
   onChange: (next: MeasureDraft) => void;
   /** The kind the rule (or Vizzy) proposes for the task as it stands. */
   suggestion: { kind: MeasureKind; reason: string } | null;
-  suggestedBy?: "rule" | "vizzy";
+  /** Who proposed the kind: Work's rule, Vizzy, or the weekly retro's card (Edit then add). */
+  suggestedBy?: SuggestedBy;
   /** The connected products of the brand the task counts for; null when it counts for no one brand. */
   products: ProductOption[] | null;
   meanings: MeaningKey[];
@@ -55,7 +57,13 @@ export function MeasurePicker({ value, onChange, suggestion, suggestedBy = "rule
   return (
     <div className="space-y-3">
       <p className="flex items-start gap-1.5 text-sm text-neutral-600 dark:text-neutral-400">
-        {suggestedBy === "vizzy" ? <Sparkles size={14} aria-hidden className="mt-0.5 shrink-0 text-sky-600" /> : <Lightbulb size={14} aria-hidden className="mt-0.5 shrink-0" />}
+        {suggestedBy === "vizzy" ? (
+          <Sparkles size={14} aria-hidden className="mt-0.5 shrink-0 text-sky-600" />
+        ) : suggestedBy === "retro" ? (
+          <Repeat2 size={14} aria-hidden className="mt-0.5 shrink-0 text-sky-600" />
+        ) : (
+          <Lightbulb size={14} aria-hidden className="mt-0.5 shrink-0" />
+        )}
         <span>{suggestionLine(suggestion, suggestedBy)}</span>
       </p>
       <div role="group" aria-labelledby={`${idPrefix}-k`} className="space-y-2">
@@ -73,7 +81,7 @@ export function MeasurePicker({ value, onChange, suggestion, suggestedBy = "rule
           {MEASURE_KINDS.map((k) => (
             <button key={k} type="button" role="radio" aria-checked={d.kind === k} onClick={() => pickKind(k)} className={RADIO(d.kind === k)}>
               <span className="font-medium">{MEASURE_KIND_LABEL[k]}</span>
-              <span className="text-xs text-neutral-500 dark:text-neutral-400">{suggestion?.kind === k ? (suggestedBy === "vizzy" ? "Vizzy suggests" : "Suggested") : kindHint(k, runsInApp)}</span>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">{suggestion?.kind === k ? (suggestedBy === "vizzy" ? "Vizzy suggests" : suggestedBy === "retro" ? RETRO_CARD_COPY.suggests : "Suggested") : kindHint(k, runsInApp)}</span>
             </button>
           ))}
         </div>

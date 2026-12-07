@@ -20,7 +20,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled } from "@/lib/i18n/flags";
 import { logTickMemory, timedTickJob } from "@/lib/lifecycle/tickLog";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isBqAnonymiseDeletedEnabled } from "@/lib/analytics/flags";
 import { isWorkDeliveryEnabled } from "@/lib/work/flags";
@@ -67,7 +67,10 @@ export const dynamic = "force-dynamic";
  *
  * The learning loops lane (src/lib/loops/tick.ts) rides it too while image style versions are on
  * (IMAGE_STYLE_VERSIONS_ENABLED and the switches it needs) or the learning loops are
- * (LOOPS_ENABLED), every 5th tick at offset 1, within its own 20 second budget.
+ * (LOOPS_ENABLED), every 5th tick at offset 1, within its own 20 second budget. The weekly retro
+ * (LOOPS_RETRO_ENABLED, learning loops step 6) rides it first, on its own 30 seconds, never past the
+ * tick's end: the route passes the tick's end and this copy's repo reader in, and the brand work
+ * gets its 20 seconds from when the retro ends. With only the retro on, the lane runs the retro alone.
  * An owner's erase of an archived field's values (SETTINGS_ERASE_ENABLED, ADR-0023) moves on beside
  * them too, a page at a time from each running job's cursor; with the switch off a job waits.
  *
@@ -161,7 +164,8 @@ export async function POST(req: Request) {
   const freshness = isBlogFreshnessEnabled();
   const refresh = isBlogRefreshEnabled();
   const authCleanup = isPasswordSigninEnabled();
-  const loops = isImageStyleVersionsOn() || isLoopsEnabled();
+  const retro = isLoopsRetroOn();
+  const loops = isImageStyleVersionsOn() || isLoopsEnabled() || retro;
   const fieldErase = isSettingsEraseEnabled();
   const agentRecord = isAgentRecordEnabled();
   const raiseFollowups = isRaiseFollowupsEnabled();
@@ -307,12 +311,18 @@ export async function POST(req: Request) {
         ? timedTickJob(
             "loops",
             async () => {
-              const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + LOOPS_BUDGET_MS);
+              const tickEndMs = started + SCHEDULER_LIMIT_MS;
+              const deadlineMs = Math.min(tickEndMs, Date.now() + LOOPS_BUDGET_MS);
               const { runLoopsLane } = await import("@/lib/loops/tick");
-              return runLoopsLane({ deadlineMs });
+              // The weekly retro reads this copy's repo through the delivery line's door; loaded only with its switch on.
+              const readSourceRepo = retro ? (await import("@/lib/work/delivery/sourceRepo")).readSourceRepo : undefined;
+              return runLoopsLane({ deadlineMs, tickEndMs, budgetMs: LOOPS_BUDGET_MS }, { readSourceRepo });
             },
             Date.now,
-            (r) => (r.skipped === "tick" ? "" : `brands=${r.brands} rows=${r.rows} heapDeltaMiB=${r.heapDeltaMiB}${r.skipped ? ` skipped=${r.skipped}` : ""}`),
+            (r) =>
+              r.skipped === "tick"
+                ? ""
+                : `brands=${r.brands} rows=${r.rows} heapDeltaMiB=${r.heapDeltaMiB}${r.skipped ? ` skipped=${r.skipped}` : ""}${r.retro !== undefined ? ` retro=${r.retro ?? "none"}` : ""}`,
           ).catch((err: unknown) => {
             console.warn(`[loops] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
             return null;

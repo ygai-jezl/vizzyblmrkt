@@ -12,6 +12,7 @@ import {
   addWorkSessionNote,
   changeWorkSession,
   countWorkSessionsOfKey,
+  countUnlinkedWorkSessionsStarted,
   countWorkSessionsStarted,
   deleteWorkSession,
   findWorkSession,
@@ -201,6 +202,10 @@ describe("reads", () => {
     await started({ agentSessionId: agentId(4), noTask: { by: { kind: "coding_agent", id: NINA_KEY }, at: T_SESSION }, linkedAny: true });
     await save(linkedTo(await started({ agentSessionId: agentId(5) }), task));
     expect((await listUnlinkedWorkSessions(ORG, { now: new Date(T_SESSION) }, stores)).rows.map((x) => x.id).sort()).toEqual([open.id, paused.id].sort());
+    // The weekly retro counts a day's new sessions with no task and not marked as not task work, closed ones too, with no document read.
+    expect(await countUnlinkedWorkSessionsStarted(ORG, "2026-11-26", stores)).toEqual({ count: 3, unanswered: [] });
+    expect((await countUnlinkedWorkSessionsStarted(ORG, "2026-11-27", stores)).count).toBe(0);
+    expect((await countUnlinkedWorkSessionsStarted(OTHER_ORG, "2026-11-26", stores)).count).toBe(0);
   });
 
   it("list Today's newest sessions with no task, never the first ones by id, and only those the reader keeps", async () => {

@@ -16,6 +16,7 @@ import { REGION_CONFIGS } from "@/lib/tenant";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isWorkDeliveryEnabled, isWorkVizzyEnabled } from "./flags";
 import { logDrafts, type LogDraft } from "./logDrafts";
+import { retroLogView, seesRetroRow, type RetroLogView } from "./retro";
 
 /**
  * The Log (ADR-0020): the day's entries people type, what is still in flight, the tasks that
@@ -53,6 +54,12 @@ export interface LogDayView extends LogDay {
   drafts: LogDraft[] | null;
   /** A read of the drafts was full: say there may be more. */
   draftsAtLeast: boolean;
+  /**
+   * The weekly retro's entry written that day (LOOPS_RETRO_ENABLED, learning loops step 6), read
+   * by its id, for an operator as a person only; null for anyone else and on a day with none. Work's
+   * agent tools (get_work, get_log) never carry it: their scope is never an operator's.
+   */
+  retro?: RetroLogView | null;
 }
 
 /** The rows the Log reads for one day: a year back for what is in flight, to the end of the day. */
@@ -68,9 +75,12 @@ function logWindow(shown: string, tz: string): { readFrom: string; from: string;
 /**
  * The rows of a read this person sees: all of them in the organisation view, their brand's in the
  * brand view. The delivery line's rows (ADR-0038) show only while WORK_DELIVERY_ENABLED is on; off,
- * they stay stored and the Log is as it was before.
+ * they stay stored and the Log is as it was before. The weekly retro's entry (learning loops step
+ * 6) shows only to an operator, as a person, while LOOPS_RETRO_ENABLED is on (seesRetroRow): off,
+ * it stays stored and nobody sees it, operators included, and a Work key's scope never does.
  */
-const mineOf = (scope: WorkScope, delivery = isWorkDeliveryEnabled()) => (r: WorkLogRow) => (scope.view === "organisation" || r.brandId === scope.session.id) && (delivery || r.kind !== "delivery");
+export const mineOf = (scope: WorkScope, delivery = isWorkDeliveryEnabled()) => (r: WorkLogRow) =>
+  (scope.view === "organisation" || r.brandId === scope.session.id) && (delivery || r.kind !== "delivery") && seesRetroRow(scope, r);
 
 /**
  * What Carry over logs today for this person: carryOverOn's workstreams that they can log, each
@@ -184,6 +194,8 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
   const mine = mineOf(scope);
   const rows = read.rows.filter(mine).map((r) => rowForViewer(scope, r));
   const derived = deriveDay(rows, shown, tz, readFrom);
+  // The weekly retro's entry that day: one read by id, for an operator only (none for anyone else).
+  const retro = await retroLogView(scope, rows, shown, deps);
   if (railRead) derived.rail = railDays(railRead.rows.filter(mine), today, tz);
   const tasks: LogDayView["tasks"] = {};
   for (const t of loaded.tasks) if (seesTask(scope, t)) tasks[t.id] = { ref: t.ref, title: t.title, status: t.status, brandId: t.brandId };
@@ -221,6 +233,7 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
     carry: shown === today && !read.unanswered.length ? carryable(scope, rows, today, readFrom).length : 0,
     drafts: drafts?.drafts ?? null,
     draftsAtLeast: drafts?.atLeast ?? false,
+    retro,
   });
 }
 

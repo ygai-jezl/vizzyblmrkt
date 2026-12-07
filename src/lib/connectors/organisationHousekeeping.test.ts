@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allocateWorkRefs, changeOrganisationConnection, createWorkTask, forTenant, getOrganisationConnection, listOrganisationConnections, peekWorkRefs, type SourceRef, type TenantContext } from "@/lib/tenant";
 import { aTask, aWrite } from "@/lib/work/testing/fixtures";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { readRetroLane, setRetroHome } from "@/lib/tenant/loopLane";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import { LANE, runConnectorsLane } from "./collect/tick";
@@ -185,6 +186,19 @@ describe("moves never leave a sign in behind", () => {
     seedOrganisation(w, ORG, []);
     const euDown = failingFirestore(w.eu, { collections: ["work_tasks"] });
     await expect(clearOrganisationIdForReuse(ORG, "script:ops", deps({ regionDb: (r: Region) => (r === "eu" ? euDown : w.regionDb(r)) }))).rejects.toThrow(/work_erase_failed/);
+  });
+
+  it("clears the weekly retro's home when it names the id taken up, and leaves another organisation's", async () => {
+    const home = { organisationId: ORG, brandId: US_BRAND.tenantId, setBy: "usr_priya", setAt: "2026-11-01T09:00:00.000Z" };
+    await setRetroHome(home, w.us);
+    seedOrganisation(w, ORG, []);
+    await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    const doc = await readRetroLane(w.us);
+    expect(doc.home).toBeUndefined();
+    expect(doc.homeLost?.reason).toBe("brand_moved");
+    await setRetroHome({ ...home, organisationId: OTHER_ORG }, w.us);
+    await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    expect((await readRetroLane(w.us)).home?.organisationId).toBe(OTHER_ORG);
   });
 
   it("an emptied organisation taken up again has no live connection and no secret that opens", async () => {

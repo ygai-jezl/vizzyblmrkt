@@ -5,7 +5,7 @@ import type { ReviewItem } from "@/lib/review/summary";
 import type { WorkReviewPayload } from "@/lib/work/reviewCards";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-const { WorkAgentDraftRowView, WorkCheckRowView, WorkHookRow, WorkKeyExpiringRow, WorkPlanAskRowView, WorkReadyRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
+const { WorkAgentDraftRowView, WorkCheckRowView, WorkHookRow, WorkKeyExpiringRow, WorkPlanAskRowView, WorkReadyRowView, WorkRetroRowView, WorkRow, WorkSuggestionRowView, checkCardButtons, suggestionButtons } = await import("./WorkRows");
 
 // Review's Work rows: Checks due today, Ready to start and Tasks Vizzy suggests. Made-up Lumen.
 type Item<K extends WorkReviewPayload["kind"]> = ReviewItem & { work: Extract<WorkReviewPayload, { kind: K }> };
@@ -282,5 +282,83 @@ describe("WorkRow", () => {
     expect(words(draw(WorkRow, { item: expiring }))).toEqual(["Open Work keys"]);
     expect(words(draw(WorkRow, { item: hookOld }))).toEqual(["Open Work keys"]);
     expect(words(draw(WorkRow, { item: agentSuggestion }))).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
+  });
+});
+
+// --- From the weekly retro (learning loops step 6), for the people who run the copy. Made-up Acme. ---
+
+const RETRO_ID = `aa_${"9".repeat(40)}` as const;
+const retroCard = (over: Partial<Item<"retro">["work"]> = {}): Item<"retro"> => ({
+  id: `aa:${RETRO_ID}`,
+  kind: "work_retro",
+  title: "Check a learning stall in the Loops section",
+  detail: "from the weekly retro of 3 May",
+  href: `/admin/work/new?suggestion=${RETRO_ID}`,
+  action: "Edit then add",
+  work: {
+    kind: "retro",
+    actionId: RETRO_ID,
+    rev: 1,
+    title: "Check a learning stall in the Loops section",
+    description: "To read the check: the learning stall the Loops section shows, which only the people who run this copy see.",
+    intent: "fix",
+    brand: "Whole business",
+    week: "2027-W18",
+    measureWords: "Runs better, 28 days after it's done. The weekly retro counts the organisations stuck.",
+    evidence: {
+      lines: ["Edit mode, Pro: every organisation that reached Signalled is stuck there, none Learning for 28 days. Top reason: not in the brand's plan. Fewer than 10 organisations, so the counts show only in the Loops section. Week of 3 May."],
+      loopsHref: "/admin/account/loops",
+    },
+    notice: "Once added, everyone who sees Acme's whole Work sees the title and description. The evidence from counts across brands stays with you.",
+    editHref: `/admin/work/new?suggestion=${RETRO_ID}`,
+    ...over,
+  },
+});
+const retroProps = { busy: null, asking: false, error: null, onAdd: () => {}, onDismiss: () => {}, onWhy: () => {}, onCancel: () => {} };
+
+describe("a card from the weekly retro", () => {
+  it("shows its intent, brand and week, its description, why the retro suggests it, how we'll know and who sees it once added", () => {
+    const html = draw(WorkRetroRowView, { item: retroCard(), ...retroProps });
+    for (const text of [
+      "Check a learning stall in the Loops section",
+      ">Fix<",
+      "Whole business",
+      "From the weekly retro of 3 May",
+      "To read the check: the learning stall the Loops section shows",
+      "Why the retro suggests it",
+      "Fewer than 10 organisations, so the counts show only in the Loops section.",
+      "How we&#x27;ll know:",
+      "Runs better, 28 days after it&#x27;s done. The weekly retro counts the organisations stuck.",
+      "Once added, everyone who sees Acme&#x27;s whole Work sees the title and description. The evidence from counts across brands stays with you.",
+    ]) {
+      expect(html, text).toContain(text);
+    }
+    expect(words(html)).toEqual(["Open the Loops section", "Dismiss", "Edit then add", "Add to Work"]);
+    expect(html).toContain(`href="/admin/work/new?suggestion=${RETRO_ID}"`);
+    // Work's Log links its row here.
+    expect(html).toContain(`id="rv-aa-${RETRO_ID}"`);
+  });
+
+  it("a follow up is Enhance for the original's brand, and a repo card carries its evidence in the description alone", () => {
+    const follow = draw(WorkRetroRowView, { item: retroCard({ intent: "enhance", brand: "Acme", evidence: { lines: ["Nina read #104 Worse on 6 May."], loopsHref: null } }), ...retroProps });
+    expect(follow).toContain(">Enhance<");
+    expect(follow).toContain(">Acme<");
+    expect(words(follow)).toEqual(["Dismiss", "Edit then add", "Add to Work"]);
+    const repo = draw(WorkRetroRowView, { item: retroCard({ evidence: { lines: [], loopsHref: null } }), ...retroProps });
+    expect(repo).not.toContain("Why the retro suggests it");
+  });
+
+  it("asks why on Dismiss, with the four reasons, No reason and Cancel, and waits while one is sent", () => {
+    expect(words(draw(WorkRetroRowView, { item: retroCard(), ...retroProps, asking: true }))).toEqual(["Open the Loops section", "Not now", "Not for us", "Already on it", "Wrong", "No reason", "Cancel"]);
+    const sending = controlsIn(draw(WorkRetroRowView, { item: retroCard(), ...retroProps, busy: "add" }));
+    expect(sending.slice(1)).toEqual([
+      { text: "Dismiss", disabled: true },
+      { text: "Edit then add", disabled: true },
+      { text: "Adding…", disabled: true },
+    ]);
+  });
+
+  it("is drawn by WorkRow from its payload", () => {
+    expect(words(draw(WorkRow, { item: retroCard() }))).toEqual(["Open the Loops section", "Dismiss", "Edit then add", "Add to Work"]);
   });
 });

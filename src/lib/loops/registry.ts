@@ -70,6 +70,8 @@ export const RULE_DECISIONS = {
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
   publisher_suggest: { label: "Suggested publishers", file: "src/lib/publishers/suggest.ts" },
   press_sources: { label: "Press figures an article may cite", file: "src/lib/publishers/press.ts" },
+  retro_pick: { label: "Weekly retro suggestions", file: "src/lib/loops/retro/pick.ts" },
+  retro_measure: { label: "Weekly retro measure", file: "src/lib/loops/retro/measure.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -354,6 +356,14 @@ export const LOOPS = {
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
   publisher_suggest: own("press_signals", "A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested."),
   press_sources: none("A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it."),
+  retro_pick: gap(
+    "The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.",
+    LATER,
+  ),
+  retro_measure: gap(
+    "The weekly retro proposes each task's measure and words from a fixed table and keeps the title and measure a person changed before adding, but nothing learns from those pairs until the edits learner reads them.",
+    LATER,
+  ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),
@@ -482,4 +492,36 @@ export const LOOP_RULES = {
   noticeOnly: { ignoredShare: 0.5, weeks: 4 },
   /** A brand that gives no reason on 8 of 10 or more thumbs down over 4 weeks gets the reason row closed, so asking why never becomes a chore. */
   reasonFatigue: { skipped: 0.8, downVotes: 10, weeks: 4 },
+
+  // ----- The weekly retro (src/lib/loops/retro, step 6). It reuses cardDays, openCards, cellOrgs and noticeOnly. -----
+  /** The retro suggests at most 3 tasks a week, one per family, so the people who run the copy can act on every one. */
+  retroSuggestions: 3,
+  /** A check failing on merges is read over the last 2 closed weeks, so one bad week alone never makes a card. */
+  repoWeeks: 2,
+  /** A check name failing on the merge commits of 3 or more merges in those weeks is a pattern worth a task, not one flaky run. */
+  checksFailingMerges: 3,
+  /** A task merged or in this copy with its switch off for more than 14 days is held off, long enough for a planned rollout to happen first. */
+  heldOffDays: 14,
+  /** The process check reads a change in the share of merges whose check failed only past 5 points, so ordinary noise reads the same. */
+  processBand: 0.05,
+  /** The retro follows a task it led to for 26 closed weeks from when it went on for users, half a year, then stops reading it. */
+  followWeeks: 26,
+  /** A run that doesn't finish tries again at most once an hour, so a failing source is never hammered. */
+  retryHours: 1,
+  /** And at most 6 times a UTC day, so a bad day costs a bounded number of reads and GitHub calls. */
+  triesPerDay: 6,
+  /** A resting kind wakes early once its number reaches twice its number when the rest began, since a doubled problem is news even to a team that declined it. */
+  restWakeFactor: 2,
+  /** The retro stops reading GitHub below 1000 calls left in the installation's hour, ten times the delivery line's slow down, so it never starves that line. */
+  repoReserve: 1000,
+  /** A plan stall makes a card when every organisation on a plan that reached the step is stuck there and at least 3 are, the shape of a learner the plan blocks. */
+  stallAllStuck: 3,
+  /** Or when at least half of those that reached the step are stuck there, from 5 organisations, so a wide stall shows before it is total. */
+  stallHalf: { share: 0.5, orgs: 5 },
+  /** Learning failing makes a card when refusals with reason error come in 2 closed weeks running in at least 2 organisations, so one bad run never does. */
+  learnerFailing: { weeks: 2, orgs: 2 },
+  /** Lost stamps make a card when a kind made in at least 10 organisations has under 95% of its saves stamped, since counts below that misread. */
+  stampsLost: { coverage: 0.95, orgs: 10 },
+  /** The lane is behind when it visited under 90% of listed brands, or foldBehindDays passed, 2 weeks running, so a single slow week never makes a card. */
+  laneBehind: { visited: 0.9, weeks: 2 },
 } as const;

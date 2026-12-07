@@ -75,13 +75,15 @@ export const EVENT_KINDS = [
   // Work (ADR-0020), mapped from work_log rows by fromWorkLog, never stored as events: a task added
   // (with its origin's kind) or changed (with its value before and after), a log entry, a check
   // marked or read (with the measure's kind and the read), and a decision (saying when it approves a
-  // plan), and a move on a task's delivery line (ADR-0038: its moment, before and after only).
+  // plan), and a move on a task's delivery line (ADR-0038: its moment, before and after only), and
+  // the weekly retro's entry (learning loops step 6: its week and how many lines and suggestions only).
   "work.task_added",
   "work.task_changed",
   "work.logged",
   "work.checked",
   "work.decided",
   "work.delivered",
+  "work.retro",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -270,7 +272,8 @@ function workChangeSource(row: Pick<WorkLogRow, "source">): FieldChangeSource {
  * carries the measure's kind, which measure, the read and the brand's own count (never one across
  * brands, which is for operators); a decision says whether it approves a plan and whether the
  * choice took the recommended pick. Words people wrote (an entry's note, a decision's question)
- * stay on the row.
+ * stay on the row. A weekly retro entry says its week and how many lines and suggestions it has,
+ * never its words or a count across brands.
  */
 export function fromWorkLog(row: WorkLogRow): OntologyEvent {
   const base = {
@@ -281,7 +284,7 @@ export function fromWorkLog(row: WorkLogRow): OntologyEvent {
     ideaCredited: null,
     source: { system: row.source.who.kind === "person" || row.source.who.kind === "system" ? ("app" as const) : ("agent" as const) },
     actor: workActor(row.source.who),
-    refs: refsOf({ organisationId: row.organisationId, brandId: row.brandId, taskId: row.taskId }),
+    refs: refsOf({ organisationId: row.organisationId, brandId: row.brandId, taskId: "taskId" in row ? row.taskId : null }),
   };
   switch (row.kind) {
     case "entry":
@@ -322,6 +325,10 @@ export function fromWorkLog(row: WorkLogRow): OntologyEvent {
     case "delivery":
       // The moment and its values only: never the pull request's repo or title.
       return { ...base, kind: "work.delivered", properties: { moment: row.moment, before: row.before, after: row.after } };
+    case "retro":
+      // The week and how many lines and suggestions only: never the words, a person or a count
+      // across brands. A row read lean (no body) still says it was written.
+      return { ...base, kind: "work.retro", properties: { week: row.retro?.week ?? null, lines: row.retro?.lines.length ?? null, suggested: row.retro?.suggested.length ?? null } };
     default: {
       const unknown: never = row;
       throw new Error(`unknown_work_log_kind:${String((unknown as { kind?: unknown }).kind)}`);

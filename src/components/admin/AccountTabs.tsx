@@ -21,7 +21,8 @@ export function AccountTabs({ dataModel = false, organisation = false, history =
    */
   organisation?: boolean;
   /**
-   * Settings › Loops (LOOPS_ENABLED, learning loops step 5): the last tab, for the people
+   * Settings › Loops (LOOPS_ENABLED, learning loops step 5, or the weekly retro's
+   * LOOPS_RETRO_ENABLED, step 6): the last tab in both tab lists, for the people
    * LOOPS_OPERATOR_EMAILS names only, worked out by the layout on the server.
    */
   loops?: boolean;

@@ -5,6 +5,7 @@ import { DECLINE_WHY_LABEL, MEASURE_KIND_LABEL, partLine } from "./screenWords";
 import { COMPANY_STAGE_IDS, stageById, type CompanyStage } from "./stages";
 import { MEASURE_KINDS, startingDirection, TypedLinkInputSchema, WORK_KEY_APPS, WORK_KEY_ID, WORK_LIMITS, type MeasureKind, type ThenMeasure, type TypedLink, type WorkKeyApp, type WorkStatus } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
+import { RETRO_SUGGEST_ACTION, RetroProposalSchema, type RetroProposal } from "@/lib/loops/retro/types";
 
 /**
  * A task Vizzy suggests for Work (ADR-0020, plan decision 10.1): one agent action
@@ -71,6 +72,39 @@ export function suggestionOf(a: Pick<AgentAction, "action" | "proposal">): Sugge
   const parsed = SuggestedTaskSchema.safeParse((a.proposal as { task?: unknown } | null)?.task);
   return parsed.success ? parsed.data : null;
 }
+
+/**
+ * A card from the weekly retro (`work_task.retro`, LOOPS_RETRO_ENABLED, learning loops step 6): the
+ * task it would add (Work's SuggestedTaskSchema, built only by the retro's one task builder), the
+ * retro's own proposal (its signal, key, family, intent, week and its evidence for the people who
+ * run the copy), and How we'll know it worked in the card's words. Its own parser, apart from
+ * suggestionOf, which stays Vizzy's and coding agents' only: a retro card is opened only for an
+ * operator (openSuggestion), since action ids can be guessed.
+ */
+export interface RetroSuggestion {
+  task: SuggestedTask;
+  retro: RetroProposal;
+  measureWords: string | null;
+}
+
+export function retroSuggestionOf(a: Pick<AgentAction, "action" | "agent" | "proposal">): RetroSuggestion | null {
+  if (a.action !== RETRO_SUGGEST_ACTION || a.agent !== "retro") return null;
+  const p = a.proposal as { task?: unknown; retro?: unknown; measureWords?: unknown } | null;
+  const task = SuggestedTaskSchema.safeParse(p?.task);
+  const retro = RetroProposalSchema.safeParse(p?.retro);
+  if (!task.success || !retro.success) return null;
+  return { task: task.data, retro: retro.data, measureWords: typeof p?.measureWords === "string" && p.measureWords ? p.measureWords : null };
+}
+
+/** Whether a retro card was made for this organisation: a card whose brand moved since stays with the one it was made for. */
+export const retroCardFor = (r: Pick<RetroSuggestion, "retro">, organisationId: string): boolean => r.retro.organisationId === organisationId;
+
+/**
+ * The refs a retro card's task keeps on its origin once added: tasks, log rows and this copy's pull
+ * requests. A cell across brands or a learning registry line stays on the card, for the people who
+ * run the copy, ids only (src/lib/loops/retro/task.ts holds the same set).
+ */
+export const RETRO_ORIGIN_KINDS: ReadonlySet<string> = new Set(["work_task", "work_log", "repo_pull"]);
 
 /**
  * The Work key a coding agent's suggestion or drafted decision came through, from its proposal
@@ -203,6 +237,16 @@ export function againAfter(why: DeclineWhy | null | undefined): "30_days" | "nev
 export function dismissedLine(title: string, why: DeclineWhy | null | undefined): string {
   const again = againAfter(why) === "30_days" ? `Vizzy can suggest it again in ${NOT_NOW_DAYS} days.` : "Vizzy won't suggest it again.";
   return why ? `Dismissed “${title}”: ${DECLINE_WHY_LABEL[why]}. ${again}` : `Dismissed “${title}”. ${again}`;
+}
+
+/**
+ * The done line after dismissing a weekly retro card: Not now lets it back after 30 days if it still
+ * holds; any other reason, or none, keeps it away while it holds, listed in the weekly entry.
+ */
+export function retroDismissedLine(why: DeclineWhy | null | undefined): string {
+  if (why === "not_now") return `Dismissed: ${DECLINE_WHY_LABEL.not_now}. The retro may suggest it again after ${NOT_NOW_DAYS} days if it still holds.`;
+  const head = why ? `Dismissed: ${DECLINE_WHY_LABEL[why]}.` : "Dismissed.";
+  return `${head} The retro won't suggest this again while it holds; it stays listed in the weekly entry.`;
 }
 
 /** A suggestion someone added already, from wherever: "Already added to Work as #82 Title." */

@@ -13,7 +13,7 @@ import {
 } from "@/lib/loops/learnedWords";
 import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textCheck";
 import { VOTE_REASONS } from "@/lib/loops/reasons";
-import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { chatDaysWords, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -34,7 +34,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * says when a chat is deleted. With Vizzy's weekly counts on (VIZZY_TRACE_ENABLED, `vizzyTrace`: the
  * drawer passes the server's), Where it is kept also says what they count, where, and that they go
  * 400 days after their week (LOOP_RULES.vizzyWeekDays); the counts only page gets the same line
- * under its own Where it is kept.
+ * under its own Where it is kept. With the weekly retro on (LOOPS_RETRO_ENABLED, `loopsRetro`: the
+ * drawer passes the server's, ADR-0042), Counts across brands says the people who run the copy read
+ * these counts in it too, and links /help/weekly-retro.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -45,8 +47,9 @@ export default function WhatYouGrowLearnedHelp({
   imageVersions = isImageStyleVersionsOn(),
   vizzyChatDays = vizzyChatExpiryDays(),
   vizzyTrace = isVizzyTraceEnabled(),
+  loopsRetro = isLoopsRetroOn(),
 }: HelpBodyProps = {}) {
-  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} />;
+  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -223,7 +226,7 @@ export default function WhatYouGrowLearnedHelp({
         </P>
       ) : null}
 
-      {loops ? <CountsAcrossBrands holdback /> : null}
+      {loops ? <CountsAcrossBrands holdback loopsRetro={loopsRetro} /> : null}
 
       <H2 id="messages">Messages</H2>
       <Messages
@@ -246,8 +249,11 @@ export default function WhatYouGrowLearnedHelp({
   );
 }
 
-/** What is counted across brands, and how a brand leaves the counts; with `holdback`, that leaving also stops the 1 in 20. */
-function CountsAcrossBrands({ holdback }: { holdback: boolean }) {
+/**
+ * What is counted across brands, and how a brand leaves the counts; with `holdback`, that leaving also stops the 1 in 20.
+ * With the weekly retro on (`loopsRetro`), one line says the people who run the copy also read these counts in it.
+ */
+function CountsAcrossBrands({ holdback, loopsRetro }: { holdback: boolean; loopsRetro: boolean }) {
   return (
     <>
       <H2 id="counts-across-brands">Counts across brands</H2>
@@ -265,6 +271,12 @@ function CountsAcrossBrands({ holdback }: { holdback: boolean }) {
         <li>Only closed weeks are counted, about once a week.</li>
         <li>These counts stay inside this copy of YouGrow and are never sent anywhere else.</li>
       </UL>
+      {loopsRetro ? (
+        <P>
+          The people who run this copy also read these counts once a week in their weekly retro, which can suggest tasks from them for
+          their own Work (<Open href="/help/weekly-retro">The weekly retro</Open>).
+        </P>
+      ) : null}
       <P>
         To leave your brand out, turn off <strong>Help check that learning works</strong> in{" "}
         <Open href="/admin/account/settings">Settings › General</Open>.
@@ -279,7 +291,7 @@ function CountsAcrossBrands({ holdback }: { holdback: boolean }) {
  * The page while only the learning loops are on: the counts across brands, and Vizzy's read of the
  * brand's own. With Vizzy's weekly counts on, it also says where they are kept.
  */
-function CountsOnly({ vizzyTrace }: { vizzyTrace: boolean }) {
+function CountsOnly({ vizzyTrace, loopsRetro }: { vizzyTrace: boolean; loopsRetro: boolean }) {
   return (
     <article>
       <H1>What YouGrow learned</H1>
@@ -288,7 +300,7 @@ function CountsOnly({ vizzyTrace }: { vizzyTrace: boolean }) {
         brand can leave the counts across brands at any time.
       </Lead>
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
-      <CountsAcrossBrands holdback={false} />
+      <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
       {vizzyTrace ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

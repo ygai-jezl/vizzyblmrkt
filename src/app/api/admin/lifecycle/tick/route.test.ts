@@ -73,6 +73,8 @@ const delivery = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/work/delivery/lane", () => (loaded.add("delivery"), delivery));
+const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
+vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
 const rateLimit = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant/rateLimit", () => rateLimit);
@@ -919,6 +921,35 @@ describe("the lifecycle tick with the learning loops lane", () => {
     expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", loops: { brands: 5, idle: 0, learned: 0, verdicts: 0, reported: 5 } });
     expect(runner.runLifecycleTick).not.toHaveBeenCalled();
     expect(loopsLane.runLoopsLane).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the lane with only the weekly retro and Work on, passing the tick's end and this copy's repo reader, and says the retro's week", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
+    loopsLane.runLoopsLane.mockResolvedValueOnce({ brands: 0, idle: 0, rows: 0, learned: 0, verdicts: 0, visited: [], reported: 0, late: 0, cells: 0, heapDeltaMiB: 0.4, retro: "2026-W47" } as never);
+    const before = Date.now();
+    const res = await POST(machine());
+    expect(res.status).toBe(200);
+    expect(loopsLane.runLoopsLane).toHaveBeenCalledTimes(1);
+    const [opts, deps] = loopsLane.runLoopsLane.mock.calls[0] as unknown as [{ deadlineMs: number; tickEndMs: number; budgetMs: number }, { readSourceRepo: unknown }];
+    expect(opts.tickEndMs - before).toBeLessThanOrEqual(105_000 + 50);
+    expect(opts.tickEndMs - before).toBeGreaterThan(100_000);
+    expect(opts.budgetMs).toBe(20_000);
+    expect(deps.readSourceRepo).toBe(sourceRepo.readSourceRepo);
+    expect(tickLines().some((line) => /^\[tick\] loops \d+ms brands=0 rows=0 heapDeltaMiB=0\.4 retro=2026-W47$/.test(line))).toBe(true);
+  });
+
+  it("says retro=none when the retro wrote nothing, and passes no repo reader with the retro off", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "true");
+    loopsLane.runLoopsLane.mockResolvedValueOnce({ brands: 0, idle: 0, rows: 0, learned: 0, verdicts: 0, visited: [], reported: 0, late: 0, cells: 0, heapDeltaMiB: 0, retro: null } as never);
+    await POST(machine());
+    expect(tickLines().some((line) => / retro=none$/.test(line))).toBe(true);
+    vi.stubEnv("LOOPS_RETRO_ENABLED", "");
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    await POST(machine());
+    const [, deps] = loopsLane.runLoopsLane.mock.calls[1] as unknown as [unknown, { readSourceRepo: unknown }];
+    expect(deps.readSourceRepo).toBeUndefined();
   });
 
   it("stays dark, never loading the lane, with IMAGE_STYLE_VERSIONS_ENABLED on but a switch it needs off", async () => {

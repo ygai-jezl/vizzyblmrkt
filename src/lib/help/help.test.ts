@@ -49,6 +49,8 @@ import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
@@ -207,6 +209,8 @@ vi.hoisted(() => {
   // Lists and boards (piece E), with Vizzy's list drafts and cards, so its page and the lines that point to it are checked.
   process.env.LISTS_ENABLED = "true";
   process.env.LISTS_VIZZY_ENABLED = "true";
+  // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
+  process.env.LOOPS_RETRO_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -1750,6 +1754,109 @@ describe("What YouGrow learned (IMAGE_STYLE_VERSIONS_ENABLED)", () => {
   });
 });
 
+describe("The weekly retro (LOOPS_RETRO_ENABLED)", () => {
+  const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+
+  it("is listed right after What YouGrow learned, only while its switch is on, and served the same way", () => {
+    expect(isHelpPageShown({ onlyWhen: "loops_retro" })).toBe(true);
+    const slugs = shownHelpPages().map((p) => p.slug);
+    expect(slugs.indexOf("weekly-retro")).toBe(slugs.indexOf("what-yougrow-learned") + 1);
+    expect(helpPage("weekly-retro")).toMatchObject({ label: "The weekly retro", group: "grow", path: "/help/weekly-retro" });
+    expect(helpLlmsTxt("https://app.example.com")).toContain("https://app.example.com/help/weekly-retro.md");
+    // Settings › Loops links it.
+    expect(RETRO_HELP_HREF).toBe("/help/weekly-retro");
+    const on = process.env.LOOPS_RETRO_ENABLED;
+    try {
+      process.env.LOOPS_RETRO_ENABLED = "false";
+      expect(isHelpPageShown({ onlyWhen: "loops_retro" })).toBe(false);
+      expect(shownHelpPages().some((p) => p.slug === "weekly-retro")).toBe(false);
+      for (const file of ["page.tsx", "../weekly-retro.md/route.ts"]) expect(readFileSync(join(SRC, "app", "help", "weekly-retro", file), "utf8"), file).toContain("isLoopsRetroOn()");
+    } finally {
+      process.env.LOOPS_RETRO_ENABLED = on;
+    }
+  });
+
+  it("says what it reads and when, who sees it, what it suggests, the follow ups, the repo and Vizzy, as the plan names them", () => {
+    const text = md("weekly-retro");
+    const headings = text.split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
+    expect(headings).toEqual(["What it reads, and when", "Who sees what", "What it suggests", "How a task it led to is followed up", "Your repo", "Two examples", "Ask Vizzy", "What it keeps", "Messages"]);
+    expect(section(text, "What it reads, and when")).toContain("never before Tuesday 00:00 UTC");
+    const who = section(text, "Who sees what");
+    expect(who).toContain("Only the people whose addresses are in this copy's operator setting");
+    expect(who).toContain("With no address set, nobody does.");
+    expect(who).toContain("A task you add from a card is an ordinary task");
+    expect(who).toContain("Counts of fewer than 10 organisations show only in the Loops section");
+    expect(who).toContain("No coding agent reads the retro");
+    const suggests = section(text, "What it suggests");
+    expect(suggests).toContain(`Up to ${LOOP_RULES.retroSuggestions} tasks a week`);
+    for (const words of ["**Add to Work**", "**Edit then add**", "**Dismiss**", "Not now, Not for us, Already on it, Wrong", "**No reason**", "It wakes sooner if its number doubles."]) expect(suggests, words).toContain(words);
+    expect(section(text, "How a task it led to is followed up")).toContain("It counts from when the task went on for users");
+    const repo = section(text, "Your repo");
+    for (const words of ["never your code", "**fix/**", "**hotfix/**", '"fix:"', '"fix("', '"Revert"', "**revert-**", "by name", "Commits pushed straight to the branch, without a pull request, aren't read.", "pull request, checks and commit status reads"]) {
+      expect(repo, words).toContain(words);
+    }
+    const vizzy = section(text, "Ask Vizzy");
+    expect(vizzy).toContain("without giving it");
+    expect(vizzy).toContain("Vizzy across brands: not read yet.");
+    // Vizzy's own week in your brand is read only while its weekly counts are on.
+    const ownWeek = "In your own brand the retro reads how Vizzy did that week";
+    expect(section(md("weekly-retro", { vizzyTrace: true }), "Ask Vizzy")).toContain(ownWeek);
+    expect(section(md("weekly-retro", { vizzyTrace: false }), "Ask Vizzy")).not.toContain(ownWeek);
+    expect(section(text, "What it keeps")).toContain("Never titles, descriptions, authors, file paths, commit ids or code.");
+  });
+
+  it("quotes the messages the plan names, in the app's own words", () => {
+    const text = md("weekly-retro");
+    for (const message of [
+      "Only the people who run this copy of YouGrow can read the retro.",
+      "Nothing to suggest this week.",
+      "Counts across brands are off on this copy.",
+      "Turn on Work to use the weekly retro.",
+      "Pick where the retro writes again",
+      "Pull requests aren't read: Work's delivery line is off on this copy.",
+    ]) {
+      expect(section(text, "Messages"), message).toContain(`"${message}"`);
+      expect(isAppMessage(message), message).toBe(true);
+    }
+  });
+
+  it("uses made up businesses only, a software team's copy and a bakery's own, and keeps to house style", () => {
+    const text = md("weekly-retro");
+    expect(section(text, "Two examples")).toContain("Acme runs a copy");
+    expect(section(text, "Two examples")).toContain("Hearth Bakery runs its own copy");
+    expect(text.toLowerCase()).not.toContain("vizzybl");
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("is linked from Work's help, Review and approvals and What YouGrow learned only while its switch is on", () => {
+    const link = "(https://app.example.com/help/weekly-retro.md)";
+    const work = (loopsRetro: boolean) => section(md("work", { workVizzy: true, loopsRetro }), "Work in Review, and Vizzy");
+    expect(work(true)).toContain("If you run your own copy of YouGrow, its weekly retro can suggest tasks here. See [The weekly retro]");
+    expect(work(true)).toContain(link);
+    expect(work(false)).not.toContain("weekly retro");
+    const review = (loopsRetro: boolean) => md("review-and-approvals", { work: true, workVizzy: true, loopsRetro });
+    expect(review(true)).toContain(`**${REVIEW_SECTIONS.work_retro.title}**`);
+    expect(review(false)).not.toContain(REVIEW_SECTIONS.work_retro.title);
+    const learned = (loopsRetro: boolean, imageVersions: boolean) => section(md("what-yougrow-learned", { loops: true, imageVersions, loopsRetro }), "Counts across brands");
+    for (const imageVersions of [true, false]) {
+      expect(learned(true, imageVersions)).toContain("once a week in their weekly retro");
+      expect(learned(true, imageVersions)).toContain(link);
+      expect(learned(false, imageVersions)).not.toContain("weekly retro");
+    }
+    // The drawer passes the server's switch.
+    expect(drawerBodyProps({ loopsRetro: true } as never).loopsRetro).toBe(true);
+    expect(drawerBodyProps(null).loopsRetro).toBe(false);
+  });
+});
+
 describe("Drafts from Vizzy and the agent record (AGENT_RECORD_ENABLED)", () => {
   const review = (agentRecord: boolean) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ agentRecord }), "https://app.example.com");
 
@@ -1914,14 +2021,16 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
 describe("Review and approvals with Work and the board's follow-ups", () => {
   /** Every other line the page can show, so each combination is read beside them. */
   const REST: HelpBodyProps = { vizzyFields: true, vizzyAddPerson: true, connectorsCollect: true, connectorSignals: true, sharing: true, onboarding: true, agentRecord: true };
-  const page = (p: { work: boolean; workVizzy: boolean; raiseFollowUps: boolean }) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ ...REST, ...p }), "https://app.example.com");
-  const COMBOS = [false, true].flatMap((work) => [false, true].flatMap((workVizzy) => [false, true].map((raiseFollowUps) => ({ work, workVizzy, raiseFollowUps }))));
+  const page = (p: { work: boolean; workVizzy: boolean; raiseFollowUps: boolean; loopsRetro: boolean }) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ ...REST, ...p }), "https://app.example.com");
+  const COMBOS = [false, true].flatMap((work) =>
+    [false, true].flatMap((workVizzy) => [false, true].flatMap((raiseFollowUps) => [false, true].map((loopsRetro) => ({ work, workVizzy, raiseFollowUps, loopsRetro })))),
+  );
 
-  it("lists Work's sections and the follow-ups once each, only while their switches are on, in Review's own order", () => {
+  it("lists Work's sections, the weekly retro's and the follow-ups once each, only while their switches are on, in Review's own order", () => {
     for (const p of COMBOS) {
       const text = page(p);
       const what = text.slice(text.indexOf("## What lands in Review"), text.indexOf("## Check Vizzy"));
-      const shows = { work_check: p.work, work_ready: p.work, work_suggestion: p.work && p.workVizzy, raise_followup: p.raiseFollowUps } as const;
+      const shows = { work_check: p.work, work_ready: p.work, work_suggestion: p.work && p.workVizzy, work_retro: p.work && p.loopsRetro, raise_followup: p.raiseFollowUps } as const;
       for (const [kind, on] of Object.entries(shows)) {
         const title = `**${REVIEW_SECTIONS[kind as keyof typeof shows].title}**`;
         expect(what.split(title).length - 1, `${kind} ${JSON.stringify(p)}`).toBe(on ? 1 : 0);
@@ -1935,6 +2044,9 @@ describe("Review and approvals with Work and the board's follow-ups", () => {
       // Who sees them: Work's checks and the follow-ups are for everyone on the team.
       if (p.work) expect(what).toContain("Everyone on the team sees these");
       if (p.raiseFollowUps) expect(what).toContain("Everyone on the team sees them; admins press");
+      // The weekly retro's cards are for the people who run the copy only, and link its page.
+      if (p.work && p.loopsRetro) expect(what).toContain("Only the people who run this copy of YouGrow see them, and nothing goes on Work until one of them adds it ([The weekly retro]");
+      if (p.work && p.workVizzy && p.loopsRetro) expect(what.indexOf("**Tasks Vizzy suggests**")).toBeLessThan(what.indexOf(`**${REVIEW_SECTIONS.work_retro.title}**`));
       for (const line of text.split("\n")) {
         expect(dashesIn(line), line).toEqual([]);
         expect(aiTellsIn(line), line).toEqual([]);
@@ -1942,11 +2054,11 @@ describe("Review and approvals with Work and the board's follow-ups", () => {
     }
   });
 
-  it("follows what the How to drawer is told for all three", () => {
-    const told = drawerBodyProps({ work: true, workVizzy: true, raiseFollowUps: true } as never);
-    expect([told.work, told.workVizzy, told.raiseFollowUps]).toEqual([true, true, true]);
+  it("follows what the How to drawer is told for all four", () => {
+    const told = drawerBodyProps({ work: true, workVizzy: true, raiseFollowUps: true, loopsRetro: true } as never);
+    expect([told.work, told.workVizzy, told.raiseFollowUps, told.loopsRetro]).toEqual([true, true, true, true]);
     const none = drawerBodyProps(null as never);
-    expect([none.work, none.workVizzy, none.raiseFollowUps]).toEqual([false, false, false]);
+    expect([none.work, none.workVizzy, none.raiseFollowUps, none.loopsRetro]).toEqual([false, false, false, false]);
   });
 });
 

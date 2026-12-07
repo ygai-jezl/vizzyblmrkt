@@ -2,7 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Bot, Clock, FileText, KeyRound, Lightbulb, Play, Sparkles } from "lucide-react";
+import { Bot, Clock, EyeOff, FileText, KeyRound, Lightbulb, Play, Repeat2, Sparkles } from "lucide-react";
+import { Chip } from "@/components/admin/people/Chip";
 import { workCall, workErrorText } from "@/components/admin/work/api";
 import { PlanText } from "@/components/admin/work/PlanView";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
@@ -22,7 +23,8 @@ import {
   type CheckTap,
   type WorkReviewPayload,
 } from "@/lib/work/reviewCards";
-import { addedToWorkLine, alreadyAddedLine, DECLINE_WHY_CHOICES, dismissedLine } from "@/lib/work/suggestion";
+import { addedToWorkLine, alreadyAddedLine, DECLINE_WHY_CHOICES, dismissedLine, retroDismissedLine } from "@/lib/work/suggestion";
+import { fromRetroWords, RETRO_CARD_COPY, RETRO_INTENT_LABEL, retroAddedLine } from "@/lib/loops/retro/words";
 import type { DeclineWhy } from "@/lib/types/agentAction";
 import { WORK_LIMITS, type DecisionOptionId, type WorkRead, type WorkStatus } from "@/lib/work/types";
 
@@ -37,6 +39,11 @@ import { WORK_LIMITS, type DecisionOptionId, type WorkRead, type WorkStatus } fr
  * a drafted decision with its options and Dismiss, a coding agent's suggestion with the same
  * buttons as Vizzy's, and a key about to expire with Open Work keys. A coding agent's words are
  * shown as written, never as instructions.
+ *
+ * With the weekly retro on (LOOPS_RETRO_ENABLED), From the weekly retro, for the people who run the
+ * copy only: each card's intent, brand and week, its description, the retro's evidence, How we'll
+ * know, who sees it once added, and Add to Work, Edit then add and Dismiss with a reason, through
+ * the same suggestion route as Vizzy's.
  */
 
 const GHOST = "rounded-md px-3 py-1.5 text-sm text-shell-muted hover:bg-shell-hover hover:text-shell-ink disabled:opacity-50";
@@ -603,6 +610,163 @@ export function WorkHookRow({ item }: { item: Of<"hook_old"> }) {
   );
 }
 
+// --- From the weekly retro ---------------------------------------------------------------------
+
+type RetroDone = { kind: "added"; ref: number } | { kind: "already"; ref: number; title: string } | { kind: "dismissed"; line: string };
+
+export function WorkRetroRow({ item }: { item: Of<"retro"> }) {
+  const [busy, setBusy] = useState<SuggestionBusy>(null);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<RetroDone | null>(null);
+  const path = `/suggestions/${encodeURIComponent(item.work.actionId)}`;
+
+  async function add() {
+    setBusy("add");
+    setError(null);
+    const r = await workCall<{ task: { task: { ref: number; title: string; status: WorkStatus } } }>(path, "POST", { decision: "add", rev: item.work.rev });
+    setBusy(null);
+    if (!r.ok) {
+      const became = becameOf(r.data);
+      return became ? setDone({ kind: "already", ...became }) : setError(workErrorText(r.data));
+    }
+    setDone({ kind: "added", ref: r.data.task.task.ref });
+  }
+  async function dismiss(why: DeclineWhy | null) {
+    setBusy("dismiss");
+    setError(null);
+    const r = await workCall<{ line: string }>(path, "POST", { decision: "dismiss", rev: item.work.rev, ...(why ? { why } : {}) });
+    setBusy(null);
+    if (!r.ok) {
+      const became = becameOf(r.data);
+      return became ? setDone({ kind: "already", ...became }) : setError(workErrorText(r.data));
+    }
+    setDone({ kind: "dismissed", line: r.data.line ?? retroDismissedLine(why) });
+  }
+
+  if (done?.kind === "added" || done?.kind === "already") {
+    return (
+      <DoneLine>
+        {done.kind === "added" ? retroAddedLine(done.ref) : alreadyAddedLine(done.ref, done.title)}{" "}
+        <Link href={`/admin/work/${done.ref}`} className="font-medium text-shell-ink underline underline-offset-4">
+          Open #{done.ref}
+        </Link>
+      </DoneLine>
+    );
+  }
+  if (done?.kind === "dismissed") return <DoneLine>{done.line}</DoneLine>;
+  return (
+    <WorkRetroRowView
+      item={item}
+      busy={busy}
+      asking={asking}
+      error={error}
+      onAdd={() => void add()}
+      onDismiss={() => setAsking(true)}
+      onWhy={(why) => void dismiss(why)}
+      onCancel={() => setAsking(false)}
+    />
+  );
+}
+
+export function WorkRetroRowView({
+  item,
+  busy,
+  asking,
+  error,
+  onAdd,
+  onDismiss,
+  onWhy,
+  onCancel,
+}: {
+  item: Of<"retro">;
+  busy: SuggestionBusy;
+  asking: boolean;
+  error: string | null;
+  onAdd: () => void;
+  onDismiss: () => void;
+  onWhy: (why: DeclineWhy | null) => void;
+  onCancel: () => void;
+}) {
+  const r = item.work;
+  const buttons = suggestionButtons(busy);
+  const whyId = `wk-rwhy-${r.actionId}`;
+  const focus = useFocusSwap(asking);
+  return (
+    // The weekly retro's entry on the Log links to the card's row here by this anchor (src/lib/review/ids.ts).
+    <li id={reviewAnchor(item.id)} className={`${ROW} scroll-mt-16 target:ring-2 target:ring-sky-400`}>
+      <span className={ICON} aria-hidden>
+        <Repeat2 size={14} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="text-sm font-medium">{r.title}</p>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-shell-muted">
+          <Chip tone={r.intent === "fix" ? "amber" : "blue"}>{RETRO_INTENT_LABEL[r.intent]}</Chip>
+          <span>{r.brand}</span>
+          <span>{fromRetroWords(r.week)}</span>
+        </p>
+        {r.description ? <p className="text-xs text-shell-ink text-pretty">{r.description}</p> : null}
+        {r.evidence && (r.evidence.lines.length || r.evidence.loopsHref) ? (
+          <div className="space-y-1 rounded-md bg-shell-hover px-2.5 py-2 text-xs text-pretty">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-shell-muted">
+              <EyeOff size={12} aria-hidden />
+              {RETRO_CARD_COPY.whySuggests}
+            </p>
+            {r.evidence.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            {r.evidence.loopsHref ? (
+              <p>
+                <Link href={r.evidence.loopsHref} className="underline underline-offset-4">
+                  {RETRO_CARD_COPY.openLoops}
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {r.measureWords ? (
+          <p className="text-xs text-shell-muted text-pretty">
+            <span className="font-medium text-shell-ink">{C.howWellKnow}</span> {r.measureWords}
+          </p>
+        ) : null}
+        <p className="text-xs text-shell-muted text-pretty">{r.notice}</p>
+        {asking ? (
+          <div ref={focus.form} role="group" aria-labelledby={whyId} className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span id={whyId} className="text-xs font-medium">
+              {C.whyDismiss}
+            </span>
+            {DECLINE_WHY_CHOICES.map((c) => (
+              <button key={c.why} type="button" disabled={busy !== null} onClick={() => onWhy(c.why)} className={TAP}>
+                {c.label}
+              </button>
+            ))}
+            <button type="button" disabled={busy !== null} onClick={() => onWhy(null)} className={GHOST}>
+              {C.noReason}
+            </button>
+            <button type="button" disabled={busy !== null} onClick={onCancel} className={GHOST}>
+              {C.cancel}
+            </button>
+          </div>
+        ) : null}
+        <ErrorLine error={error} />
+      </div>
+      {asking ? null : (
+        <span ref={focus.opener} className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <button type="button" disabled={buttons.dismiss.disabled} onClick={onDismiss} className={GHOST}>
+            {buttons.dismiss.label}
+          </button>
+          <Link href={r.editHref} aria-disabled={busy !== null || undefined} className={`${ACT} ${busy !== null ? "pointer-events-none opacity-50" : ""}`}>
+            {C.editThenAdd}
+          </Link>
+          <button type="button" disabled={buttons.add.disabled} onClick={onAdd} className={PRIMARY}>
+            {buttons.add.label}
+          </button>
+        </span>
+      )}
+    </li>
+  );
+}
+
 /** One Work row, by its payload. */
 export function WorkRow({ item }: { item: ReviewItem & { work: WorkReviewPayload } }) {
   if (item.work.kind === "check") return <WorkCheckRow item={item as Of<"check">} />;
@@ -611,5 +775,6 @@ export function WorkRow({ item }: { item: ReviewItem & { work: WorkReviewPayload
   if (item.work.kind === "agent_draft") return <WorkAgentDraftRow item={item as Of<"agent_draft">} />;
   if (item.work.kind === "key_expiring") return <WorkKeyExpiringRow item={item as Of<"key_expiring">} />;
   if (item.work.kind === "hook_old") return <WorkHookRow item={item as Of<"hook_old">} />;
+  if (item.work.kind === "retro") return <WorkRetroRow item={item as Of<"retro">} />;
   return <WorkSuggestionRow item={item as Of<"suggestion">} />;
 }

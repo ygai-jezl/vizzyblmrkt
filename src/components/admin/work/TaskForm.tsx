@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles } from "lucide-react";
+import { Repeat2, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { chipToneClass } from "@/components/admin/people/Chip";
 import { blankCheck, checkInputOf, draftOfMeasureInput, measureInputOf, measureProblems, type CheckDraft, type MeasureDraft } from "@/lib/work/form";
@@ -17,6 +17,7 @@ import { WORK_LIMITS, WORK_STATUSES, type MeasureKind, type TypedLink, type Work
 import { WORK_STATUS_LABEL } from "@/lib/work/words";
 import type { AddScreen, BrandOption } from "@/lib/work/screens";
 import { useToast } from "@/components/admin/toast/Toast";
+import { fromRetroWords, RETRO_CARD_COPY, retroWroteLine, wholeWorkSeesLine } from "@/lib/loops/retro/words";
 import { leaveAfterAdd } from "./addedToast";
 import { workCall, workErrorText } from "./api";
 import { MeasurePicker } from "./MeasurePicker";
@@ -40,10 +41,16 @@ export interface SuggestionFill {
   from: string;
   /** A coding agent's suggestion (K's Work slice): who sent it ("Claude Code, with your key") and its app, named in Vizzy's place. */
   agent?: { words: string; app: string };
+  /**
+   * A weekly retro card (LOOPS_RETRO_ENABLED, opened only by the people who run the copy): the week
+   * it came from, its intent and why the retro suggests it, named in Vizzy's place.
+   */
+  retro?: { week: string; intent: "fix" | "enhance"; why: string };
 }
 
 export interface TaskFormProps {
-  screen: Pick<AddScreen, "nextRef" | "defaultBrandId" | "options" | "multiBrand" | "oneBrand" | "sessionBrand" | "ideaWords">;
+  /** `name`: the organisation's, for who sees a whole business task added from the weekly retro. */
+  screen: Pick<AddScreen, "nextRef" | "defaultBrandId" | "options" | "multiBrand" | "oneBrand" | "sessionBrand" | "ideaWords"> & { name?: string };
   suggestion?: SuggestionFill | null;
   /** Where Cancel goes: the list, or Review for Edit then add. */
   cancelHref?: string;
@@ -116,6 +123,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
   const checkInput = checkInputOf(check, zoneBrand?.today ?? "");
   const problems = measureProblems(measure);
   const titleWas = suggestion && title.trim() !== suggestion.title ? suggestion.title : null;
+  const retro = suggestion?.retro ?? null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -191,12 +199,30 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
     <form aria-labelledby="wk-new-h" onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-5">
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wide text-neutral-400">{suggestion ? (suggestion.agent ? agentSuggestionWords(suggestion.agent.app).header : "New task from Vizzy") : "New task"}</p>
+          <p className="text-xs uppercase tracking-wide text-neutral-400">
+            {suggestion ? (retro ? RETRO_CARD_COPY.newTask : suggestion.agent ? agentSuggestionWords(suggestion.agent.app).header : "New task from Vizzy") : "New task"}
+          </p>
           <h1 id="wk-new-h" className="text-xl font-semibold">
             Add a task
           </h1>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">{nextRefLine(screen.nextRef)}</p>
-          {suggestion ? (
+          {suggestion && retro ? (
+            <div className="space-y-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+              <p className="flex items-start gap-1.5">
+                <Repeat2 size={14} aria-hidden className="mt-0.5 shrink-0" />
+                <span>
+                  <span className="font-medium">{fromRetroWords(retro.week)}.</span> {RETRO_CARD_COPY.keptBeside}
+                </span>
+              </p>
+              {retro.why ? (
+                <details className="pl-5 text-xs">
+                  <summary className="cursor-pointer font-medium">{RETRO_CARD_COPY.whySuggests}</summary>
+                  <p className="mt-1 whitespace-pre-wrap">{retro.why}</p>
+                </details>
+              ) : null}
+              {brandId === null && screen.name ? <p className="pl-5 text-xs">{wholeWorkSeesLine(screen.name)}</p> : null}
+            </div>
+          ) : suggestion ? (
             <p className="flex items-start gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
               <Sparkles size={14} aria-hidden className="mt-0.5 shrink-0" />
               <span>
@@ -223,7 +249,9 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             </span>
           </div>
           <input id="wk-f-title" type="text" required maxLength={WORK_LIMITS.title} placeholder="For example: Register for VAT" value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-          {titleWas ? <span className="block text-xs text-neutral-500">{suggestion?.agent ? agentWroteLine(suggestion.agent.app, titleWas) : vizzyWroteLine(titleWas)}</span> : null}
+          {titleWas ? (
+            <span className="block text-xs text-neutral-500">{retro ? retroWroteLine(titleWas) : suggestion?.agent ? agentWroteLine(suggestion.agent.app, titleWas) : vizzyWroteLine(titleWas)}</span>
+          ) : null}
         </div>
         <div className="space-y-1">
           <label htmlFor="wk-f-desc" className="text-sm font-medium">
@@ -342,7 +370,7 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
             value={measure}
             onChange={setMeasure}
             suggestion={proposed}
-            suggestedBy={suggestion?.proposed && !suggestion.agent ? "vizzy" : "rule"}
+            suggestedBy={suggestion?.proposed ? (retro ? "retro" : !suggestion.agent ? "vizzy" : "rule") : "rule"}
             products={brand ? brand.products : null}
             meanings={options.meanings}
             operator={options.operator}

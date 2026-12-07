@@ -73,6 +73,8 @@ import type { LoopKind } from "@/lib/loops/registry";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { learnedReviewItems } from "@/lib/loops/cards";
 import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { isLoopsOperator } from "@/lib/loops/operators";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
@@ -114,6 +116,7 @@ export type ReviewKind =
   | "work_check"
   | "work_ready"
   | "work_suggestion"
+  | "work_retro"
   | "work_agent"
   | "raise_followup"
   | "paste_batch"
@@ -143,7 +146,8 @@ export interface ReviewItem {
   /**
    * A Work row's buttons (WORK_ENABLED): a check's read or Done and Tomorrow, Start, or a
    * suggestion's Add to Work, Edit then add and Dismiss; with WORK_KEYS_ENABLED also a coding
-   * agent's plan ask, drafted decision or suggestion, a Work key about to expire, and a hook to update.
+   * agent's plan ask, drafted decision or suggestion, a Work key about to expire, and a hook to
+   * update; with LOOPS_RETRO_ENABLED, for the people who run the copy, a weekly retro card.
    */
   work?: WorkReviewPayload;
   /** The weekly strategy check's row: Dismiss beside the link (admins only). */
@@ -272,6 +276,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "From your log, your numbers and the stage you're in. Nothing goes on the list until someone adds it, as written or edited.",
     from: ["vizzy_chat"],
   },
+  work_retro: {
+    title: WORK_REVIEW_COPY.fromTheWeeklyRetro,
+    description: "What this copy's weekly retro found, for the people who run it. Nothing goes on the list until someone adds it, as written or edited.",
+    // LOOPS_RETRO_ENABLED, learning loops step 6: up to 3 a week, shown only to the people LOOPS_OPERATOR_EMAILS names.
+    from: ["retro_pick", "retro_measure"],
+  },
   work_agent: {
     title: WORK_REVIEW_COPY.fromYourAgents,
     description:
@@ -335,6 +345,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "data_signal",
   "content_refresh",
   "work_suggestion",
+  "work_retro",
   "agent_draft",
   "translation_check",
   "page_translation",
@@ -1227,9 +1238,11 @@ const countCache = new Map<string, { at: number; total: number }>();
  * organisation's Work and everyone else in a multi brand organisation only their brand's. While
  * Work keys are on (WORK_KEYS_ENABLED) it is per person too: From your coding agents shows each
  * item to its key's person and the owners only, and a key about to expire to its person only.
+ * While the weekly retro is on (LOOPS_RETRO_ENABLED), whether the person runs the copy, since From
+ * the weekly retro counts for the people LOOPS_OPERATOR_EMAILS names only.
  */
-export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean, userId?: string): string {
-  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}${userId ? `|${userId}` : ""}`;
+export function countKey(tenantId: string, role: TenantContext["role"], owner?: boolean, userId?: string, operator?: boolean): string {
+  return `${tenantId}|${role === "admin" ? "admin" : "member"}${owner === undefined ? "" : owner ? "|owner" : "|not_owner"}${userId ? `|${userId}` : ""}${operator ? "|operator" : ""}`;
 }
 
 /** Whether the person owns the brand's organisation, read live: undefined while Work is off, "unread" when it can't be read. */
@@ -1252,7 +1265,9 @@ export async function countReview(
   const owner = await ownerFlag(ctx, db);
   // Who the person is couldn't be read: count fresh, and keep it for no one else.
   const person = isWorkKeysEnabled() ? ctx.userId : undefined;
-  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person);
+  // The weekly retro's cards count for the people who run the copy only.
+  const operator = isWorkEnabled() && isLoopsRetroOn() && isLoopsOperator(ctx);
+  const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person, operator);
   const hit = key ? countCache.get(key) : undefined;
   if (hit && now - hit.at < COUNT_TTL_MS) return hit.total;
   const review = await loadReview(ctx, { lifecycle: opts.lifecycle, includeContent: !db, workCount: false }, db);

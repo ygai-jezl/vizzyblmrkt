@@ -132,6 +132,10 @@ export const KEPT_OFF = {
     addon: null,
     why: "counts what every brand on this copy makes and keeps; turn it on after your own privacy page says so, and set LOOPS_OPERATOR_EMAILS to who may see the counts (docs/self-host.md, Loops counts stay inside this copy)",
   },
+  LOOPS_RETRO_ENABLED: {
+    addon: null,
+    why: "reads this copy's Work for the people LOOPS_OPERATOR_EMAILS names; turn it on after setting that and picking the home (docs/self-host.md, The weekly retro)",
+  },
   RECAPTCHA_ENABLED: { addon: "recaptcha", why: "needs a reCAPTCHA Enterprise key; on without one, every waitlist sign-up is refused" },
   KNOWLEDGE_RAG_ENABLED: { addon: "knowledge", why: "needs the knowledge worker" },
   GIT_REPO_SELECTION_ENABLED: { addon: "github-app", why: "needs a connected repo (the read-only GitHub App)" },

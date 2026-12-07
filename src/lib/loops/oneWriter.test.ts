@@ -131,10 +131,15 @@ describe("what the loops may not do", () => {
     }
   });
 
-  it("makes no outbound network call", () => {
+  it("makes no outbound network call, and imports nothing from src/lib/integrations", () => {
+    // The weekly retro reads this copy's repo through src/lib/work/delivery/sourceRepo.ts, which the
+    // tick route passes into the lane: nothing under src/lib/loops calls GitHub or any other service.
     for (const f of loops) {
       expect(f.code, f.file).not.toMatch(/\bfetch\(/);
-      for (const m of importsOf(f.code)) expect(m, f.file).not.toMatch(/^(?:node:)?(?:https?|net|tls|dgram)$|^(?:axios|undici|node-fetch)$/);
+      for (const m of importsOf(f.code)) {
+        expect(m, f.file).not.toMatch(/^(?:node:)?(?:https?|net|tls|dgram)$|^(?:axios|undici|node-fetch)$/);
+        expect(m, f.file).not.toMatch(/^@\/lib\/integrations(?:\/|$)|^(?:\.\.\/)+integrations(?:\/|$)/);
+      }
     }
   });
 

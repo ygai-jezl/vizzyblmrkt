@@ -133,7 +133,8 @@ const EXEMPT: Record<string, string[]> = {
   // The delivery line (ADR-0038) is a map nobody queries; its due time, deliveryNextAt, keeps its
   // automatic index, which serves the lane's due list (a range and an order on that one field).
   work_tasks: ["description", "notes", "recent", "links", "typedLinks", "origin", "measure", "check", "delivery"],
-  work_log: ["note", "links", "before", "after", "decision", "check", "detail"],
+  // A weekly retro entry's body (learning loops step 6) is a map of lines and counts nobody queries.
+  work_log: ["note", "links", "before", "after", "decision", "check", "detail", "retro"],
   // A plan version kept in Work runs to 100,000 characters, and nothing queries its words (K's Work slice).
   work_plans: ["text"],
   // A coding session's newest 50 commits, and a summary of up to 40,000 characters: nothing queries them.

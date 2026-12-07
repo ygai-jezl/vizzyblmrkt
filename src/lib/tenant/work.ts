@@ -588,7 +588,7 @@ export async function appendWorkLog(rows: ReadonlyArray<NewWorkLogRow & { id?: s
         const tasks = [...new Set(list.filter((r) => r.kind === "decision").map((r) => r.taskId!))];
         for (const taskId of tasks) {
           const snap = await txn.get(taskRef(store, taskId));
-          const orgs = new Set(list.filter((r) => r.taskId === taskId).map((r) => r.organisationId));
+          const orgs = new Set(list.filter((r) => "taskId" in r && r.taskId === taskId).map((r) => r.organisationId));
           if (!snap.exists || orgs.size !== 1 || snap.data()?.[ORG_FIELD] !== [...orgs][0]) invalid("log:a decision's task is in its region and organisation");
         }
         for (const r of list) stageRow(txn, store, r);
@@ -637,6 +637,46 @@ export async function appendWorkLogOnce(rows: ReadonlyArray<Omit<WorkLogRowOf<"e
     written.push(...wrote);
   }
   return written;
+}
+
+/** The tool the weekly retro's entries are written with. */
+export const RETRO_LOG_TOOL = "loops_retro";
+
+/**
+ * The weekly retro's entry id for an organisation and ISO week (learning loops step 6): `wl_` and
+ * 24 hex of a hash of the two, as Carry over builds its ids, so a week has one entry whoever writes
+ * it and however often, and last week's is read by its id, never through a stored row id.
+ */
+export function retroRowId(organisationId: string, week: string): string {
+  return `wl_${createHash("sha256").update(`${RETRO_LOG_TOOL}\n${organisationId}\n${week}`).digest("hex").slice(0, 24)}`;
+}
+
+/**
+ * Append the weekly retro's entry (LOOPS_RETRO_ENABLED), the only writer of a `retro` row: once per
+ * organisation and week, by its id (retroRowId), created only if no row has that id yet, in the home
+ * brand's region. The system writes it, about no brand and no task. A kept id that is another
+ * organisation's is refused (TenantIsolationError). Answers whether it wrote the row, or found it
+ * written already (a run cut off after writing it, or two at once).
+ */
+export async function appendRetroRow(row: WorkLogRowOf<"retro">, stores: WorkStores = {}): Promise<{ written: boolean; row: WorkLogRow }> {
+  if (row.kind !== "retro" || !row.retro) invalid("log:a retro row holds its entry");
+  if (row.brandId !== null) invalid("log:a retro row is about no brand");
+  if (row.source.who.kind !== "system" || row.source.who.id !== null || row.source.tool !== RETRO_LOG_TOOL) invalid("log:the system writes the retro's entry");
+  if (row.id !== retroRowId(row.organisationId, row.retro.week)) invalid("log:a retro row's id is its organisation's and week's");
+  const parsed = parsedRow({ ...row });
+  const store = regionStore(parsed.region, stores);
+  return retryOnceOnExists(() =>
+    store.runTransaction(async (txn) => {
+      const ref = store.collection(WORK_LOG).doc(parsed.id);
+      const kept = await txn.get(ref);
+      if (kept.exists) {
+        if (kept.data()?.[ORG_FIELD] !== parsed.organisationId) throw new TenantIsolationError(`${WORK_LOG}/${parsed.id} belongs to another organisation`);
+        return { written: false, row: parsed };
+      }
+      stageRow(txn, store, parsed);
+      return { written: true, row: parsed };
+    }),
+  );
 }
 
 /** How a person's save of a note or decision Vizzy drafted moves the draft, written with the row. */
@@ -843,6 +883,16 @@ export async function findWorkLogRow(organisationId: string, id: string, stores:
   return { row: found.rows[0] ?? null, unanswered: found.unanswered };
 }
 
+/**
+ * A log row by id in one region, whole: the weekly retro's entry with its body, which the Log's
+ * lean reads leave out. Null when missing, another organisation's or unreadable.
+ */
+export async function getWorkLogRow(organisationId: string, id: string, region: Region, stores: WorkStores = {}): Promise<WorkLogRow | null> {
+  if (!WORK_LOG_ID.test(id) || !organisationId) return null;
+  const snap = await regionStore(region, stores).collection(WORK_LOG).doc(id).get();
+  return snap.exists ? (logRowsOf(organisationId, [{ id, data: snap.data() ?? {} }]).rows[0] ?? null) : null;
+}
+
 /** A task by its ref (equality on organisationId and ref, in every region), with the regions that couldn't be read. */
 export async function findWorkTaskByRef(organisationId: string, ref: number, stores: WorkStores = {}): Promise<{ task: WorkTask | null; unanswered: Region[] }> {
   if (!organisationId || !Number.isInteger(ref) || ref < 1) return { task: null, unanswered: [] };
@@ -913,22 +963,54 @@ export async function countWorkTasks(organisationId: string, stores: WorkStores 
 }
 
 /**
+ * The fields listWorkLog reads from a row: every field a log row has but the weekly retro's entry
+ * body (`retro`, learning loops step 6), which a year of the Log's reads would otherwise load once
+ * a week each. A retro row comes back as its base fields and kind, and parses as one with no body;
+ * only a read by id loads it. src/lib/tenant/work.test.ts fails when a row field other than `retro`
+ * is missing here, so a new field is never left out of the Log.
+ */
+export const WORK_LOG_LEAN_FIELDS = [
+  ORG_FIELD,
+  "brandId",
+  "region",
+  "day",
+  "at",
+  "source",
+  "kind",
+  "taskId",
+  "workstream",
+  "state",
+  "note",
+  "links",
+  "sessionId",
+  "field",
+  "before",
+  "after",
+  "check",
+  "decision",
+  "moment",
+  "detail",
+] as const;
+
+/**
  * The organisation's log between two times, newest first, in every region (organisationId, at
  * desc), up to `limit` in each, with the regions that didn't answer and those that gave `limit`
- * rows (`full`: older rows there weren't read). Brand view filters by brand in memory.
+ * rows (`full`: older rows there weren't read). Brand view filters by brand in memory. Lean: the
+ * rows come back with WORK_LOG_LEAN_FIELDS only, so a retro row has no body.
  */
 export async function listWorkLog(organisationId: string, opts: { from: string; to: string; limit?: number }, stores: WorkStores = {}): Promise<WorkRead<WorkLogRow>> {
   if (!organisationId) return { rows: [], unanswered: [], unreadable: 0, full: [] };
   const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 2000)), 5000);
   const r = await acrossRegions(async (region) => {
-    const snap = await regionStore(region, stores)
+    let q: QueryLike = regionStore(region, stores)
       .collection(WORK_LOG)
       .where(ORG_FIELD, "==", organisationId)
       .where("at", ">=", opts.from)
       .where("at", "<", opts.to)
       .orderBy("at", "desc")
-      .limit(limit)
-      .get();
+      .limit(limit);
+    if (q.select) q = q.select(...WORK_LOG_LEAN_FIELDS);
+    const snap = await q.get();
     return {
       ...logRowsOf(
         organisationId,

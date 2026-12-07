@@ -6,6 +6,10 @@ import { getAgentAction } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { agentDedupeKey, SignalRefSchema, type AgentAction, type AgentActionId, type DeclineWhy, type SignalRef } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
+import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { retroDedupeKey } from "@/lib/loops/retro/pick";
+import { RETRO_SUGGEST_ACTION, type RetroProposal } from "@/lib/loops/retro/types";
 import type { AddTaskBody } from "./inputs";
 import { ok, refuse, type WorkRefused, type WorkResult } from "./result";
 import { brandForTask, brandIn, mapLimit, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
@@ -20,6 +24,10 @@ import {
   editedFields,
   editThenAddHref,
   NOT_NOW_DAYS,
+  RETRO_ORIGIN_KINDS,
+  retroDismissedLine,
+  retroCardFor,
+  retroSuggestionOf,
   seesAgentItem,
   seesSuggestion,
   SUGGESTION_DAYS,
@@ -57,6 +65,11 @@ import { checkMeasure, checkTypedLinks, placeForNew } from "./validate";
  * who asked and whose key come from the scope's actor, never from what it sends. It keeps the same
  * action and dedupe keys, so a suggestion someone dismissed stays away whoever suggests it again.
  * Only a person adds or dismisses one.
+ *
+ * The weekly retro (LOOPS_RETRO_ENABLED, learning loops step 6) suggests the same way, through
+ * proposeRetroSuggestion, under its own action (`work_task.retro`) and Review kind (`work_retro`),
+ * for the people who run the copy: Add to Work, Edit then add and Dismiss take its cards beside
+ * Vizzy's, and only for an operator, since an action's id can be guessed.
  */
 
 /** How many times the same suggestion may come back under a new round. */
@@ -226,6 +239,91 @@ export async function proposeWorkSuggestion(scope: WorkScope, input: ProposeInpu
   return ok({ outcome: "decided", action: null });
 }
 
+// --- The weekly retro's cards (LOOPS_RETRO_ENABLED) --------------------------------------------
+
+export interface RetroProposeInput {
+  /** The kept pick: the card's signal key, and the action id its round names. */
+  key: string;
+  actionId: AgentActionId;
+  /** The round of the key the action id names (src/lib/loops/retro/pick.ts). */
+  round: number;
+  /** What retroTask built: the task a person would add. */
+  task: SuggestedTask;
+  /** `proposal.retro`: the card's signal, key, family, intent, week and evidence for operators. */
+  retro: RetroProposal;
+  /** How we'll know it worked, as the card says it. */
+  measureWords: string;
+  /** Every ref the card keeps, ids only: only tasks, log rows and pull requests reach a task. */
+  signals: readonly SignalRef[];
+}
+
+/**
+ * Make one of the weekly retro's cards (learning loops step 6), in the home brand, with the scope
+ * the retro checks its cards with (retroScope in src/lib/loops/retro/scope.ts: the home brand's
+ * context, the organisation view, an operator). It is checked as an add would be, in the home
+ * brand's region: the brand, the typed links and the measure. Its id is the one the pick kept, so a
+ * try after a cut off run makes the same card, and a card made already answers "open" or "decided"
+ * with nothing written. It waits in Review's From the weekly retro for 14 days (LOOP_RULES.cardDays).
+ */
+export async function proposeRetroSuggestion(scope: WorkScope, input: RetroProposeInput, deps: WorkDeps = {}): Promise<WorkResult<{ outcome: "created" | "open" | "decided"; action: AgentAction }>> {
+  if (!scope.operator) return refuse("suggestion_missing");
+  const now = nowOf(deps);
+  const parsed = SuggestedTaskSchema.safeParse(input.task);
+  if (!parsed.success) return { ok: false, status: 400, error: "invalid_input", message: "The weekly retro's card isn't one Work can keep.", issues: parsed.error.issues.slice(0, 10).map((i) => ({ path: i.path.map(String).join("."), message: i.message })) };
+  const task = parsed.data;
+  const place = placeForNew(scope, task.brandId);
+  if ("error" in place) return place;
+  if (place.region !== scope.session.region) return refuse("suggestion_other_region");
+  const brand = brandForTask(scope, { brandId: place.brandId });
+  const links = await checkTypedLinks(scope, task.typedLinks, { brand, current: [] }, deps);
+  if (!links.ok) return links;
+  if (task.measure) {
+    const m = await checkMeasure(
+      scope,
+      task.measure,
+      { title: task.title, description: task.description, stage: task.stage, brandId: place.brandId, ideaId: null, typedLinks: links.links, brand, current: null },
+      deps,
+      now,
+    );
+    if (!m.ok) return m;
+  }
+  const dedupeKey = retroDedupeKey(input.key, input.round);
+  const id = deterministicAgentActionId(scope.ctx.tenantId, dedupeKey);
+  if (id !== input.actionId) return refuse("suggestion_missing");
+  const signals: SignalRef[] = [];
+  for (const e of input.signals.slice(0, 10)) {
+    const r = SignalRefSchema.safeParse(e);
+    if (r.success) signals.push(r.data as SignalRef);
+  }
+  const made = await proposeAgentAction(
+    scope.ctx,
+    {
+      dedupeKey,
+      agent: "retro",
+      action: RETRO_SUGGEST_ACTION,
+      target: { type: "work_task", id: newWorkTaskId() },
+      personId: null,
+      // The card names the organisation it is for: if its brand moves, it never opens in another.
+      proposal: { task: { ...task, brandId: place.brandId, typedLinks: links.links }, retro: { ...input.retro, organisationId: scope.organisationId }, measureWords: input.measureWords },
+      basis: null,
+      signals,
+      review: { kind: "work_retro", href: editThenAddHref(id) },
+      requestedBy: { type: "agent", id: "retro" },
+      expiresAt: new Date(now.getTime() + LOOP_RULES.cardDays * DAY_MS).toISOString(),
+      // The pair (what the retro proposed, the task as added or why it was dismissed) is what the
+      // next retro reads, and later the edits and votes learners: it outlives the decision.
+      clearDetailsOnClose: false,
+      at: now.toISOString(),
+    },
+    { db: regionDbOf(scope, deps) },
+  );
+  if (made.outcome === "created") forgetReviewCount(scope.ctx.tenantId);
+  return ok({ outcome: made.outcome, action: made.action });
+}
+
+/** Whether this person may open a weekly retro card: an operator, as a person, with the switch on. */
+const opensRetroCards = (scope: WorkScope) => isLoopsRetroOn() && scope.operator && scope.actor.kind === "person";
+
 /**
  * The same round of a suggestion in the agent_actions of every brand the person sees, the session
  * brand first: each brand's id is deterministic, so one read by id each, in the brand's region.
@@ -269,6 +367,8 @@ export const wasAdded = (a: Pick<AgentAction, "state">) => a.state === "acted" |
 interface Open {
   action: AgentAction;
   suggestion: SuggestedTask;
+  /** A weekly retro card's own proposal; null for Vizzy's and coding agents'. */
+  retro: RetroProposal | null;
 }
 
 /**
@@ -278,13 +378,17 @@ interface Open {
  */
 async function openSuggestion(scope: WorkScope, id: AgentActionId, deps: WorkDeps): Promise<{ ok: true; open: Open } | WorkRefused> {
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });
-  const suggestion = action ? suggestionOf(action) : null;
+  // A weekly retro card opens only for an operator, in the organisation it was made for: anyone
+  // else, or the same brand after it moved organisation, finds no suggestion by that id.
+  const card = action?.action === RETRO_SUGGEST_ACTION && opensRetroCards(scope) ? retroSuggestionOf(action) : null;
+  const retro = card && retroCardFor(card, scope.organisationId) ? card : null;
+  const suggestion = action ? (retro?.task ?? suggestionOf(action)) : null;
   if (!action || !suggestion || !seesSuggestion(scope, suggestion) || !WORK_TASK_ID.test(action.target.id) || action.target.type !== "work_task") return refuse("suggestion_missing");
   if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) {
     const became = wasAdded(action) ? await taskBecame(scope, action.target.id, scope.ctx.region, deps).catch(() => null) : null;
     return became && typeof became === "object" ? { ...refuse("suggestion_decided", alreadyAddedLine(became.ref, became.title)), task: became } : refuse("suggestion_decided");
   }
-  return { ok: true, open: { action, suggestion } };
+  return { ok: true, open: { action, suggestion, retro: retro?.retro ?? null } };
 }
 
 /** What Edit then add fills the add page with, from an open suggestion. */
@@ -294,12 +398,24 @@ export interface SuggestionForForm {
   suggestion: SuggestedTask;
   /** A coding agent's suggestion: the Work key it came through, so the page names the agent, not Vizzy. Null for Vizzy's. */
   agent: { id: string; userId: string; app: WorkKeyApp } | null;
+  /**
+   * A weekly retro card (for an operator only): the week it was suggested in, its intent, and its
+   * evidence in words, so the page says "New task from the weekly retro". Null for any other.
+   */
+  retro?: { week: string; intent: RetroProposal["intent"]; why: string } | null;
 }
 
 export async function suggestionForForm(scope: WorkScope, id: AgentActionId, deps: WorkDeps = {}): Promise<WorkResult<SuggestionForForm>> {
   const r = await openSuggestion(scope, id, deps);
   if (!r.ok) return r;
-  return ok({ actionId: r.open.action.id, rev: r.open.action.rev, suggestion: r.open.suggestion, agent: actionKeyOf(r.open.action) });
+  const retro = r.open.retro;
+  return ok({
+    actionId: r.open.action.id,
+    rev: r.open.action.rev,
+    suggestion: r.open.suggestion,
+    agent: actionKeyOf(r.open.action),
+    ...(retro ? { retro: { week: retro.week, intent: retro.intent, why: retro.why } } : {}),
+  });
 }
 
 /** The task as added, for the suggestion's result: what an edits learner compares with the proposal. */
@@ -334,15 +450,18 @@ export async function addSuggestion(scope: WorkScope, input: { actionId: AgentAc
   if (people) return people;
   const r = await openSuggestion(scope, input.actionId, deps);
   if (!r.ok) return r;
-  const { action, suggestion } = r.open;
+  const { action, suggestion, retro } = r.open;
   if (action.rev !== input.rev) return refuse("suggestion_changed");
   const body = input.task ?? addBodyOf(suggestion);
   const edited = input.task ? editedFields(suggestion, body) : [];
   // A coding agent's suggestion keeps the key it came through on the task's origin.
   const keyId = action.agent === "coding_agent" ? suggestionKeyId(action) : null;
   if (action.agent === "coding_agent" && !keyId) return refuse("suggestion_missing");
-  const agent = keyId ? ("coding_agent" as const) : ("vizzy" as const);
-  const origin: WorkOrigin = { kind: "suggestion", agent, ...(keyId ? { keyId } : {}), agentActionId: action.id, evidence: action.signals.slice(0, WORK_LIMITS.evidence), by: scope.userId };
+  const agent = retro ? ("retro" as const) : keyId ? ("coding_agent" as const) : ("vizzy" as const);
+  // A retro card's task keeps only its task, log and pull request refs: cells across brands and
+  // learning lines stay on the card, for the people who run the copy.
+  const evidence = (retro ? action.signals.filter((e) => RETRO_ORIGIN_KINDS.has(e.kind)) : action.signals).slice(0, WORK_LIMITS.evidence);
+  const origin: WorkOrigin = { kind: "suggestion", agent, ...(keyId ? { keyId } : {}), agentActionId: action.id, evidence, by: scope.userId };
   const added = await addTaskWith(scope, body, origin, deps, {
     id: action.target.id,
     tool: input.task ? "review_edit" : "review_add",
@@ -372,7 +491,7 @@ export async function dismissSuggestion(
   if (people) return people;
   const r = await openSuggestion(scope, input.actionId, deps);
   if (!r.ok) return r;
-  const { action, suggestion } = r.open;
+  const { action, suggestion, retro } = r.open;
   if (action.rev !== input.rev) return refuse("suggestion_changed");
   const moved = await transitionAgentAction(
     scope.ctx,
@@ -382,5 +501,5 @@ export async function dismissSuggestion(
   );
   if (!moved.ok) return refuse(moved.error === "changed" ? "suggestion_changed" : moved.error === "not_found" ? "suggestion_missing" : "suggestion_decided");
   forgetReviewCount(scope.ctx.tenantId);
-  return ok({ again: againAfter(input.why), line: dismissedLine(suggestion.title, input.why) });
+  return ok({ again: againAfter(input.why), line: retro ? retroDismissedLine(input.why) : dismissedLine(suggestion.title, input.why) });
 }

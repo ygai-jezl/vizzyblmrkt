@@ -4,6 +4,7 @@ import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/t
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { FAQ_LIMITS as L, FAQ_QUESTION_ID, addFaqQuestions, answerFaqQuestion, readFaq, removeFaqQuestion, type FaqQuestion } from "./faq";
 import { isVizzyRaiseReasonsEnabled } from "./flags";
+import type { LoopStamp } from "@/lib/types/loopStamp";
 
 /**
  * The FAQ's APIs (RAISE_REASONS_ENABLED). Admin: any member reads it; an admin writes or clears an
@@ -70,7 +71,7 @@ export async function faqAgentRead(ctx: TenantContext, deps: FaqDeps = {}): Prom
   return { status: 200, body: { questions: out(await readFaq(ctx, deps.db), ctx), note: FAQ_NOTE } };
 }
 
-export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: FaqDeps = {}): Promise<ApiResult> {
+export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: FaqDeps & { made?: LoopStamp | null } = {}): Promise<ApiResult> {
   if (ctx.role !== "admin") return { status: 403, body: { error: "forbidden" } };
   const body = AgentBody.safeParse(raw);
   if (!body.success) return { status: 400, body: { error: "invalid_input", issues: body.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`) } };
@@ -79,7 +80,7 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
   }
-  const r = await answerFaqQuestion(ctx, { id: body.data.id, answer: body.data.answer, by: "vizzy" }, { db: deps.db, now });
+  const r = await answerFaqQuestion(ctx, { id: body.data.id, answer: body.data.answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
   return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };
 }

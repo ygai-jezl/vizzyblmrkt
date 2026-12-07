@@ -3,6 +3,7 @@ import { z } from "zod";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
+import { LoopStampSchema, type LoopStamp } from "@/lib/types/loopStamp";
 
 /**
  * The FAQ (RAISE_REASONS_ENABLED): the questions investors asked, kept as one Raise kit doc per brand
@@ -25,6 +26,8 @@ const QuestionSchema = z.object({
   answer: z.string().max(L.answer).optional(),
   /** "vizzy" for a drafted answer, else the member who wrote it. */
   answerBy: z.string().max(128).optional(),
+  /** What made Vizzy's drafted answer (its loop stamp), kept with LOOPS_ENABLED on; gone when a person writes one. */
+  made: LoopStampSchema.optional().catch(undefined),
   at: z.string().max(40),
 });
 export type FaqQuestion = z.infer<typeof QuestionSchema>;
@@ -139,7 +142,7 @@ export async function addFaqQuestions(ctx: TenantContext, asked: readonly string
 }
 
 /** Set or clear one question's answer; null when there is no such question. */
-export async function answerFaqQuestion(ctx: TenantContext, input: { id: string; answer: string; by: string }, opts: { db?: FirestoreLike; now?: Date } = {}): Promise<FaqQuestion[] | null> {
+export async function answerFaqQuestion(ctx: TenantContext, input: { id: string; answer: string; by: string; made?: LoopStamp | null }, opts: { db?: FirestoreLike; now?: Date } = {}): Promise<FaqQuestion[] | null> {
   const at = (opts.now ?? new Date()).toISOString();
   let found = false;
   const answer = input.answer.trim().slice(0, L.answer);
@@ -151,8 +154,8 @@ export async function answerFaqQuestion(ctx: TenantContext, input: { id: string;
       found = true;
       return list.map((q, j) => {
         if (j !== i) return q;
-        const { answer: _a, answerBy: _b, ...rest } = q;
-        return answer ? { ...rest, answer, answerBy: input.by } : rest;
+        const { answer: _a, answerBy: _b, made: _m, ...rest } = q;
+        return answer ? { ...rest, answer, answerBy: input.by, ...(input.made ? { made: input.made } : {}) } : rest;
       });
     },
     at,

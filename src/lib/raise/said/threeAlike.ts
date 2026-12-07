@@ -41,6 +41,8 @@ export const THREE_ALIKE_EXPIRY_DAYS = 14;
 const READ_CAP = 500;
 const DAY_MS = 86_400_000;
 const SYSTEM: EventActor = { type: "system", id: THREE_ALIKE_AGENT };
+/** A value's path for a read projection, as the board names it. */
+const valuePath = (fieldId: string) => ["fields", fieldId].join(".");
 
 /** The slide a reason's fix goes on: only reasons whose fix is in the deck have one. */
 export const FIX_SECTION: Readonly<Record<string, SectionKey>> = Object.freeze({
@@ -148,7 +150,7 @@ export async function proposeThreeAlike(ctx: TenantContext, deps: StoreDeps & { 
   const rows = (
     await Promise.all(
       passed.map((o) =>
-        contacts.find({ where: [["memberOf", "array-contains", fieldTag(stage.field.key, o.optionId)]], orderBy: [["sortKey", "desc"]], limit: READ_CAP, select: [`fields.${reasonKey}`, `fields.${deckSent.key}`] }),
+        contacts.find({ where: [["memberOf", "array-contains", fieldTag(stage.field.key, o.optionId)]], orderBy: [["sortKey", "desc"]], limit: READ_CAP, select: [valuePath(reasonKey), valuePath(deckSent.key)] }),
       ),
     )
   ).flat() as unknown as Array<{ fields?: Record<string, unknown> }>;

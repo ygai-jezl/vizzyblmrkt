@@ -6,6 +6,7 @@ import { agentCompany } from "@/lib/audience/agentCompanies";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { aiUsage, countAction } from "@/lib/plans/meter";
+import { learnedFor } from "@/lib/loops/read";
 import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -175,6 +176,9 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const privacyLine = privacy ? PRIVACY_LINE(facts.brand) : null;
 
   let words: { subject: string; body: string } | null = null;
+  // What was learned for Vizzy's raise writing (nothing learns it yet, so the prompt is the same).
+  // The draft is never saved: the person copies it and sends it, so its stamp has no record to go on.
+  await learnedFor(ctx, "raise_write", { promptId: INTRO_PROMPT.id }, { now });
   const prompt = renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
     channel_rule:

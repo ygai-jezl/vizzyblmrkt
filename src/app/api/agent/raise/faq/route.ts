@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { learnedFor } from "@/lib/loops/read";
 import { faqAgentChange, faqAgentGate, faqAgentRead } from "@/lib/raise/said/faqApi";
 
 export const runtime = "nodejs";
@@ -20,5 +21,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const gate = await faqAgentGate(req);
   if (!gate.ok) return send(gate.result);
-  return send(await faqAgentChange(gate.ctx, await req.json().catch(() => null)));
+  // What made a drafted answer (LOOPS_ENABLED): Vizzy's raise writing, kept on the answer.
+  const { stamp } = await learnedFor(gate.ctx, "raise_write", { by: "vizzy" });
+  return send(await faqAgentChange(gate.ctx, await req.json().catch(() => null), { made: "unstamped" in stamp ? null : stamp }));
 }

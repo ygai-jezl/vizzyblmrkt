@@ -9,6 +9,7 @@ import type { BoardAnswer } from "./listsApi";
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 const { BoardColumns } = await import("../boards/BoardView");
 const { boardColumns, withMove } = await import("./ListBoard");
 const { cardLine } = await import("./ListsIndex");
@@ -139,6 +140,14 @@ describe("the Add to list dialog once it has added", () => {
     const after = renderToStaticMarkup(createElement(PickButtons, { done: true, canAdd: true, onClose: () => {}, onAdd: () => {} }));
     expect(after).toContain(`>${LIST_WORDS.done}</button>`);
     expect(after).not.toContain(LIST_WORDS.addToListShort);
+  });
+});
+
+describe("Review's move suggestion", () => {
+  it("has a Dismiss button, as Review's other Dismiss buttons do", async () => {
+    const { DismissMoveButton } = await import("./DismissMoveButton");
+    const html = renderToStaticMarkup(createElement(DismissMoveButton, { id: "aa_1", rev: 1 }));
+    expect(html).toMatch(new RegExp(`<button type="button" class="rounded-md px-3 py-1.5 text-sm text-shell-muted[^"]*">${LIST_WORDS.dismiss}</button>`));
   });
 });
 

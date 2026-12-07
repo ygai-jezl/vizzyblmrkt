@@ -156,6 +156,8 @@ export interface ReviewItem {
   notNow?: { key: string };
   /** A follow-up from the investor or funding board: I followed up today (quiet ones) and Dismiss beside the link (admins only). */
   followUp?: { id: string; rev: number; quiet: boolean };
+  /** A move in a list Vizzy suggested for one person (LISTS_VIZZY_ENABLED): Dismiss beside Open their page (admins only). */
+  listMove?: { id: string; rev: number };
   /** A journey's translations to check (ASSET_TRANSLATIONS_ENABLED): Approve all languages beside the link (admins only). */
   approveLanguages?: { endpoint: string; revs: Record<string, number> };
 }

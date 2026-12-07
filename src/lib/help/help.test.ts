@@ -2877,6 +2877,13 @@ describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
     expect(md("history-and-restore", { lists: true })).toContain(RESTORE_MESSAGES.lists_limit);
   });
 
+  it("says a move Vizzy suggests can be dismissed from Review too, only while Vizzy's lists are on", () => {
+    const line = `where an admin can press **${LIST_WORDS.dismiss}**, or **${LIST_REVIEW.moveAction}** to confirm it`;
+    expect(md("lists-and-boards", { listsVizzy: true })).toContain(`"${LIST_REVIEW.moveTitle("Beta testers", "Gave feedback")}", ${line}`);
+    expect(md("review-and-approvals", { listsVizzy: true })).toContain(`A suggested move has **${LIST_WORDS.dismiss}** beside **${LIST_REVIEW.moveAction}**`);
+    expect(md("review-and-approvals", { listsVizzy: false })).not.toContain(LIST_REVIEW.moveAction);
+  });
+
   it("says how Add people finishes: what it added, then Done", () => {
     const text = md("lists-and-boards", { listsVizzy: true, people: true });
     expect(text).toContain(`it says what it added, such as "${addedText("person", 3, 1)}", and **${LIST_WORDS.done}** closes it`);

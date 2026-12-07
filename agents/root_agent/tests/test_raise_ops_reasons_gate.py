@@ -42,3 +42,10 @@ def test_the_tools_say_not_switched_on_without_it(monkeypatch):
     assert rt.person_fields_propose({"f": 1}, "why", on, "ct_x")["status"] == "success"
     assert rt.company_read("Meadow", on)["status"] == "success"
     assert calls == [("read", "ct_x"), ("propose", "ct_x"), ("company", "Meadow")]
+
+
+def test_a_funds_deck_is_tuned_from_what_company_read_returned():
+    text = " ".join(RAISE_REASONS_INSTRUCTION.lower().split())
+    assert "read the fund with `company_read`" in text
+    assert "the rewrite only knows what you put in its `ask`" in text
+    assert "never invent a portfolio company" in text

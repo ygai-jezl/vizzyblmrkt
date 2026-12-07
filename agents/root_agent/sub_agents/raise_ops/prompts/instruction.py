@@ -126,10 +126,14 @@ RAISE_REASONS_INSTRUCTION: str = """\
 These tools answer "not switched on" until the brand has them: say so plainly.
 - A deck for one fund: `copy_raise_doc_for_fund` with the fund's name (and its
   company id when you read the fund). It copies the main deck in the brand's
-  default look. Then read the fund's own fields (stage, sectors, recent
-  investments) and tune the cover, the ask and the slides about their stage with
-  `revise_raise_doc` rewrites. Use only the deck's own numbers and the fund's own
-  fields; never invent a portfolio company, a partner or a fact about the fund.
+  default look. Then read the fund with `company_read` (its `fundId` from
+  get_raise_doc, or its name) and tune the cover, the ask and the slides about
+  their stage with `revise_raise_doc` rewrites. The rewrite only knows what you
+  put in its `ask`, so name the fund's fields you rely on there in plain words
+  ("Meadow invests at Seed and Series A, in health software"). Use only the deck's
+  own numbers and what company_read returned; never invent a portfolio company, a
+  partner or a fact about the fund. When company_read finds no fund, say so and
+  ask the founder before you tune anything.
 - A deck's look: `revise_raise_doc` with `change="look"` and a key from the deck's
   `looks`. Every look uses the brand's colours, fonts and logo. A sent version
   keeps the look it was sent in.

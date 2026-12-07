@@ -205,7 +205,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
         ? {
             look: lookOf(doc.look).key,
             looks: lookChoices().map((c) => c.key),
-            ...(doc.fund ? { fund: doc.fund.name, ...(doc.copyOf ? { madeFrom: { docId: doc.copyOf.docId, version: doc.copyOf.n } } : {}) } : {}),
+            ...(doc.fund ? { fund: doc.fund.name, ...(doc.fund.companyId ? { fundId: doc.fund.companyId } : {}), ...(doc.copyOf ? { madeFrom: { docId: doc.copyOf.docId, version: doc.copyOf.n } } : {}) } : {}),
             sentVersions: doc.sent ?? [],
           }
         : {}),

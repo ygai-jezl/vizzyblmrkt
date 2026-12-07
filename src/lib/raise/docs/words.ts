@@ -572,7 +572,7 @@ export const CHAT_WORDS = {
   upToDate: "Every number is up to date, so no new version was saved.",
   cta: "Open deck",
   /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
-  copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read it, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, using only the fund's own fields.`,
+  copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with company_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,
 } as const;
 
 /** Soft issues after a change: the version still saved. */

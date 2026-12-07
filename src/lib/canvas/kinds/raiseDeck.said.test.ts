@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { createRaiseDoc, readRaiseDoc } from "@/lib/raise/docs/store";
+import { createRaiseDoc, readRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, NOW, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -39,6 +39,16 @@ describe("raise_deck copy and look", () => {
     expect(await author({ mode: "copy", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 400 });
     vi.stubEnv("RAISE_REASONS_ENABLED", "false");
     expect(await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("tells Vizzy which version of the main deck the copy came from", async () => {
+    const doc = await main();
+    for (const base of [1, 2]) {
+      const s = await saveRaiseVersion(ACME, doc.id, { baseVersion: base, title: `Acme seed deck ${base}`, slides: doc.current.slides, by: "u" }, { db });
+      if (!s.ok) throw new Error(s.error);
+    }
+    const out = await author({ mode: "copy", fund: "Meadow Seed Fund", companyId: "co_0123456789abcdef", scope: { docId: doc.id } });
+    expect(JSON.stringify(out)).toContain("from the main deck, version 3,");
   });
 
   it("changes a deck's look in code, refusing a look this build doesn't have", async () => {

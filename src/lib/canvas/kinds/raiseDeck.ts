@@ -135,7 +135,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     const tenant = await getTenantById(ctx.tenantId).catch(() => null);
     const r = await copyRaiseDoc(ctx, req.scope!.docId!, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
     if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);
-    return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.version), statusLine(r.value)].join(" "), [], "none");
+    return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.copyOf?.n ?? r.value.version), statusLine(r.value)].join(" "), [], "none");
   }
 
   if (req.mode === "draft") {

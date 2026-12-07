@@ -440,6 +440,11 @@ interface ChangeCommon {
    * for its first grant, a suppression's id for the backfill. Defaults to the moment.
    */
   keyPart?: string;
+  /**
+   * A product's change (its basis, or a one-click on one of its categories): the product user it is
+   * about, by our id, so their erase removes it and a repoint moves it with them.
+   */
+  productUserId?: string | null;
 }
 
 /** One place's grant or withdrawal. */

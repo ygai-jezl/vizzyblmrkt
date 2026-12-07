@@ -77,6 +77,82 @@ export interface RecordConsentOptions {
   keepOffRecord?: (record: { entries: ConsentEntry[]; stops: ConsentStop[] }) => boolean;
 }
 
+/** The record keys that belong to one product: its entry, and the one-click stops it made. */
+function productKeys(record: ConsentRecord, connectionId: string): string[] {
+  const { entries, stops } = readRecord(record);
+  return [
+    ...entries.filter((e) => e.purpose === "product_email" && e.scope === `product:${connectionId}`).map((e) => `${e.purpose}|${e.scope}`),
+    ...stops.filter((s) => s.stop.startsWith("topic:") && s.refs?.connectionId === connectionId).map((s) => `stop|${s.stop}`),
+  ];
+}
+
+function contactIn(snap: { exists: boolean; id: string; data(): Record<string, unknown> | undefined }, ctx: TenantContext, path: string): Contact | null {
+  if (!snap.exists) return null;
+  const data = snap.data() ?? {};
+  if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`${path} belongs to another tenant`);
+  return { ...data, id: snap.id } as unknown as Contact;
+}
+
+/**
+ * A product user moved to another person (a new address, or a pu: person joining one): their
+ * product's entry and its one-click stops move with them, onto the person they are now (newest per
+ * key wins there) and off the one they left. Their events move with the repoint job, filed under the
+ * product user. One transaction; nothing to move, or no record to move to, writes nothing.
+ */
+export async function moveProductConsents(
+  ctx: TenantContext,
+  move: { from: string; to: string; connectionId: string; nowIso?: string },
+  opts: { db?: FirestoreLike } = {},
+): Promise<{ moved: number }> {
+  if (!isContactPersonId(move.from) || !isContactPersonId(move.to) || move.from === move.to) return { moved: 0 };
+  const nowIso = move.nowIso ?? new Date().toISOString();
+  const store = regionalStoreFor(ctx, opts.db);
+  const fromRef = store.collection("contacts").doc(move.from);
+  const toRef = store.collection("contacts").doc(move.to);
+  return store.runTransaction(async (txn) => {
+    const from = contactIn(await txn.get(fromRef), ctx, `contacts/${move.from}`);
+    const to = contactIn(await txn.get(toRef), ctx, `contacts/${move.to}`);
+    if (!from || !to) return { moved: 0 };
+    const source = (from.consents ?? {}) as ConsentRecord;
+    const keys = productKeys(source, move.connectionId);
+    if (!keys.length) return { moved: 0 };
+    let target = (to.consents ?? {}) as ConsentRecord;
+    const left: ConsentRecord = { ...source };
+    for (const key of keys) {
+      target = applyToRecord(target, source[key]!).record;
+      delete left[key];
+    }
+    txn.update(toRef, { consents: target, updatedAt: nowIso });
+    txn.update(fromRef, { consents: left, updatedAt: nowIso });
+    return { moved: keys.length };
+  });
+}
+
+/**
+ * A product user was erased: their product's entry and its one-click stops leave their person's
+ * record (their events go with the product user's history; the hashed opt-out rows stay).
+ */
+export async function forgetProductConsents(
+  ctx: TenantContext,
+  forget: { personId: string; connectionId: string; nowIso?: string },
+  opts: { db?: FirestoreLike } = {},
+): Promise<{ removed: number }> {
+  if (!isContactPersonId(forget.personId)) return { removed: 0 };
+  const store = regionalStoreFor(ctx, opts.db);
+  const ref = store.collection("contacts").doc(forget.personId);
+  return store.runTransaction(async (txn) => {
+    const contact = contactIn(await txn.get(ref), ctx, `contacts/${forget.personId}`);
+    if (!contact) return { removed: 0 };
+    const record = (contact.consents ?? {}) as ConsentRecord;
+    const keys = productKeys(record, forget.connectionId);
+    if (!keys.length) return { removed: 0 };
+    const left: ConsentRecord = { ...record };
+    for (const key of keys) delete left[key];
+    txn.update(ref, { consents: left, updatedAt: forget.nowIso ?? new Date().toISOString() });
+    return { removed: keys.length };
+  });
+}
+
 /** Record one change to a person's consent: its event and its entry or stop, together. */
 export async function recordConsent(ctx: TenantContext, change: ConsentChange, opts: RecordConsentOptions = {}): Promise<RecordConsentResult> {
   if (!isContactPersonId(change.personId)) throw new TenantValidationError("recordConsent needs a person's ct_ id");

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { patchUser } from "@/lib/connect/v2/users";
+import { eraseProductUser } from "@/lib/connect/erase";
+import { productUserDocId } from "@/lib/connect/profile";
+import { suppressEmailCategory } from "@/lib/email/suppression";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { decide, readRecord } from "@/lib/ontology/consent";
 import { personIdOf } from "@/lib/audience/personSync";
@@ -156,6 +159,25 @@ describe("with the consent record on", () => {
     expect(rows[0]).toMatchObject({ source: { system: "connect", connectionId: CONNECTION_ID }, refs: { connectionId: CONNECTION_ID }, properties: { scope: `product:${CONNECTION_ID}`, source: "your_app" } });
     const { entries } = recordOf(db);
     expect(entries).toEqual([expect.objectContaining({ purpose: "product_email", scope: `product:${CONNECTION_ID}`, state: "withdrawn", how: "unsubscribed_in_app" })]);
+  });
+
+  it("erasing a product user takes that product's consent off their person, with its events; the opt-out row stays", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    db.seed("signups", "sig_1", { tenantId: TENANT_ID, campaignId: "camp1", email: "ada@customer.test", status: "verified_active", verified: true, amountReferred: 0, referralToken: "r", score: 0, createdAt: new Date(T0).toISOString() });
+    const c = connectionOf(db);
+    await patchUser(ctx, c, "ada", { email: "ada@customer.test", consent: "consent" }, { db, nowMs: T0 });
+    const pu = productUserDocId(CONNECTION_ID, "ada");
+    await suppressEmailCategory(ctx, { email: "ada@customer.test", category: "onboarding", source: "list-unsubscribe", connectionId: CONNECTION_ID, recipientId: pu }, db);
+    await consentOnStop(ctx, "ada@customer.test", "topic:onboarding", "unsubscribed_topic", "one_click", { connectionId: CONNECTION_ID }, { db, productUserId: pu });
+    await consentOnSignup(ctx, signup, "sign_up_form", { db });
+    expect(Object.keys((db.raw("contacts", ADA) as Contact).consents ?? {}).sort()).toEqual(["marketing_email|idea:camp1", `product_email|product:${CONNECTION_ID}`, "stop|topic:onboarding"]);
+    await eraseProductUser(ctx, CONNECTION_ID, pu, db, T0 + 1000);
+    const left = db.raw("contacts", ADA) as Contact | undefined;
+    // Ada stays (her sign-up holds her), without that product's consent.
+    expect(Object.keys(left?.consents ?? {})).toEqual(["marketing_email|idea:camp1"]);
+    expect(consentEvents(db).map((e) => (e.properties as { scope?: string; stop?: string }).stop ?? (e.properties as { scope?: string }).scope)).toEqual(["idea:camp1"]);
+    expect(db.dump("email_suppressions")).toHaveLength(1);
   });
 
   it("records nothing for a product user whose product isn't one of the brand's people sources", async () => {

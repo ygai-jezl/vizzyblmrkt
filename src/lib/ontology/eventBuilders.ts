@@ -175,6 +175,7 @@ export function consentChangeEvent(c: ConsentChange, actor: EventActor): EventWr
     at,
     subject: { type: "person", id: personId },
     personId,
+    productUserId: c.productUserId ?? null,
     source: { system, ...(connectionId ? { connectionId } : {}) },
     actor,
     refs: c.refs && Object.keys(c.refs).length ? { ...c.refs } : null,

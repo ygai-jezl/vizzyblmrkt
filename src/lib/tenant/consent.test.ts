@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
-import { forTenant, recordConsent, TenantIsolationError } from "./index";
+import { forgetProductConsents, forTenant, moveProductConsents, recordConsent, TenantIsolationError } from "./index";
 import type { TenantContext } from "./types";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 import { CONSENT_RECORD_CAP, readRecord, type ConsentEntryChange, type ConsentRecord, type ConsentStopChange } from "@/lib/ontology/consent";
@@ -166,5 +166,44 @@ describe("recordConsent keeps brands apart", () => {
     await recordConsent(other, grant({ personId: bobB }), { db });
     expect(await forTenant(ctx, db).ontologyEvents.count()).toBe(1);
     expect(await forTenant(other, db).ontologyEvents.count()).toBe(1);
+  });
+});
+
+describe("a product's consent follows its user", () => {
+  const OTHER = deterministicContactId("ten_A", "sam@new.example.com");
+  const product = (over: Partial<ConsentEntryChange> = {}) =>
+    grant({ purpose: "product_email", scope: "product:pc_1", how: "your_app", source: "your_app", refs: { connectionId: "pc_1" }, productUserId: "pu_1", ...over });
+  const topic = (over: Partial<ConsentStopChange> = {}) => unsubscribe({ stop: "topic:onboarding", how: "unsubscribed_topic", refs: { connectionId: "pc_1" }, productUserId: "pu_1", ...over });
+
+  it("moves that product's entry and its one-click stops to their new person, and leaves the rest", async () => {
+    const db = new FakeFirestore();
+    seedSam(db);
+    db.seed("contacts", OTHER, { tenantId: "ten_A", contactKey: "sam@new.example.com" });
+    await recordConsent(ctx, product(), { db });
+    await recordConsent(ctx, topic(), { db });
+    await recordConsent(ctx, grant(), { db });
+    await recordConsent(ctx, unsubscribe({ stop: "topic:billing", how: "unsubscribed_topic", refs: { connectionId: "pc_2" } }), { db });
+    expect(await moveProductConsents(ctx, { from: SAM, to: OTHER, connectionId: "pc_1" }, { db })).toEqual({ moved: 2 });
+    expect(Object.keys(record(db)).sort()).toEqual(["marketing_email|idea:camp1", "stop|topic:billing"]);
+    expect(Object.keys((db.raw("contacts", OTHER)?.consents ?? {}) as object).sort()).toEqual(["product_email|product:pc_1", "stop|topic:onboarding"]);
+    // Again: nothing left to move.
+    expect(await moveProductConsents(ctx, { from: SAM, to: OTHER, connectionId: "pc_1" }, { db })).toEqual({ moved: 0 });
+  });
+
+  it("forgets that product's entry and its one-click stops when its user is erased", async () => {
+    const db = new FakeFirestore();
+    seedSam(db);
+    await recordConsent(ctx, product(), { db });
+    await recordConsent(ctx, topic(), { db });
+    await recordConsent(ctx, grant(), { db });
+    expect(await forgetProductConsents(ctx, { personId: SAM, connectionId: "pc_1" }, { db })).toEqual({ removed: 2 });
+    expect(Object.keys(record(db))).toEqual(["marketing_email|idea:camp1"]);
+  });
+
+  it("files a product's change under its product user, so the user's erase and repoint reach it", async () => {
+    const db = new FakeFirestore();
+    seedSam(db);
+    await recordConsent(ctx, product(), { db });
+    expect(events(db)[0]).toMatchObject({ productUserId: "pu_1" });
   });
 });

@@ -96,7 +96,7 @@ export async function applyLifecycleUnsubscribe(
   // sent it (the List-Unsubscribe header) and as the unsubscribe link from the page. Never fails it.
   const consentSource = source === "list-unsubscribe" ? "one_click" : "unsubscribe_link";
   if (scope === "all") await consentOnStop(ctx, claims.email, "brand", "unsubscribed", consentSource, { connectionId: claims.connectionId }, { db });
-  else await consentOnStop(ctx, claims.email, `topic:${claims.category}`, "unsubscribed_topic", consentSource, { connectionId: claims.connectionId }, { db });
+  else await consentOnStop(ctx, claims.email, `topic:${claims.category}`, "unsubscribed_topic", consentSource, { connectionId: claims.connectionId }, { db, productUserId: claims.recipientId });
 
   const user = await forTenant(ctx, db).productUsers.getById(claims.recipientId).catch(() => null);
   if (user && user.connectionId === claims.connectionId) {

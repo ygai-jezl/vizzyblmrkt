@@ -110,7 +110,10 @@ function fromSuppression(tenantId: string, row: EmailSuppression): Planned | nul
   if (row.scope === "category") {
     const stop = `topic:${row.category ?? ""}`;
     if (!isConsentStopKind(stop)) return null;
-    return { signal: "topic", change: { ...common, stop, how: "unsubscribed_topic", refs: row.connectionId ? { connectionId: row.connectionId } : null } };
+    return {
+      signal: "topic",
+      change: { ...common, stop, how: "unsubscribed_topic", refs: row.connectionId ? { connectionId: row.connectionId } : null, ...(row.recipientId ? { productUserId: row.recipientId } : {}) },
+    };
   }
   if (row.reason === "hard_bounce") return null;
   const refs = row.signupId ? { signupId: row.signupId } : null;
@@ -143,6 +146,7 @@ function fromProductUser(tenantId: string, u: ProductUser, connection: ProductCo
       at,
       refs: { connectionId: connection.id },
       keyPart: `bf:${u.id}`,
+      productUserId: u.id,
     },
   };
 }

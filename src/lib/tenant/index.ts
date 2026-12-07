@@ -196,7 +196,7 @@ export type {
   RepointResult,
 } from "./ontologyEvents";
 // Consent (piece F): the one writer of a person's consent record and its proof.
-export { recordConsent } from "./consent";
+export { forgetProductConsents, moveProductConsents, recordConsent } from "./consent";
 export type { RecordConsentOptions, RecordConsentResult } from "./consent";
 // Agent actions: one record per suggestion and its agent.* trail. The transaction helpers stay in src/lib/tenant.
 export {

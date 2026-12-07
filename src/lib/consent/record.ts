@@ -85,7 +85,7 @@ export async function consentOnStop(
   how: "unsubscribed" | "unsubscribed_topic" | "reported_spam",
   source: Extract<ConsentSource, "unsubscribe_link" | "one_click" | "spam_report" | "mailchimp">,
   refs: ConsentRefs | null = null,
-  deps: Deps & { keyPart?: string } = {},
+  deps: Deps & { keyPart?: string; productUserId?: string | null } = {},
 ): Promise<void> {
   // A category no key can hold (not a short plain id) is left to the opt-out row alone.
   if (!isConsentRecordEnabled() || !isConsentStopKind(stop)) return;
@@ -93,7 +93,11 @@ export async function consentOnStop(
   if (!personId) return;
   const clean = refs ? (Object.fromEntries(Object.entries(refs).filter(([, v]) => !!v)) as ConsentRefs) : null;
   const keyPart = deps.keyPart ? deps.keyPart.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 120) : undefined;
-  await recordConsentSafely(ctx, { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean, ...(keyPart ? { keyPart } : {}) }, deps);
+  await recordConsentSafely(
+    ctx,
+    { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean, ...(keyPart ? { keyPart } : {}), ...(deps.productUserId ? { productUserId: deps.productUserId } : {}) },
+    deps,
+  );
 }
 
 /** Each product user write that changed their basis or `subscribed`: a grant or withdrawal for that product. */
@@ -124,6 +128,7 @@ export async function consentAfterProductWrites(
         source: "your_app",
         at,
         refs: { connectionId: connection.id },
+        productUserId: w.user.id,
       },
       deps,
     );

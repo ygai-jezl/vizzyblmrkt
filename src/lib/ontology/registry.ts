@@ -2673,11 +2673,9 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         { ...CONTACT_ERASE, when: "the record goes with their person record and every consent.recorded row by their person id; the hashed opt-out row stays so the address is never emailed again" },
+        { ...PU_ERASE, when: "their product's entry and its one-click stops leave their person's record, and that product's consent.recorded rows (filed under the product user) go with their history; the hashed opt-out rows stay" },
       ],
-      gaps: [
-        "a product user's erase leaves their product's entry on the person record until the person is erased; the product's own basis has the final say in F2",
-        "a team member's user id in recordedBy stays an id after they leave and shows as Former team member",
-      ],
+      gaps: ["a team member's user id in recordedBy stays an id after they leave and shows as Former team member"],
     },
     export: { paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: the record on the person, and every consent.recorded row in their events` }] },
     search: { none: PEOPLE_WORDS },

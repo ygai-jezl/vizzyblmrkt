@@ -72,7 +72,11 @@ change.
    timeline's own query, filtered in code. The timeline shows every consent change, unsubscribes and
    spam reports included. `consentStatus` is still written but no longer shown.
 10. **Erase removes the record and its events with the person; the hashed opt-out row stays** so they
-    are never emailed again (decision 8). The person's export carries the record and every event.
+    are never emailed again (decision 8). The person's export carries the record and every event. A
+    product's changes (its basis, a one-click on one of its categories) are filed under its product
+    user: erasing that user takes the product's entry and stops off their person with the events,
+    and when the user moves to another person (a new address, a pu: person joining one) the repoint
+    job moves the entry and stops with the events.
 11. **The backfill** (`scripts/consent-backfill.ts`, dry run by default) writes one event per signal
     known from before, with source `before_f` and the original time, keyed so a second run writes
     nothing twice; a signal for someone with no record yet waits for a later run. B's hand entries
@@ -94,8 +98,6 @@ change.
 ### Gaps we accept
 
 - Until F2, sends read their own checks, not the record.
-- A product user's erase leaves their product's entry on the person record; the product's own basis
-  has the final say in F2, and the person's erase removes it.
 - A category whose name no record key can hold is kept on its opt-out row alone.
 - `contacts.consents` is indexed automatically like any field: an exemption would save index
   writes (asked first, not in this change).

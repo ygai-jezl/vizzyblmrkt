@@ -41,6 +41,65 @@ describe("intro checks", () => {
     expect(introProblem({ subject: "Acme", body: "We raised £1.2 million." }, { ...facts, numbers: ["Raised so far: £1.2m"] })).toBeNull();
   });
 
+  describe("each figure, against a deck of 4,310, £14.2k, 92%, £1.5m and 3x and a fund's £250k", () => {
+    const facts: IntroFacts = {
+      ...FACTS,
+      fund: ["Cheque size: £250k to £1m", "Recent investments: Brightpath (2024)"],
+      numbers: ["Clinics active: 4,310 (12 weeks to 26 Nov)", "Monthly recurring revenue: £14.2k a month", "Retention: 92% (12 months to Nov 2026)", "Raising: £1.5m", "Growth: 3x"],
+    };
+    const allowed = [
+      "4,310 clinics use it.",
+      "4310 clinics.",
+      "MRR is £14.2k.",
+      "MRR is £14,200.",
+      "MRR is £14.20k.",
+      "MRR is £14.2 thousand.",
+      "MRR is 14.2k.",
+      "Retention is 92%.",
+      "Retention is 92 percent.",
+      "We are raising £1.5m.",
+      "We are raising £1.5 million.",
+      "We are raising £1.5M.",
+      "We grew 3x.",
+      "We grew 3X.",
+      "You write cheques from £250k.",
+      "You backed Brightpath in 2024.",
+      "In the 12 weeks to 26 Nov.",
+      "As of November 2026.",
+      "We started in May 2025, and 4,310 clinics use it.",
+      "Could we find 20 minutes for a call?",
+      "Would a 15 minute call work?",
+      "We launched in Q3.",
+      "We are the 1st clinic tool.",
+    ];
+    const refused = [
+      // B: minutes only for a call, and no bare d/d dates.
+      "Clinics save 45 minutes a day with Acme.",
+      "It cuts admin by 90 mins per shift.",
+      "9/10 clinics renew.",
+      "3/4 of clinics renew.",
+      "Support is 24/7.",
+      // C: a part of a suffixed figure.
+      "We signed 14 new clinics last month.",
+      "Each booking costs £14.",
+      "We have £1 of debt.",
+      // D: "may" is not May.
+      "Another 30 may sign next quarter.",
+      // E: a year only where it reads as one.
+      "We now serve 2000 clinics.",
+      "Another 2025 may sign next year.",
+      // Figures the deck never said.
+      "Retention is 92.5%.",
+      "We are raising £15m.",
+      "We are raising $1.5m.",
+      "MRR is €14.2k.",
+      "We grew 3 times.",
+      "4.3k clinics use it.",
+    ];
+    for (const body of allowed) it(`allows "${body}"`, () => expect(introProblem({ subject: "Acme", body }, facts)).toBeNull());
+    for (const body of refused) it(`refuses "${body}"`, () => expect(introProblem({ subject: "Acme", body }, facts)).toBe("figure"));
+  });
+
   it("write a plain draft from the facts, and ask the introducer when Route in names someone", () => {
     expect(plainIntro(FACTS, "email").body).toBe("Hi Jo,\n\nI'm building Acme: Scheduling for clinics. Could I send you our deck, or find 20 minutes for a call?");
     expect(plainIntro({ ...FACTS, routeIn: "Sam Rivera" }, "email").subject).toBe("Could you introduce me to Meadow Seed Fund?");

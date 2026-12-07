@@ -71,6 +71,9 @@ describe("Vizzy's FAQ answers", () => {
   it("keep to the deck's figures and the question's, in house style", async () => {
     const id = await asked();
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We have 4,000 clinics." }, { db, granted: yes })).body).toMatchObject({ error: "figures" });
+    // The intro's figure rules: minutes saved and a share like 9/10 are figures too.
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Clinics save 45 minutes a day." }, { db, granted: yes })).body).toMatchObject({ error: "figures" });
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "9/10 clinics renew." }, { db, granted: yes })).body).toMatchObject({ error: "figures" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet \u2014 close." }, { db, granted: yes })).body).toMatchObject({ error: "dashes" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We unlock scheduling for clinics." }, { db, granted: yes })).body).toMatchObject({ error: "ai_tells" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet: 188 clinics used it in the last 14 days." }, { db, granted: yes })).status).toBe(200);

@@ -15,7 +15,7 @@ import { readRaiseDoc } from "@/lib/raise/docs/store";
 import { renderText } from "@/lib/raise/docs/text";
 import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { termsIn, updateNumbersIn } from "@/lib/raise/updates/checks";
+import { termsIn } from "@/lib/raise/updates/checks";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { PRIVACY_LINE } from "./words";
 
@@ -106,22 +106,67 @@ export function plainIntro(f: IntroFacts, channel: "email" | "linkedin"): { subj
   return { subject: `${f.brand}${f.firm ? ` and ${f.firm}` : ""}`.slice(0, L.subject), body: `${hi}\n\n${what} ${ask}` };
 }
 
-const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
-/** Dates are never figures: "26 Nov", "Nov 26", "2026-11-26", "26/11/2026". */
-const DATES = new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\b|\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b`, "gi");
-/** The length of the call an intro asks for. */
-const CALL_LENGTH = /\b\d{1,3}\s*(?:minutes?|mins?)\b/gi;
-/** "2 million", "£1.2 billion": one figure, written like "2m". */
+/** Month names, but May only with a capital, so "30 may sign" is no date. Matched without case. */
+const MONTH_NAMES = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const DAY = "\\d{1,2}(?:st|nd|rd|th)?";
+/** Dates are never figures: "26 Nov", "Nov 26", "26 May", "2026-11-26", "26/11/2026" (a d/d date only with its year). */
+const DATES = new RegExp(`\\b${DAY}\\s+(?:${MONTH_NAMES})\\b|\\b(?:${MONTH_NAMES})\\.?\\s+${DAY}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}/(?:\\d{4}|\\d{2})\\b`, "gi");
+const MAY_DATES = new RegExp(`\\b${DAY}\\s+May\\b|\\bMay\\s+${DAY}\\b`, "g");
+/** The length of the call an intro asks for ("20 minutes for a call", "a 15 minute call"), and no other minutes. */
+const CALL_LENGTH = /\b\d{1,3}[\s-]*(?:minutes?|mins?)\s+(?:(?:for|on)\s+(?:a|an)\s+(?:quick\s+|short\s+)?|to\s+)?(?:call|chat|meeting|talk|meet)\b/gi;
+/** "2 million", "£1.2 billion": one figure. */
 const SCALED = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?\s+(?:thousand|million|billion)\b/gi;
-const SCALE_SHORT: Record<string, string> = { thousand: "k", million: "m", billion: "bn" };
-const figureKey = (s: string) => s.toLowerCase().replace(/\s*(thousand|million|billion)$/, (_, w: string) => SCALE_SHORT[w] ?? w).replace(/[\s,]/g, "");
+/** "92 percent": the same as 92%. */
+const PERCENT_WORD = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?\s+per\s?cent\b/gi;
+/** "£14.2k", "1.5m", "£2bn", "3x": one figure, never a "£14" or "1" from inside it. */
+const SUFFIXED = /(?<![\p{L}\p{N}_])[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:bn|[kKmMbBxX])(?![\p{L}\p{N}_])/gu;
+/** Any other figure: digits with commas, a decimal part, a currency sign or a percent, not inside a word (Q3, B2B, 1st). */
+const NUMBER = /(?<![\p{L}\p{N}_])[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?%?(?![\p{L}\p{N}_])/gu;
+/** A year reads as one after in, since, by, from, until, of or a month, or before a month: "in 2024", "Nov 2026". Elsewhere "2000 clinics" is a figure. */
+const YEAR_WORD_BEFORE = /\b(?:in|since|by|from|until|of)\s+$/i;
+const YEAR_MONTH_BEFORE = new RegExp(`(?:\\b(?:${MONTH_NAMES})\\.?\\s+$)`, "i");
+const YEAR_MONTH_AFTER = new RegExp(`^\\s+(?:${MONTH_NAMES})\\b`, "i");
+const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9 };
 const CURRENCY = /^[£$€]/;
 
-/** The figures in some words, each as a key ("4310", "£14200", "2m", "40%"), dates and a call's length left out. Pure. */
+/** A figure as a key by its value: "£14.2k", "£14,200" and "£14.2 thousand" are all "£14200"; "92 percent" is "92%"; "3X" is "3x". */
+function figureKey(raw: string): string {
+  const s = raw.toLowerCase().replace(/[\s,]/g, "");
+  const m = /^([£$€]?)(\d+(?:\.\d+)?)(%|percent|x|k|thousand|m|million|bn|b|billion)?$/.exec(s);
+  if (!m) return s;
+  const [, cur, digits, unit] = m;
+  const value = Number(digits);
+  if (unit === "%" || unit === "percent") return `${cur}${value}%`;
+  if (unit === "x") return `${value}x`;
+  return `${cur}${unit ? Math.round(value * SCALE[unit]! * 100) / 100 : value}`;
+}
+
+function isYear(raw: string, before: string, after: string): boolean {
+  if (!/^\d{4}$/.test(raw) || Number(raw) < 1900 || Number(raw) > 2100) return false;
+  // May only with a capital: "may" next to a number is the verb.
+  return YEAR_WORD_BEFORE.test(before) || YEAR_MONTH_BEFORE.test(before) || /\bMay\s+$/.test(before) || YEAR_MONTH_AFTER.test(after) || /^\s+May\b/.test(after);
+}
+
+/**
+ * The figures in some words, each as a key by its value ("4310", "£14200", "£1500000", "92%",
+ * "3x"). Dates, a year where it reads as one and the length of a call are left out; a suffixed or
+ * scaled figure is one figure, never the digits inside it. Pure.
+ */
 export function figuresOf(text: string): string[] {
-  const t = text.replace(DATES, " ").replace(CALL_LENGTH, " ");
-  const scaled = [...t.matchAll(SCALED)].map((m) => m[0]);
-  return [...new Set([...scaled, ...updateNumbersIn(t.replace(SCALED, " "))].map(figureKey))];
+  let t = text.replace(DATES, (m) => " ".repeat(m.length)).replace(MAY_DATES, (m) => " ".repeat(m.length)).replace(CALL_LENGTH, (m) => " ".repeat(m.length));
+  const keys: string[] = [];
+  for (const re of [SCALED, PERCENT_WORD, SUFFIXED]) {
+    t = t.replace(re, (m) => {
+      keys.push(figureKey(m));
+      return " ".repeat(m.length);
+    });
+  }
+  for (const m of t.matchAll(NUMBER)) {
+    const at = m.index ?? 0;
+    if (isYear(m[0], t.slice(Math.max(0, at - 20), at), t.slice(at + m[0].length, at + m[0].length + 12))) continue;
+    keys.push(figureKey(m[0]));
+  }
+  return [...new Set(keys)];
 }
 
 /** The figures in `text` that aren't exactly one of the facts' figures (one with no currency sign may match one with). Pure. */

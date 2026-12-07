@@ -1,0 +1,105 @@
+import { TENANT_FIELD } from "./repository";
+import { TenantIsolationError, TenantValidationError } from "./errors";
+import type { FirestoreLike, TenantContext } from "./types";
+import { prepareEventsTx, regionalStoreFor, retryOnceOnExists, stageEvent } from "./ontologyEvents";
+import { deterministicEventId } from "@/lib/crm/identifiers";
+import { actorOf, isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
+import { consentChangeEvent } from "@/lib/ontology/eventBuilders";
+import {
+  applyToRecord,
+  itemOf,
+  readRecord,
+  type ConsentChange,
+  type ConsentEntry,
+  type ConsentItem,
+  type ConsentRecord,
+  type ConsentStop,
+} from "@/lib/ontology/consent";
+import { isContactPersonId } from "@/lib/ontology/person";
+import type { Contact } from "@/lib/types/contact";
+
+/**
+ * The one writer of a person's consent record (piece F, CONSENT_RECORD_ENABLED; the callers check
+ * the switch). One transaction in the brand's regional database reads the person record and the
+ * event's key, appends the consent.recorded event (the proof) and updates `contacts.consents`
+ * (the entry for the purpose and place, or the stop). Nothing is ever deleted when someone changes
+ * their mind: a new event is added, and the record keeps the newest change per key, so an older
+ * change (the backfill's original times) never undoes a newer one.
+ *
+ * A person with no record yet keeps the event alone as the proof: the backfill puts it on their
+ * record once the sync has made one. An admin's change asks for the record (`requireRecord`).
+ * The record holds at most CONSENT_RECORD_CAP keys: past it the oldest withdrawn idea entries
+ * live in the event history only.
+ */
+
+export type RecordConsentResult =
+  /** The event was written; `onRecord` when the person record took it too (false: no record, or an older change). */
+  | { outcome: "recorded"; eventId: string; item: ConsentItem; onRecord: boolean; movedOut: string[] }
+  /** The same event key was stored before: nothing written. */
+  | { outcome: "duplicate"; eventId: string }
+  /** `unless` held for the record as it stands: nothing written. */
+  | { outcome: "unchanged"; entries: ConsentEntry[]; stops: ConsentStop[] }
+  | { outcome: "rejected"; reason: "not_found" };
+
+export interface RecordConsentOptions {
+  db?: FirestoreLike;
+  /** When it was written (createdAt), canonical. */
+  nowIso?: string;
+  /** Who made the change; actorOf(ctx) unless said. */
+  actor?: EventActor;
+  /** Refuse with not_found when there is no person record (an admin's change on their page). */
+  requireRecord?: boolean;
+  /** Write nothing when this holds for the record as the transaction reads it (recorded already). */
+  unless?: (record: { entries: ConsentEntry[]; stops: ConsentStop[] }, contact: Contact | null) => boolean;
+  /**
+   * More of the person record to change in the same commit, from the record after this change:
+   * B's hand-added entry and their reach, so the People list and the sync keep agreeing.
+   */
+  alsoPatch?: (contact: Contact, record: ConsentRecord) => Partial<Omit<Contact, "id" | "tenantId" | "createdAt" | "consents">> | null;
+}
+
+/** Record one change to a person's consent: its event and its entry or stop, together. */
+export async function recordConsent(ctx: TenantContext, change: ConsentChange, opts: RecordConsentOptions = {}): Promise<RecordConsentResult> {
+  if (!isContactPersonId(change.personId)) throw new TenantValidationError("recordConsent needs a person's ct_ id");
+  const nowIso = opts.nowIso ?? new Date().toISOString();
+  if (!isCanonicalInstant(nowIso)) throw new TenantValidationError("nowIso must be canonical (toISOString)");
+  // Checked here, before any read: a bad change throws with the field, never the value.
+  const event = consentChangeEvent(change, opts.actor ?? actorOf(ctx));
+  const eventId = deterministicEventId(ctx.tenantId, event.key);
+  const store = regionalStoreFor(ctx, opts.db);
+  const ref = store.collection("contacts").doc(change.personId);
+  return retryOnceOnExists(() =>
+    store.runTransaction(async (txn): Promise<RecordConsentResult> => {
+      const snap = await txn.get(ref);
+      let contact: Contact | null = null;
+      if (snap.exists) {
+        const data = snap.data() ?? {};
+        if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${ref.id} belongs to another tenant`);
+        contact = { ...data, id: snap.id } as unknown as Contact;
+      }
+      if (!contact && opts.requireRecord) return { outcome: "rejected", reason: "not_found" };
+      const current = (contact?.consents ?? {}) as ConsentRecord;
+      if (opts.unless) {
+        const now = readRecord(current);
+        if (opts.unless(now, contact)) return { outcome: "unchanged", ...now };
+      }
+      // Still the read phase: the event's key.
+      const { fresh } = await prepareEventsTx(txn, store, ctx, [event]);
+      const prepared = fresh[0];
+      if (!prepared) return { outcome: "duplicate", eventId };
+      const item = itemOf(change, prepared.id, prepared.at);
+      let onRecord = false;
+      let movedOut: string[] = [];
+      if (contact) {
+        const applied = applyToRecord(current, item);
+        const extra = opts.alsoPatch?.(contact, applied.record) ?? null;
+        const patch: Record<string, unknown> = { ...(extra ?? {}), ...(applied.changed ? { consents: applied.record } : {}) };
+        if (Object.keys(patch).length) txn.update(ref, { ...patch, updatedAt: nowIso });
+        onRecord = applied.changed;
+        movedOut = applied.movedOut;
+      }
+      stageEvent(txn, store, ctx, prepared, nowIso);
+      return { outcome: "recorded", eventId: prepared.id, item, onRecord, movedOut };
+    }),
+  );
+}

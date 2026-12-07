@@ -108,11 +108,12 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
   }
-  const question = (await readFaq(ctx, deps.db)).find((q) => q.id === body.data.id);
+  const { id, answer } = body.data;
+  const question = (await readFaq(ctx, deps.db)).find((q) => q.id === id);
   if (!question) return { status: 404, body: { error: "question_not_found" } };
-  const problem = await answerProblem(ctx, body.data.answer, question.q, deps);
+  const problem = await answerProblem(ctx, answer, question.q, deps);
   if (problem) return { status: 400, body: { error: problem } };
-  const r = await answerFaqQuestion(ctx, { id: body.data.id, answer: body.data.answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
+  const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
   return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };
 }

@@ -20,12 +20,12 @@ export function ThreeAlikeButtons({ id, rev, next }: { id: string; rev: number; 
       const res = await fetch(`/api/admin/raise/said/three-alike/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, rev }) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; href?: string };
       setBusy(null);
-      if (!res.ok) return setError(saidMessage(data.error));
+      if (!res.ok) return setError(saidMessage(data.error, "card"));
       if (op === "make" && data.href) router.push(data.href);
       else router.refresh();
     } catch {
       setBusy(null);
-      setError(saidMessage(undefined));
+      setError(saidMessage(undefined, "card"));
     }
   }
 

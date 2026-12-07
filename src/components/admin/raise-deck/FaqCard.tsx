@@ -45,7 +45,7 @@ export function FaqCard({ initial, isAdmin }: { initial: FaqRow[]; isAdmin: bool
         const { [id]: _gone, ...rest } = d;
         return rest;
       });
-    } else setError(saidMessage(r.data.error));
+    } else setError(saidMessage(r.data.error, "faq"));
   }
 
   return (

@@ -211,6 +211,23 @@ export async function listDecksForSearch(ctx: TenantContext, deps: StoreDeps = {
   });
 }
 
+const LinkRow = z.object({
+  id: z.string().refine(isRaiseDocId),
+  version: z.number().int().min(1),
+  copyOf: z.object({ docId: z.string().refine(isRaiseDocId), n: z.number().int().min(1) }).optional().catch(undefined),
+});
+
+/** Each of the brand's decks with the deck and version it was copied from, if any: a projection, never the versions. */
+export async function listDeckLinks(ctx: TenantContext, deps: StoreDeps = {}): Promise<Map<string, { version: number; copyOf?: { docId: string; n: number } }>> {
+  const rows = await repoOf(ctx, deps).find({ where: DECKS_ONLY, limit: L.decks + 10, select: ["version", "copyOf"] });
+  const out = new Map<string, { version: number; copyOf?: { docId: string; n: number } }>();
+  for (const r of rows) {
+    const p = LinkRow.safeParse(r);
+    if (p.success) out.set(p.data.id, { version: p.data.version, ...(p.data.copyOf ? { copyOf: p.data.copyOf } : {}) });
+  }
+  return out;
+}
+
 export async function countRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): Promise<number> {
   return repoOf(ctx, deps).count(DECKS_ONLY);
 }

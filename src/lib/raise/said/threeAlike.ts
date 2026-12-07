@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { fieldTag } from "@/lib/audience/fieldTags";
-import { agentActionReviewItem, getAgentAction, listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { agentActionReviewItem, getAgentAction, listOpenAgentActions, listRecentAgentActions } from "@/lib/ontology/agentActions";
+import { countAction } from "@/lib/plans/meter";
 import type { EventActor } from "@/lib/ontology/events";
 import type { ReviewItem } from "@/lib/review/summary";
 import { forTenant, proposeAgentAction, transitionAgentAction, type AgentProposal, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
@@ -10,7 +11,7 @@ import { isAgentActionId, agentDedupeKey, type AgentAction, type AgentActionId }
 import { REVISE_LIMIT, canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { reviseDeck, type ReviseDeps, type ReviseOp } from "@/lib/raise/docs/revise";
-import { readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
+import { listDeckLinks, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
 import { SECTION_KEYS, type RaiseDoc, type SectionKey } from "@/lib/raise/docs/types";
 import { SECTION_LABEL } from "@/lib/raise/docs/words";
 import { reasonOf } from "@/lib/raise/reasons";
@@ -20,15 +21,20 @@ import { THREE_ALIKE_WORDS as W } from "./words";
 
 /**
  * Three alike (RAISE_REASONS_ENABLED, decision 7; RULE_DECISIONS.three_alike): when three funds pass
- * for the same reason on the same deck version (their Deck sent names it, and their Pass reason is a
- * fixed reason whose fix goes in the deck), YouGrow offers the fix in Review. Counted from the board's
- * own fields when Review opens; nothing new is stored about a person, and the card holds only the
- * deck, its version, the reason key and the count. "No reason" and "Something else" never count.
+ * for the same reason on the same version of the main deck (their Deck sent names it, or a fund copy
+ * made from it, and their Pass reason is a fixed reason whose fix goes in the deck), YouGrow offers
+ * the fix in Review. A pass on a fund copy counts against the main deck's version the copy was made
+ * from (`copyOf`, followed back to the main deck), so funds sent their own copies pool. Counted from
+ * the board's own fields when Review opens; nothing new is stored about a person, and the card holds
+ * only the main deck, its version, the reason key and the count. "No reason" and "Something else"
+ * never count. Only for a brand with the Raise kit.
  *
- * One card per deck version and reason ever (its dedupe key), at most one open card per deck, gone
- * after 14 days. Make the next version runs Vizzy's revise on the slide the reason is about (one
- * model call, counted as a revise) and saves it as a draft version; Not now declines it. What the
- * team accepts or dismisses stays on the card, for learning later.
+ * One card per deck version and reason ever (its dedupe key), and at most one card a week for a
+ * deck: none while one is open or one was made in the last 7 days, whatever became of it. A card
+ * goes after 14 days. Make the next version runs Vizzy's revise on the main deck's slide the reason
+ * is about (one model call, counted like a deck draft) and saves it as a draft version; fund copies
+ * already sent stay as they were. Not now declines it. What the team accepts or dismisses stays on
+ * the card, for learning later.
  */
 
 export const THREE_ALIKE_ACTION = "raise_three_alike.suggest";
@@ -37,6 +43,10 @@ export const THREE_ALIKE_REVIEW_KIND = "raise_three_alike" as const;
 export const THREE_ALIKE_RULE = { rule: "three_alike", ruleVersion: 1 } as const;
 export const THREE_ALIKE_MIN = 3;
 export const THREE_ALIKE_EXPIRY_DAYS = 14;
+/** Days after a deck's last card before it can have another. */
+export const THREE_ALIKE_QUIET_DAYS = 7;
+/** How far copyOf is followed back to the main deck. */
+const MAX_HOPS = 8;
 /** Passed people read per Passed option. */
 const READ_CAP = 500;
 const DAY_MS = 86_400_000;
@@ -69,14 +79,39 @@ export interface AlikeGroup {
   count: number;
 }
 
-/** The deck versions three or more passes share a fixable reason on, most first. Pure. */
-export function threeAlikeGroups(people: readonly Passed[], reasons: readonly ReasonOption[]): AlikeGroup[] {
+export type DeckLinks = ReadonlyMap<string, { copyOf?: { docId: string; n: number } }>;
+
+/**
+ * The main deck and version a sent deck came from: a fund copy's `copyOf`, followed back to a deck
+ * that is no copy (a copy of a copy goes back to the version the first copy came from). Null when the
+ * sent deck, or a deck on the way, is gone. Pure.
+ */
+export function rootOf(sent: { docId: string; n: number }, links: DeckLinks): { docId: string; n: number } | null {
+  let at = sent;
+  const seen = new Set<string>();
+  for (let hop = 0; hop <= MAX_HOPS; hop += 1) {
+    const link = links.get(at.docId);
+    if (!link) return null;
+    if (!link.copyOf || seen.has(at.docId)) return at;
+    seen.add(at.docId);
+    at = { docId: link.copyOf.docId, n: link.copyOf.n };
+  }
+  return null;
+}
+
+/**
+ * The main deck versions three or more passes share a fixable reason on, most first. With `links`, a
+ * pass on a fund copy counts against the main deck's version (rootOf); without, against the deck
+ * its Deck sent names. Pure.
+ */
+export function threeAlikeGroups(people: readonly Passed[], reasons: readonly ReasonOption[], links?: DeckLinks): AlikeGroup[] {
   const keyOf = new Map(reasons.map((o) => [o.optionId, o.key]));
   const counts = new Map<string, AlikeGroup>();
   for (const p of people) {
     const key = typeof p.reasonOptionId === "string" ? keyOf.get(p.reasonOptionId) : null;
     if (!key || !FIX_SECTION[key]) continue;
-    const sent = parseDeckSent(p.deckSent);
+    const named = parseDeckSent(p.deckSent);
+    const sent = named && links ? rootOf(named, links) : named;
     if (!sent) continue;
     const id = `${sent.docId}|${sent.n}|${key}`;
     const g = counts.get(id) ?? { docId: sent.docId, n: sent.n, reason: key, count: 0 };
@@ -134,9 +169,20 @@ const partsOf = (a: Pick<AgentAction, "proposal">) => {
   };
 };
 
+/** The decks with a card open now or made in the last 7 days, in any state: none gets another yet. */
+async function decksWithARecentCard(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<Set<string>> {
+  const from = new Date(now.getTime() - THREE_ALIKE_QUIET_DAYS * DAY_MS).toISOString();
+  const [open, ...recent] = await Promise.all([
+    listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, db }),
+    // The same index as Work's log (action, state, createdAt desc): equality and a range on createdAt.
+    ...(["approved", "acted", "declined", "undone"] as const).map((state) => listRecentAgentActions(ctx, { action: THREE_ALIKE_ACTION, state, createdFrom: from, limit: 50, db })),
+  ]);
+  return new Set([...open, ...recent.flat()].map((a) => partsOf(a).docId).filter((d): d is string => Boolean(d)));
+}
+
 /**
- * Count the passes and raise the cards that are due: at most one open card per deck. Returns how many
- * were made. Never throws: Review shows what it can.
+ * Count the passes and raise the cards that are due: at most one card a week for a deck. Returns how
+ * many were made. Never throws: Review shows what it can.
  */
 export async function proposeThreeAlike(ctx: TenantContext, deps: StoreDeps & { now?: () => Date } = {}): Promise<number> {
   const db = deps.db;
@@ -154,19 +200,22 @@ export async function proposeThreeAlike(ctx: TenantContext, deps: StoreDeps & { 
       ),
     )
   ).flat() as unknown as Array<{ fields?: Record<string, unknown> }>;
+  const links = await listDeckLinks(ctx, deps);
   const groups = threeAlikeGroups(
     rows.map((r) => ({ reasonOptionId: r.fields?.[reasonKey], deckSent: r.fields?.[deckSent.key] })),
     rf.passReason.options,
+    links,
   );
   if (!groups.length) return 0;
-  const open = await listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, db });
-  const busy = new Set(open.map((a) => partsOf(a).docId).filter(Boolean));
-  const at = (deps.now?.() ?? new Date()).toISOString();
+  const now = deps.now?.() ?? new Date();
+  const busy = await decksWithARecentCard(ctx, now, db);
+  const at = now.toISOString();
   let made = 0;
   for (const g of groups) {
     if (busy.has(g.docId)) continue;
     const doc = await readRaiseDoc(ctx, g.docId, deps);
-    if (!doc || !doc.versions.some((v) => v.n === g.n)) continue;
+    // The version may since have been trimmed from a main deck that was never sent itself: it only has to have been one.
+    if (!doc || g.n > doc.version) continue;
     const r = await proposeAgentAction(ctx, threeAlikeProposal(g, doc, at), { db });
     if (r.outcome === "created") made += 1;
     if (r.outcome !== "decided") busy.add(g.docId);
@@ -174,8 +223,9 @@ export async function proposeThreeAlike(ctx: TenantContext, deps: StoreDeps & { 
   return made;
 }
 
-/** Review's "Your deck": the open cards, with what the fix would do and the next version's number. */
-export async function threeAlikeReviewItems(ctx: TenantContext, db?: FirestoreLike, deps: { now?: () => Date } = {}): Promise<ReviewItem[]> {
+/** Review's "Your deck": the open cards, with what the fix would do and the next version's number. Only with the Raise kit. */
+export async function threeAlikeReviewItems(ctx: TenantContext, db?: FirestoreLike, deps: { now?: () => Date; granted?: (ctx: TenantContext) => Promise<boolean> } = {}): Promise<ReviewItem[]> {
+  if (!(await canUseRaiseKit(ctx, deps).catch(() => false))) return [];
   await proposeThreeAlike(ctx, { db, now: deps.now }).catch((err) => {
     console.warn(`[raise] three alike for ${ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return 0;
@@ -205,6 +255,8 @@ const STALE: ApiResult = { status: 409, body: { error: "stale" } };
 
 export interface DecideDeps extends StoreDeps {
   revise?: Omit<ReviseDeps, keyof StoreDeps>;
+  /** AI credits (tests pass their own). */
+  count?: (ctx: TenantContext, action: "deck_draft") => Promise<void>;
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
   forget?: (tenantId: string) => void;
@@ -242,6 +294,10 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   const reason = reasonOf(p.reason)!;
   const r = await reviseDeck(ctx, doc, { ops: fix.ops, baseVersion: doc.version, note: `Fix for three passes: ${reason.label}.` }, { db: deps.db, now: deps.now, ...deps.revise });
   if (!r.ok) return { status: r.status, body: { error: r.error } };
+  // An answer that named none of the changes saves nothing: the card stays open to try again.
+  if (!r.value.saved) return { status: 502, body: { error: "revise_failed" } };
+  // AI credits: the fix counts like a deck draft (decision 7).
+  await (deps.count ?? ((c, action) => countAction(c, action, 1, { db: deps.db, now: deps.now }).then(() => undefined)))(ctx, "deck_draft").catch(() => undefined);
   const t = await transitionAgentAction(ctx, a.id, { to: "acted", by, at, expectRev: body.data.rev, result: { docId: doc.id, version: r.value.doc.version } }, { db: deps.db });
   if (!t.ok) return STALE;
   return done({ status: 200, body: { ok: true, version: r.value.doc.version, href: raiseDocHref(doc.id) } });

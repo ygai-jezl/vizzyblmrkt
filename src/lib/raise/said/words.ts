@@ -46,10 +46,10 @@ export const INTRO_WORDS = {
 
 /** Errors the intro and I sent it routes answer with, in words. */
 export const SAID_MESSAGES: Record<string, string> = {
-  setup_needed: "Press Set up for raising on the Investors board first: it adds Deck sent.",
+  setup_needed: "Press Set up for raising in Settings › Data model first: it adds Deck sent.",
   no_email: "They have no email address. Send it on LinkedIn instead.",
   no_linkedin: "They have no LinkedIn profile. Send it by email instead.",
-  not_included: "Drafting intros isn't included in your plan.",
+  not_included: "The Raise kit isn't included in your plan.",
   rate_limited: "Too many at once. Try again in a minute.",
   deck_not_found: "That deck is gone. Pick another.",
   version_not_kept: "That deck version isn't kept any more. Pick the deck again.",
@@ -60,8 +60,21 @@ export const SAID_MESSAGES: Record<string, string> = {
   stale: "Someone changed this person just now. Reload and try again.",
 };
 
-export function saidMessage(error: string | undefined): string {
-  return (error && SAID_MESSAGES[error]) || "Something went wrong. Try again.";
+/** Where an error is shown changes what "not found" and "stale" are about. */
+const FAQ_MESSAGES: Record<string, string> = {
+  not_found: "That question is gone. Reload to see the FAQ as it is now.",
+  stale: "Someone changed the FAQ just now. Reload and try again.",
+};
+const CARD_MESSAGES: Record<string, string> = {
+  not_found: "This card is gone. Reload Review to see what is left.",
+  stale: "Someone already decided this card. Reload Review to see what is left.",
+  revise_failed: "Vizzy couldn't make that version just now. Try again.",
+  deck_not_found: "That deck is gone, so there is nothing to fix. Choose Not now.",
+};
+
+export function saidMessage(error: string | undefined, where: "person" | "faq" | "card" = "person"): string {
+  const own = where === "faq" ? FAQ_MESSAGES : where === "card" ? CARD_MESSAGES : {};
+  return (error && (own[error] ?? SAID_MESSAGES[error])) || "Something went wrong. Try again.";
 }
 
 export const FAQ_WORDS = {
@@ -79,9 +92,9 @@ export const FAQ_WORDS = {
 
 export const THREE_ALIKE_WORDS = {
   section: "Your deck",
-  sectionLine: "When three funds pass for the same reason on one version of a deck, the fix Vizzy would make. Nothing changes until an admin makes the next version.",
+  sectionLine: "When three funds pass for the same reason on one version of a deck, or on fund copies made from it, the fix Vizzy would make. Nothing changes until an admin makes the next version.",
   title: (n: number, reason: string) => `Three funds passed on version ${n} for the same reason: ${reason}`,
-  detail: (count: number, deck: string, n: number) => `${count} passes on ${deck} version ${n} gave this reason.`,
+  detail: (count: number, deck: string, n: number) => `${count} passes on ${deck} version ${n}, or on fund copies made from it, gave this reason.`,
   fixLabel: "The fix Vizzy would make",
   make: (next: number) => `Make version ${next} with this fix`,
   notNow: "Not now",

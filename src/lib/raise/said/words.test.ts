@@ -21,6 +21,16 @@ describe("What investors said's words", () => {
     }
   });
 
+  it("name the thing each screen is about: the person, a question in the FAQ or a Review card", () => {
+    expect(words.saidMessage("not_found", "faq")).toBe("That question is gone. Reload to see the FAQ as it is now.");
+    expect(words.saidMessage("stale", "card")).toBe("Someone already decided this card. Reload Review to see what is left.");
+    expect(words.saidMessage("revise_failed", "card")).toBe("Vizzy couldn't make that version just now. Try again.");
+    expect(words.saidMessage("not_found", "person")).toBe("This person is gone.");
+    // Everything else is the same everywhere.
+    expect(words.saidMessage("rate_limited", "card")).toBe(words.saidMessage("rate_limited"));
+    expect(words.saidMessage("not_included", "card")).toBe("The Raise kit isn't included in your plan.");
+  });
+
   it("say every error the routes answer with in words", () => {
     for (const e of ["setup_needed", "no_email", "no_linkedin", "not_included", "rate_limited", "deck_not_found", "version_not_kept", "sent_full", "deck_limit", "not_found", "stale"]) {
       expect(words.saidMessage(e)).not.toBe(words.saidMessage(undefined));

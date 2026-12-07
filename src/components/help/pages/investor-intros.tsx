@@ -99,11 +99,12 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
 
       <H2 id="three-alike">Three alike</H2>
       <P>
-        When three funds pass for the same reason on the same version of a deck, Review shows a card under{" "}
-        <strong>{THREE_ALIKE_WORDS.section}</strong> with <strong>{THREE_ALIKE_WORDS.fixLabel}</strong>. Choose{" "}
-        <strong>{THREE_ALIKE_WORDS.make(3)}</strong> and Vizzy saves the next version as a draft, or{" "}
-        <strong>{THREE_ALIKE_WORDS.notNow}</strong>. &quot;No reason given&quot; never counts, and only reasons a deck can answer
-        raise one. A card goes after 14 days.
+        When three funds pass for the same reason on the same version of your main deck, or on fund copies made from that version,
+        Review shows a card under <strong>{THREE_ALIKE_WORDS.section}</strong> with <strong>{THREE_ALIKE_WORDS.fixLabel}</strong>.
+        Choose <strong>{THREE_ALIKE_WORDS.make(3)}</strong> and Vizzy saves the next version of the main deck as a draft, or{" "}
+        <strong>{THREE_ALIKE_WORDS.notNow}</strong>. Fund copies you already sent stay as they were; make a fresh copy for the next
+        funds. &quot;No reason given&quot; never counts, and only reasons a deck can answer raise one. A deck gets at most one card a
+        week, and a card goes after 14 days.
       </P>
 
       <H2 id="looks">Looks</H2>
@@ -130,7 +131,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
       <H2 id="messages">Messages you might see</H2>
       <Messages
         rows={[
-          [SAID_MESSAGES.setup_needed!, "Press Set up for raising on the Investors board, then try again."],
+          [SAID_MESSAGES.setup_needed!, "An admin opens Settings › Data model and presses Set up for raising, then try again."],
           [SAID_MESSAGES.no_email!, "Pick LinkedIn under Send by."],
           [SAID_MESSAGES.no_linkedin!, "Pick Email under Send by."],
           [SAID_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],

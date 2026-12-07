@@ -12,6 +12,7 @@ import {
   type ConsentWhy,
   type RecordedPurpose,
 } from "@/lib/ontology/consent";
+import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AGREED, STATE_ALWAYS, WHY_LABEL, whereText } from "./words";
 
 /**
@@ -252,7 +253,7 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     when: shown?.at ?? null,
     how: shown ? howText(shown.how, "basis" in shown ? shown.basis : null) : CONSENT_WORDS.neverAsked,
     where: shown ? whereText(shown.source, place) : "",
-    by: shown?.recordedBy ? (input.people[shown.recordedBy] ?? null) : null,
+    by: shown?.recordedBy ? (input.people[shown.recordedBy] ?? FORMER_TEAM_MEMBER) : null,
     note: shown?.note ?? null,
     words: words && words.text ? words : null,
     history: lines.reverse(),

@@ -2652,24 +2652,36 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "consent_record",
     name: "Consent record",
     description:
-      "One person's consent for one purpose. The current state stays on the person record; each change is a consent.recorded event in the event history, shaped by `src/lib/ontology/consent.ts`. Every send checks it. Piece B records agreement and its withdrawal for people added by hand, each as easy as the other; this type brings consent for every channel (piece F).",
+      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.",
     place: "customers",
-    status: "planned",
+    status: "built",
     madeBy: [],
-    plannedIn: "F",
     home: "brand",
     personal: "people",
-    stores: [],
-    links: [
-      { to: "person", via: "personId", many: false },
-      { to: "consent_purpose", via: "purpose", many: false },
-      { to: "ontology_event", via: "its consent.recorded events", many: true },
+    stores: [
+      regional("contacts", "`consents` on the person: one entry per `purpose|place` and the `stop|...` keys, each with its event id; written only by `src/lib/tenant/consent.ts`, newest change per key"),
+      regional("ontology_events", "its consent.recorded rows, the proof, written in the same transaction as the record; a team member's user id when one recorded it, ids only in refs"),
     ],
-    events: [],
-    erase: { gap: "planned: piece F erases and exports it with the person" },
-    export: { gap: "planned: piece F erases and exports it with the person" },
+    links: [
+      { to: "person", via: "contacts.consents, and personId on each event", many: false },
+      { to: "consent_purpose", via: "purpose", many: false },
+      { to: "ontology_event", via: "eventId, its consent.recorded events", many: true },
+      { to: "signup", via: "refs.signupId", many: false },
+      { to: "email_suppression", via: "the address's own block, read beside it", many: false },
+    ],
+    events: ["consent.recorded"],
+    erase: {
+      paths: [
+        { ...CONTACT_ERASE, when: "the record goes with their person record and every consent.recorded row by their person id; the hashed opt-out row stays so the address is never emailed again" },
+      ],
+      gaps: [
+        "a product user's erase leaves their product's entry on the person record until the person is erased; the product's own basis has the final say in F2",
+        "a team member's user id in recordedBy stays an id after they leave and shows as Former team member",
+      ],
+    },
+    export: { paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: the record on the person, and every consent.recorded row in their events` }] },
     search: { none: PEOPLE_WORDS },
-    numbers: { none: planned("piece F") },
+    numbers: { gap: "who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)" },
   },
   {
     id: "view",

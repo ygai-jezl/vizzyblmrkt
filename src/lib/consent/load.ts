@@ -42,7 +42,7 @@ export async function consentNames(
   );
   const word = ideaWord(isIdeaWordsEnabled());
   const [tenant, campaigns, connections] = await Promise.all([
-    getTenantById(ctx.tenantId).catch(() => null),
+    getTenantById(ctx.tenantId, ...(db ? [db] : [])).catch(() => null),
     Promise.all([...wantIdeas].slice(0, 100).map(async (id) => [id, await repo.campaigns.getById(id).catch(() => null)] as const)),
     Promise.all([...wantProducts].slice(0, 50).map(async (id) => [id, await repo.productConnections.getById(id).catch(() => null)] as const)),
   ]);

@@ -270,7 +270,9 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
         if (!item) return null;
         const w = consentChangeWords(item, { brand: "", ideas: names.launches, products: names.products, unnamedIdea: names.word.A }, false);
         const recorder = item.recordedBy ? memberLabel(item.recordedBy, names.people) : null;
-        const detail = [w.detail.charAt(0).toUpperCase() + w.detail.slice(1), item.note, recorder ? `Recorded by ${recorder}` : null].filter(Boolean).join(". ");
+        // By hand: how they agreed in the team's words, the note and who recorded it, as B's rows read.
+        const how = item.source === "hand" ? (item.how === "withdrawn" ? null : consentWayLabel(item.how)) : w.detail.charAt(0).toUpperCase() + w.detail.slice(1);
+        const detail = [how, item.note, recorder ? `Recorded by ${recorder}` : null].filter(Boolean).join(". ");
         return { ...base, kind: "consent", text: w.text, detail };
       }
       const p = e.properties as { how?: string; note?: string | null; recordedBy?: string; state?: string };

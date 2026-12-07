@@ -27,6 +27,7 @@ import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/fla
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
@@ -242,6 +243,7 @@ export default async function AdminLayout({
               vizzyTextFields={isVizzyTextFieldsEnabled()}
               vizzyCompanies={isVizzyCompanyFieldsEnabled()}
               vizzyAddPerson={isVizzyAddPersonEnabled()}
+              consentRecord={isConsentRecordEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
               connectorsChat={isConnectorsChatEnabled()}

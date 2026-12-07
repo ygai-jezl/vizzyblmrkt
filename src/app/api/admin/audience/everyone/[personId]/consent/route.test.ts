@@ -7,6 +7,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 // agreed, or withdraws all of the brand's marketing email; members read. Vizzy can do neither.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
+// Team names come from Firebase Auth: nobody is known here, so names read as Former team member.
+vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => ({ getUsers: async () => ({ users: [] }) }) }));
 const store = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
@@ -184,8 +186,13 @@ describe("GET a row's Proof, and the page's card and timeline", () => {
     // The launch they joined is on too: all of the brand's marketing covers every one of its launches.
     const body = (await (await whole(ADA)).json()) as { person: { consent?: { rows: Array<{ place: string; state: string }> } } };
     expect(body.person.consent?.rows.map((r) => `${r.place}: ${r.state}`)).toEqual(["A launch: Agreed", "All of your brand: Agreed", "Everywhere: Always"]);
-    const t = (await (await timeline(ADA)).json()) as { entries: Array<{ kind: string; text: string }> };
-    expect(t.entries.filter((e) => e.kind === "consent").map((e) => e.text)).toEqual(["Agreed to all your marketing email"]);
+    const { recordConsent } = await import("@/lib/tenant");
+    await recordConsent({ tenantId: "ten_A", region: "us", source: "system" }, { personId: ADA, stop: "brand", how: "unsubscribed", source: "one_click", at: new Date(Date.now() + 60_000).toISOString() });
+    const t = (await (await timeline(ADA)).json()) as { entries: Array<{ kind: string; text: string; detail: string | null }> };
+    expect(t.entries.filter((e) => e.kind === "consent").map((e) => [e.text, e.detail])).toEqual([
+      ["Unsubscribed from everything", "One click in their inbox"],
+      ["Agreed to all your marketing email", "Told me in person. Recorded by Former team member"],
+    ]);
     // Off: the page is as before, with no card from the record.
     vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
     expect(((await (await whole(ADA)).json()) as { person: Record<string, unknown> }).person).not.toHaveProperty("consent");

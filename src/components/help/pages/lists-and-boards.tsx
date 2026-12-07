@@ -1,4 +1,5 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isListsVizzyEnabled } from "@/lib/lists/flags";
@@ -23,7 +24,11 @@ const ROLE_MEANS: Record<(typeof STAGE_ROLES)[number], string> = {
   passed: "Stopped, such as Not now or Paused",
 };
 
-export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), listsVizzy = isListsVizzyEnabled() }: HelpBodyProps = {}) {
+export default function ListsAndBoardsHelp({
+  people = isPeopleNameEnabled(),
+  listsVizzy = isListsVizzyEnabled(),
+  consentRecord = isConsentRecordEnabled(),
+}: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const templates = LIST_TEMPLATES.filter((t) => t.key !== "blank");
   return (
@@ -161,6 +166,13 @@ export default function ListsAndBoardsHelp({ people = isPeopleNameEnabled(), lis
         {LIST_MESSAGES.consent} Someone already in the list is never added twice. Each add is on the person&apos;s history: &quot;
         {LIST_TIMELINE.added("Beta testers", "Invited")}&quot;.
       </P>
+
+      {consentRecord ? (
+        <P>
+          What each person agreed to is on their page, under <Open href="/help/your-audience#consent">Consent</Open>. Adding them to a
+          list, moving them or taking them out never changes it.
+        </P>
+      ) : null}
 
       <H2 id="settings">List settings</H2>
       <P>

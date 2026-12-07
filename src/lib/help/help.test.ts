@@ -213,6 +213,8 @@ vi.hoisted(() => {
   process.env.LISTS_VIZZY_ENABLED = "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
+  // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
+  process.env.CONSENT_RECORD_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -816,6 +818,31 @@ describe("the New person section", () => {
     expect(md("your-audience", false)).not.toContain("Add someone by hand");
     expect(md("your-audience", false)).not.toContain("New person");
     expect(md("plan-and-usage", false)).not.toContain("New person");
+  });
+});
+
+describe("the consent record's sections (CONSENT_RECORD_ENABLED)", () => {
+  const md = (slug: string, consentRecord: boolean) =>
+    docToMarkdown(HELP_BODIES[slug]!({ people: true, fields: true, fieldFilters: true, addPerson: true, timeline: true, paste: true, lists: true, consentRecord }), "https://app.example.com");
+  const lines: Record<string, string> = {
+    "your-audience": "## Consent",
+    people: "their consent record",
+    "email-sending": "## Unsubscribes and consent",
+    "paste-a-list": "Everyone pasted comes in at Not yet",
+    "lists-and-boards": "never changes it",
+  };
+
+  it("show while it is on: the card, Proof, Record that they agreed for anyone, and Withdraw stopping marketing email only", () => {
+    const text = md("your-audience", true);
+    expect(text).toContain("## Consent");
+    for (const words of ["**Proof**", "**Record that they agreed** for anyone", "Product emails keep going", "can't record or withdraw", "only that"]) expect(text).toContain(words);
+    expect(text).toContain("every change to their consent");
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, true), slug).toContain(line);
+  });
+
+  it("stay hidden while it is off, and the page says what it said before", () => {
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, false), slug).not.toContain(line);
+    expect(md("your-audience", false)).toContain("**Consent, in one place**");
   });
 });
 

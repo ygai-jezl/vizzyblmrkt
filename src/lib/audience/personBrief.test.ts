@@ -7,6 +7,8 @@ import { processEnrolment } from "@/lib/lifecycle/runner";
 import { CONNECTION_ID, T0, contextStub, ctx, productContext, publishOnboarding, seedUser, seedWorld, sendStub, system } from "@/lib/lifecycle/testing/fixtures";
 import { forTenant } from "@/lib/tenant";
 import { loadPersonBrief } from "./personBrief";
+import { recordConsent } from "@/lib/tenant";
+import { WHY_SENTENCE } from "@/lib/consent/words";
 import { loadPersonRecord } from "./personRecord";
 import { personIdOf, syncPerson } from "./personSync";
 
@@ -158,6 +160,29 @@ describe("loadPersonBrief for a whole person (the one view)", () => {
     expect(brief.launches).toEqual([expect.objectContaining({ status: "confirmed", via: "form", referrals: 2 })]);
     expect(JSON.stringify(brief)).not.toContain("Byron");
     expect(JSON.stringify(brief)).not.toContain("ada@customer.test");
+  });
+
+  it("with the consent record on, says the record's why and sums up each place, with no name or address", async () => {
+    vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    const db = await wholeWorld();
+    const user = seedUser(db, "ada_1", { email: "ada@customer.test", emailNormalized: "ada@customer.test", firstName: "Ada", lastName: "Byron" });
+    await syncPerson(ctx, "ada@customer.test", { db, nowMs: T0 });
+    const id = personIdOf(ctx.tenantId, "ada@customer.test");
+    await recordConsent(system, { personId: id, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: iso(T0) }, { db });
+    await recordConsent(system, { personId: id, stop: "brand", how: "unsubscribed", source: "one_click", at: iso(T0 + MIN) }, { db });
+    for (const asked of [id, user.id]) {
+      const r = await loadPersonBrief(ctx, asked, { db, nowMs: T0 + 2 * MIN });
+      const brief = (r as unknown as { brief: { canEmail: { why: string | null; record?: Array<Record<string, unknown>> } } }).brief;
+      expect(brief.canEmail.why).toBe(WHY_SENTENCE.unsubscribed);
+      expect(brief.canEmail.record).toEqual([{ purpose: "Marketing email", place: expect.any(String), state: "Unsubscribed", how: "Joined, then confirmed by email", on: iso(T0).slice(0, 10) }]);
+      expect(JSON.stringify(brief)).not.toContain("Byron");
+      expect(JSON.stringify(brief)).not.toContain("ada@customer.test");
+    }
+    // Off: the brief is as before.
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
+    const off = (await loadPersonBrief(ctx, id, { db, nowMs: T0 })) as unknown as { brief: { canEmail: Record<string, unknown> } };
+    expect(off.brief.canEmail).not.toHaveProperty("record");
   });
 
   it("says when someone only joined launches, and finds nobody while the one view is off", async () => {

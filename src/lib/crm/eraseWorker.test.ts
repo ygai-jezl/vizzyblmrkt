@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
 import { processContactEraseJob } from "./eraseWorker";
 import { eraseProductUser } from "@/lib/connect/erase";
-import { appendEvents, proposeAgentAction } from "@/lib/tenant";
+import { appendEvents, proposeAgentAction, recordConsent } from "@/lib/tenant";
 import { deterministicContactId, deterministicListEntryId } from "./identifiers";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { productUserPersonId } from "@/lib/ontology/erase";
@@ -467,5 +467,25 @@ describe("an erase and investor updates", () => {
     const sent = (db.raw("raise_docs", "ru_aaaaaaaaaaaa") as { sent: { to: string[]; recipients: number } }).sent;
     expect(sent.to).toEqual(["s2"]);
     expect(sent.recipients).toBe(2);
+  });
+});
+
+describe("processContactEraseJob and the consent record (piece F)", () => {
+  it("removes the record and its events; the hashed opt-out row stays, without the address", async () => {
+    const db = new FakeFirestore();
+    const ada = deterministicContactId("ten_A", "ada@example.test");
+    const bob = deterministicContactId("ten_A", "bob@example.test");
+    for (const [id, email] of [[ada, "ada@example.test"], [bob, "bob@example.test"]] as const) db.seed("contacts", id, { tenantId: "ten_A", email, companyId: null, campaigns: [] });
+    db.seed("email_suppressions", "sup_ada", { tenantId: "ten_A", email: "ada@example.test", normalizedEmail: "ada@example.test", reason: "unsubscribe", scope: "all" });
+    for (const personId of [ada, bob]) {
+      await recordConsent(ctx, { personId, purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: "in_person", source: "hand", at: "2026-11-01T09:00:00.000Z", recordedBy: "u_admin" }, { db });
+      await recordConsent(ctx, { personId, stop: "brand", how: "unsubscribed", source: "unsubscribe_link", at: "2026-11-02T09:00:00.000Z" }, { db });
+    }
+    expect(await processContactEraseJob(ctx, { id: "erase_ada", payload: { contactId: ada } } as unknown as EmailJob, db)).toBe("done");
+    expect(db.raw("contacts", ada)).toBeUndefined();
+    const rows = db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+    expect(rows.every((e) => e.personId === bob)).toBe(true);
+    expect(rows).toHaveLength(2);
+    expect(db.raw("email_suppressions", "sup_ada")).toMatchObject({ email: "", normalizedEmail: "", reason: "unsubscribe" });
   });
 });

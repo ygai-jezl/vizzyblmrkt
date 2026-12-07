@@ -17,7 +17,6 @@ from .instruction_builder import build_raise_ops_instruction
 from .tools.raise_tools import (
     add_raise_faq_questions,
     answer_raise_faq,
-    company_read,
     copy_raise_doc_for_fund,
     draft_raise_doc,
     draft_raise_update,
@@ -25,8 +24,9 @@ from .tools.raise_tools import (
     get_raise_evidence,
     get_raise_faq,
     get_raise_update,
-    person_fields_propose,
-    person_fields_read,
+    fund_read,
+    investor_fields_propose,
+    investor_fields_read,
     revise_raise_doc,
     revise_raise_update,
 )
@@ -64,8 +64,8 @@ raise_ops_agent = LlmAgent(
         get_raise_faq,
         add_raise_faq_questions,
         answer_raise_faq,
-        person_fields_read,
-        person_fields_propose,
-        company_read,
+        investor_fields_read,
+        investor_fields_propose,
+        fund_read,
     ],
 )

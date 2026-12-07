@@ -19,7 +19,7 @@ def test_the_section_is_there_only_while_the_brand_has_it():
     assert "# What investors said" in on and on.startswith(RAISE_OPS_INSTRUCTION)
     for state in ({}, {"raiseReasons": ""}, {"raiseReasons": "0"}, {"raiseReasons": 1}, {"raiseReasons": True}):
         out = build_raise_ops_instruction(_ctx(state))
-        assert "# What investors said" not in out and "person_fields_propose" not in out, state
+        assert "# What investors said" not in out and "investor_fields_propose" not in out, state
     assert "# What investors said" not in RAISE_OPS_INSTRUCTION
     assert RAISE_REASONS_INSTRUCTION.startswith("# What investors said")
     assert reasons_on({"raiseReasons": "1"}) and not reasons_on(None)
@@ -34,18 +34,18 @@ def test_the_tools_say_not_switched_on_without_it(monkeypatch):
     monkeypatch.setattr(rt._fields_client, "propose", lambda state, ch, why, pid: calls.append(("propose", pid)) or {"status": "success"})
     monkeypatch.setattr(rt._companies_client, "read_company", lambda state, c: calls.append(("company", c)) or {"status": "success"})
     off = types.SimpleNamespace(state={"raiseReasons": ""})
-    for out in (rt.person_fields_read(off, "ct_x"), rt.person_fields_propose({"f": 1}, "why", off, "ct_x"), rt.company_read("Meadow", off)):
+    for out in (rt.investor_fields_read(off, "ct_x"), rt.investor_fields_propose({"f": 1}, "why", off, "ct_x"), rt.fund_read("Meadow", off)):
         assert out["status"] == "unavailable" and "switched on" in out["message"]
     assert calls == []
     on = types.SimpleNamespace(state={"raiseReasons": "1"})
-    assert rt.person_fields_read(on, "ct_x")["status"] == "success"
-    assert rt.person_fields_propose({"f": 1}, "why", on, "ct_x")["status"] == "success"
-    assert rt.company_read("Meadow", on)["status"] == "success"
+    assert rt.investor_fields_read(on, "ct_x")["status"] == "success"
+    assert rt.investor_fields_propose({"f": 1}, "why", on, "ct_x")["status"] == "success"
+    assert rt.fund_read("Meadow", on)["status"] == "success"
     assert calls == [("read", "ct_x"), ("propose", "ct_x"), ("company", "Meadow")]
 
 
-def test_a_funds_deck_is_tuned_from_what_company_read_returned():
+def test_a_funds_deck_is_tuned_from_what_fund_read_returned():
     text = " ".join(RAISE_REASONS_INSTRUCTION.lower().split())
-    assert "read the fund with `company_read`" in text
+    assert "read the fund with `fund_read`" in text
     assert "the rewrite only knows what you put in its `ask`" in text
     assert "never invent a portfolio company" in text

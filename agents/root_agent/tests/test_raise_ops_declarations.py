@@ -17,11 +17,11 @@ from root_agent_pkg.sub_agents.raise_ops.agent import raise_ops_agent  # noqa: E
 from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E402
     add_raise_faq_questions,
     answer_raise_faq,
-    company_read,
     copy_raise_doc_for_fund,
+    fund_read,
     get_raise_faq,
-    person_fields_propose,
-    person_fields_read,
+    investor_fields_propose,
+    investor_fields_read,
     draft_raise_doc,
     draft_raise_update,
     get_raise_doc,
@@ -43,9 +43,9 @@ TOOLS = [
     get_raise_faq,
     add_raise_faq_questions,
     answer_raise_faq,
-    person_fields_read,
-    person_fields_propose,
-    company_read,
+    investor_fields_read,
+    investor_fields_propose,
+    fund_read,
 ]
 
 
@@ -96,11 +96,11 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"questions"} and required == ["questions"]
     props, required = _params(FunctionTool(answer_raise_faq)._get_declaration())
     assert set(props) == {"question_id", "answer"} and sorted(required) == ["answer", "question_id"]
-    props, required = _params(FunctionTool(person_fields_read)._get_declaration())
+    props, required = _params(FunctionTool(investor_fields_read)._get_declaration())
     assert set(props) == {"person_id"} and not required
-    props, required = _params(FunctionTool(person_fields_propose)._get_declaration())
+    props, required = _params(FunctionTool(investor_fields_propose)._get_declaration())
     assert set(props) == {"changes", "why", "person_id"} and sorted(required) == ["changes", "why"]
-    props, required = _params(FunctionTool(company_read)._get_declaration())
+    props, required = _params(FunctionTool(fund_read)._get_declaration())
     assert set(props) == {"company"} and required == ["company"]
 
 
@@ -120,9 +120,9 @@ def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
         "get_raise_faq",
         "add_raise_faq_questions",
         "answer_raise_faq",
-        "person_fields_read",
-        "person_fields_propose",
-        "company_read",
+        "investor_fields_read",
+        "investor_fields_propose",
+        "fund_read",
     ]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

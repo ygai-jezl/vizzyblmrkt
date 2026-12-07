@@ -292,11 +292,12 @@ def revise_raise_update(
 
 
 # ----- What investors said: a person's and a fund's fields (RAISE_REASONS_ENABLED) ---------------
-# The same reads and suggestions as Lifecycle Ops' tools of these names, only while the app sends
-# `raiseReasons` "1" for the brand.
+# The same reads and suggestions as Lifecycle Ops' person_fields_read, person_fields_propose and
+# company_read, under names of their own (Vizzy's version stamp needs one tool per name), only while
+# the app sends `raiseReasons` "1" for the brand.
 
 
-def person_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
+def investor_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
     """Read ONE person's values of the fields you can see, to suggest their Stage, Pass reason or Last touch.
 
     Returns each field with its value (null when unset) and the value in words, and
@@ -315,10 +316,10 @@ def person_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
     return _fields_client.read_person(state, person_id)
 
 
-def person_fields_propose(changes: dict, why: str, tool_context: ToolContext, person_id: str = "") -> dict:
+def investor_fields_propose(changes: dict, why: str, tool_context: ToolContext, person_id: str = "") -> dict:
     """Suggest changes to ONE person's fields, for an admin to confirm.
 
-    Call person_fields_read first. Nothing changes until an admin confirms it on the
+    Call investor_fields_read first. Nothing changes until an admin confirms it on the
     person's page or in Review. A suggestion for a field that already has one waiting
     replaces it. Never use it to record consent.
 
@@ -340,7 +341,7 @@ def person_fields_propose(changes: dict, why: str, tool_context: ToolContext, pe
     return _fields_client.propose(state, changes, why, person_id)
 
 
-def company_read(company: str, tool_context: ToolContext) -> dict:
+def fund_read(company: str, tool_context: ToolContext) -> dict:
     """Read ONE fund (a company in People): its name, web address and the fields you can read.
 
     Use it to tune a fund's deck: its stage, sectors and recent investments. Each field

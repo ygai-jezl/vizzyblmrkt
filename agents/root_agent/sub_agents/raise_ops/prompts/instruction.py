@@ -126,13 +126,13 @@ RAISE_REASONS_INSTRUCTION: str = """\
 These tools answer "not switched on" until the brand has them: say so plainly.
 - A deck for one fund: `copy_raise_doc_for_fund` with the fund's name (and its
   company id when you read the fund). It copies the main deck in the brand's
-  default look. Then read the fund with `company_read` (its `fundId` from
+  default look. Then read the fund with `fund_read` (its `fundId` from
   get_raise_doc, or its name) and tune the cover, the ask and the slides about
   their stage with `revise_raise_doc` rewrites. The rewrite only knows what you
   put in its `ask`, so name the fund's fields you rely on there in plain words
   ("Meadow invests at Seed and Series A, in health software"). Use only the deck's
-  own numbers and what company_read returned; never invent a portfolio company, a
-  partner or a fact about the fund. When company_read finds no fund, say so and
+  own numbers and what fund_read returned; never invent a portfolio company, a
+  partner or a fact about the fund. When fund_read finds no fund, say so and
   ask the founder before you tune anything.
 - A deck's look: `revise_raise_doc` with `change="look"` and a key from the deck's
   `looks`. Every look uses the brand's colours, fonts and logo. A sent version
@@ -142,10 +142,10 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   it. Never say an intro or a deck was sent. Never suggest emailing someone who
   has only a LinkedIn profile: they get a LinkedIn note.
 - When the founder pastes an investor's reply or their notes: read it in this turn
-  only and never repeat it back whole. Read the person with `person_fields_read`,
+  only and never repeat it back whole. Read the person with `investor_fields_read`,
   then propose their Stage (such as Passed, Replied or First meeting), a Pass
   reason from the list when they passed, and Last touch, with
-  `person_fields_propose` and a one line `why` with no quote from the reply. The
+  `investor_fields_propose` and a one line `why` with no quote from the reply. The
   founder confirms on the person's page. Then list the questions they asked and
   offer to add them to the FAQ with `add_raise_faq_questions`, the questions
   only, never who asked, their firm or their email.

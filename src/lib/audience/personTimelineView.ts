@@ -352,10 +352,12 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
         return { ...base, kind: "agent", text: "Vizzy filled in New person for them", detail: draftOutcome(names.actions.get(e.agentActionId ?? ""), names) };
       return { ...base, kind: "agent", text: "Vizzy suggested a change", detail: suggestionOutcome(names.actions.get(e.agentActionId ?? ""), names) };
     case "agent.declined":
+      // The suggestion's own entry says what came of it, read from the action as it stands now
+      // ("Dismissed by Maya Patel", "Expired before anyone decided", "Cleared, as their stage or
+      // dates changed"), so one suggestion is one entry, as a confirm is (agent.approved and
+      // agent.acted aren't shown). Only an action that's gone (erased) leaves this step to say it.
+      if (names.actions.get(e.agentActionId ?? "")) return null;
       if (e.properties.action === RAISE_FOLLOWUP_ACTION) return { ...base, kind: "agent", text: TIMELINE_WORDS.declined, detail: null };
-      // A person's Dismiss: the suggestion's own entry says it ("Dismissed by Maya Patel"), so one
-      // dismissal is one entry, as a confirm is (agent.approved and agent.acted aren't shown).
-      if (e.properties.reason === "dismissed") return null;
       return { ...base, kind: "agent", text: "A suggestion from Vizzy was set aside", detail: null };
     case "agent.undone":
       return { ...base, kind: "agent", text: "A change was undone", detail: by ? `By ${by}` : null };
@@ -418,11 +420,12 @@ async function besideEntries(ctx: TenantContext, contact: Contact, names: Names,
 }
 
 /**
- * The agent actions behind this page's suggestions, and behind its field changes that one decided
- * (so a follow-up's change reads as one), as they stand now (null when gone).
+ * The agent actions behind this page's suggestions and set asides, and behind its field changes
+ * that one decided (so a follow-up's change reads as one), as they stand now (null when gone).
  */
 async function suggestionActions(ctx: TenantContext, events: readonly StoredEvent[], db: FirestoreLike | undefined): Promise<Map<string, AgentAction | null>> {
-  const ids = [...new Set(events.flatMap((e) => ((e.kind === "agent.proposed" || e.kind === "record.field_changed") && e.agentActionId ? [e.agentActionId] : [])))];
+  const read = new Set(["agent.proposed", "agent.declined", "record.field_changed"]);
+  const ids = [...new Set(events.flatMap((e) => (read.has(e.kind) && e.agentActionId ? [e.agentActionId] : [])))];
   const rows = await Promise.all(ids.map(async (id) => [id, await getAgentAction(ctx, id as AgentActionId, { db }).catch(() => null)] as const));
   return new Map(rows);
 }

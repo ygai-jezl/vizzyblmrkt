@@ -106,16 +106,40 @@ export function plainIntro(f: IntroFacts, channel: "email" | "linkedin"): { subj
   return { subject: `${f.brand}${f.firm ? ` and ${f.firm}` : ""}`.slice(0, L.subject), body: `${hi}\n\n${what} ${ask}` };
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[\s,]/g, "");
+const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+/** Dates are never figures: "26 Nov", "Nov 26", "2026-11-26", "26/11/2026". */
+const DATES = new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\b|\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b`, "gi");
+/** The length of the call an intro asks for. */
+const CALL_LENGTH = /\b\d{1,3}\s*(?:minutes?|mins?)\b/gi;
+/** "2 million", "£1.2 billion": one figure, written like "2m". */
+const SCALED = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?\s+(?:thousand|million|billion)\b/gi;
+const SCALE_SHORT: Record<string, string> = { thousand: "k", million: "m", billion: "bn" };
+const figureKey = (s: string) => s.toLowerCase().replace(/\s*(thousand|million|billion)$/, (_, w: string) => SCALE_SHORT[w] ?? w).replace(/[\s,]/g, "");
+const CURRENCY = /^[£$€]/;
+
+/** The figures in some words, each as a key ("4310", "£14200", "2m", "40%"), dates and a call's length left out. Pure. */
+export function figuresOf(text: string): string[] {
+  const t = text.replace(DATES, " ").replace(CALL_LENGTH, " ");
+  const scaled = [...t.matchAll(SCALED)].map((m) => m[0]);
+  return [...new Set([...scaled, ...updateNumbersIn(t.replace(SCALED, " "))].map(figureKey))];
+}
 
 /**
- * Why a model draft can't be used, or null: a figure not in the facts (any figure, in any form, must
- * appear in them), words about terms, a dash as punctuation, or an AI tell. Pure.
+ * Why a model draft can't be used, or null: a figure that isn't exactly one of the facts' figures
+ * (a figure with no currency sign may match one with), words about terms, a dash as punctuation,
+ * or an AI tell. Pure.
  */
 export function introProblem(d: { subject: string; body: string }, f: IntroFacts): string | null {
-  const facts = norm([f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand].join(" "));
+  const allowed = new Set<string>();
+  const bare = new Set<string>();
+  for (const line of [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand]) {
+    for (const k of figuresOf(line)) {
+      allowed.add(k);
+      bare.add(k.replace(CURRENCY, ""));
+    }
+  }
   const text = `${d.subject}\n${d.body}`;
-  const figures = updateNumbersIn(text).filter((n) => !facts.includes(norm(n)));
+  const figures = figuresOf(text).filter((k) => !allowed.has(k) && (CURRENCY.test(k) || !bare.has(k)));
   if (figures.length) return "figure";
   if (termsIn({ title: d.subject, intro: d.body, wins: [], hard: [], help: [] }).length) return "terms";
   if (dashesIn(text).length) return "dashes";

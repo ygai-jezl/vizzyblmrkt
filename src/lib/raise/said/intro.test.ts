@@ -29,6 +29,17 @@ describe("intro checks", () => {
     expect(introProblem({ subject: "Acme", body: "We unlock scheduling." }, FACTS)).toBe("ai_tells");
   });
 
+  it("match each figure exactly: a part of a deck number, a date or a scaled number the deck never said is refused", () => {
+    const facts: IntroFacts = { ...FACTS, numbers: ["Clinics active: 4,310 (12 weeks to 26 Nov)", "Monthly recurring revenue: £14,200 a month"] };
+    for (const body of ["We now serve 310 clinics.", "We have 1,420 paying clinics.", "Revenue is £1,420 a month.", "We closed 43 hospitals.", "We are raising 2 million.", "We grew 26 times since launch.", "Revenue is $14,200 a month."]) {
+      expect(introProblem({ subject: "Acme", body }, facts), body).toBe("figure");
+    }
+    for (const body of ["4,310 clinics use it.", "Revenue is £14,200 a month.", "Revenue is 14,200 a month.", "4,310 clinics in the 12 weeks to 26 Nov.", "Could we find 20 minutes for a call?"]) {
+      expect(introProblem({ subject: "Acme", body }, facts), body).toBeNull();
+    }
+    expect(introProblem({ subject: "Acme", body: "We raised £1.2 million." }, { ...facts, numbers: ["Raised so far: £1.2m"] })).toBeNull();
+  });
+
   it("write a plain draft from the facts, and ask the introducer when Route in names someone", () => {
     expect(plainIntro(FACTS, "email").body).toBe("Hi Jo,\n\nI'm building Acme: Scheduling for clinics. Could I send you our deck, or find 20 minutes for a call?");
     expect(plainIntro({ ...FACTS, routeIn: "Sam Rivera" }, "email").subject).toBe("Could you introduce me to Meadow Seed Fund?");

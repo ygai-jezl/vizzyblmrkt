@@ -246,6 +246,8 @@ export function applyToRecord(record: ConsentRecord, item: ConsentItem): { recor
   const key = isStop(item) ? stopKey(item.stop) : entryKey(item.purpose, item.scope);
   const was = record[key];
   if (was && time(was.at) > time(item.at)) return { record, changed: false, movedOut: [] };
+  // The same proof again (a backfill run twice): nothing to change.
+  if (was && was.eventId === item.eventId && was.at === item.at) return { record, changed: false, movedOut: [] };
   let value: ConsentItem = item;
   if (!isStop(item) && was && !isStop(was) && item.state === "granted") {
     const first = was.firstAt ?? (was.state === "granted" ? was.at : null);

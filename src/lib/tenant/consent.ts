@@ -17,6 +17,7 @@ import {
 } from "@/lib/ontology/consent";
 import { isContactPersonId } from "@/lib/ontology/person";
 import type { Contact } from "@/lib/types/contact";
+import type { EventWrite } from "@/lib/types/ontologyEvent";
 
 /**
  * The one writer of a person's consent record (piece F, CONSENT_RECORD_ENABLED; the callers check
@@ -35,8 +36,8 @@ import type { Contact } from "@/lib/types/contact";
 export type RecordConsentResult =
   /** The event was written; `onRecord` when the person record took it too (false: no record, or an older change). */
   | { outcome: "recorded"; eventId: string; item: ConsentItem; onRecord: boolean; movedOut: string[] }
-  /** The same event key was stored before: nothing written. */
-  | { outcome: "duplicate"; eventId: string }
+  /** The same event key was stored before: no event written (`onRecord`: the record took it, with recordOnDuplicate). */
+  | { outcome: "duplicate"; eventId: string; onRecord: boolean }
   /** `unless` held for the record as it stands: nothing written. */
   | { outcome: "unchanged"; entries: ConsentEntry[]; stops: ConsentStop[] }
   | { outcome: "rejected"; reason: "not_found" };
@@ -56,6 +57,16 @@ export interface RecordConsentOptions {
    * B's hand-added entry and their reach, so the People list and the sync keep agreeing.
    */
   alsoPatch?: (contact: Contact, record: ConsentRecord) => Partial<Omit<Contact, "id" | "tenantId" | "createdAt" | "consents">> | null;
+  /**
+   * The backfill: when the event is stored already, still put the change on the record (a person
+   * whose record came after the event, or a run started again). The record keeps the newest per key.
+   */
+  recordOnDuplicate?: boolean;
+  /**
+   * The backfill, for B's hand entries: the change's proof is this event, as B wrote it (same key),
+   * not a new piece F row. Must be consent.recorded about the same person.
+   */
+  proof?: EventWrite;
 }
 
 /** Record one change to a person's consent: its event and its entry or stop, together. */
@@ -64,7 +75,8 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
   const nowIso = opts.nowIso ?? new Date().toISOString();
   if (!isCanonicalInstant(nowIso)) throw new TenantValidationError("nowIso must be canonical (toISOString)");
   // Checked here, before any read: a bad change throws with the field, never the value.
-  const event = consentChangeEvent(change, opts.actor ?? actorOf(ctx));
+  const event = opts.proof ?? consentChangeEvent(change, opts.actor ?? actorOf(ctx));
+  if (event.kind !== "consent.recorded" || event.personId !== change.personId) throw new TenantValidationError("a consent change's proof is its person's consent.recorded event");
   const eventId = deterministicEventId(ctx.tenantId, event.key);
   const store = regionalStoreFor(ctx, opts.db);
   const ref = store.collection("contacts").doc(change.personId);
@@ -86,8 +98,8 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
       // Still the read phase: the event's key.
       const { fresh } = await prepareEventsTx(txn, store, ctx, [event]);
       const prepared = fresh[0];
-      if (!prepared) return { outcome: "duplicate", eventId };
-      const item = itemOf(change, prepared.id, prepared.at);
+      if (!prepared && !opts.recordOnDuplicate) return { outcome: "duplicate", eventId, onRecord: false };
+      const item = itemOf(change, eventId, event.at);
       let onRecord = false;
       let movedOut: string[] = [];
       if (contact) {
@@ -98,6 +110,7 @@ export async function recordConsent(ctx: TenantContext, change: ConsentChange, o
         onRecord = applied.changed;
         movedOut = applied.movedOut;
       }
+      if (!prepared) return { outcome: "duplicate", eventId, onRecord };
       stageEvent(txn, store, ctx, prepared, nowIso);
       return { outcome: "recorded", eventId: prepared.id, item, onRecord, movedOut };
     }),

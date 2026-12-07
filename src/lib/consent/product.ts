@@ -10,7 +10,8 @@ export type ProductConsentChange = { state: "granted"; basis: ConsentBasisKind; 
 
 type Said = ProductConsentChange | null;
 
-function said(user: Pick<ProductUser, "status" | "consent" | "subscribed"> | null | undefined): Said {
+/** What a product user's state says now, or null when the product said nothing. */
+export function productConsentState(user: Pick<ProductUser, "status" | "consent" | "subscribed"> | null | undefined): Said {
   if (!user || user.status !== "active") return null;
   const basis = user.consent?.basis;
   const has = !!basis && basis !== "none";
@@ -29,8 +30,8 @@ export function productConsentChange(
   before: Pick<ProductUser, "status" | "consent" | "subscribed"> | null | undefined,
   after: Pick<ProductUser, "status" | "consent" | "subscribed"> | null | undefined,
 ): ProductConsentChange | null {
-  const was = said(before);
-  const now = said(after) ?? (was?.state === "granted" && after?.status === "active" ? ({ state: "withdrawn", how: "no_basis" } as const) : null);
+  const was = productConsentState(before);
+  const now = productConsentState(after) ?? (was?.state === "granted" && after?.status === "active" ? ({ state: "withdrawn", how: "no_basis" } as const) : null);
   if (!now) return null;
   if (!was) return now.state === "granted" ? now : null;
   if (was.state !== now.state) return now;

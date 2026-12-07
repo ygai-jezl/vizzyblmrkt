@@ -53,11 +53,21 @@ export interface KeptVersion {
   title: string;
   slides: Slide[];
   checks: Check[];
+  /** RAISE_REASONS_ENABLED: the look it is drawn in, and its theme. */
+  look?: string;
+  theme?: DeckView["theme"];
 }
 
 export const readVersion = (id: string, n: number) => call<{ version?: KeptVersion }>(`${one(id)}/versions/${n}`);
 
 export const restoreVersion = (id: string, n: number, baseVersion: number) => call<{ doc?: DeckView }>(`${one(id)}/versions/${n}/restore`, post({ baseVersion }));
+
+/** Change the deck's look as a new version, and maybe the brand's default (RAISE_REASONS_ENABLED). */
+export const changeLook = (id: string, body: { look: string; baseVersion: number; makeDefault?: boolean }) =>
+  call<{ doc?: DeckView; saved?: boolean }>(`${one(id)}/look`, post(body));
+
+/** A deck for one fund: a linked copy in the brand's default look (RAISE_REASONS_ENABLED). */
+export const copyForFund = (id: string, body: { fund: string; companyId?: string }) => call<{ doc?: DeckView }>(`${one(id)}/copy`, post(body));
 
 /** Download data: the export route sends the deck as a file. */
 export const exportHref = (id: string) => `${one(id)}/export`;

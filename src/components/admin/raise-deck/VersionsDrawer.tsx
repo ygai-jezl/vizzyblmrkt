@@ -111,7 +111,7 @@ export function VersionsDrawer({ open, onClose, deckId, versions, version, canEd
                 <div key={s.id} className="space-y-1">
                   <span className="text-xs text-neutral-500">{STUDIO_WORDS.slideN(i + 1)}</span>
                   <SlideFrame scale={0.2} className="rounded-sm border border-neutral-200 dark:border-neutral-800">
-                    <SlideView slide={s} theme={theme} n={i + 1} total={viewing.slides.length} title={viewing.title} audience={audience} stage={stage} mode="thumb" version={{ n: viewing.n, at: viewing.at }} now={now} />
+                    <SlideView slide={s} theme={viewing.theme ?? theme} n={i + 1} total={viewing.slides.length} title={viewing.title} audience={audience} stage={stage} mode="thumb" version={{ n: viewing.n, at: viewing.at }} now={now} />
                   </SlideFrame>
                 </div>
               ))}

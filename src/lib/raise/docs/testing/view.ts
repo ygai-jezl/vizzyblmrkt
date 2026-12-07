@@ -84,6 +84,8 @@ export function acmeView(over: Partial<DeckView> = {}): DeckView {
     menu: null,
     evidence: null,
     theme: THEME,
+    look: null,
+    fund: null,
     canEdit: true,
     canDraft: true,
     meanings: {},

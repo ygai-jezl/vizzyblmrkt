@@ -36,9 +36,12 @@ import {
 } from "./metrics";
 import { kindLabel } from "./outlines";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
-import { countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
+import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
-import { loadDeckTheme, type DeckTheme, type ThemeDeps } from "./theme";
+import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from "./theme";
+import { defaultLookOf, isLookKey, lookChoices, lookKeyOf, lookOf, lookTheme } from "./looks";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { setTenantDeckLook } from "@/lib/tenant/control";
 import type { Tenant } from "@/lib/types/tenant";
 import { getTenantById } from "@/lib/tenant";
 import {
@@ -156,10 +159,30 @@ export interface DeckView {
    */
   evidence: EvidenceView | null;
   theme: DeckTheme;
+  /**
+   * RAISE_REASONS_ENABLED: the look the deck is drawn in, the looks it can change to and the brand's
+   * default for new decks and fund copies (decision 9); null when off.
+   */
+  look: LookView | null;
+  /** RAISE_REASONS_ENABLED: a fund's deck, with the deck it was made from; null when it is none, or off. */
+  fund: { name: string; copyOf: { docId: string; n: number } | null } | null;
   canEdit: boolean;
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
   canDraft: boolean;
   meanings: ReturnType<typeof meaningsOf>;
+}
+
+export interface LookView {
+  key: string;
+  label: string;
+  choices: Array<{ key: string; label: string; line: string }>;
+  defaultKey: string;
+}
+
+/** What a look reads from Brand, once per request. */
+async function themeInputOf(ctx: TenantContext, deps: ApiDeps): Promise<{ input: ThemeInput; tenant: Tenant | null }> {
+  const { tenant, ...input } = await loadThemeInput(ctx, deps.theme);
+  return { input, tenant };
 }
 
 export function byLabel(by: string, ctx: Pick<TenantContext, "userId">): "Vizzy" | "You" | "A teammate" {
@@ -206,9 +229,9 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
  */
 export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const [options, theme, granted, menu] = await Promise.all([
+  const [options, brand, granted, menu] = await Promise.all([
     numberOptions(r),
-    loadDeckTheme(ctx, deps.theme),
+    themeInputOf(ctx, deps),
     canUseRaiseKit(ctx, deps).catch(() => false),
     opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
   ]);
@@ -216,6 +239,10 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
   const kept = new Set(doc.versions.map((v) => v.n));
   const canEdit = ctx.role === "admin";
   const totals = deckTotals(slides);
+  // Every deck draws in its own look; one with none (made before looks, or with the switch off) is Clean.
+  const theme = lookTheme(doc.look, brand.input);
+  const reasonsOn = isRaiseReasonsEnabled();
+  const lookKey = lookKeyOf(doc.look);
   return {
     id: doc.id,
     title: doc.title,
@@ -235,6 +262,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     menu: menu?.lines ?? null,
     evidence: menu?.evidence ?? null,
     theme,
+    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookChoices(), defaultKey: defaultLookOf(brand.tenant) } : null,
+    fund: reasonsOn && doc.fund ? { name: doc.fund.name, copyOf: doc.copyOf ?? null } : null,
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
@@ -505,7 +534,9 @@ export async function versionFromRequest(ctx: TenantContext, docId: string, rawN
   if (!doc) return json({ error: "not_found" }, 404);
   const v = n === null ? undefined : doc.versions.find((x) => x.n === n);
   if (!v) return json({ error: "version_not_kept" }, 404);
-  return json({ version: { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }) } });
+  // Drawn in its own look, so a sent version shows as they saw it.
+  const theme = lookTheme(v.look, (await themeInputOf(ctx, deps)).input);
+  return json({ version: { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }), look: lookKeyOf(v.look), theme } });
 }
 
 /** Put a kept version back, as a new version. */
@@ -525,4 +556,58 @@ export async function exportFromRequest(ctx: TenantContext, docId: string, deps:
   const data = await exportRaiseDoc(ctx, docId, deps);
   if (!data) return json({ error: "not_found" }, 404);
   return json(data, 200, { "content-disposition": `attachment; filename="raise-deck-${data.deck.id}.json"` });
+}
+
+// ----- Looks and a fund's deck (RAISE_REASONS_ENABLED) ------------------------------------------
+
+const LookBody = z.object({
+  look: z.string().max(24),
+  baseVersion: z.number().int().min(1),
+  /** Also use it for new decks and fund copies. */
+  makeDefault: z.boolean().optional(),
+});
+
+/**
+ * Change a deck's look (decision 9): a new version with the same slides and the note "Look changed
+ * to Clean.", so a sent version keeps the look it was sent in. With makeDefault, the brand's default
+ * for new decks and fund copies too. The same look saves nothing (and may still set the default).
+ */
+export async function lookFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps & { setDefault?: typeof setTenantDeckLook } = {}): Promise<Response> {
+  if (!isRaiseReasonsEnabled()) return json({ error: "not_found" }, 404);
+  const parsed = LookBody.safeParse(body);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  if (!isLookKey(parsed.data.look)) return json({ error: "unknown_look" }, 400);
+  if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
+  const doc = await readRaiseDoc(ctx, docId, deps);
+  if (!doc) return json({ error: "not_found" }, 404);
+  if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
+  const look = parsed.data.look;
+  if (parsed.data.makeDefault) await (deps.setDefault ?? setTenantDeckLook)(ctx.tenantId, look, deps.db);
+  // Drawn the same already (a deck with none is Clean): no new version.
+  if (lookKeyOf(doc.look) === look) return json({ doc: await deckView(ctx, doc, deps), saved: false });
+  const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: doc.version, slides: doc.current.slides, note: NOTE_WORDS.lookChanged(lookOf(look).label), by: ctx.userId ?? "unknown", keepAi: false, look }, deps);
+  if (!saved.ok) return failed(saved);
+  return json({ doc: await deckView(ctx, saved.value.doc, deps), saved: saved.value.saved });
+}
+
+const CopyBody = z.object({
+  fund: z.string().trim().min(1).max(L.fundName),
+  companyId: z.string().trim().max(128).optional(),
+});
+
+/**
+ * A deck for one fund (decision 1): a linked copy of this deck's newest version, in the brand's
+ * default look, counting toward the 20 decks. No model call here: Vizzy tunes it with a revise.
+ */
+export async function copyFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps = {}): Promise<Response> {
+  if (!isRaiseReasonsEnabled()) return json({ error: "not_found" }, 404);
+  const parsed = CopyBody.safeParse(body);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
+  if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
+  if ((await countRaiseDocs(ctx, deps)) >= L.decks) return json({ error: "deck_limit" }, 409);
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const made = await copyRaiseDoc(ctx, docId, { fund: parsed.data.fund, companyId: parsed.data.companyId, look: defaultLookOf(tenant), by: ctx.userId ?? "unknown" }, deps);
+  if (!made.ok) return failed(made);
+  return json({ doc: await deckView(ctx, made.value, deps) }, 201);
 }

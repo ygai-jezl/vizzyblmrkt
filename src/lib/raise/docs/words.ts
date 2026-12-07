@@ -301,6 +301,10 @@ export const NOTE_WORDS = {
   putBack: (n: number) => `Put back version ${n}.`,
   unchanged: "Saved with no changes.",
   refreshed: (parts: string[]) => `Numbers refreshed: ${parts.join(", ")}.`,
+  /** RAISE_REASONS_ENABLED: a fund's deck, its name and its first note. */
+  fundTitle: (title: string, fund: string) => `${title} for ${fund}`,
+  madeForFund: (title: string, n: number, fund: string) => `Made from ${title} version ${n}, for ${fund}.`,
+  lookChanged: (label: string) => `Look changed to ${label}.`,
 } as const;
 
 // ----- Checks (src/lib/raise/docs/checks.ts) ----------------------------------------------------
@@ -442,6 +446,18 @@ export const STUDIO_WORDS = {
   deckName: "Deck name",
   look: "Look: from your brand",
   lookLine: "Your logo, accent colour and fonts, from Brand. More looks come later.",
+  /** RAISE_REASONS_ENABLED: the Look panel's choice. */
+  lookNamed: (label: string) => `Look: ${label}`,
+  lookChoice: "Looks",
+  lookDefault: "Your default",
+  lookMakeDefault: "Use this look for new decks and fund copies",
+  lookBrandLine: "Colours, fonts and logo come from Brand.",
+  lookApply: "Use this look",
+  lookSaved: (label: string, n: number) => `Look changed to ${label}. Saved as version ${n}.`,
+  lookDefaultSaved: (label: string) => `${label} is now your default for new decks and fund copies.`,
+  lookSaveFirst: "Save your changes first, then change the look.",
+  fundDeck: (fund: string) => `For ${fund}`,
+  fundFrom: "Made from",
   openBrand: "Open Brand",
   askVizzy: "Ask Vizzy",
   present: "Present",

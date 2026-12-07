@@ -11,16 +11,17 @@ import type { BrandKit, BrandTypography, Tenant } from "@/lib/types/tenant";
 import { MAX_WORDS } from "./layouts";
 
 /**
- * The one starter look: white slides in the brand's accent colour, its fonts and its primary logo,
- * read from Brand on each page load (tokens only, no stored CSS, like the email themes). More
- * looks come in a later slice.
+ * The Clean look: white slides in the brand's accent colour, its fonts and its primary logo, read
+ * from Brand on each page load (tokens only, no stored CSS, like the email themes). Other looks are
+ * registered in looks.ts and draw from the same brand kit (RAISE_REASONS_ENABLED).
  */
 
 export interface DeckTheme {
-  ground: "#FFFFFF";
-  surface: "#F5F5F3";
-  ink: "#141414";
-  muted: "#5C5C5C";
+  /** Clean: white. Another look may set its own ground, surface, ink and muted grey. */
+  ground: string;
+  surface: string;
+  ink: string;
+  muted: string;
   /** The brand's own colour, as it is. */
   accent: string;
   /** The accent darkened until it reads on white (at least 3 to 1), for text and lines. */
@@ -117,8 +118,8 @@ export interface ThemeDeps {
   fonts?: (ctx: TenantContext) => Promise<BrandFont[]>;
 }
 
-/** The look for this brand: the tenant's kit and typography, its primary logo and uploaded fonts. Every read fails soft. */
-export async function loadDeckTheme(ctx: TenantContext, deps: ThemeDeps = {}): Promise<DeckTheme> {
+/** What a look reads from Brand: the tenant's kit and typography, its primary logo and uploaded fonts. Every read fails soft. */
+export async function loadThemeInput(ctx: TenantContext, deps: ThemeDeps = {}): Promise<ThemeInput & { tenant: Tenant | null }> {
   const [tenant, logos, fonts] = await Promise.all([
     (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null),
     (deps.logos ?? listLogos)(ctx).catch(() => [] as BrandLogo[]),
@@ -126,5 +127,11 @@ export async function loadDeckTheme(ctx: TenantContext, deps: ThemeDeps = {}): P
   ]);
   // The flagged primary, else the newest, as Brand picks it (getPrimaryLogo).
   const logo = logos.find((l) => l.isPrimary) ?? logos[0] ?? null;
-  return deckThemeFor({ tenantId: ctx.tenantId, brandName: tenant?.tenantName, brandKit: tenant?.brandKit, brandTypography: tenant?.brandTypography, logo, fonts });
+  return { tenantId: ctx.tenantId, brandName: tenant?.tenantName, brandKit: tenant?.brandKit, brandTypography: tenant?.brandTypography, logo, fonts, tenant };
+}
+
+/** The Clean look for this brand. */
+export async function loadDeckTheme(ctx: TenantContext, deps: ThemeDeps = {}): Promise<DeckTheme> {
+  const { tenant: _tenant, ...input } = await loadThemeInput(ctx, deps);
+  return deckThemeFor(input);
 }

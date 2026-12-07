@@ -1196,6 +1196,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # What investors said: a deck for each fund in the brand's default look, an intro the admin sends
+  # from their own mailbox or LinkedIn, I sent it, pasted replies as Vizzy's proposals, an FAQ, and a
+  # Review card when three funds pass for one reason on one version (needs RAISE_KIT_ENABLED and
+  # RAISE_PIPELINE_ENABLED; Vizzy's tools also need VIZZY_RAISE_ENABLED).
+  - variable: RAISE_REASONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

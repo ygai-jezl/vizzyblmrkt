@@ -9,11 +9,12 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, typedLocalBlock, withWanted, withoutAnsweredNeeds, type TextField } from "@/lib/raise/docs/edit";
 import type { EvidenceAction, EvidenceView, EvidenceViewRow, TypeAs } from "@/lib/raise/docs/evidenceView";
-import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
+import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
 import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor } from "./api";
+import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor } from "./api";
+import { LookPanel } from "./LookPanel";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
 import { InsertNumberMenu } from "./InsertNumberMenu";
@@ -68,7 +69,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [slides, setSlides] = useState<Slide[]>(initial.slides);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initial.slides.length - 1, initialSlide)));
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState<null | "save" | "refresh" | "delete">(null);
+  const [busy, setBusy] = useState<null | "save" | "refresh" | "delete" | "look">(null);
   const [message, setMessage] = useState<Message | null>(outlineNotice ? { tone: "error", text: RAISE_MESSAGES.outlineOnly } : null);
   const [incoming, setIncoming] = useState<DeckView | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -206,6 +207,23 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     }
   }
 
+  /** RAISE_REASONS_ENABLED: a new look is a new version; the default is the brand's. */
+  async function applyLook(look: string, makeDefault: boolean) {
+    setBusy("look");
+    setMessage(null);
+    const r = await changeLook(view.id, { look, baseVersion: view.version, ...(makeDefault ? { makeDefault: true } : {}) });
+    setBusy(null);
+    if (r.ok && r.data.doc) {
+      const next = r.data.doc;
+      adopt(next);
+      setPanel(null);
+      const label = next.look?.label ?? look;
+      setMessage({ tone: "ok", text: r.data.saved ? STUDIO_WORDS.lookSaved(label, next.version) : STUDIO_WORDS.lookDefaultSaved(label) });
+      return;
+    }
+    setMessage({ tone: "error", text: messageFor(r.data.error) });
+  }
+
   async function refresh() {
     setPanel(null);
     setBusy("refresh");
@@ -302,16 +320,35 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         )}
         <span className="rounded-full border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">{view.kindLabel}</span>
         <span className="text-xs text-neutral-500">{LIST_WORDS.row.draft(view.version)}</span>
+        {view.fund ? (
+          <span className="text-xs text-neutral-500">
+            {STUDIO_WORDS.fundDeck(view.fund.name)}
+            {view.fund.copyOf ? (
+              <>
+                {" · "}
+                <Link href={raiseDocHref(view.fund.copyOf.docId)} className="underline">
+                  {STUDIO_WORDS.fundFrom}
+                </Link>
+              </>
+            ) : null}
+          </span>
+        ) : null}
         <div className="relative">
           <button type="button" className={BUTTON} onClick={() => setPanel(panel === "look" ? null : "look")} aria-expanded={panel === "look"}>
-            {STUDIO_WORDS.look}
+            {view.look ? STUDIO_WORDS.lookNamed(view.look.label) : STUDIO_WORDS.look}
           </button>
           {panel === "look" ? (
-            <div className="absolute right-0 top-full z-30 mt-1 w-64 space-y-2 rounded-md border border-neutral-200 bg-white p-3 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950">
-              <p>{STUDIO_WORDS.lookLine}</p>
-              <Link href={brandHref} className="font-medium text-blue-700 hover:underline dark:text-blue-300">
-                {STUDIO_WORDS.openBrand}
-              </Link>
+            <div className="absolute right-0 top-full z-30 mt-1 w-72 space-y-2 rounded-md border border-neutral-200 bg-white p-3 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950">
+              {view.look ? (
+                <LookPanel key={`${view.version}-${view.look.key}`} look={view.look} brandHref={brandHref} canEdit={canEdit} dirty={dirty} busy={busy !== null} onApply={(k, d) => void applyLook(k, d)} />
+              ) : (
+                <>
+                  <p>{STUDIO_WORDS.lookLine}</p>
+                  <Link href={brandHref} className="font-medium text-blue-700 hover:underline dark:text-blue-300">
+                    {STUDIO_WORDS.openBrand}
+                  </Link>
+                </>
+              )}
             </div>
           ) : null}
         </div>

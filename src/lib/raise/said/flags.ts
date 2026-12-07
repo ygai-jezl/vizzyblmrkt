@@ -1,0 +1,22 @@
+import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
+
+/**
+ * What investors said (RAISE_REASONS_ENABLED, S2c): a deck for each fund made from the brand's main
+ * deck in its default look, an intro the admin sends from their own mailbox or LinkedIn, I sent it
+ * (Stage, Last touch and Deck sent), the FAQ, looks a deck can change, and the Review card when
+ * three funds pass for one reason on one deck version. Needs the Raise kit (decks) and the board
+ * (Stage and Pass reason). Server only: pages pass what is on to their client components.
+ *
+ * Off, nothing new is written: no look is stored on a deck, every deck draws in Clean as before, the
+ * routes answer 404 (Vizzy's 503 `unavailable`), and the panel, the FAQ card and the Review section
+ * are gone. Stored looks, fund copies, Deck sent values and the FAQ stay as they were.
+ */
+export function isRaiseReasonsEnabled(): boolean {
+  return isRaiseKitEnabled() && isRaisePipelineEnabled() && process.env.RAISE_REASONS_ENABLED === "true";
+}
+
+/** Vizzy's tools for it: a fund's deck, a look, the FAQ and what they said (needs VIZZY_RAISE_ENABLED too). */
+export function isVizzyRaiseReasonsEnabled(): boolean {
+  return isRaiseReasonsEnabled() && isVizzyRaiseEnabled();
+}

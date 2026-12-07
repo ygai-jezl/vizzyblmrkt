@@ -26,7 +26,7 @@ describe("intro checks", () => {
     expect(introProblem({ subject: "Acme", body: "Hi Jo, 188 clinics use it." }, FACTS)).toBeNull();
     expect(introProblem({ subject: "Acme", body: "Hi Jo, 500 clinics use it." }, FACTS)).toBe("figure");
     expect(introProblem({ subject: "Acme", body: "We're raising on a SAFE with a valuation cap." }, FACTS)).toBe("terms");
-    expect(introProblem({ subject: "Acme", body: "Hi Jo — quick one." }, FACTS)).toBe("dashes");
+    expect(introProblem({ subject: "Acme", body: "Hi Jo \u2014 quick one." }, FACTS)).toBe("dashes");
     expect(introProblem({ subject: "Acme", body: "We unlock scheduling." }, FACTS)).toBe("ai_tells");
   });
 

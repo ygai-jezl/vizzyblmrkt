@@ -62,3 +62,16 @@ export const SAID_MESSAGES: Record<string, string> = {
 export function saidMessage(error: string | undefined): string {
   return (error && SAID_MESSAGES[error]) || "Something went wrong. Try again.";
 }
+
+export const FAQ_WORDS = {
+  title: "Questions investors asked",
+  line: "From the replies and notes you paste into Ask Vizzy. No investor's name is on a question.",
+  empty: "No questions yet. Paste an investor's reply into Ask Vizzy and it offers to add their questions here.",
+  asked: (n: number) => (n === 1 ? "Asked once" : `Asked ${n} times`),
+  noAnswer: "No answer yet. Write one here, or ask Vizzy to draft an answer.",
+  byVizzy: "Drafted by Vizzy",
+  answer: "Answer",
+  save: "Save answer",
+  remove: "Remove question",
+  askVizzy: "Ask Vizzy to draft answers",
+} as const;

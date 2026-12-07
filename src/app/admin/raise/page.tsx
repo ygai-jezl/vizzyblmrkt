@@ -10,6 +10,9 @@ import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { RaiseKitList } from "@/components/admin/raise-deck/RaiseKitList";
 import { RaiseTabs } from "@/components/admin/raise-updates/RaiseTabs";
 import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
+import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { faqRead } from "@/lib/raise/said/faqApi";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +41,19 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   const [docs, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => []), canUseRaiseKit(ctx).catch(() => false)]);
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
   const evidence = canMake ? await newDeckEvidence(ctx) : null;
-  const list = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
+  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
+  // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.
+  const faq = isRaiseReasonsEnabled() ? ((await faqRead(ctx).catch(() => ({ body: { questions: [] } }))).body as { questions: FaqRow[] }).questions : null;
+  const list = faq ? (
+    <div className="space-y-6">
+      {kit}
+      <div className="max-w-4xl">
+        <FaqCard initial={faq} isAdmin={ctx.role === "admin"} />
+      </div>
+    </div>
+  ) : (
+    kit
+  );
   if (!updates) return list;
   return (
     <div className="max-w-4xl space-y-6">

@@ -39,7 +39,7 @@ export const PURPOSE_LABEL: Record<ConsentPurpose, string> = {
   transactional: "Transactional",
 };
 
-/** Why someone can't be emailed, in a word or two: the card's state and People's Can email. */
+/** A place's last change in a word or two, as the card says it (and, from F2, why a send was skipped). */
 export const WHY_LABEL: Record<ConsentWhy, string> = {
   unsubscribed: "Unsubscribed",
   withdrew: "Withdrawn",
@@ -49,18 +49,6 @@ export const WHY_LABEL: Record<ConsentWhy, string> = {
   product_says_no: "Your app says no",
   never_agreed: "Not yet",
   not_confirmed: "Not confirmed",
-};
-
-/** The same, as a sentence for a hover or Vizzy's brief. */
-export const WHY_SENTENCE: Record<ConsentWhy, string> = {
-  unsubscribed: "They unsubscribed, so no marketing or product email goes to them.",
-  withdrew: "Your team withdrew their agreement, so no marketing email goes to them.",
-  spam: "They marked an email as spam, so nothing more goes to them.",
-  bounced: "Their address bounced, so nothing more goes to it.",
-  topic_off: "They unsubscribed from this kind of email.",
-  product_says_no: "Your app says they haven't agreed, or unsubscribed in it.",
-  never_agreed: "They haven't agreed to any of your email yet.",
-  not_confirmed: "They signed up but haven't confirmed yet.",
 };
 
 export const STATE_AGREED = "Agreed";

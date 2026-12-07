@@ -8,8 +8,6 @@ import { forTenant } from "@/lib/tenant";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { consentNames } from "@/lib/consent/load";
 import { consentCard } from "@/lib/consent/view";
-import { WHY_SENTENCE } from "@/lib/consent/words";
-import { decide, readRecord } from "@/lib/ontology/consent";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 
 /**
@@ -48,12 +46,14 @@ export interface PersonBrief {
   /** When they last used the product; null = the product doesn't say. */
   lastActive: string | null;
   stage: { summary: string; kind: string; stepsDone: number; stepsTotal: number; nextStep: string | null; daysOnStep: number | null; quietDays: number | null };
+  /** What sends do today (reach, consent basis and opt-outs). The consent record never changes it until F2's check. */
+  canEmail: { can: "yes" | "limited" | "no"; marketing: boolean; why: string | null };
   /**
-   * With the consent record on (CONSENT_RECORD_ENABLED), `why` says what the record says for this
-   * product when it says no, and `record` sums up each place they agreed to or stopped: purpose,
-   * place, state, how and the day, never the words they saw or an address.
+   * The consent record (CONSENT_RECORD_ENABLED), as history: each place with something recorded,
+   * its purpose, place, last change, how and the day, never the words they saw or an address.
+   * Absent while it is off.
    */
-  canEmail: { can: "yes" | "limited" | "no"; marketing: boolean; why: string | null; record?: ConsentSummary[] };
+  consent?: ConsentSummary[];
   onboarding: Array<{ step: string; done: boolean; doneOn: string | null }>;
   /** What they have several of (brands, workspaces…), as the product named them. */
   has: Array<{ kind: string; name: string | null; stepsDone: number; stepsTotal: number; facts: Array<{ label: string; value: string }> }>;
@@ -270,9 +270,10 @@ export interface ConsentSummary {
 }
 
 /**
- * The consent record in the brief (CONSENT_RECORD_ENABLED): the record's why for this product when
- * it says no, and each recorded place summed up. Their person record is the whole person's, or the
- * product user's person. Scrubbed like the rest; never the words they saw or an address.
+ * The consent record in the brief (CONSENT_RECORD_ENABLED), as its own field: each recorded place
+ * summed up, as the person page's card says it. canEmail stays what sends do today. Their person
+ * record is the whole person's, or the product user's person. Scrubbed like the rest; never the
+ * words they saw or an address.
  */
 async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: string | null, scrub: (s: string) => string, db?: FirestoreLike): Promise<PersonBrief> {
   const repo = forTenant(ctx, db);
@@ -282,21 +283,16 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
   const contact = personId ? await repo.contacts.getById(personId) : null;
   if (!contact) return brief;
   const names = await consentNames(ctx, contact.consents, {}, db);
-  const blocked = contact.optOuts?.blocked;
-  const addressBlock = blocked === "spam" || blocked === "hard_bounce" ? blocked : null;
   const card = consentCard({
     record: contact.consents,
     names,
     launches: (contact.campaigns ?? []).filter((l) => l.status !== "deleted").map((l) => ({ campaignId: l.campaignId, status: l.status })),
     products: (contact.products ?? []).map((p) => p.connectionId),
   });
-  const { entries, stops } = readRecord(contact.consents);
-  const here = user ? decide(entries, stops, { purpose: "product_email", scope: `product:${user.connectionId}`, addressBlock, productAllows: brief.canEmail.marketing }) : null;
   const record: ConsentSummary[] = card.rows
     .filter((r) => r.proof)
     .map((r) => ({ purpose: r.purpose, place: r.place, state: r.state, how: r.how, on: r.at ? r.at.slice(0, 10) : null }));
-  const why = here && !here.ok && here.why ? WHY_SENTENCE[here.why] : brief.canEmail.why;
-  return { ...brief, canEmail: { ...brief.canEmail, why: why ? scrub(why) : null, record: scrubAll(record, scrub) } };
+  return { ...brief, consent: scrubAll(record, scrub) };
 }
 
 const LAUNCH_STATUS = { verified_active: "confirmed", unverified: "not_confirmed", offboarded: "offboarded" } as const;

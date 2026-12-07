@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { applyToRecord, type ConsentEntry, type ConsentItem, type ConsentRecord, type ConsentStop } from "@/lib/ontology/consent";
 import { consentCard, consentChangeWords, consentProof, type ConsentNames } from "./view";
-import { CONSENT_WORDS, consentFootnote, howText, WHY_LABEL, WHY_SENTENCE, whereText } from "./words";
+import { CONSENT_WORDS, consentFootnote, howText, WHY_LABEL, whereText } from "./words";
 
 /** The mockup's two people, made up: Priya on an idea and a product, and Tom at a bakery with no product. */
 
@@ -172,7 +172,6 @@ describe("the words", () => {
     const all = [
       ...Object.values(CONSENT_WORDS),
       ...Object.values(WHY_LABEL),
-      ...Object.values(WHY_SENTENCE),
       consentFootnote("Acme"),
       ...["signed_up", "confirmed_by_email", "confirmed_on_site", "your_app", "unsubscribed_in_app", "no_basis", "withdrawn", "unsubscribed", "unsubscribed_topic", "reported_spam", "in_person", "zzz"].map((h) => howText(h, "soft_opt_in")),
       ...(["sign_up_form", "confirm_link", "site_confirm", "your_app", "hand", "unsubscribe_link", "one_click", "spam_report", "mailchimp", "before_f"] as const).map((s) => whereText(s, "Acme app")),

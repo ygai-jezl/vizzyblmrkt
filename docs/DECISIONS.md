@@ -99,8 +99,8 @@ change.
 ### Before the prod flip (outside the code)
 
 The dev sync turns the switch on; the backfill's dry run, then `--apply`, on dev, a click through,
-then the same on prod after the owner agrees, then the private prod flip. A dev Vizzy redeploy
-follows for the brief's consent reading.
+then the same on prod after the owner agrees, then the private prod flip. Vizzy's brief reads the
+record in the app, so no Vizzy redeploy is needed.
 
 ### Rollback
 

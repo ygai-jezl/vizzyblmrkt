@@ -3,6 +3,7 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant } from "@/lib/tenant";
 import { getContactEmailHistory } from "@/lib/crm/emailHistory";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,5 +26,7 @@ export async function GET(
   const company = contact.companyId
     ? await forTenant(ctx).companies.getById(contact.companyId)
     : null;
-  return NextResponse.json({ contact, company, emails });
+  // With the consent record on (CONSENT_RECORD_ENABLED), the old consent status isn't shown: it never
+  // goes down and gates nothing. It is still written; the person's page has the record.
+  return NextResponse.json({ contact, company, emails, ...(isConsentRecordEnabled() ? { consentRecord: true } : {}) });
 }

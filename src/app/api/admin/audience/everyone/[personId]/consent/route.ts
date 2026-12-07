@@ -4,6 +4,7 @@ import { recordHandConsent } from "@/lib/audience/addPerson";
 import { recordAgreed } from "@/lib/audience/consentActions";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { TenantIsolationError } from "@/lib/tenant";
+import { loadConsentProof } from "@/lib/consent/load";
 import { parseAgreed } from "@/lib/audience/newPerson";
 import { isPersonId } from "@/lib/audience/paths";
 
@@ -56,4 +57,23 @@ async function recordForAnyone(req: Request, params: Promise<{ personId: string 
     return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : r.error }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
   }
   return NextResponse.json({ consent: r.item, recorded: r.outcome === "recorded" }, { headers: noStore });
+}
+
+/**
+ * One row's Proof (CONSENT_RECORD_ENABLED): GET `?key=<purpose>|<place>`. Same origin, the switch,
+ * a session: anyone on the team reads it. Who, when, how, where, the words and version when
+ * known, and the history. Nobody here, another brand's person or a key that isn't a place: 404.
+ */
+export async function GET(req: Request, { params }: { params: Promise<{ personId: string }> }) {
+  const gate = await consentAdmin(req, { mutate: false });
+  if (!gate.ok) return gate.response;
+  const { personId } = await params;
+  const key = new URL(req.url).searchParams.get("key") ?? "";
+  if (!isPersonId(personId) || !/^[a-z_]{1,40}\|[A-Za-z0-9_:-]{1,140}$/.test(key)) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+  const proof = await loadConsentProof(gate.ctx, personId, key).catch((err: unknown) => {
+    if (err instanceof TenantIsolationError) return null;
+    throw err;
+  });
+  if (!proof) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+  return NextResponse.json({ proof }, { headers: noStore });
 }

@@ -15,6 +15,8 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
 
 const route = await import("./route");
 const withdrawRoute = await import("./withdraw/route");
+const personRoute = await import("../route");
+const timelineRoute = await import("../timeline/route");
 const { deterministicContactId } = await import("@/lib/crm/identifiers");
 const { decide, readRecord } = await import("@/lib/ontology/consent");
 
@@ -32,6 +34,11 @@ const withdraw = (personId: string, body: unknown, headers: Record<string, strin
   withdrawRoute.POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), {
     params: Promise.resolve({ personId }),
   });
+
+const proof = (personId: string, key: string, headers: Record<string, string> = {}) =>
+  route.GET(new Request(`http://localhost/x?key=${encodeURIComponent(key)}`, { headers }), { params: Promise.resolve({ personId }) });
+const whole = (personId: string) => personRoute.GET(new Request("http://localhost/x"), { params: Promise.resolve({ personId }) });
+const timeline = (personId: string) => timelineRoute.GET(new Request("http://localhost/x"), { params: Promise.resolve({ personId }) });
 
 let db: FakeFirestore;
 const consentRows = () => db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
@@ -151,6 +158,53 @@ describe("POST Withdraw, for anyone", () => {
     session.getAdminContext.mockResolvedValue(admin);
     expect((await withdraw(ADA, { note: 42 })).status).toBe(400);
     expect(consentRows()).toEqual([]);
+  });
+});
+
+describe("GET a row's Proof, and the page's card and timeline", () => {
+  it("lets anyone on the team read who, when, how, where and the history", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    seedPerson(ADA);
+    vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
+    await agree(ADA, { how: "email_reply" });
+    vi.setSystemTime(Date.parse("2026-11-22T10:00:00.000Z"));
+    await withdraw(ADA, { note: "Asked us to stop" });
+    session.getAdminContext.mockResolvedValue(member);
+    const res = await proof(ADA, "marketing_email|brand");
+    expect(res.status).toBe(200);
+    const { proof: p } = (await res.json()) as { proof: Record<string, unknown> & { history: Array<{ text: string }> } };
+    expect(p).toMatchObject({ title: "Marketing email · All of your brand", state: "Withdrawn", who: "ada@example.com", how: "Withdrawn by your team", note: "Asked us to stop", withdraw: true });
+    expect(p.history.map((h) => h.text)).toEqual(["Withdrawn from all marketing email, recorded by your team", "Agreed, recorded by your team"]);
+  });
+
+  it("puts the record's card on the person, and every change on their timeline", async () => {
+    vi.stubEnv("AUDIENCE_TIMELINE_ENABLED", "true");
+    seedPerson(ADA);
+    await agree(ADA, { how: "in_person" });
+    // The launch they joined is on too: all of the brand's marketing covers every one of its launches.
+    const body = (await (await whole(ADA)).json()) as { person: { consent?: { rows: Array<{ place: string; state: string }> } } };
+    expect(body.person.consent?.rows.map((r) => `${r.place}: ${r.state}`)).toEqual(["A launch: Agreed", "All of your brand: Agreed", "Everywhere: Always"]);
+    const t = (await (await timeline(ADA)).json()) as { entries: Array<{ kind: string; text: string }> };
+    expect(t.entries.filter((e) => e.kind === "consent").map((e) => e.text)).toEqual(["Agreed to all your marketing email"]);
+    // Off: the page is as before, with no card from the record.
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
+    expect(((await (await whole(ADA)).json()) as { person: Record<string, unknown> }).person).not.toHaveProperty("consent");
+  });
+
+  it("doesn't exist while the switch is off, and answers 404 for another brand's person or a key that isn't a place", async () => {
+    seedPerson(ADA);
+    await agree(ADA, { how: "in_person" });
+    expect((await proof(ADA, "marketing_email|brand", { origin: "https://evil.example.com" })).status).toBe(403);
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "false");
+    expect((await proof(ADA, "marketing_email|brand")).status).toBe(404);
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await proof(ADA, "marketing_email|brand")).status).toBe(401);
+    session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_B" });
+    expect((await proof(ADA, "marketing_email|brand")).status).toBe(404);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await proof(ADA, "transactional|brand")).status).toBe(404);
+    expect((await proof(ADA, "nonsense")).status).toBe(404);
   });
 });
 

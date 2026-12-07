@@ -4,7 +4,7 @@ import { suppressEmail } from "@/lib/email/suppression";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedUser, seedWorld, system } from "@/lib/lifecycle/testing/fixtures";
 import { listContacts } from "@/lib/admin/crm";
 import { setRecordFieldValues } from "@/lib/tenant";
-import { countTag, fieldOptionCounts, groupLabel, isFilterTag, isPeopleTag, listPeople, parseGroupTag, peopleFilters, PEOPLE_PAGE } from "./peopleList";
+import { consentReachOf, countTag, fieldOptionCounts, groupLabel, isFilterTag, isPeopleTag, listPeople, parseGroupTag, peopleFilters, PEOPLE_PAGE } from "./peopleList";
 import { personIdOf, syncPerson } from "./personSync";
 import { saveFieldListChange, type FieldListChange } from "./fieldList";
 import { addPerson, withdrawHandConsent } from "./addPerson";
@@ -292,5 +292,32 @@ describe("field and group filters", () => {
       expect(isFilterTag(bad), bad).toBe(false);
     }
     expect(parseGroupTag("group:pcn_1:org.acme:team-1")).toEqual({ connectionId: "pcn_1", entityId: "org.acme:team-1" });
+  });
+});
+
+describe("Can email from the consent record (CONSENT_RECORD_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SWITCHES = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+
+  it("gives each row the record's answer and why, and nothing while it is off", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(ctx, (parseNewPerson({ email: "kim@labs.test" }) as { ok: true; value: Parameters<typeof addPerson>[1] }).value, { db });
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    const off = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
+    expect(off.people[0]).not.toHaveProperty("consent");
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    const on = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
+    expect(on.people[0]?.consent).toEqual({ ok: false, why: "never_agreed" });
+  });
+
+  it("says why from the record: unsubscribed, withdrawn, not confirmed, or a bounce on the address", () => {
+    const grant = { purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: "in_person", source: "hand", at: "2026-09-01T00:00:00.000Z", firstAt: null, agreedAt: null, textVersion: null, eventId: "ev_1", refs: null, recordedBy: "u_1", note: null };
+    const stop = { stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-10-01T00:00:00.000Z", eventId: "ev_2", refs: null, recordedBy: null, note: null };
+    expect(consentReachOf({ consents: { "marketing_email|brand": grant } })).toEqual({ ok: true, why: null });
+    expect(consentReachOf({ consents: { "marketing_email|brand": grant, "stop|brand": stop } })).toEqual({ ok: false, why: "unsubscribed" });
+    expect(consentReachOf({ consents: { "marketing_email|brand": grant }, optOuts: { blocked: "hard_bounce", categories: [] } })).toEqual({ ok: false, why: "bounced" });
+    expect(consentReachOf({ campaigns: [{ campaignId: "c", signupId: "s", status: "unverified", joinedAt: "x" } as never] })).toEqual({ ok: false, why: "not_confirmed" });
   });
 });

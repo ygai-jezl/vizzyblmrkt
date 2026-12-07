@@ -23,6 +23,7 @@ import { FieldsPanel } from "./FieldsPanel";
 import { PersonTimeline } from "./PersonTimeline";
 import { VizzySuggestions } from "./VizzySuggestions";
 import { InLists } from "../lists/InLists";
+import { ConsentRecordCard } from "./ConsentRecordCard";
 
 /**
  * One person, whole (AUDIENCE_ONE_VIEW_ENABLED): everything a brand knows about one
@@ -236,7 +237,10 @@ export function WholePersonView({
       ) : null}
     </>
   );
-  const consent = (
+  // With the consent record on (CONSENT_RECORD_ENABLED) the card reads the record; otherwise today's view.
+  const consent = p.consent ? (
+    <ConsentRecordCard personId={p.id} card={p.consent} canEdit={canEdit} onChanged={changed} />
+  ) : (
     <Section title="Consent, in one place">
       <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
         <dt className="text-neutral-500">Can email</dt>

@@ -14,6 +14,8 @@ import { memberLabel, teamMemberNames, type UserLookup } from "@/lib/team/names"
 import { readFieldList } from "./fieldList";
 import { valueText } from "./fields";
 import { consentWayLabel } from "./newPerson";
+import { itemFromEvent } from "@/lib/ontology/consent";
+import { consentChangeWords } from "@/lib/consent/view";
 import { parseMoveFieldId } from "./personMoves";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord, type IdeaWord } from "@/lib/nav/terms";
@@ -262,6 +264,15 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
       };
     }
     case "consent.recorded": {
+      // Piece F's rows (CONSENT_RECORD_ENABLED): every place and stop, unsubscribes and spam reports included.
+      if (e.properties.scope || e.properties.stop) {
+        const item = itemFromEvent(e.id, e.at, e.properties, e.refs);
+        if (!item) return null;
+        const w = consentChangeWords(item, { brand: "", ideas: names.launches, products: names.products, unnamedIdea: names.word.A }, false);
+        const recorder = item.recordedBy ? memberLabel(item.recordedBy, names.people) : null;
+        const detail = [w.detail.charAt(0).toUpperCase() + w.detail.slice(1), item.note, recorder ? `Recorded by ${recorder}` : null].filter(Boolean).join(". ");
+        return { ...base, kind: "consent", text: w.text, detail };
+      }
       const p = e.properties as { how?: string; note?: string | null; recordedBy?: string; state?: string };
       if (p.state !== "granted")
         return {
@@ -446,6 +457,12 @@ async function namesFor(ctx: TenantContext, contact: Contact, events: readonly S
     if (e.actor.type === "member" && e.actor.id) people.add(e.actor.id);
     const recordedBy = (e.properties as { recordedBy?: unknown }).recordedBy;
     if (typeof recordedBy === "string") people.add(recordedBy);
+    // A consent row's place (piece F): an idea or a product to name.
+    const scope = (e.properties as { scope?: unknown }).scope;
+    if (e.kind === "consent.recorded" && typeof scope === "string") {
+      if (scope.startsWith("idea:")) launchIds.add(scope.slice(5));
+      else if (scope.startsWith("product:")) productIds.add(scope.slice(8));
+    }
   }
   // Who decided each suggestion.
   for (const a of actions.values()) for (const who of [a?.actedBy, a?.decidedBy, a?.undoneBy]) if (who?.type === "member" && who.id) people.add(who.id);

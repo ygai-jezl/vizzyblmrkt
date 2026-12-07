@@ -90,3 +90,50 @@ export function isPlatform(site: string): boolean {
   const s = site.toLowerCase();
   return PLATFORM_SITES.has(s) || PLATFORM_NAMES.has(s.split(".")[0] ?? "");
 }
+
+/**
+ * Companies on the list whose own pages can be where a figure first appeared: their docs, blogs,
+ * help and newsrooms (developers.google.com, learn.microsoft.com, www.apple.com/newsroom). For the
+ * press's sources only (src/lib/publishers/press.ts): never suggested as a publisher.
+ */
+export const VENDOR_SITES: ReadonlySet<string> = new Set(["google.com", "microsoft.com", "apple.com"]);
+
+/** Those companies' hosts that are search, stores, maps or pages anyone can write: never an original. */
+export const VENDOR_HOSTS_NEVER_ORIGINAL: ReadonlySet<string> = new Set([
+  // Search and what it gathers
+  "google.com",
+  "news.google.com",
+  "scholar.google.com",
+  "books.google.com",
+  "maps.google.com",
+  "shopping.google.com",
+  "images.google.com",
+  // Stores
+  "play.google.com",
+  "apps.apple.com",
+  "itunes.apple.com",
+  "music.apple.com",
+  "podcasts.apple.com",
+  "tv.apple.com",
+  "apps.microsoft.com",
+  // Pages and forums anyone can write
+  "sites.google.com",
+  "docs.google.com",
+  "drive.google.com",
+  "groups.google.com",
+  "answers.microsoft.com",
+  "techcommunity.microsoft.com",
+  "discussions.apple.com",
+]);
+
+/**
+ * Whether a page can never be a figure's original: a platform's (isPlatform), except a page of
+ * Google, Microsoft or Apple's own (VENDOR_SITES) on a host that isn't search, a store or written by
+ * anyone (VENDOR_HOSTS_NEVER_ORIGINAL). `site` is the registrable domain, `host` the page's host. Pure.
+ */
+export function isNeverOriginal(site: string, host: string): boolean {
+  if (!isPlatform(site)) return false;
+  if (!VENDOR_SITES.has(site.toLowerCase())) return true;
+  const h = host.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  return !h || VENDOR_HOSTS_NEVER_ORIGINAL.has(h);
+}

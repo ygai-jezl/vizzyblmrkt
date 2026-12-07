@@ -199,6 +199,8 @@ vi.hoisted(() => {
   process.env.RAISE_NUMBERS_ENABLED = "true";
   // Investor updates (S4), with their help page.
   process.env.RAISE_UPDATES_ENABLED = "true";
+  // What investors said (S2c), with its help page: it needs the board and the kit.
+  for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_REASONS_ENABLED"]) process.env[k] ??= "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
   // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.

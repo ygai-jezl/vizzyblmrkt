@@ -440,6 +440,32 @@ describe("reading an original", () => {
     expect(sentenceWith("About 13 runners in the group reported knee pain.", "1 in 3", "runners who report knee pain")).toBeNull();
   });
 
+  it("takes a figure's unit from the publication's own words, never a guess", () => {
+    const page = "Across 200 clinics, the median clinic's rebooking rate was 0.83x the national rate.";
+    // "0.83" with no unit: the quote calls it "0.83 times", so it is the page's "0.83x".
+    expect(sentenceWith(page, "0.83", "median clinic rebooking rate compared with the national rate The median clinic rebooked at 0.83 times the national rate.")).toBe(page);
+    // Without the publication saying so, a figure with no unit is never one with a unit.
+    expect(sentenceWith(page, "0.83", "median clinic rebooking rate compared with the national rate")).toBeNull();
+    // A word that isn't a unit gives none ("40 offices" is no "40%"), and a unit it gave is never another ("3 minutes" is no "3x").
+    expect(sentenceWith("Some 40% of clinics now track AI answers.", "40", "clinics that track AI answers, 40 offices in all")).toBeNull();
+    expect(sentenceWith("Clinics that track AI answers book 3x faster.", "3", "clinics that track AI answers book faster, in 3 minutes")).toBeNull();
+    // A bare single digit the publication gave a unit to is a figure: "3 times" is "3x".
+    expect(sentenceWith("Clinics that track AI answers book 3x faster.", "3", "clinics that track AI answers book faster, 3 times")).toBe("Clinics that track AI answers book 3x faster.");
+  });
+
+  it("reads what a figure is about from the sentence before, when its own sentence shares enough words", () => {
+    const page = "From June to August, the median clinic's rebooking rate after knee surgery was 41%. Its rate for everything else it treats was 57%. Rent rose 12% across the region.";
+    const hint = "median clinic rebooking rate for other treatments From June to August, the median clinic's rebooking rate was 41%, compared with 57% for other treatments.";
+    // "Its rate for everything else it treats was 57%." doesn't say whose on its own: with the sentence before, it does, and both are the fact.
+    expect(saysTheSame("Its rate for everything else it treats was 57%.", hint)).toBe(false);
+    expect(sentenceWith(page, "57%", hint)).toBe("From June to August, the median clinic's rebooking rate after knee surgery was 41%. Its rate for everything else it treats was 57%.");
+    // A sentence that says it on its own is kept on its own.
+    expect(sentenceWith(page, "41%", "median clinic rebooking rate after knee surgery from June to August")).toBe("From June to August, the median clinic's rebooking rate after knee surgery was 41%.");
+    // A figure in a sentence about something else is never taken because the sentence before is on the subject.
+    expect(sentenceWith(page, "12%", "median clinic rebooking rate rose for sports injuries")).toBeNull();
+    expect(sentenceWith("Firms that track AI answers spend more on search. In 2026, 40% of the budget went on travel and meals.", "40%", "share of firms that track AI answers")).toBeNull();
+  });
+
   it("reads each figure with its unit and currency, and a ratio as one", () => {
     expect(figureTokens("$5 million in 5 minutes, up 3x and 40 percent, 1 in 3 of them, B2B and GA4")).toEqual([
       { core: "1/3", unit: "ratio", currency: "" },

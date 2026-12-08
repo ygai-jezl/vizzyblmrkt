@@ -5,9 +5,11 @@ import { reachText, stageText } from "./personStage";
 import { isOneViewEnabled } from "./flags";
 import { loadWholePerson } from "./wholePerson";
 import { forTenant } from "@/lib/tenant";
-import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { consentNames } from "@/lib/consent/load";
-import { consentCard } from "@/lib/consent/view";
+import { consentCard, proofSummary } from "@/lib/consent/view";
+import { WHY_SENTENCE } from "@/lib/consent/words";
+import { decideWith, readConsentInputs } from "@/lib/email/consentCheck";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 
 /**
@@ -46,8 +48,18 @@ export interface PersonBrief {
   /** When they last used the product; null = the product doesn't say. */
   lastActive: string | null;
   stage: { summary: string; kind: string; stepsDone: number; stepsTotal: number; nextStep: string | null; daysOnStep: number | null; quietDays: number | null };
-  /** What sends do today (reach, consent basis and opt-outs). The consent record never changes it until F2's check. */
-  canEmail: { can: "yes" | "limited" | "no"; marketing: boolean; why: string | null };
+  /**
+   * Whether their product's emails can reach them. Without F2's check, what sends do today (reach,
+   * consent basis and opt-outs). With it (CONSENT_CHECK_ENABLED) the consent record's answer, as
+   * every send asks it: `why` is the record's reason, and `proof` sums up the change behind the
+   * answer (purpose, place, how and the day; never the words they saw or an address).
+   */
+  canEmail: {
+    can: "yes" | "limited" | "no";
+    marketing: boolean;
+    why: string | null;
+    proof?: { purpose: string; place: string; how: string; on: string } | null;
+  };
   /**
    * The consent record (CONSENT_RECORD_ENABLED), as history: each place with something recorded,
    * its purpose, place, last change, how and the day, never the words they saw or an address.
@@ -271,9 +283,11 @@ export interface ConsentSummary {
 
 /**
  * The consent record in the brief (CONSENT_RECORD_ENABLED), as its own field: each recorded place
- * summed up, as the person page's card says it. canEmail stays what sends do today. Their person
- * record is the whole person's, or the product user's person. Scrubbed like the rest; never the
- * words they saw or an address.
+ * summed up, as the person page's card says it. canEmail stays what sends do today until F2's check
+ * is on (CONSENT_CHECK_ENABLED); then it is the record's answer for this product, as its journeys
+ * ask it: marketing class emails, then service emails, with why and the proof behind the answer.
+ * Their person record is the whole person's, or the product user's person. Scrubbed like the rest;
+ * never the words they saw or an address.
  */
 async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: string | null, scrub: (s: string) => string, db?: FirestoreLike): Promise<PersonBrief> {
   const repo = forTenant(ctx, db);
@@ -292,7 +306,27 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
   const record: ConsentSummary[] = card.rows
     .filter((r) => r.proof)
     .map((r) => ({ purpose: r.purpose, place: r.place, state: r.state, how: r.how, on: r.at ? r.at.slice(0, 10) : null }));
-  return { ...brief, consent: scrubAll(record, scrub) };
+  const withRecord = { ...brief, consent: scrubAll(record, scrub) };
+  const address = contact.email ?? user?.email ?? null;
+  if (!isConsentCheckEnabled() || !user || !address) return withRecord;
+  // The record's answer for this product, from the same read a send makes.
+  const [inputs] = await readConsentInputs(ctx, [{ email: address }], { db });
+  if (!inputs) return withRecord;
+  const scope = `product:${user.connectionId}` as const;
+  const marketing = decideWith(inputs, { purpose: "product_email", scope, marketingClass: true, productAllows: brief.canEmail.marketing });
+  const service = decideWith(inputs, { purpose: "product_email", scope, service: true, productAllows: user.subscribed !== false });
+  const answer = marketing.ok ? marketing : service.ok ? marketing : service;
+  const can = marketing.ok ? "yes" : service.ok ? "limited" : "no";
+  const proof = proofSummary(inputs, answer.proof, names);
+  return {
+    ...withRecord,
+    canEmail: {
+      can,
+      marketing: marketing.ok,
+      why: answer.ok || !answer.why ? null : scrub(WHY_SENTENCE[answer.why]),
+      proof: proof ? scrubAll(proof, scrub) : null,
+    },
+  };
 }
 
 const LAUNCH_STATUS = { verified_active: "confirmed", unverified: "not_confirmed", offboarded: "offboarded" } as const;

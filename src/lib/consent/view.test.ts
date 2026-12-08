@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { applyToRecord, type ConsentEntry, type ConsentItem, type ConsentRecord, type ConsentStop } from "@/lib/ontology/consent";
-import { consentCard, consentChangeWords, consentProof, type ConsentNames } from "./view";
-import { CONSENT_WORDS, consentFootnote, howText, WHY_LABEL, whereText } from "./words";
+import { consentCard, consentChangeWords, consentProof, personReach, proofSummary, type ConsentNames } from "./view";
+import { CONSENT_WORDS, consentFootnote, howText, REACH_REASON, REACH_WORDS, reachLine, WHY_LABEL, WHY_SENTENCE, whereText } from "./words";
+import { readRecord } from "@/lib/ontology/consent";
 
 /** The mockup's two people, made up: Priya on an idea and a product, and Tom at a bakery with no product. */
 
@@ -163,15 +164,57 @@ describe("each change on the timeline", () => {
   });
 });
 
+describe("with the consent check on (F2): whether they can be emailed, from the record", () => {
+  it("says yes, some, or why not, as every send asks it", () => {
+    expect(personReach({ consents: priya })).toEqual({ ok: true, why: null, some: false });
+    expect(personReach({ consents: recordOf(entry({}), unsubscribed) })).toEqual({ ok: false, why: "unsubscribed", some: false });
+    expect(personReach({ consents: recordOf(entry({}), { ...unsubscribed, stop: "marketing", how: "withdrawn", source: "hand" }, entry({ purpose: "product_email", scope: "product:pc_app", how: "your_app", source: "your_app", eventId: "ev_p" })) })).toEqual({ ok: true, why: null, some: true });
+    expect(personReach({ consents: priya, optOuts: { blocked: "hard_bounce" } })).toEqual({ ok: false, why: "bounced", some: false });
+    expect(personReach({ campaigns: [{ campaignId: "audits", status: "unverified" }] })).toEqual({ ok: false, why: "not_confirmed", some: false });
+    expect(personReach({})).toEqual({ ok: false, why: "never_agreed", some: false });
+  });
+
+  it("offers Withdraw on any marketing row while their marketing email stands, and says what it stops", () => {
+    const live = consentProof({ key: "marketing_email|idea:audits", record: priya, history: [], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: true, live: true })!;
+    expect(live).toMatchObject({ withdraw: true, withdrawStops: true });
+    const withdrawn = recordOf(entry({}), { ...unsubscribed, stop: "marketing", how: "withdrawn", source: "hand" });
+    expect(consentProof({ key: "marketing_email|brand", record: withdrawn, history: [], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: true, elsewhere: false, live: true })).toMatchObject({ withdraw: false });
+    expect(consentProof({ key: "product_email|product:pc_app", record: priya, history: [], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: false, live: true })).toMatchObject({ withdraw: false });
+    // Off: as F1 had it.
+    expect(consentProof({ key: "marketing_email|idea:audits", record: priya, history: [], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: true })).not.toHaveProperty("withdrawStops");
+  });
+
+  it("sums up the change behind an answer: purpose, place, how and the day, never an address", () => {
+    const rec = readRecord(priya);
+    expect(proofSummary(rec, "ev_3", NAMES)).toEqual({ purpose: "Marketing email", place: "Agency audits", how: "Signed up on your site, then confirmed", on: "2026-11-02" });
+    expect(proofSummary(readRecord(recordOf(entry({}), unsubscribed)), "ev_2", NAMES)).toEqual({ purpose: "Marketing email and product email", place: "All of Acme", how: "Unsubscribed from everything", on: "2026-10-20" });
+    expect(proofSummary(rec, null, NAMES)).toBeNull();
+    expect(proofSummary(rec, "ev_unknown", NAMES)).toBeNull();
+  });
+});
+
 describe("the words", () => {
-  it("promise nothing a send doesn't do yet", () => {
-    for (const line of Object.values(CONSENT_WORDS)) expect(line, line).not.toMatch(/stops (their|your) marketing/i);
+  const LIVE = new Set<string>([CONSENT_WORDS.recordHintLive, CONSENT_WORDS.withdrawAsk, CONSENT_WORDS.withdrawHint, CONSENT_WORDS.withdrawService]);
+  it("promise nothing a send doesn't do: only the check's own words say what a Withdraw stops", () => {
+    for (const line of Object.values(CONSENT_WORDS).filter((l) => !LIVE.has(l))) expect(line, line).not.toMatch(/stops (all of )?(their|your) marketing|can then reach/i);
+    expect(CONSENT_WORDS.withdrawHint).toMatch(/stops all of your marketing email/);
+  });
+
+  it("count who gets a send, with at least past 20,000", () => {
+    expect(reachLine({ get: 412, total: 450, atLeast: false }, "on the waitlist")).toBe("412 of 450 on the waitlist get it");
+    expect(reachLine({ get: 20000, total: 25310, atLeast: true }, "on the waitlist")).toBe("At least 20,000 of 25,310 on the waitlist get it");
+    expect(REACH_WORDS.sendButton(412, false)).toBe("Send to 412");
   });
 
   it("keep house style", () => {
     const all = [
       ...Object.values(CONSENT_WORDS),
       ...Object.values(WHY_LABEL),
+      ...Object.values(WHY_SENTENCE),
+      ...Object.values(REACH_REASON),
+      ...Object.values(REACH_WORDS).filter((w): w is string => typeof w === "string"),
+      REACH_WORDS.sendTitle("Week 8 update"),
+      REACH_WORDS.inviteButton(12),
       consentFootnote("Acme"),
       ...["signed_up", "confirmed_by_email", "confirmed_on_site", "your_app", "unsubscribed_in_app", "no_basis", "withdrawn", "unsubscribed", "unsubscribed_topic", "reported_spam", "in_person", "zzz"].map((h) => howText(h, "soft_opt_in")),
       ...(["sign_up_form", "confirm_link", "site_confirm", "your_app", "hand", "unsubscribe_link", "one_click", "spam_report", "mailchimp", "before_f"] as const).map((s) => whereText(s, "Acme app")),

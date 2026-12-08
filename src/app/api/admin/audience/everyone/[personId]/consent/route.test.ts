@@ -170,6 +170,45 @@ describe("POST Withdraw, where piece B offered it (people added by hand)", () =>
   });
 });
 
+describe("POST Withdraw with F2's check on (decision 5): for anyone, stopping all marketing email", () => {
+  beforeEach(() => vi.stubEnv("CONSENT_CHECK_ENABLED", "true"));
+
+  it("withdraws for someone who wasn't added by hand: a stop on marketing, kept once, with what it stops on the Proof", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-11-21T09:00:00.000Z"));
+    seedPerson(ADA);
+    await agree(ADA, { how: "in_person" });
+    const before = ((await (await proof(ADA, "marketing_email|brand")).json()) as { proof: Record<string, unknown> }).proof;
+    expect(before).toMatchObject({ withdraw: true, withdrawStops: true });
+    vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
+    const res = await withdraw(ADA, { note: "Asked us to stop" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ withdrawn: true, consent: { stop: "marketing", recordedBy: "u_admin" } });
+    expect(recordOf(ADA).stops).toEqual([expect.objectContaining({ stop: "marketing", source: "hand" })]);
+    // B's entry is only for people added by hand.
+    expect((db.raw("contacts", ADA) as { consent?: unknown }).consent).toBeUndefined();
+    // Withdrawn already: nothing written, and the Proof no longer offers it.
+    expect(await (await withdraw(ADA, {})).json()).toMatchObject({ withdrawn: false });
+    expect(consentRows()).toHaveLength(2);
+    expect(((await (await proof(ADA, "marketing_email|brand")).json()) as { proof: Record<string, unknown> }).proof).toMatchObject({ withdraw: false });
+    // The page's header says why they can't be emailed, from the record.
+    const page = (await (await whole(ADA)).json()) as { person: { canEmail?: unknown; consent?: { live?: boolean } } };
+    expect(page.person.canEmail).toEqual({ ok: false, why: "withdrew", some: false });
+    expect(page.person.consent?.live).toBe(true);
+  });
+
+  it("still needs an admin, and Vizzy's canvas token is no session", async () => {
+    seedPerson(ADA);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await withdraw(ADA, {})).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(null);
+    const token = { "x-canvas-context": "a-real-looking.token" };
+    expect((await withdraw(ADA, {}, token)).status).toBe(401);
+    expect((await agree(ADA, { how: "in_person" }, token)).status).toBe(401);
+    expect(consentRows()).toEqual([]);
+  });
+});
+
 describe("GET a row's Proof, and the page's card and timeline", () => {
   it("lets anyone on the team read who, when, how, where and the history", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

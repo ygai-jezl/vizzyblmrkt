@@ -186,6 +186,31 @@ describe("loadPersonBrief for a whole person (the one view)", () => {
     expect(off.brief).not.toHaveProperty("consent");
   });
 
+  it("with F2's check on, canEmail is the record's answer for their product, with why and the proof behind it, never a name or address", async () => {
+    vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
+    const db = await wholeWorld();
+    const user = seedUser(db, "ada_1", { email: "ada@customer.test", emailNormalized: "ada@customer.test", firstName: "Ada", lastName: "Byron" });
+    await syncPerson(ctx, "ada@customer.test", { db, nowMs: T0 });
+    const id = personIdOf(ctx.tenantId, "ada@customer.test");
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
+    const product = `product:${user.connectionId}` as const;
+    const granted = await recordConsent(system, { personId: id, purpose: "product_email", scope: product, state: "granted", basis: "consent", how: "your_app", source: "your_app", at: iso(T0), refs: { connectionId: user.connectionId } }, { db });
+    const yes = (await loadPersonBrief(ctx, id, { db, nowMs: T0 + 2 * MIN })) as unknown as { brief: { canEmail: Record<string, unknown> } };
+    expect(yes.brief.canEmail).toMatchObject({ can: "yes", marketing: true, why: null, proof: { purpose: "Product email", how: "Your app said: consent", on: iso(T0).slice(0, 10) } });
+    expect(granted.outcome).toBe("recorded");
+    // An admin's Withdraw: marketing stops, service emails go on.
+    await recordConsent(system, { personId: id, stop: "marketing", how: "withdrawn", source: "hand", at: iso(T0 + MIN), recordedBy: "u_admin" }, { db });
+    const some = (await loadPersonBrief(ctx, user.id, { db, nowMs: T0 + 2 * MIN })) as unknown as { brief: { canEmail: Record<string, unknown> } };
+    expect(some.brief.canEmail).toMatchObject({ can: "limited", marketing: false, why: "Your team withdrew their agreement, so no marketing email goes to them.", proof: { how: "Withdrawn by your team" } });
+    // Their own unsubscribe from everything stops both.
+    await recordConsent(system, { personId: id, stop: "brand", how: "unsubscribed", source: "one_click", at: iso(T0 + 2 * MIN) }, { db });
+    const none = (await loadPersonBrief(ctx, id, { db, nowMs: T0 + 3 * MIN })) as unknown as { brief: Record<string, unknown> & { canEmail: Record<string, unknown> } };
+    expect(none.brief.canEmail).toMatchObject({ can: "no", marketing: false, why: "They unsubscribed, so no marketing or product email goes to them." });
+    expect(JSON.stringify(none.brief)).not.toContain("Byron");
+    expect(JSON.stringify(none.brief)).not.toContain("ada@customer.test");
+  });
+
   it("says when someone only joined launches, and finds nobody while the one view is off", async () => {
     const db = await wholeWorld();
     await syncPerson(ctx, "ada@customer.test", { db, nowMs: T0 });

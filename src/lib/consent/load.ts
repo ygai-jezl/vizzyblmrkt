@@ -9,6 +9,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import type { Contact } from "@/lib/types/contact";
 import { consentProof, type ConsentNames, type ConsentProof } from "./view";
+import { isConsentCheckEnabled } from "./flags";
 
 /**
  * Reads for the consent record's screens (CONSENT_RECORD_ENABLED): the names its places need, and
@@ -101,5 +102,7 @@ export async function loadConsentProof(
     // Withdraw where piece B offers it: someone added by hand whose recorded agreement stands.
     handAgreed: !!contact.addedBy && contact.consent?.marketing_email?.state === "granted",
     elsewhere: live.length > 0 || (contact.products ?? []).length > 0,
+    // With the consent check on (decision 5): Withdraw for anyone, stopping all marketing email.
+    live: isConsentCheckEnabled(),
   });
 }

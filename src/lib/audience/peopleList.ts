@@ -10,6 +10,9 @@ import { CHECKED, fieldTag, parseFieldTag } from "./fieldTags";
 import { readFieldList } from "./fieldList";
 import { MANY_LAUNCHES_TAG } from "@/lib/ideas/list";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { personReach } from "@/lib/consent/view";
+import type { ConsentWhy } from "@/lib/ontology/consent";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -87,6 +90,12 @@ export interface PeopleRow {
   addedByHand: boolean;
   /** Added by hand, and the team withdrew the agreement it recorded. */
   consentWithdrawn: boolean;
+  /**
+   * With the consent check on (CONSENT_CHECK_ENABLED), the record's answer, as every send asks it:
+   * whether anything but transactional email may reach them (some: not everywhere), and if not why.
+   * Absent while it is off, and Can email reads reach as before.
+   */
+  consent?: { ok: boolean; why: ConsentWhy | null; some: boolean };
   /** With field filters on: their values for the fields the list can filter by. */
   fields?: Record<string, FieldValue>;
 }
@@ -128,6 +137,7 @@ export function rowOf(c: Contact, names: Awaited<ReturnType<typeof sourceNames>>
     activeAt: c.activeAt ?? null,
     addedByHand: !!c.addedBy,
     consentWithdrawn: !!c.addedBy && c.consent?.marketing_email?.state === "withdrawn",
+    ...(isConsentCheckEnabled() ? { consent: personReach(c) } : {}),
     ...(fieldIds ? { fields: Object.fromEntries(Object.entries(c.fields ?? {}).filter(([id]) => fieldIds.has(id))) } : {}),
   };
 }

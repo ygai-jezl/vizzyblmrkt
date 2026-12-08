@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { suppressEmail } from "@/lib/email/suppression";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedUser, seedWorld, system } from "@/lib/lifecycle/testing/fixtures";
 import { listContacts } from "@/lib/admin/crm";
-import { setRecordFieldValues } from "@/lib/tenant";
+import { recordConsent, setRecordFieldValues } from "@/lib/tenant";
 import { countTag, fieldOptionCounts, groupLabel, isFilterTag, isPeopleTag, listPeople, parseGroupTag, peopleFilters, PEOPLE_PAGE } from "./peopleList";
 import { personIdOf, syncPerson } from "./personSync";
 import { saveFieldListChange, type FieldListChange } from "./fieldList";
@@ -307,5 +307,20 @@ describe("Can email while the consent record is on (CONSENT_RECORD_ENABLED)", ()
     const on = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
     expect(on.people[0]).toMatchObject({ reach: "yes" });
     expect(on.people[0]).not.toHaveProperty("consent");
+  });
+
+  it("with F2's check on, each row carries the record's answer and why, as every send asks it", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(ctx, (parseNewPerson({ email: "kim@labs.test" }) as { ok: true; value: Parameters<typeof addPerson>[1] }).value, { db });
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
+    const before = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
+    expect(before.people[0]?.consent).toEqual({ ok: false, why: "never_agreed", some: false });
+    const kim = before.people[0]!.id;
+    await recordConsent(ctx, { personId: kim, purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: "in_person", source: "hand", at: "2026-09-01T00:00:00.000Z", recordedBy: "u_admin" }, { db });
+    await recordConsent(ctx, { personId: kim, stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-10-01T00:00:00.000Z" }, { db });
+    const after = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
+    expect(after.people[0]?.consent).toEqual({ ok: false, why: "unsubscribed", some: false });
   });
 });

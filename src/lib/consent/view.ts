@@ -2,12 +2,14 @@ import {
   entryKey,
   isStop,
   readRecord,
+  recordReach,
   stopNames,
   withdrawnWhy,
   type ConsentEntry,
   type ConsentItem,
   type ConsentScope,
   type ConsentStop,
+  type ConsentWhy,
   type RecordedPurpose,
 } from "@/lib/ontology/consent";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
@@ -19,11 +21,37 @@ import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AG
  * takes on the timeline. Pure: the loaders (src/lib/consent/load.ts, src/lib/audience/wholePerson.ts)
  * read and name things.
  *
- * In F1 no send reads the record, so the card is history: each row says the last change recorded
- * for that place (an admin's Withdraw is a change on all of the brand), and stops are listed as
- * they happened. It never says whether someone can be emailed: that is today's reach, on the page's
- * header and in People, until F2's check makes `decide` the answer.
+ * The card is history: each row says the last change recorded for that place (an admin's Withdraw
+ * is a change on all of the brand), and stops are listed as they happened. Whether someone can be
+ * emailed is today's reach, on the page's header and in People, until F2's check is on
+ * (CONSENT_CHECK_ENABLED): then `personReach` answers it from the record, as every send does.
  */
+
+/**
+ * Whether the record lets anything but transactional email reach them, and if not why (F2, with the
+ * check on): People's Can email and the person page's header read it. `some`: some of their places
+ * do and some don't. Their address's own block comes from the person record's opt-outs. Pure.
+ */
+export function personReach(c: {
+  consents?: unknown;
+  optOuts?: { blocked?: string | null } | null;
+  campaigns?: ReadonlyArray<{ campaignId: string; status: string }> | null;
+}): { ok: boolean; why: ConsentWhy | null; some: boolean } {
+  const { entries, stops } = readRecord(c.consents);
+  const blocked = c.optOuts?.blocked;
+  const r = recordReach(entries, stops, {
+    addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
+    awaitingConfirm: (c.campaigns ?? []).some((l) => l.status === "unverified"),
+  });
+  return { ok: r.ok, why: r.why, some: r.ok && r.places < entries.length };
+}
+
+/** Whether an admin's Withdraw stands: a marketing stop with no marketing grant after it. Pure. */
+export function marketingWithdrawn(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): boolean {
+  const withdraw = stops.filter((s) => s.stop === "marketing").sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  if (!withdraw) return false;
+  return !entries.some((e) => e.purpose === "marketing_email" && e.state === "granted" && Date.parse(e.at) > Date.parse(withdraw.at));
+}
 
 export type ConsentTone = "green" | "neutral" | "red" | "always";
 
@@ -43,6 +71,8 @@ export interface ConsentCardRow {
 }
 
 export interface ConsentCard {
+  /** The record decides every send (CONSENT_CHECK_ENABLED): Record that they agreed lets email reach them. */
+  live?: boolean;
   rows: ConsentCardRow[];
   /** The stops on the record, newest first, as they happened: unsubscribes, spam reports, a Withdraw, a one-click. */
   stops: Array<{ text: string; detail: string; at: string }>;
@@ -64,6 +94,8 @@ export interface CardInput {
   launches: ReadonlyArray<{ campaignId: string; status: string }>;
   /** The products they use: one that said nothing shows as Your app hasn't said. */
   products: readonly string[];
+  /** The record decides every send (CONSENT_CHECK_ENABLED). */
+  live?: boolean;
 }
 
 const placeId = (scope: ConsentScope) => scope.slice(scope.indexOf(":") + 1);
@@ -135,7 +167,7 @@ export function consentCard(input: CardInput): ConsentCard {
       const w = consentChangeWords(st, names);
       return { text: w.text, detail: w.detail, at: st.at };
     });
-  return { rows, stops: stopLines, footnote: consentFootnote(names.brand) };
+  return { ...(input.live ? { live: true } : {}), rows, stops: stopLines, footnote: consentFootnote(names.brand) };
 }
 
 // --- One change, in words -----------------------------------------------------------------------
@@ -212,10 +244,15 @@ export interface ConsentProof {
   /** The words they saw and its version (F3); null until then. */
   words: { text: string; version: string } | null;
   history: Array<{ id: string; at: string; text: string; tone: Exclude<ConsentTone, "always"> }>;
-  /** Withdraw is offered where piece B offers it: a marketing row of someone added by hand whose agreement stands. */
+  /**
+   * Withdraw is offered where piece B offers it: a marketing row of someone added by hand whose
+   * agreement stands; with the consent check on, on any marketing row while their marketing email stands.
+   */
   withdraw: boolean;
   /** They also joined a launch or use a product, whose agreement a Withdraw leaves alone. */
   elsewhere: boolean;
+  /** With the consent check on (decision 5): Withdraw stops all of their marketing email, and product emails keep going. */
+  withdrawStops?: boolean;
 }
 
 export interface ProofInput {
@@ -233,6 +270,8 @@ export interface ProofInput {
   /** Someone added by hand whose recorded agreement stands (B's entry granted): Withdraw is offered. */
   handAgreed: boolean;
   elsewhere: boolean;
+  /** The consent check is on (CONSENT_CHECK_ENABLED): Withdraw is for anyone and stops all marketing email (decision 5). */
+  live?: boolean;
 }
 
 /** Whether a change belongs in a place's history: the place itself, all of the brand for an idea, and the stops that name its purpose. */
@@ -280,7 +319,33 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     note: shown?.note ?? null,
     words: words && words.text ? words : null,
     history: lines.reverse(),
-    withdraw: purpose === "marketing_email" && input.handAgreed,
+    withdraw: purpose === "marketing_email" && (input.live ? !marketingWithdrawn(entries, stops) : input.handAgreed),
     elsewhere: input.elsewhere,
+    ...(input.live ? { withdrawStops: true } : {}),
+  };
+}
+
+// --- The proof behind an answer, summed up (Vizzy's brief, F2) -----------------------------------
+
+/**
+ * The change behind an answer, summed up: purpose, place, how and the day, never the words they saw
+ * or an address. Null when no recorded change is behind it (nothing recorded, or an opt-out row). Pure.
+ */
+export function proofSummary(
+  record: { entries: readonly ConsentEntry[]; stops: readonly ConsentStop[] },
+  eventId: string | null,
+  names: ConsentNames,
+): { purpose: string; place: string; how: string; on: string } | null {
+  if (!eventId) return null;
+  const entry = record.entries.find((e) => e.eventId === eventId);
+  if (entry) return { purpose: PURPOSE_LABEL[entry.purpose], place: placeName(entry.scope, names), how: howText(entry.how, entry.basis), on: entry.at.slice(0, 10) };
+  const st = record.stops.find((s) => s.eventId === eventId);
+  if (!st) return null;
+  const topic = st.stop.startsWith("topic:") ? st.stop.slice("topic:".length) : null;
+  return {
+    purpose: st.stop === "marketing" ? PURPOSE_LABEL.marketing_email : topic ? PURPOSE_LABEL.product_email : `${PURPOSE_LABEL.marketing_email} and product email`,
+    place: topic ? `${topic} emails` : allOf(names.brand),
+    how: howText(st.how),
+    on: st.at.slice(0, 10),
   };
 }

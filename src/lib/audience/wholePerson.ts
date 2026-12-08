@@ -14,7 +14,9 @@ import { consentWayLabel } from "./newPerson";
 import { personReadOnly, type ReadOnlyValue, type VoiceChatSummary } from "./readOnlyFields";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { consentCard, type ConsentCard } from "@/lib/consent/view";
+import { consentCard, personReach, type ConsentCard } from "@/lib/consent/view";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import type { ConsentWhy } from "@/lib/ontology/consent";
 import { consentNames } from "@/lib/consent/load";
 
 /**
@@ -95,6 +97,12 @@ export interface WholePerson {
    * FIRM_OTHERS_SHOWN, and how many more). Absent while it is off or they have no firm.
    */
   firm?: WholePersonFirm;
+  /**
+   * With the consent check on (CONSENT_CHECK_ENABLED, and the record's card asked for): whether the
+   * record lets anything but transactional email reach them, as every send asks it. The header reads
+   * it instead of reach.
+   */
+  canEmail?: { ok: boolean; why: ConsentWhy | null; some: boolean };
 }
 
 /** How many other people at the firm the page names; the rest are a count. */
@@ -220,8 +228,10 @@ export async function loadWholePerson(
       names,
       launches: links.map((l) => ({ campaignId: l.campaignId, status: l.status })),
       products: (contact.products ?? []).map((p) => p.connectionId),
+      live: isConsentCheckEnabled(),
     });
   }
+  const canEmail = consent && isConsentCheckEnabled() ? personReach(contact) : undefined;
   return {
     id: contact.id,
     name: [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || null,
@@ -276,6 +286,7 @@ export async function loadWholePerson(
     added,
     ...(consent ? { consent } : {}),
     ...(firm ? { firm } : {}),
+    ...(canEmail ? { canEmail } : {}),
   };
 }
 

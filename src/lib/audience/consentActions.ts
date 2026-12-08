@@ -1,7 +1,9 @@
 import { recordConsent, type TenantContext } from "@/lib/tenant";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Contact, ContactConsentEntry } from "@/lib/types/contact";
 import { decide, type ConsentEntry, type ConsentItem, type ConsentStop } from "@/lib/ontology/consent";
+import { marketingWithdrawn } from "@/lib/consent/view";
 import { isContactPersonId } from "@/lib/ontology/person";
 import { handAddedOf, summarize } from "./personLinks";
 import { consentEntry } from "./addPerson";
@@ -21,7 +23,10 @@ import { WITHDRAWN_HOW, type ConsentWay } from "./newPerson";
  *   promises no more than that; the record keeps `stop|marketing|brand` as history (decision 5's
  *   effect on every marketing email comes with F2's check). Anyone not added by hand is refused
  *   (consent_elsewhere), and someone with nothing recorded (nothing_to_withdraw), as B does.
- *   Withdrawn already writes nothing.
+ *   Withdrawn already writes nothing. With F2's check on (CONSENT_CHECK_ENABLED) sends read the
+ *   record, so decision 5 holds: Withdraw is for anyone, and its stop ends all of the brand's
+ *   marketing email to them while product (service) emails keep going; withdrawn already (no
+ *   marketing grant since the last Withdraw) writes nothing.
  *
  * For someone added by hand, B's own entry (`consent.marketing_email`) and their reach change in
  * the same commit, so the People list and every later sync agree with what was recorded.
@@ -82,16 +87,26 @@ export async function withdrawMarketing(
   if (!userId || userId.includes("@")) return { outcome: "rejected", error: "no_user" };
   if (!isContactPersonId(personId)) return { outcome: "rejected", error: "not_found" };
   const at = deps.nowIso ?? new Date().toISOString();
+  const live = isConsentCheckEnabled();
+  const hand = (contact: Contact) => handPatch(contact, { state: "withdrawn", how: WITHDRAWN_HOW, note: input.note, recordedBy: userId, at, agreedAt: null });
   const r = await recordConsent(
     ctx,
     { personId, stop: "marketing", how: WITHDRAWN_HOW, source: "hand", at, note: input.note, recordedBy: userId },
-    {
-      db: deps.db,
-      nowIso: at,
-      refuse: (contact) => (!contact.addedBy ? "consent_elsewhere" : !contact.consent?.marketing_email ? "nothing_to_withdraw" : null),
-      unless: (_record, contact) => contact?.consent?.marketing_email?.state === "withdrawn",
-      alsoPatch: (contact) => handPatch(contact, { state: "withdrawn", how: WITHDRAWN_HOW, note: input.note, recordedBy: userId, at, agreedAt: null }),
-    },
+    live
+      ? {
+          db: deps.db,
+          nowIso: at,
+          unless: ({ entries, stops }) => marketingWithdrawn(entries, stops),
+          // B's own entry follows for someone added by hand whose agreement stood.
+          alsoPatch: (contact) => (contact.consent?.marketing_email?.state === "granted" ? hand(contact) : null),
+        }
+      : {
+          db: deps.db,
+          nowIso: at,
+          refuse: (contact) => (!contact.addedBy ? "consent_elsewhere" : !contact.consent?.marketing_email ? "nothing_to_withdraw" : null),
+          unless: (_record, contact) => contact?.consent?.marketing_email?.state === "withdrawn",
+          alsoPatch: hand,
+        },
   );
   if (r.outcome === "rejected") {
     return { outcome: "rejected", error: r.reason === "consent_elsewhere" || r.reason === "nothing_to_withdraw" ? r.reason : "not_found" };

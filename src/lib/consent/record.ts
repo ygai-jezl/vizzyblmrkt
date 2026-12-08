@@ -6,6 +6,7 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { Signup } from "@/lib/types/signup";
 import { isConsentRecordEnabled } from "./flags";
+import { grantInMailchimp } from "./mailchimpStop";
 import type { ProductConsentChange } from "./product";
 
 /**
@@ -70,6 +71,8 @@ export async function consentOnSignup(
     },
     deps,
   );
+  // With the consent check on: their Mailchimp tags follow the record (decision 7).
+  await grantInMailchimp(ctx, signup.email, { db: deps.db });
 }
 
 /**

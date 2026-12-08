@@ -9,6 +9,8 @@ export {
   subscriberHash,
   upsertMember,
   addTags,
+  setTags,
+  segmentOptsFor,
   archiveMember,
   createCampaign,
   setCampaignContent,

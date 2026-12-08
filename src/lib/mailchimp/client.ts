@@ -112,10 +112,20 @@ export async function addTags(
   email: string,
   tags: string[],
 ): Promise<MailchimpResult> {
+  return setTags(cfg, email, tags.map((name) => ({ name, status: "active" })));
+}
+
+/**
+ * Add (active) and remove (inactive) a member's tags in one call. A tag that doesn't exist yet is
+ * made by its first active use; an inactive one the member doesn't have changes nothing.
+ */
+export async function setTags(
+  cfg: ResolvedMailchimpConfig,
+  email: string,
+  tags: Array<{ name: string; status: "active" | "inactive" }>,
+): Promise<MailchimpResult> {
   const hash = subscriberHash(email);
-  return call(cfg, "POST", `/lists/${cfg.audienceId}/members/${hash}/tags`, {
-    tags: tags.map((name) => ({ name, status: "active" })),
-  });
+  return call(cfg, "POST", `/lists/${cfg.audienceId}/members/${hash}/tags`, { tags });
 }
 
 /** Archive (soft-remove) a member from the audience. */
@@ -136,6 +146,29 @@ export interface CreateCampaignInput {
   replyTo: string;
   /** Optional saved-segment / tag id to scope recipients to one launch. */
   segmentId?: number;
+  /**
+   * A tag's segment id whose members never get it (the brand's consent stop tag, piece F2). Only
+   * with `segmentId`: recipients are then that segment AND NOT this one.
+   */
+  excludeSegmentId?: number;
+}
+
+/**
+ * Who a campaign goes to: one tag's members, or (with a tag to leave out) that tag's members who
+ * aren't in the other. Mailchimp's campaign segment_opts takes `match: "all"` with StaticSegment
+ * conditions `static_is` and `static_not`, each naming a static segment (a tag) by its id:
+ * https://mailchimp.com/developer/marketing/api/campaigns/add-campaign/ (recipients.segment_opts).
+ */
+export function segmentOptsFor(segmentId: number | undefined, excludeSegmentId?: number): Record<string, unknown> | null {
+  if (segmentId == null) return null;
+  if (excludeSegmentId == null) return { saved_segment_id: segmentId };
+  return {
+    match: "all",
+    conditions: [
+      { condition_type: "StaticSegment", field: "static_segment", op: "static_is", value: segmentId },
+      { condition_type: "StaticSegment", field: "static_segment", op: "static_not", value: excludeSegmentId },
+    ],
+  };
 }
 
 export async function createCampaign(
@@ -147,7 +180,7 @@ export async function createCampaign(
     recipients: {
       list_id: cfg.audienceId,
       ...(input.segmentId != null
-        ? { segment_opts: { saved_segment_id: input.segmentId } }
+        ? { segment_opts: segmentOptsFor(input.segmentId, input.excludeSegmentId) }
         : {}),
     },
     settings: {

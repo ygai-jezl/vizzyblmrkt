@@ -18,6 +18,8 @@ import {
 } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
 import { consentGate, ShadowTally } from "@/lib/email/consentGate";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
 import {
   resolveMailchimpConfig,
@@ -483,6 +485,10 @@ async function processBroadcastJob(
       broadcastAudienceTag(b.audienceMode, campaign.id),
     );
     if (segmentId == null) throw new Error("no_audience_segment_for_launch");
+    // With the consent check on (CONSENT_CHECK_ENABLED, decision 7): everyone the record stops
+    // carries the brand's stop tag, and the broadcast goes to the launch's tag AND NOT that one.
+    // Until anyone is stopped the tag has no segment, and the launch's tag alone is the audience.
+    const excludeSegmentId = isConsentCheckEnabled() ? ((await findTagSegmentId(cfg.config, stopTag(ctx.tenantId))) ?? undefined) : undefined;
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
@@ -502,6 +508,7 @@ async function processBroadcastJob(
       fromName: sender.fromName ?? resolveProductName(campaign),
       replyTo: sender.replyTo ?? replyToAddress(),
       segmentId,
+      ...(excludeSegmentId != null ? { excludeSegmentId } : {}),
     });
     if (!created.ok || !created.data?.id) {
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);

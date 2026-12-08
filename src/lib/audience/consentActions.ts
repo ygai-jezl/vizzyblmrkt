@@ -1,4 +1,5 @@
-import { recordConsent, type TenantContext } from "@/lib/tenant";
+import { forTenant, recordConsent, type TenantContext } from "@/lib/tenant";
+import { grantInMailchimp, stopInMailchimp } from "@/lib/consent/mailchimpStop";
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Contact, ContactConsentEntry } from "@/lib/types/contact";
@@ -73,6 +74,8 @@ export async function recordAgreed(
   if (r.outcome === "rejected") return { outcome: "rejected", error: "not_found" };
   if (r.outcome === "unchanged") return { outcome: "unchanged", item: r.entries.find((e) => e.purpose === "marketing_email" && e.scope === "brand") ?? null };
   if (r.outcome === "duplicate") return { outcome: "unchanged", item: null };
+  // With the consent check on, their Mailchimp tags follow (decision 7).
+  if (isConsentCheckEnabled()) await grantInMailchimp(ctx, (await forTenant(ctx, deps.db).contacts.getById(personId))?.email, { db: deps.db });
   return { outcome: "recorded", item: r.item };
 }
 
@@ -113,5 +116,7 @@ export async function withdrawMarketing(
   }
   if (r.outcome === "unchanged") return { outcome: "unchanged", item: r.stops.find((s) => s.stop === "marketing") ?? null };
   if (r.outcome === "duplicate") return { outcome: "unchanged", item: null };
+  // With the consent check on, broadcasts leave them out too (decision 7).
+  if (isConsentCheckEnabled()) await stopInMailchimp(ctx, (await forTenant(ctx, deps.db).contacts.getById(personId))?.email, { db: deps.db });
   return { outcome: "withdrawn", item: r.item };
 }

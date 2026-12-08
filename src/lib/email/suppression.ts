@@ -5,6 +5,7 @@ import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { EmailSuppressionReason } from "@/lib/types/emailSuppression";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 
 /**
  * The person record keeps the address's opt-outs (AUDIENCE_PERSON_LINKS_ENABLED), so
@@ -14,6 +15,18 @@ async function personFollows(ctx: TenantContext, normalizedEmail: string, db?: F
   if (!isPersonLinksEnabled()) return;
   const { personAfterOptOut } = await import("@/lib/audience/personHooks");
   await personAfterOptOut(ctx, normalizedEmail, { db });
+}
+
+/**
+ * With the consent check on (CONSENT_CHECK_ENABLED), every brand-wide opt-out puts the brand's
+ * stop tag on the address in Mailchimp, so broadcasts leave it out (decision 7): an unsubscribe, a
+ * spam report or a hard bounce, again each time, since the row may already be there. Loaded lazily:
+ * the Mailchimp module reads the record, which reads this one.
+ */
+async function mailchimpFollows(ctx: TenantContext, email: string, db?: FirestoreLike): Promise<void> {
+  if (!isConsentCheckEnabled()) return;
+  const { stopInMailchimp } = await import("@/lib/consent/mailchimpStop");
+  await stopInMailchimp(ctx, email, { db });
 }
 
 /**
@@ -74,10 +87,15 @@ export async function suppressEmail(
     });
   } catch (err) {
     // Already suppressed (same tenant + email) — the deterministic id collided.
-    if (err instanceof TenantIsolationError) return;
+    if (err instanceof TenantIsolationError) {
+      // Kept with the check on after they confirmed again: a new stop still tags them.
+      await mailchimpFollows(ctx, normalizedEmail, db);
+      return;
+    }
     throw err;
   }
   await personFollows(ctx, normalizedEmail, db);
+  await mailchimpFollows(ctx, normalizedEmail, db);
 }
 
 /** Whether an address is currently suppressed for this tenant. */

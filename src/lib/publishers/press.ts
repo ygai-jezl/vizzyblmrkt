@@ -321,7 +321,8 @@ async function readOriginal(url: string, robots: (origin: string) => Promise<Rob
     const at = got.url || url;
     const landed = new URL(at).origin;
     if (landed !== origin && !mayFetch(await robots(landed), at)) return { ok: false };
-    return { ok: true, url: at, text: htmlToText(got.text), ...originalMeta(got.text, now) };
+    // Its characters, not their codes: "site&#8217;s" is "site’s" in the fact the brief shows and cites.
+    return { ok: true, url: at, text: decodeEntities(htmlToText(got.text)), ...originalMeta(got.text, now) };
   } catch {
     return { ok: false };
   }

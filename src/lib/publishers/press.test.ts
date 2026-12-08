@@ -287,6 +287,17 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(namedCompetitor("See kneeco.example for more.", rivals)?.name).toBe("Knee Co");
   });
 
+  it("reads an original's characters, not their codes", async () => {
+    on();
+    seedPublishers();
+    const CODED = "https://research.example.org/coded";
+    const html = `<html><body><p>Of the clinic&#8217;s patients, 62% of people with clicking knees reported no pain&#x2026; at&#160;all.</p></body></html>`;
+    await article(A, RW, "0123456789abcdef", { stats: [named("62%", CODED, { about: "people with clicking knees who reported no pain" })] });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites({ [CODED]: { status: 200, body: html, type: "text/html" } }).fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((s) => s.fact)).toEqual(["Of the clinic’s patients, 62% of people with clicking knees reported no pain… at all."]);
+  });
+
   it("leaves out a figure from two or more years ago", async () => {
     on();
     seedPublishers();

@@ -217,14 +217,6 @@ body {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .yg-talk,
-  .yg-breathe,
-  .yg-caret::after {
-    animation: none;
-  }
-}
-
 /* Paste a list: a bar that keeps moving while a long list is read or added. */
 .yg-slide {
   animation: yg-slide 1.4s ease-in-out infinite;
@@ -238,6 +230,9 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .yg-talk,
+  .yg-breathe,
+  .yg-caret::after,
   .yg-slide {
     animation: none;
   }

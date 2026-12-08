@@ -600,6 +600,20 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Consent in one place, F2: every send asks the consent record (needs CONSENT_RECORD_ENABLED).
+  # Shadow first: each send also asks the record and changes nothing, and the disagreements are
+  # logged as counts by path and reason (never an address or id). Then the check: the record decides
+  # every send and each skip keeps its reason, broadcasts leave out the brand's stop tag in
+  # Mailchimp, and the Resend path carries one-click unsubscribe. Off: every send checks what it
+  # checks today.
+  - variable: CONSENT_CHECK_SHADOW_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  - variable: CONSENT_CHECK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Date facts, and journeys that start when a date passes (needs date facts).
   - variable: CONNECT_DATE_FACTS
     value: "false"
@@ -690,7 +704,8 @@ env:
       - RUNTIME
   # Consent in one place (piece F): one record per person, purpose and place, every change kept as a
   # consent.recorded event, written by sign-ups, confirms, unsubscribes, spam reports, products and
-  # admins; the Consent card, its Proof and the timeline read it. Sends don't check it yet (F2).
+  # admins; the Consent card, its Proof and the timeline read it. Sends check it only with
+  # CONSENT_CHECK_ENABLED (F2).
   # Needs AUDIENCE_ONE_VIEW_ENABLED and ONTOLOGY_PERSON_IDS_ENABLED. Off: nothing is written, and the
   # screens are as before.
   - variable: CONSENT_RECORD_ENABLED

@@ -283,6 +283,12 @@ export interface ConsentAsk {
   scope: ConsentScope;
   /** A product journey's marketing class email: an admin's Withdraw stops it too. */
   marketingClass?: boolean;
+  /**
+   * A product journey's service class email (F2): it needs no basis, as today, so no grant is
+   * asked for. A stop on everything, a topic stop, the address's block, or their own unsubscribe
+   * in the product still stops it.
+   */
+  service?: boolean;
   /** A product's category (one-click stops one). */
   topic?: string | null;
   /** The address's own block in email_suppressions: a spam report or a hard bounce. */
@@ -359,6 +365,15 @@ export function decide(entries: readonly ConsentEntry[], stops: readonly Consent
   if (ask.topic) {
     const topicStop = stops.find((s) => s.stop === `topic:${ask.topic}`);
     if (topicStop) return { ok: false, why: "topic_off", proof: topicStop.eventId };
+  }
+
+  // A product's service email needs no grant: only the product's own no, or their unsubscribe in it.
+  if (ask.service && ask.scope.startsWith("product:") && purpose === "product_email") {
+    if (ask.productAllows === false) return { ok: false, why: "product_says_no", proof: null };
+    const latest = [...candidates].sort((a, b) => time(b.at) - time(a.at))[0];
+    if (latest?.state === "withdrawn" && latest.how === "unsubscribed_in_app") return { ok: false, why: "product_says_no", proof: latest.eventId };
+    const newest = live.reduce<ConsentEntry | null>((a, e) => (!a || time(e.at) > time(a.at) ? e : a), null);
+    return { ok: true, why: null, proof: newest?.eventId ?? null };
   }
 
   if (live.length) {

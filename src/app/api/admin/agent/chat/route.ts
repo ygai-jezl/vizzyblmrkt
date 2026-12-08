@@ -252,7 +252,7 @@ export async function POST(req: Request) {
         broke = streaming;
         outcome = streaming ? "broke" : "start";
         console.error("[agent-chat] stream error:", err);
-        emit({ type: "error", message: "Sorry — I hit an error. Please try again." });
+        emit({ type: "error", message: "Sorry, I hit an error. Please try again." });
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } finally {
         // What the turn used is counted even when its stream broke halfway. Neither count ever

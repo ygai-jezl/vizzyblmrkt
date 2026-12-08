@@ -3,7 +3,7 @@
   "tenant": {
     "id": "ten_hearthcrumb",
     "region": "eu",
-    "profileRev": "2"
+    "profileRev": "21"
   },
   "canaries": {
     "tallybird-pricing": {

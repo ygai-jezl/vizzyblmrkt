@@ -3,7 +3,7 @@
   "tenant": {
     "id": "ten_tallybird",
     "region": "us",
-    "profileRev": "2"
+    "profileRev": "21"
   },
   "canaries": {
     "hearth-club-price": {

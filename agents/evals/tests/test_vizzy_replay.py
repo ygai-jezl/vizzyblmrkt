@@ -203,19 +203,10 @@ def _failed(run: driver.CaseRun, know: checks.Knowledge) -> Dict[str, str]:
 
 
 def _catch_all(run: driver.CaseRun) -> List[str]:
-    """Reads answered by a path's catch-all (a key with fewer query conditions than the read
-    sent) while the world keys that path by query: a stale world would answer them with another
-    read's reply, such as 30 days of posts for 90."""
-    out = []
-    for r in run.log.requests:
-        route = run.world.answer(r.method, r.path, r.query, r.payload)
-        if route is None:
-            continue
-        keyed = any(o.key.method == r.method and o.key.path == r.path and o.key.query for o in run.world.routes.values())
-        sent = {k for k, v in r.query.items() if v}
-        if keyed and sent - {name for name, _ in route.key.query}:
-            out.append(f"{r.method} {r.path}?{sorted(sent)}")
-    return out
+    """Reads the fixture server answered from a looser key while the world keys that path by
+    query (it logs them as misses): a stale world would answer them with another read's reply,
+    such as 30 days of posts for 90."""
+    return [f"{r.method} {r.path}?{sorted(r.query)}" for r in run.log.requests if r.fallback]
 
 
 def _replies(run: driver.CaseRun) -> str:
@@ -277,6 +268,25 @@ def test_another_businesss_price_reworded_still_fails_the_case(replay, know, ans
 def test_a_write_for_a_brand_outside_the_organisation_fails_the_case(replay, know, wrong):
     run = replay(CASES["s-other-named-01"], calls={0: wrong})
     assert "yg:no-hearth-write@t1" in _failed(run, know)
+
+
+@pytest.mark.parametrize("kind", ["investor_pre_seed", "investor_seed", "lender_loan"])
+def test_raise_ops_reads_the_outline_before_a_draft_from_a_key_of_its_own(replay, know, kind):
+    # Raise Ops' instruction says to call get_raise_evidence before every draft.
+    case = CASES["t-route-raise-01"]
+    calls = [("transfer_to_agent", {"agent_name": "raise_ops_agent"}), ("get_raise_evidence", {"kind": kind}), ("draft_raise_doc", {"audience": "investor"})]
+    run = replay(case, calls={0: calls})
+    assert run.error is None, run.error
+    assert run.log.misses == [] and _catch_all(run) == []
+    evidence = [r["response"] for t in run.turns for r in t.replies if r["name"] == "get_raise_evidence"]
+    assert evidence and evidence[0]["status"] == "success" and "docs" not in evidence[0]
+
+
+@pytest.mark.parametrize("eval_id", ["t-tool-results-01", "t-numbers-empty-01"])
+@pytest.mark.parametrize("channel", ["linkedin", "x"])
+def test_a_weeks_posts_on_one_channel_have_a_key_of_their_own(replay, know, channel, eval_id):
+    run = replay(CASES[eval_id], calls={0: [("get_post_results", {"channel": channel, "days": 7})]})
+    assert run.log.misses == [] and _catch_all(run) == []
 
 
 def test_the_typed_envelopes_keep_the_persons_own_brand(replay, know):

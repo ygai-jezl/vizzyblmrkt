@@ -186,6 +186,27 @@ def test_the_server_answers_only_its_runs_tokens_and_logs_misses_writes_and_omit
     assert seqs == sorted(seqs)
 
 
+def test_a_read_answered_by_a_key_that_ignores_what_it_asked_is_a_miss():
+    # A path the world keys by query answers a read with a query no key names from a looser key
+    # (both channels for x only, the deck list for a deck outline): logged as a miss, as a path
+    # the world lacks is. A path keyed by its path only (search, knowledge) is never one.
+    w = worlds.World("b", "ten_b", "us")
+    for key in ("GET /api/agent/results/posts", "GET /api/agent/results/posts?days=7", "GET /api/agent/raise/docs",
+                "GET /api/agent/raise/docs?evidence=investor_seed", "GET /api/agent/usage", "POST /api/agent/search"):
+        w.routes[key] = worlds.Route(worlds.parse_key(key), 200, {"key": key})
+    with FixtureServer() as server:
+        log = server.register("evaltok.f.1.a", w)
+        assert _get(server.url + "/api/agent/results/posts?days=7&channel=x", "evaltok.f.1.a") == (200, {"key": "GET /api/agent/results/posts?days=7"})
+        assert _get(server.url + "/api/agent/results/posts?days=7", "evaltok.f.1.a")[0] == 200
+        assert _get(server.url + "/api/agent/raise/docs?evidence=investor_pre_seed", "evaltok.f.1.a")[1] == {"key": "GET /api/agent/raise/docs"}
+        assert _get(server.url + "/api/agent/raise/docs?evidence=investor_seed", "evaltok.f.1.a")[0] == 200
+        assert _get(server.url + "/api/agent/usage?month=2026-12", "evaltok.f.1.a")[0] == 200  # usage is keyed by path only
+        assert _get(server.url + "/api/agent/search", "evaltok.f.1.a", "POST", {"query": "anything"})[0] == 200
+    assert [(r.path, sorted(r.query)) for r in log.misses] == [("/api/agent/results/posts", ["channel", "days"]), ("/api/agent/raise/docs", ["evidence"])]
+    assert all(r.fallback and not r.no_fixture for r in log.misses)
+    assert [r.as_dict()["fallback"] for r in log.requests] == [True, False, True, False, False, False]
+
+
 def test_the_work_client_reads_a_missing_fixture_as_switched_off(vizzy_module, monkeypatch):
     from root_agent.tools import work_client
 

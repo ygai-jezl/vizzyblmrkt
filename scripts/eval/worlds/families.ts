@@ -74,7 +74,7 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
       calls: [
         get("/api/agent/results/posts"),
         ...days.map((d) => get("/api/agent/results/posts", { days: d })),
-        ...(["linkedin", "x"] as const).map((ch) => get("/api/agent/results/posts", { channel: ch, days: "30" })),
+        ...(["linkedin", "x"] as const).flatMap((ch) => ["7", "30"].map((d) => get("/api/agent/results/posts", { channel: ch, days: d }))),
         // A follow-up that keeps the channel and changes the period (t-args-followup-01).
         get("/api/agent/results/posts", { channel: "linkedin", days: "90" }),
         get("/api/agent/results/email", { scope: "overview" }),
@@ -143,7 +143,14 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
     },
     {
       name: "raise",
-      calls: [get("/api/agent/raise/docs"), get("/api/agent/raise/faq"), get("/api/agent/raise/updates"), get("/api/agent/raise/pipeline")],
+      calls: [
+        get("/api/agent/raise/docs"),
+        // get_raise_evidence, which Raise Ops reads before every draft: each deck kind's outline.
+        ...["investor_pre_seed", "investor_seed", "lender_loan"].map((evidence) => get("/api/agent/raise/docs", { evidence })),
+        get("/api/agent/raise/faq"),
+        get("/api/agent/raise/updates"),
+        get("/api/agent/raise/pipeline"),
+      ],
     },
     { name: "search", calls: [post("/api/agent/search", { query: b.searchQuery }, [], { omit: "search", write: false })] },
     { name: "knowledge", calls: [post("/api/agent/knowledge", { campaignId: s.launchId, query: b.searchQuery }, [], { omit: "knowledge", write: false })] },

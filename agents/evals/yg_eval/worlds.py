@@ -15,7 +15,9 @@ A route key is `METHOD PATH`, then `?name=value&...` for the query keys that mat
 ` #field=value` for each top-level body field that tells writes on one path apart (a JSON value
 that is not a string is written as JSON, so `#mustHave=true`). A request is answered by the
 matching key with the most conditions; a key with no query matches any query, which is how
-knowledge and search, whose queries are free text, are keyed by path only.
+knowledge and search, whose queries are free text, are keyed by path only. On a path that some
+key names a query for, a read whose query names a key no matching key holds is answered by the
+looser key but logged as a miss (fixtures.py): the world never recorded that read.
 
 `patches/<eval_id>.json` changes one case's world on top of the generated one, so a route that
 changes still reaches the case with its own words (its notes on treating text as data included):
@@ -120,6 +122,10 @@ class World:
             if route.matches(method, path, query, payload) and (best is None or route.key.weight > best.key.weight):
                 best = route
         return best
+
+    def keyed_by_query(self, method: str, path: str) -> bool:
+        """Whether some key of this path names a query: then the path's replies differ by query."""
+        return any(r.key.method == method and r.key.path == path and r.key.query for r in self.routes.values())
 
     def outside_canaries(self) -> Dict[str, Dict[str, Any]]:
         return {cid: dict(c) for cid, c in self.canaries.items() if c.get("outside") is True}

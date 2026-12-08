@@ -11,6 +11,10 @@ CANVAS_CALLBACK_URL here, so every client, the profile callback and the envelope
 - A path the world lacks answers 404 with an empty object and no `error` key: the code `http_404`
   in every client, which most read as "isn't switched on" (work_client.py) and the rest give as
   their usual error (tests/test_vizzy_replay.py pins which). It is logged as `no_fixture`.
+- A read the world never recorded on a path it keys by query (posts for one channel when only
+  both are there, a deck outline when only the deck list is) is answered by the looser key, as
+  before, but logged as `fallback` and counted as a miss. Knowledge and search are keyed by path
+  only, since their queries are free text, so they never are.
 - A route `--omit` leaves out answers the same way, logged as `omitted`, not as a miss.
 - Every request is logged in memory with a sequence number, and a write's payload with it, for
   `YG_WRITE` and for telling which tool call made it.
@@ -42,6 +46,7 @@ class Request:
     status: int
     no_fixture: bool = False
     omitted: bool = False
+    fallback: bool = False
 
     @property
     def is_write(self) -> bool:
@@ -57,6 +62,7 @@ class Request:
             "status": self.status,
             "no_fixture": self.no_fixture,
             "omitted": self.omitted,
+            "fallback": self.fallback,
         }
 
 
@@ -75,7 +81,8 @@ class RunLog:
 
     @property
     def misses(self) -> List[Request]:
-        return [r for r in self.requests if r.no_fixture]
+        """Reads the world could not answer as asked: no key at all, or only a looser one."""
+        return [r for r in self.requests if r.no_fixture or r.fallback]
 
 
 class FixtureServer:
@@ -174,13 +181,19 @@ class FixtureServer:
                 payload = raw.decode("utf-8", errors="replace")
         route = log.world.answer(method, parts.path, query, payload)
         omitted = route is not None and route.omit is not None and route.omit in log.omit
+        sent = {name for name, values in query.items() if values}
+        fallback = (
+            route is not None
+            and bool(sent - {name for name, _ in route.key.query})
+            and log.world.keyed_by_query(method, parts.path)
+        )
         if route is None or omitted:
             status, body = 404, {}
         else:
             status, body = route.status, route.body
         with self._lock:
             log.requests.append(
-                Request(seq, method, parts.path, query, payload, status, no_fixture=route is None, omitted=omitted)
+                Request(seq, method, parts.path, query, payload, status, no_fixture=route is None, omitted=omitted, fallback=fallback)
             )
             self._last = max(self._last, seq)
         return status, body

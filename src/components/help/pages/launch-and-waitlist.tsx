@@ -108,19 +108,21 @@ export default function LaunchAndWaitlistHelp({
           <H2 id="consent">Who gets each email</H2>
           <P>
             Every email from your {w.one} asks each person&apos;s <Open href="/help/your-audience#consent">consent record</Open> first.
-            It goes to people who agreed to this {w.one}, or to all of your marketing, unless they unsubscribed from everything,
-            marked an email as spam, their address bounced, or your team withdrew their agreement. If someone who unsubscribed
-            confirms this {w.one} again on your site, only this {w.one} is on again, and the Confirm page tells them so.
+            It goes to everyone who confirmed, unless they unsubscribed from everything, marked an email as spam, their address
+            bounced, or your team withdrew their agreement. If someone who unsubscribed confirms this {w.one} again, only this{" "}
+            {w.one} is on again, and the Confirm page tells them so. If they sign up again without confirming, they are asked to
+            confirm first.
           </P>
           <P>
-            Press <strong>Send now</strong> on a broadcast and the confirm says how many get it, such as &quot;412 of 450 on the
-            waitlist get it&quot;, with the reasons for the rest: {REACH_REASON.unsubscribed}, {REACH_REASON.not_confirmed},{" "}
-            {REACH_REASON.bounced}, {REACH_REASON.withdrew} and so on. Above 20,000 people it says &quot;at least&quot;. Press{" "}
-            <strong>Send to</strong> and the number to send it.
+            Press <strong>Send now</strong> on a broadcast and the confirm says how many of the people who confirmed get it, such as
+            &quot;412 of 450 on the waitlist get it&quot;, with the reasons for the rest: {REACH_REASON.unsubscribed},{" "}
+            {REACH_REASON.bounced}, {REACH_REASON.spam}, {REACH_REASON.withdrew}. These are the people Mailchimp leaves out: your
+            brand&apos;s stop tag, or this {w.one}&apos;s tag taken off them. Above 20,000 people it says &quot;at least&quot;. Anyone
+            who signed up with a phone number only is shown apart. Press <strong>Send to</strong> and the number to send it.
           </P>
           <UL>
             <li>A weekly newsletter asks as before, without a count.</li>
-            <li>In Mailchimp, everyone the record stops carries your brand&apos;s stop tag, and every broadcast leaves it out.</li>
+            <li>If the count can&apos;t be worked out in time, Send now asks as before, with a short warning; the tags still leave people out.</li>
           </UL>
         </>
       ) : null}
@@ -418,7 +420,7 @@ export default function LaunchAndWaitlistHelp({
           ["Add at least one email.", "The welcome journey has no email yet. Add one on the Canvas tab, or ask Vizzy to draft it."],
           ...(live
             ? ([
-                [REACH_WORDS.loadFailed, "Press Send now again in a moment. Nothing was sent."],
+                [REACH_WORDS.countFailed, "Press OK to send anyway, or Cancel and try again in a moment. Everyone the record stops is still left out."],
                 [REACH_WORDS.nobody, "Everyone on this list has a reason not to get it. Check the reasons, then send to people who agreed."],
               ] as Array<[string, string]>)
             : []),

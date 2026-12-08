@@ -222,7 +222,10 @@ export default function TroubleshootingHelp({
             rows={[
               [WHY_SENTENCE.never_agreed, `Nothing on their record lets this email go. They agree by joining ${w.a}, by confirming, or when an admin presses Record that they agreed.`],
               [WHY_SENTENCE.not_confirmed, "They joined but haven't pressed the link in their confirmation email yet."],
-              [WHY_SENTENCE.unsubscribed, `Only they can turn it back on, by confirming ${w.a} again. That turns on only that one.`],
+              [
+                WHY_SENTENCE.unsubscribed,
+                `They turn it back on by confirming ${w.a} again, which turns on only that one. An admin can record that they agreed only when they told you they want email again.`,
+              ],
               [WHY_SENTENCE.withdrew, "Your team withdrew it. An admin can press Record that they agreed if they agree again."],
               [WHY_SENTENCE.topic_off, "They turned this kind of email off in one click. Other kinds still go."],
               [WHY_SENTENCE.product_says_no, "Your product says they haven't agreed, or they unsubscribed in it. It changes when your product sends their consent."],

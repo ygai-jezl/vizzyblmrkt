@@ -604,8 +604,8 @@ env:
   # Shadow first: each send also asks the record and changes nothing, and the disagreements are
   # logged as counts by path and reason (never an address or id). Then the check: the record decides
   # every send and each skip keeps its reason, broadcasts leave out the brand's stop tag in
-  # Mailchimp, and the Resend path carries one-click unsubscribe. Off: every send checks what it
-  # checks today.
+  # Mailchimp, and the Resend path carries one-click unsubscribe. Run the consent backfill and
+  # scripts/consent-mailchimp-retag.ts first. Off: every send checks what it checks today.
   - variable: CONSENT_CHECK_SHADOW_ENABLED
     value: "false"
     availability:

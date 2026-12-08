@@ -876,6 +876,16 @@ describe("the consent check's sections (CONSENT_CHECK_ENABLED, piece F2)", () =>
     expect(md("launch-and-waitlist", true)).toContain('"412 of 450 on the waitlist get it"');
     expect(md("email-sending", true)).toContain("**yg-stop-**");
     expect(md("onboarding-journeys", true)).toContain(WHY_SENTENCE.withdrew);
+    // What the review found the pages promised wrongly, now true to the sends.
+    expect(md("email-sending", true)).toContain("skip anyone who unsubscribed while your email style is on");
+    expect(md("email-sending", true)).toContain("re-tag script");
+    expect(md("onboarding-journeys", true)).toContain("their address bounced");
+    expect(md("onboarding-journeys", true)).toContain("your product can't turn it back on");
+    expect(md("launch-and-waitlist", true)).toContain("phone number only");
+    expect(md("troubleshooting", true)).not.toContain("Only they can turn it back on");
+    expect(md("troubleshooting", true)).toContain("only when they told you they want email again");
+    expect(md("your-audience", true)).toContain("This filter and its count still go by where they came from");
+    expect(md("your-audience", true)).toContain("**They told me they want email again**");
   });
 
   it("stay hidden while it is off, so the pages promise nothing sends don't do", () => {

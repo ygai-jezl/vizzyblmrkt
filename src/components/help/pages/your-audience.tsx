@@ -143,6 +143,9 @@ export default function YourAudienceHelp({
         <li>
           {fieldFilters ? "Press" : "Tick"} <strong>Only people we can email</strong> to leave out anyone who unsubscribed,
           bounced or never gave consent.
+          {consentRecord && consentCheck
+            ? " This filter and its count still go by where they came from, so they can differ from Can email, which asks the consent record as every send does."
+            : null}
         </li>
         <li>Or search everyone by name, email or domain.</li>
       </Steps>
@@ -415,6 +418,10 @@ export default function YourAudienceHelp({
                   record with their name and the time, and from then on your marketing email can reach them.
                 </li>
                 <li>
+                  If they unsubscribed from everything themselves, the card says when and asks you to tick{" "}
+                  <strong>{CONSENT_WORDS.overrideStopBox}</strong> first. Record it only when they did.
+                </li>
+                <li>
                   To stop their marketing email, an admin opens a marketing row&apos;s <strong>Proof</strong>, presses{" "}
                   <strong>Withdraw</strong>, adds a note if they like, and presses <strong>Withdraw</strong> again. Product emails keep
                   going: they carry useful information about using the product.
@@ -428,7 +435,8 @@ export default function YourAudienceHelp({
               <>
                 <li>
                   An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
-                  record with their name and the time, and it doesn&apos;t change who gets emails yet.
+                  record with their name and the time, and it doesn&apos;t change who gets emails yet. If they unsubscribed from
+                  everything themselves, the card says when and asks you to tick <strong>{CONSENT_WORDS.overrideStopBox}</strong> first.
                 </li>
                 <li>
                   For someone added by hand, an admin can still withdraw what your team recorded: open a marketing row&apos;s{" "}

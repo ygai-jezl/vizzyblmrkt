@@ -99,23 +99,29 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), con
               to all of your marketing.
             </li>
             <li>
-              One unsubscribe from everything, or a spam report, stops all of your marketing and product email. If they confirm one{" "}
-              {w.one} again, only that {w.one} is on again.
+              One unsubscribe from everything, or a spam report, stops all of your marketing and product email. Only they can lift it,
+              by confirming {w.a} again by email or on your site, and that turns on only that {w.one}. Signing up again without
+              confirming asks them to confirm first.
             </li>
             <li>An admin&apos;s Withdraw stops all of your marketing email. Product emails keep going.</li>
             <li>
-              Confirmation and offboarding emails are transactional: they go unless the address bounced or reported spam. Sign-in
-              codes always go.
+              Confirmation emails go unless the address bounced or reported spam. Offboarding emails do too, and also skip anyone who
+              unsubscribed while your email style is on, as before. Sign-in codes always go.
             </li>
             <li>
-              Broadcasts go through Mailchimp, which can&apos;t read the record, so everyone it stops carries your brand&apos;s stop tag
-              there (it starts <strong>yg-stop-</strong>) and every broadcast leaves that tag out. Leave the tag alone.
+              Broadcasts go through Mailchimp, which can&apos;t read the record. Everyone it stops for all of your marketing carries
+              your brand&apos;s stop tag there (it starts <strong>yg-stop-</strong>), anyone it stops for one {w.one} is taken off that{" "}
+              {w.one}&apos;s tag, and every broadcast goes to the {w.one}&apos;s tag and leaves the stop tag out. Leave the tags alone.
             </li>
             <li>Emails sent through Resend carry the inbox&apos;s one-click Unsubscribe button too, as Mandrill&apos;s do.</li>
           </UL>
           <P>
             An email the record stops is skipped, and the skip keeps its reason. Before you send a broadcast or an invite wave, the
             confirm shows how many get it and why not for the rest.
+          </P>
+          <P>
+            Whoever runs your YouGrow tags the people stopped before the check was on once, with the re-tag script in the repository,
+            before turning the check on. After that every unsubscribe, spam report, bounce, Withdraw and confirm keeps the tags in step.
           </P>
         </>
       ) : consentRecord ? (

@@ -174,14 +174,19 @@ export default function OnboardingJourneysHelp({ consentRecord = isConsentRecord
           </P>
           <UL>
             <li>
-              Marketing emails need your product&apos;s say so, as before, and an agreement on the record for this product, which your
-              product&apos;s consent writes there. Without one the email is skipped and the journey goes on.
+              Marketing emails go when your product says they may, as before, unless the record stops them. What your product says
+              is kept on the record. A marketing email the record stops is skipped and the journey goes on.
             </li>
             <li>
               Service emails (help with getting started) need no agreement. They stop only when the person unsubscribed from
-              everything, marked an email as spam, turned this kind of email off, or unsubscribed in your product.
+              everything, marked an email as spam, their address bounced, turned this kind of email off, or your product says they
+              unsubscribed in it.
             </li>
             <li>When your team withdraws someone&apos;s agreement, their marketing emails stop and their service emails keep going.</li>
+            <li>
+              Their own unsubscribe from everything stops both, and your product can&apos;t turn it back on: only they can, by
+              confirming one of your waitlists or newsletters again.
+            </li>
           </UL>
           <P>
             A skipped email shows on the person&apos;s page with why, such as &quot;{WHY_SENTENCE.withdrew}&quot; A journey the record

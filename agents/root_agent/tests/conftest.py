@@ -7,8 +7,10 @@ one: register a fake parent package whose `__path__` points at the package root,
 then pre-import the subpackages under it. Tests import via the synthetic parent
 (e.g. `from root_agent_pkg.callbacks.context_envelope import _extract_envelope`).
 
-The callbacks keep their `google.adk` imports under TYPE_CHECKING, so these
-imports succeed even without ADK installed (ADK 2.0 needs Python 3.10+).
+The callbacks keep their `google.adk` imports under TYPE_CHECKING, so their
+logic is tested with no ADK objects. Still, every test needs ADK installed
+(2.0 needs Python 3.10+): pytest imports this conftest as part of the
+`root_agent` package, whose `__init__.py` imports agent.py.
 """
 
 import importlib

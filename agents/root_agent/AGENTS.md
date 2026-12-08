@@ -11,17 +11,20 @@ and a venv inside it breaks the 8 MB upload limit.
 
 ```bash
 python3.12 -m venv agents/.venv
-agents/.venv/bin/pip install -r agents/requirements-deploy.txt pytest
+agents/.venv/bin/pip install -r agents/requirements-deploy.txt -r agents/requirements-test.txt
 cd agents/root_agent
 ../.venv/bin/python -m pytest tests/ -q
 ```
 
-Tests that need ADK start with `pytest.importorskip("google.adk")`, so most run without it.
-CI doesn't run this suite: run it yourself after any change here and quote the summary line.
+Every test needs ADK: pytest imports this package's `__init__.py`, which imports `agent.py`.
+CI runs this suite on Python 3.11, as the engine's image does, in the "Vizzy tests" job
+(`.github/workflows/ci.yml`). Run it yourself after any change here too, and quote the summary line.
+`agents/requirements-test.txt` holds the test tools (pytest, pinned): never add them to
+`requirements.txt`, which is the engine's.
 
 ## How tools reach the app
 
-- The agent never reads Firestore. Each tool POSTs to `$CANVAS_CALLBACK_URL/api/agent/<area>`
+- The agent never reads Firestore. Each tool calls `$CANVAS_CALLBACK_URL/api/agent/<area>`
   with a short-lived context token in the `X-Canvas-Context` header. The app's chat proxy signs
   it; the route checks it with `verifyCanvasContext` and takes the tenant from it
   (`tenantContextFromCanvasToken`, both in `src/lib/canvas/auth.ts`), never from the body.
@@ -33,7 +36,13 @@ CI doesn't run this suite: run it yourself after any change here and quote the s
   beside it. When the app has the feature switched off, the tool says so in plain words.
 - Anything the agent writes is a draft or a suggestion that a person accepts in the app.
 - A new tool needs: its route under `src/app/api/agent/` (check the token, then `forTenant(ctx)`),
-  tests for its client, and its wrapper in `tests/test_tool_declarations.py`.
+  tests for its client, and its wrapper in `tests/test_tool_declarations.py`. Three tests guard it:
+  - `tests/test_tool_caps.py` pins each agent's tool count: raise the cap there with a dated line
+    saying why, since every declaration goes to the model on each call of its agent;
+  - `tests/test_root_instruction.py` wants each root tool and helper named in the routing lines of
+    `prompts/system_instruction.py`;
+  - `tests/test_write_tools.py` pins the tools that send more than a GET: list a writer with the line
+    in its docstring that says what stays with a person.
 
 ## Deploy: ask first
 

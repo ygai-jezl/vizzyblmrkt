@@ -126,13 +126,14 @@ message text, but they still carry each chat's session and invocation ids, agent
 names, models and timings, outside the brand's region.
 
 ## Local test
-The callbacks keep ADK imports under `TYPE_CHECKING`, so most logic is tested
-without ADK. Tests that need ADK start with `pytest.importorskip("google.adk")`.
-The package's `__init__.py` imports `agent.py`, so run the suite from a Python
-3.10+ venv with ADK installed (the deploy venv plus pytest). CI doesn't run it.
+The callbacks keep ADK imports under `TYPE_CHECKING`, so their logic is tested
+with no ADK objects. But pytest imports the package's `__init__.py`, which
+imports `agent.py`, so every test needs ADK: run the suite from a Python 3.10+
+venv with ADK installed (the deploy venv plus `agents/requirements-test.txt`).
+CI runs it on Python 3.11, as the engine's image does, in the "Vizzy tests" job.
 
 ```bash
-agents/.venv/bin/pip install pytest     # once
+agents/.venv/bin/pip install -r agents/requirements-test.txt     # once
 cd agents/root_agent
 ../.venv/bin/python -m pytest tests/ -q
 ```

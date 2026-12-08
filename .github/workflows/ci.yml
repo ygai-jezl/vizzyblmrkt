@@ -49,6 +49,28 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Vizzy's Python tests, beside verify, so a result takes no longer. No path filter: a required
+  # check that a filter skips stays pending. Python 3.11, as the engine's image runs.
+  vizzy-tests:
+    name: Vizzy tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            agents/root_agent/requirements.txt
+            agents/requirements-test.txt
+      - run: pip install -r agents/root_agent/requirements.txt -r agents/requirements-test.txt
+      - name: Vizzy's unit tests
+        working-directory: agents/root_agent
+        run: python -m pytest tests/ -q
+      - name: The test set's own tests (formats, frozen files, checks, runner on a scripted model)
+        run: python -m pytest agents/evals/tests -q
+
   # Enterprise code (src/ee) is optional: the app must typecheck, lint, test and build without it.
   # It runs beside verify, so a result takes no longer. agents:check and the check:* steps stay in
   # verify, since the guides name files in src/ee on purpose. Until Enterprise code lands there,

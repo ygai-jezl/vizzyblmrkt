@@ -231,6 +231,11 @@ export async function processRaiseUpdateJob(
   );
   // A confirmed sign-up the record says nothing about waits and is tried again.
   if (!consent.ok && consent.hold) return "hold";
+  // Unsubscribed from the updates themselves (confirming the list again clears it), whatever the record says.
+  if (consent.ok && consent.by === "record" && signup.unsubscribedAt) {
+    await repos.emailJobs.update(job.id, { consentSkip: "unsubscribed" });
+    return "done";
+  }
   if (!consent.ok) {
     // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the job keeps why.
     if (consent.by === "record") await repos.emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });

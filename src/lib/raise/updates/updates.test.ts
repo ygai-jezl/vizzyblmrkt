@@ -307,6 +307,24 @@ describe("sending", () => {
     expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "unsubscribed" });
   });
 
+  it("with the consent check on, who an update goes to is the record's answer: confirming the list again turns it on", async () => {
+    const listId = await listWithPeople();
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(k, "true");
+    // Ed's unsubscribe row stands; he confirmed this list after it, so updates reach him again.
+    const ed = personIdForAddress("ten_acme", "su_ed@example.com")!;
+    db.seed("contacts", ed, { tenantId: "ten_acme", contactKey: "su_ed@example.com", email: "su_ed@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+    db.seed("email_suppressions", suppressionDocId("ten_acme", "su_ed@example.com"), { tenantId: "ten_acme", email: "su_ed@example.com", reason: "unsubscribe", createdAt: "2026-11-05T00:00:00.000Z" });
+    await recordConsent(ACME, { personId: ed, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-06T00:00:00.000Z" }, { db });
+    // Bo unsubscribed from everything after confirming: no update.
+    const bo = personIdForAddress("ten_acme", "su_bo@example.com")!;
+    db.seed("contacts", bo, { tenantId: "ten_acme", contactKey: "su_bo@example.com", email: "su_bo@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+    await recordConsent(ACME, { personId: bo, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    await recordConsent(ACME, { personId: bo, stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-11-03T00:00:00.000Z" }, { db });
+    const people = await listPeople(ACME, listId, db);
+    expect(people.confirmed.map((s) => s.id).sort()).toEqual(["su_ann", "su_ed"]);
+    expect(people).toMatchObject({ waiting: 1, unsubscribed: 1, optedOut: 1 });
+  });
+
   it("sends a test only to the signed-in admin", async () => {
     await listWithPeople();
     const u = await made();

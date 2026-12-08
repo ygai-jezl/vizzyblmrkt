@@ -495,6 +495,9 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
       left(c, "address");
       continue;
     }
+    // A sentence holding two of its figures ("4.4% vs. 4.8%, and 2.8% vs. 3.5%") is cited once: the
+    // one already kept holds this figure too, so nothing is left out.
+    if (sources.some((s) => s.url === source.url && s.fact === source.fact)) continue;
     const used = perPage.get(source.url) ?? 0;
     if (used >= MAX_PRESS_PER_PAGE) {
       left(c, "page_full");

@@ -287,6 +287,22 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(namedCompetitor("See kneeco.example for more.", rivals)?.name).toBe("Knee Co");
   });
 
+  it("cites a sentence once when it holds two of the figures, and says nothing is left out", async () => {
+    on();
+    seedPublishers();
+    const quote = "In our reader survey, 38% of runners said their knees click and 21% said they ache.";
+    await article(A, RW, "0123456789abcdef", {
+      stats: [stat("38%", { theirOwn: true, quote }), stat("21%", { theirOwn: true, quote }), stat("27%", { theirOwn: true, quote: "In our reader survey, 27% of runners stretch before a run." })],
+    });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites().fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((s) => [s.figure, s.fact])).toEqual([
+      ["38%", quote],
+      ["27%", "In our reader survey, 27% of runners stretch before a run."],
+    ]);
+    expect(press.leftOut).toEqual([]);
+  });
+
   it("reads an original's characters, not their codes", async () => {
     on();
     seedPublishers();

@@ -48,15 +48,15 @@ describe("one kept version", () => {
 });
 
 describe("a fund's deck", () => {
-  it("says where it was made from, and that the deck is gone once it is deleted", async () => {
+  it("says which deck and version it was made from, and that the deck is gone once it is deleted", async () => {
     reasonsOn();
     const main = await deck();
     const c = await copyRaiseDoc(ACME, main.id, { fund: "Meadow Seed Fund", look: "clean", by: "usr_admin" }, { db });
     if (!c.ok) throw new Error(c.error);
     const deps = { db, theme: theme(), metrics, granted: async () => true };
-    expect((await deckView(ACME, c.value, deps)).fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: main.id, n: 1 }, sourceGone: false });
+    expect((await deckView(ACME, c.value, deps)).fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: main.id, n: 1 }, sourceTitle: main.title, sourceGone: false });
     await deleteRaiseDoc(ACME, main.id, { db });
     const copy = (await readRaiseDoc(ACME, c.value.id, { db }))!;
-    expect((await deckView(ACME, copy, deps)).fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: main.id, n: 1 }, sourceGone: true });
+    expect((await deckView(ACME, copy, deps)).fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: main.id, n: 1 }, sourceTitle: null, sourceGone: true });
   });
 });

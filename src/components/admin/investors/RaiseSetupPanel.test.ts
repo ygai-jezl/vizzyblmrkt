@@ -125,4 +125,14 @@ describe("Ready-made fields", () => {
     expect(view({ done: { message: SETUP_WORDS.nothing, board: null, href: "/admin/crm?tab=investors" } })).not.toContain(SETUP_WORDS.openBoard);
     expect(view({ error: SETUP_WORDS.errors.fields_changed })).toContain(SETUP_WORDS.errors.fields_changed);
   });
+
+  it("says only what the press did once it is done, never Everything is already here beside it", () => {
+    const after = preview({ addFields: [], addOptions: [], adopt: [], kept: [], nothing: true });
+    const html = view({ preview: after, done: { message: SETUP_WORDS.done(1, 9), board: "raising", href: "/admin/crm?tab=investors" } });
+    expect(html).toContain("Added 1 field and 9 options.");
+    expect(html).not.toContain(SETUP_WORDS.nothing);
+    // Before any press, and for a press that added nothing, it is said once.
+    expect(view({ preview: after })).toContain(SETUP_WORDS.nothing);
+    expect(view({ preview: after, done: { message: SETUP_WORDS.nothing, board: "raising", href: "/admin/crm?tab=investors" } }).split(SETUP_WORDS.nothing)).toHaveLength(2);
+  });
 });

@@ -100,6 +100,8 @@ export function SetupView({
   // The old kit's plan is never shown for the new pick, and never pressed.
   const ready = !looking && !previewError && previewIsFor(preview, kit, currency);
   const shown = previewLines(preview.plan);
+  // Once a press is done its line says what happened: the fresh preview's "already here" isn't said beside it.
+  const quiet = !!done && preview.plan.nothing;
   const currencies: string[] = [...RAISE_CURRENCIES];
   if (!currencies.includes(currency)) currencies.push(currency);
   return (
@@ -135,8 +137,8 @@ export function SetupView({
           ))}
         </select>
       </label>
-      <div aria-live="polite" className="space-y-1 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
-        {ready ? (
+      <div aria-live="polite" className={quiet ? "hidden" : "space-y-1 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900"}>
+        {quiet ? null : ready ? (
           <>
             <p className="font-medium">{shown.summary}</p>
             {shown.lines.map((line) => (

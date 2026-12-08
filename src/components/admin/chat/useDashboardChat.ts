@@ -17,7 +17,7 @@ export type { CanvasCardData } from "./cardData";
  * requestAnimationFrame to avoid re-rendering on every chunk.
  */
 const CHAT_ENDPOINT = "/api/admin/agent/chat";
-const GENERIC_ERROR = "Sorry — I hit an error. Please try again.";
+const GENERIC_ERROR = "Sorry, I hit an error. Please try again.";
 
 export interface ChatExchange {
   role: "user" | "agent";

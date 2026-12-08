@@ -15,7 +15,7 @@ import type { EbookDoc } from "@/lib/types/contentPlan";
  * un-saved local edits first — the chat route mutates the PERSISTED draft, so without this
  * a chat edit would return a snapshot that wipes un-confirmed inline reading-pane edits.
  */
-const GENERIC_ERROR = "Sorry — I hit an error. Please try again.";
+const GENERIC_ERROR = "Sorry, I hit an error. Please try again.";
 
 export interface EbookChatMessage {
   role: "user" | "agent";

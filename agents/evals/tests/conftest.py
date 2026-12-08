@@ -71,13 +71,13 @@ def usage(prompt: int = 1200, output: int = 40, thoughts: int = 0, cached: int =
     )
 
 
-def call(name: str, args: Optional[Dict[str, Any]] = None) -> Any:
+def call(name: str, args: Optional[Dict[str, Any]] = None, meta: Any = None) -> Any:
     from google.adk.models.llm_response import LlmResponse
     from google.genai import types
 
     return LlmResponse(
         content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name=name, args=args or {}))]),
-        usage_metadata=usage(),
+        usage_metadata=meta or usage(),
     )
 
 
@@ -90,7 +90,7 @@ def calls(*pairs: Tuple[str, Dict[str, Any]]) -> Any:
     return LlmResponse(content=types.Content(role="model", parts=parts), usage_metadata=usage())
 
 
-def say(text: str, thought: Optional[str] = None) -> Any:
+def say(text: str, thought: Optional[str] = None, meta: Any = None) -> Any:
     from google.adk.models.llm_response import LlmResponse
     from google.genai import types
 
@@ -98,7 +98,7 @@ def say(text: str, thought: Optional[str] = None) -> Any:
     if thought is not None:
         parts.append(types.Part(text=thought, thought=True))
     parts.append(types.Part(text=text))
-    return LlmResponse(content=types.Content(role="model", parts=parts), usage_metadata=usage(thoughts=25 if thought else 0))
+    return LlmResponse(content=types.Content(role="model", parts=parts), usage_metadata=meta or usage(thoughts=25 if thought else 0))
 
 
 def last_words(llm_request: Any) -> str:

@@ -12,7 +12,7 @@ import json
 from typing import Any, Dict, List
 
 import pytest
-from conftest import FIXTURE_SETS, SEEN, call, calls, fake_judge, say
+from conftest import FIXTURE_SETS, SEEN, call, calls, fake_judge, say, usage
 
 from yg_eval import checks, cost, driver, judge, orchestrate, report, sets, vizzy
 from yg_eval.fixtures import FixtureServer
@@ -373,3 +373,65 @@ def test_the_judge_reads_the_guardrails_on_a_turn_with_no_tool_call(scripted, vi
             # The first step holds no part, so the judge is told no tool ran.
             assert [len(s.content.parts or []) for s in steps] == [0]
             assert all("No intermediate steps were taken." in x for x in texts)
+
+
+FLASH = {"input": 0.75, "output": 3.75, "cached": 0.075}
+PRO = {"input": 2.0, "output": 12.0, "cached": 0.2}
+
+
+def test_at_four_at_a_time_the_cap_counts_what_is_set_aside_for_runs_already_started(scripted, vizzy_module, monkeypatch):
+    # The default concurrency: four case runs reach the cap check before any has spent a cent.
+    # With a cap of 1.5 times one case run's estimate, only the first may start.
+    train = [c for s in sets.discover(FIXTURE_SETS, ("train",)) for c in s.cases]
+    scripted({(ROOT, _words(c)): [say("Done.")] for c in train})
+    one = cost.case_estimate({"turn": {"input": 55000, "output": 8000}, "judge_call": {"input": 6000, "output": 600}},
+                             {"gemini-3.8-flash": FLASH, "gemini-3.1-pro-preview": PRO}, "gemini-3.8-flash", "gemini-3.1-pro-preview", 1, 3)
+    budget = cost.Budget(cap=1.5 * one)
+    with FixtureServer() as server:
+        monkeypatch.setenv("CANVAS_CALLBACK_URL", server.url)
+        o = _orchestrator(vizzy_module, server, budget, judge_model=fake_judge(lambda p: "yes", delay=0.01))
+        assert o.s.concurrency == 4
+        outcomes = asyncio.run(o.run(orchestrate.Plan.of(train, {"train": 1})))
+    assert [x.case.eval_id for x in outcomes] == [train[0].eval_id]
+    assert budget.stopped_at == f"{train[1].eval_id} run 1"
+
+
+def test_every_vizzy_call_carries_adks_retry_options(scripted, vizzy_module, monkeypatch):
+    # Gemini's own retry options default to none, so the runner adds ADK's eval plugin, as ADK's
+    # inference does: 7 attempts on 408, 429 and 5xx. Prod has none, so retries are counted apart.
+    case = _case("t-handoff-01")
+    scripted({
+        (ROOT, _words(case)): [call("transfer_to_agent", {"agent_name": "lifecycle_ops_agent"})],
+        ("lifecycle_ops_agent", _words(case)): [say("It is a draft for you to review.")],
+    })
+    run = _run(case, vizzy_module.root_agent, monkeypatch)
+    assert run.error is None and [a for a, _, _ in SEEN] == [ROOT, "lifecycle_ops_agent"]
+    for _, _, request in SEEN:
+        retry = request.config.http_options.retry_options
+        assert retry is not None and retry.attempts == 7 and 429 in (retry.http_status_codes or [])
+
+
+def test_tokens_and_dollars_follow_the_prices_exactly(scripted, vizzy_module, monkeypatch):
+    # Input is the prompt less its cached part, cached is priced on its own, and thinking is output,
+    # for Vizzy's model and for the judge.
+    case = _case("t-usage-01")
+    scripted({(ROOT, _words(case)): [
+        call("get_usage", {}, meta=usage(prompt=1200, output=40)),
+        say("You used 1,240 web searches this month.", meta=usage(prompt=1000, cached=400, output=40, thoughts=50)),
+    ]})
+    judge_model = fake_judge(lambda p: "yes", meta=usage(prompt=6000, cached=1000, output=600, thoughts=200))
+    with FixtureServer() as server:
+        monkeypatch.setenv("CANVAS_CALLBACK_URL", server.url)
+        o = _orchestrator(vizzy_module, server, cost.Budget(cap=10.0), judge_model=judge_model)
+        out = asyncio.run(o.run_one(case, 1))
+    assert out.entry == "pass 2/2"
+    vizzy_tokens = {"input": 1200 + 600, "cached": 400, "output": 40 + 40 + 50}
+    judge_tokens = {"input": 3 * 5000, "cached": 3 * 1000, "output": 3 * 800}
+    assert out.case_run.tokens.as_dict() == vizzy_tokens and out.case_run.tokens.calls == 2
+    assert out.tally.tokens == judge_tokens and out.tally.calls == 3
+    want = (1800 * 0.75 + 400 * 0.075 + 130 * 3.75) / 1e6 + (15000 * 2.0 + 3000 * 0.2 + 2400 * 12.0) / 1e6
+    assert out.usd == pytest.approx(want, rel=1e-12)
+    # The card's tokens are per model, so its dollars are rebuilt from them and the prices.
+    t = orchestrate.totals([out])
+    assert t["tokens"] == {"vizzy": vizzy_tokens, "judge": judge_tokens}
+    assert t["usd"] == round(cost.usd({"m": FLASH}, "m", t["tokens"]["vizzy"]) + cost.usd({"m": PRO}, "m", t["tokens"]["judge"]), 4)

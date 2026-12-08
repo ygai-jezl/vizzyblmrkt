@@ -117,6 +117,35 @@ export function readSummary(read: number, people: number, companies: number, lef
   return parts.length ? `Read ${rows}: ${parts.join(", ")}.` : `Read ${rows}.`;
 }
 
+/** After this many seconds of reading or adding, the box says it is still going. */
+export const PASTE_STILL_AFTER_S = 20;
+
+/** What the box is doing while a list is read or added. */
+export type PasteWorkingPhase = "reading" | "adding";
+
+/**
+ * The working panel's lines while a list is read or added, so a long list never looks stuck:
+ * what it is doing with the counts the screen already has, the seconds so far, and after 20 s that
+ * it is still going. `noun`: what the card calls a company ("firm" on a keep-all card).
+ */
+export function workingLines(
+  phase: PasteWorkingPhase,
+  counts: { rows?: number; people?: number; companies?: number; fills?: number },
+  seconds: number,
+  noun: "firm" | "company" = "firm",
+): { doing: string; elapsed: string; still: string | null } {
+  let doing: string;
+  if (phase === "reading") {
+    doing = counts.rows ? `Reading ${plural(counts.rows, "row", "rows")}` : "Reading the list";
+  } else {
+    const parts = [counts.people ? plural(counts.people, "person", "people") : null, counts.companies ? plural(counts.companies, noun, noun === "firm" ? "firms" : "companies") : null].filter(Boolean);
+    doing = parts.length ? `Adding ${parts.join(" and ")}` : counts.fills ? `Filling ${plural(counts.fills, "empty value", "empty values")}` : "Adding the list";
+  }
+  const s = Math.max(0, Math.floor(seconds));
+  const still = s >= PASTE_STILL_AFTER_S ? `${phase === "reading" ? "Still reading" : "Still adding"}. Long lists can take a minute or two. Keep this open.` : null;
+  return { doing, elapsed: `${s} s`, still };
+}
+
 /** The sheet's add button: "Add 10 people and 3 companies". */
 export function addWords(c: { people: number; companies: number }): string {
   return `Add ${batchCountWords(c)}`;
@@ -347,5 +376,11 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   fillsWords({ people: 2, companies: 47, values: 312 })!,
   linkedinOnlyWords(12)!,
   keepAddWords(6, 47, 47, 0),
+  ...Object.values(workingLines("reading", { rows: 46 }, 21)).filter((s): s is string => !!s),
+  workingLines("reading", {}, 0).doing,
+  ...Object.values(workingLines("adding", { people: 46, companies: 47 }, 25)).filter((s): s is string => !!s),
+  workingLines("adding", { people: 1, companies: 1 }, 0, "company").doing,
+  workingLines("adding", { fills: 312 }, 0).doing,
+  workingLines("adding", {}, 0).doing,
   ...keepAddedLines({ fieldsMade: 6, optionsAdded: 4, filled: { values: 312 }, joined: 1, keptApart: 1, notKept: 2 }),
 ];

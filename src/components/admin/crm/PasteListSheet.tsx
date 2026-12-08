@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PASTE_BOARD_WORDS, PASTE_KEEP_WORDS, PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
 import type { BoardChoice } from "@/lib/crm/paste/board";
 import { PasteKeepPreview } from "./PasteKeepPreview";
+import { PasteWorking } from "./PasteWorking";
+import { parseSheet } from "@/lib/crm/paste/parse";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { api } from "../connect/api";
@@ -99,6 +101,8 @@ export function PasteListSheet({
   const [boardStage, setBoardStage] = useState<string>(board && boardStart && board.stages.some((s) => s.optionId === boardStart) ? boardStart : "");
   /** Columns whose new field names are in use (name_taken): the sheet asks for a name of their own. */
   const [clash, setClash] = useState<string[]>([]);
+  /** The rows being read, for the working line; counted in the browser with the same reader. */
+  const [readingRows, setReadingRows] = useState<number | undefined>(undefined);
   const added = useRef(false);
 
   useEffect(() => {
@@ -149,6 +153,8 @@ export function PasteListSheet({
     const problem = checkBox(text, source);
     if (problem) return setError(boxMessage(problem));
     setError(null);
+    const parsed = parseSheet(text);
+    setReadingRows(parsed.ok ? parsed.sheet.rows.length : undefined);
     setPhase("reading");
     const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null);
     if (r.ok && r.data.batch) {
@@ -282,10 +288,11 @@ export function PasteListSheet({
                 <span className={hint}>{PASTE_BOARD_WORDS.hint}</span>
               </div>
             ) : null}
-            <div>
+            <div className="space-y-2">
               <Button type="submit" tone="primary" disabled={busy}>
                 {phase === "reading" ? PASTE_WORDS.reading : PASTE_WORDS.read}
               </Button>
+              {phase === "reading" ? <PasteWorking phase="reading" counts={{ rows: readingRows }} /> : null}
             </div>
             <details open={openPublicList} className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <summary className="cursor-pointer font-medium">{PUBLIC_LIST.summary}</summary>
@@ -426,6 +433,7 @@ export function PastePreview({
         </Button>
         <span className="text-xs text-neutral-500">{PASTE_WORDS.waits}</span>
       </div>
+      {adding ? <PasteWorking phase="adding" counts={{ people: view.counts.people, companies: view.counts.companies }} noun="company" /> : null}
     </div>
   );
 }

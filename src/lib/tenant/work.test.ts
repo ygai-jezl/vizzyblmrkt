@@ -276,7 +276,8 @@ describe("the log", () => {
     expect([...lean].filter((f) => !fields.has(f)), "a field no log row has").toEqual([]);
     expect(lean.has("retro")).toBe(false);
 
-    await appendWorkLog([entry({ note: "Shelves restocked" })], stores);
+    // The entry is an hour before the retro, so the order never falls to the entry's random id.
+    await appendWorkLog([entry({ note: "Shelves restocked", at: "2026-11-20T08:00:00.000Z" })], stores);
     const id = `wl_${"e".repeat(24)}`;
     us.seed(WORK_LOG, id, { organisationId: ORG, brandId: null, region: "us", day: "2026-11-20", at: "2026-11-20T09:00:00.000Z", source: { who: { kind: "system", id: null }, tool: "loops_retro", session: null }, kind: "retro", retro: retroEntry() });
     const day = await listWorkLog(ORG, { from: "2026-11-20T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z" }, stores);

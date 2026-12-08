@@ -17,6 +17,7 @@ import { ListsIndex } from "../lists/ListsIndex";
 import { LIST_WORDS } from "@/lib/lists/words";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
 import { PasteListSheet } from "./PasteListSheet";
+import type { BoardChoice } from "@/lib/crm/paste/board";
 import { withoutPaste } from "./pasteApi";
 
 const TABS = ["contacts", "product", "people", "companies", "engaged", "investors", "lists"] as const;
@@ -90,7 +91,7 @@ export function CrmClient({
    * The investor or funding board (RAISE_PIPELINE_ENABLED, with the one People list), for a brand
    * set up for it: its tab's name, Investors or Funding. Null: no tab, and ?tab=investors lands on People.
    */
-  investors?: { tab: string } | null;
+  investors?: { tab: string; board?: BoardChoice | null } | null;
   /**
    * An admin with Paste a list on (RAISE_PASTE_ENABLED): Paste a list beside the tabs, and Remove
    * company on a company with no people.
@@ -134,7 +135,7 @@ export function CrmClient({
    * Paste a list is open, on a waiting list (from ?paste=) or on an empty box, with Start from a
    * public list open when it was pressed on an empty board.
    */
-  const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean } | null>(
+  const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean; fromBoard?: boolean } | null>(
     canPaste && pasteBatchId ? { batchId: pasteBatchId } : null,
   );
   /** Bumped once a pasted list is added, so People and Companies load again. */
@@ -200,6 +201,8 @@ export function CrmClient({
           open
           batchId={pasting.batchId}
           openPublicList={pasting.openPublicList}
+          board={investors?.board ?? null}
+          boardStart={pasting.fromBoard ? (investors?.board?.first ?? null) : null}
           keepAll={pasteKeepAll}
           onClose={closePaste}
           onAdded={() => setAdded((n) => n + 1)}
@@ -233,7 +236,7 @@ export function CrmClient({
       ) : tab === "lists" && lists ? (
         <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
       ) : tab === "investors" && investors ? (
-        <InvestorBoard key={`investors:${added}`} onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList }) : undefined} />
+        <InvestorBoard key={`investors:${added}`} onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined} />
       ) : tab === "companies" ? (
         <CompaniesView
           key={`companies:${added}`}

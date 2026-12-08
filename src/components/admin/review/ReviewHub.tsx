@@ -98,7 +98,7 @@ export async function ReviewHub() {
                       key={item.id}
                       // Work's Log links to a draft's row here by this anchor (src/lib/review/ids.ts).
                       id={reviewAnchor(item.id)}
-                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow ? " flex-wrap" : ""}`}
+                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow || item.threeAlike ? " flex-wrap" : ""}`}
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{item.title}</p>
@@ -116,6 +116,16 @@ export async function ReviewHub() {
                               <li key={line}>{line}</li>
                             ))}
                           </ul>
+                        ) : item.threeAlike ? (
+                          // Three alike: why the card is here and the fix Vizzy would make, each in full.
+                          <>
+                            <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
+                            {item.details?.map((line) => (
+                              <p key={line} className="mt-0.5 text-xs text-shell-muted text-pretty">
+                                {line}
+                              </p>
+                            ))}
+                          </>
                         ) : (
                           <p className="truncate text-xs text-shell-muted">{item.detail}</p>
                         )}

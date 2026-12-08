@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Sparkles, Trash2 } from "lucide-react";
 import type { WholePerson } from "@/lib/audience/wholePerson";
+import { PersonRefreshContext } from "./personRefresh";
 import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
 import { ideaWord } from "@/lib/nav/terms";
 import { INVITE_STAGE_LABEL } from "@/lib/invites/inviteStage";
@@ -356,7 +357,7 @@ export function WholePersonView({
           ) : null}
         </div>
       </header>
-      {intro}
+      {intro ? <PersonRefreshContext.Provider value={changed}>{intro}</PersonRefreshContext.Provider> : null}
 
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
 

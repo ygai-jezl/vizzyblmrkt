@@ -71,7 +71,7 @@ describe("/api/admin/raise/docs/[docId]/copy", () => {
     expect(res.status).toBe(201);
     const { doc } = await res.json();
     expect(doc.title).toBe("Acme seed deck for Meadow Seed Fund");
-    expect(doc.fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: id, n: 1 }, sourceGone: false });
+    expect(doc.fund).toEqual({ name: "Meadow Seed Fund", copyOf: { docId: id, n: 1 }, sourceTitle: "Acme seed deck", sourceGone: false });
     expect(doc.look.key).toBe("clean");
   });
 

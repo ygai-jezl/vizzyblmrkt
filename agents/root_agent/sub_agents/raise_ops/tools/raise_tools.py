@@ -297,6 +297,13 @@ def revise_raise_update(
 # the app sends `raiseReasons` "1" for the brand.
 
 
+_AFTER_PROPOSE = (
+    "If this came from a pasted reply: check the suggestion has Last touch (the reply's day, today "
+    "if not said) and propose it now if not. Then list the questions they asked and ask the founder "
+    "whether to add them to the FAQ; call add_raise_faq_questions only after they say yes."
+)
+
+
 def investor_fields_read(tool_context: ToolContext, person_id: str = "") -> dict:
     """Read ONE person's values of the fields you can see, to suggest their Stage, Pass reason or Last touch.
 
@@ -333,12 +340,17 @@ def investor_fields_propose(changes: dict, why: str, tool_context: ToolContext, 
         person_id: Leave empty for the person whose page the operator is on.
 
     Returns:
-        A status dict to relay (with a card the chat shows, linking to their page).
+        A status dict to relay (with a card the chat shows, linking to their page),
+        and `next`: the steps that follow a pasted reply.
     """
     state = _state(tool_context)
     if not reasons_on(state):
         return dict(_REASONS_OFF)
-    return _fields_client.propose(state, changes, why, person_id)
+    out = _fields_client.propose(state, changes, why, person_id)
+    if isinstance(out, dict) and out.get("status") == "success":
+        # The steps after a pasted reply, in the turn itself: models skip them when only the instruction says so.
+        out = {**out, "next": _AFTER_PROPOSE}
+    return out
 
 
 def fund_read(company: str, tool_context: ToolContext) -> dict:

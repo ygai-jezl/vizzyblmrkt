@@ -330,7 +330,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
                   STUDIO_WORDS.fundFromGone
                 ) : (
                   <Link href={raiseDocHref(view.fund.copyOf.docId)} className="underline">
-                    {STUDIO_WORDS.fundFrom}
+                    {STUDIO_WORDS.fundFrom(view.fund.sourceTitle, view.fund.copyOf.n)}
                   </Link>
                 )}
               </>

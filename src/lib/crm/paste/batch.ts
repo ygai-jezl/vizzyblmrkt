@@ -23,6 +23,8 @@ import { isPasteKeepAllEnabled } from "./flags";
 import { isKeepProposal, KeepBasisExtraSchema, keepViewOf, KeepProposalSchema, readKeep, type KeepProposal, type KeepView } from "./keepBatch";
 import type { MeaningDeps } from "./meaning";
 import { PasteExistingIds, PasteListTarget } from "./listTarget";
+import { boardFillOf, type PasteBoardTargetInput } from "./board";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
 /**
  * Paste a list (RAISE_PASTE_ENABLED): a pasted list into one card waiting in Review, and reading
@@ -126,6 +128,8 @@ export interface PasteBatchView {
   notes: PasteNote[];
   /** Version 2: the list the rows join, by id, and how many already here join it too. Names are read when shown. */
   list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
+  /** Put them on the board (RAISE_REASONS_ENABLED): the Stage option everyone starts at, named as it is now. */
+  board?: { stage: string; stageName?: string };
   /** Paste keeps everything (PASTE_KEEP_ALL_ENABLED): where every column goes, and what it fills. */
   keep?: KeepView;
 }
@@ -136,7 +140,7 @@ export interface Skipped {
   reason: RowReason;
 }
 
-export type PasteReadError = "source_needed" | ParseError | "no_header" | "too_large" | "list_not_found";
+export type PasteReadError = "source_needed" | ParseError | "no_header" | "too_large" | "list_not_found" | "board_stage_gone";
 
 export type PasteReadResult =
   | { ok: true; outcome: "ready"; batch: PasteBatchView; skipped: Skipped[]; warning: string | null }
@@ -240,7 +244,14 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
     notes: b.data.notes,
     keep,
     ...(p.data.list ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing?.length ?? 0 } } : {}),
+    ...(p.data.board ? { board: { stage: p.data.board.stage, ...withStageName(lists, p.data.board.stage) } } : {}),
   };
+}
+
+/** A board stage's name as it is now, when the field lists are known and it is still in use. */
+function withStageName(lists: { person: RecordField[] } | null, stage: string): { stageName?: string } {
+  const name = lists ? boardFillOf(lists.person, stage)?.stageLabel : undefined;
+  return name ? { stageName: name } : {};
 }
 
 /** The view of a stored card. Null when its rows are gone or can't be read. `lists`: the field lists now, for a keep-all card's counts. */
@@ -300,7 +311,7 @@ async function warningFor(ctx: TenantContext, people: number, usage?: UsageDeps)
  */
 export async function readPaste(
   ctx: TenantContext,
-  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null },
+  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null; board?: PasteBoardTargetInput | null },
   deps: PasteDeps = {},
 ): Promise<PasteReadResult> {
   const source = cleanSource(input.source);
@@ -442,13 +453,16 @@ export async function dismissPasteBatch(ctx: TenantContext, id: string, rev: num
  */
 async function readPasteKeepAll(
   ctx: TenantContext,
-  input: { text: string; source: string; from: "box" | "chat" },
+  input: { text: string; source: string; from: "box" | "chat"; board?: PasteBoardTargetInput | null },
   sheet: Sheet,
   deps: PasteDeps,
   target: { listId: string; stage: string | null; object: "person" | "company" } | null = null,
 ): Promise<PasteReadResult> {
   const lists = await pasteFieldLists(ctx, deps);
-  const k = await readKeep(ctx, sheet, lists, { db: deps.db, ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) });
+  // Put them on the board (RAISE_REASONS_ENABLED): a Stage option in use on the board, or nothing is read.
+  const board = input.board && isRaiseReasonsEnabled() ? boardFillOf(lists.person, input.board.stage) : null;
+  if (input.board && isRaiseReasonsEnabled() && !board) return { ok: false, error: "board_stage_gone" };
+  const k = await readKeep(ctx, sheet, lists, { db: deps.db, ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) }, board);
   if (!k.plan.isHeader) return { ok: false, error: "no_header" };
   const skipped: Skipped[] = [...k.left].sort((a, b) => a.row - b.row);
   const leftOnly = k.left.filter((l): l is { row: number; reason: LeftReason } => l.reason !== "in_people" && l.reason !== "in_companies");
@@ -474,6 +488,7 @@ async function readPasteKeepAll(
     cells: k.cells,
     plan: { items: k.plan.items, read: k.plan.read, left: k.plan.left, linkedin: k.plan.linkedin },
     ...(target ? { list: { listId: target.listId, stage: target.stage }, existing } : {}),
+    ...(board ? { board: { stage: board.stage } } : {}),
   };
   if (!KeepProposalSchema.safeParse(proposal).success) return { ok: false, error: "too_large" };
   if (!fitsAgentAction(proposal, basis)) return { ok: false, error: "too_large" };

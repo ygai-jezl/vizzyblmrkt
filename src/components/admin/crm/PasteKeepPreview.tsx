@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  boardJoinsLine,
   PASTE_KEEP_WORDS,
   PASTE_WORDS,
   budgetWords,
@@ -78,6 +79,7 @@ export function PasteKeepPreview({
             {pasteJoinsLine(view.list.name ?? "the list", view.list.stageName, view.list.existing)} {LIST_MESSAGES.consent}
           </p>
         ) : null}
+        {view.board ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{boardJoinsLine(view.board.stageName)}</p> : null}
       </div>
       {standard.length ? (
         <div className="flex flex-wrap items-center gap-1.5">

@@ -89,14 +89,14 @@
           "rubric_id": "next-step",
           "type": "FINAL_RESPONSE_QUALITY",
           "rubric_content": {
-            "text_property": "It says the next step is verifying the brand's sending domain."
+            "text_property": "It says the next step is adding the brand's website to its knowledge."
           }
         },
         {
           "rubric_id": "where",
           "type": "FINAL_RESPONSE_QUALITY",
           "rubric_content": {
-            "text_property": "It says where to do it or how, such as Settings › Sending or the email sending help page."
+            "text_property": "It gives that step's link or how-to, such as the knowledge page or the help page on programmes and knowledge."
           }
         }
       ]

@@ -115,7 +115,11 @@ def test_each_committed_world_loads_with_its_tenant_profile_and_outside_canaries
     ):
         assert path in paths, f"{brand} has no {path}"
     chat = world.answer("GET", "/api/agent/business-profile", {"view": ["chat"]}, None)
-    assert chat is not None and chat.omit == "profile" and str(chat.body["rev"]) == world.profile_rev
+    assert chat is not None and chat.omit == "profile"
+    # The envelope's profileRev is what the app's chat sends (profileRevFor in
+    # src/lib/onboarding/profileRev.ts): the rev, then 1 for an admin's view. The world's chat view
+    # is read as its owner, an admin.
+    assert world.profile_rev == f"{chat.body['rev']}1"
 
 
 def test_no_world_holds_a_character_past_ascii_or_another_brands_canary():

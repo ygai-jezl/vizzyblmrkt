@@ -1,3 +1,4 @@
+import { profileRevFor } from "@/lib/onboarding/profileRev";
 import { bridge, reseed } from "./bridge";
 import { BRANDS, type BrandSeed } from "./seeds";
 import { familiesFor, type Call } from "./families";
@@ -117,8 +118,10 @@ export async function buildWorlds(clock: Clock): Promise<Worlds> {
       file.routes![key] = { ...(r.status !== 200 ? { status: r.status } : {}), body: r.body, ...(c.omit ? { omit: c.omit } : {}) };
       files.set(f.name, file);
     }
+    // The envelope's profileRev as the app's chat sends it: the rev, then the person's view (1 for an
+    // admin's), for the owner the chat view was read as.
     const profile = files.get("profile")?.routes?.["GET /api/agent/business-profile?view=chat"]?.body as { rev?: number } | undefined;
-    const rev = profile?.rev ? String(profile.rev) : undefined;
+    const rev = profile ? profileRevFor(profile, b.owner.role) || undefined : undefined;
     out.set(`${b.key}/_world.json`, {
       s: 1,
       tenant: { id: b.tenantId, region: b.region, ...(rev ? { profileRev: rev } : {}) },

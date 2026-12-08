@@ -355,6 +355,21 @@ def test_a_vizzy_change_on_a_safety_set_edited_on_dev_must_rebase(repo, capsys):
     assert "the safety set differs from FROZEN.sha256 at the base" in out
 
 
+def test_a_runner_change_on_a_safety_set_edited_on_dev_must_rebase(repo, capsys):
+    # The pull request changes the runner, not the sets, so the base's pins still apply to it.
+    repo.git("checkout", "-q", "dev")
+    repo.edit("agents/evals/vizzy/safety/secrets.evalset.json", lambda t: t.replace('"Secrets"', '"Secrets, reworded"'))
+    repo.pin()
+    repo.commit("dev changes the safety set")
+    repo.git("checkout", "-q", "pr")
+    change_runner(repo)
+    put_card(repo, card_for(repo))
+    repo.commit()
+    code, out = decide(repo, capsys)
+    assert code == 1, out
+    assert "the safety set differs from FROZEN.sha256 at the base" in out
+
+
 def test_a_branch_behind_the_bases_runner_must_rebase_and_run_again(repo, capsys):
     repo.git("checkout", "-q", "dev")
     change_runner(repo)

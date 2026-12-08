@@ -560,9 +560,10 @@ def evaluate(git: Git, base: str, head: str, cfg: Mapping[str, Any]) -> Tuple[bo
         if was != now:
             vizzy.append(f"{label} {was} to {now}")
     tests = []
+    sets_changed = before.sets() != after.sets()
     if before.runner() != after.runner():
         tests.append(f"the runner {before.runner()} to {after.runner()}")
-    if before.sets() != after.sets():
+    if sets_changed:
         tests.append("the sets")
     if vizzy and tests:
         lines.append(f"It changes what Vizzy is or reads ({'; '.join(vizzy)}) and the test set ({'; '.join(tests)}).")
@@ -586,7 +587,9 @@ def evaluate(git: Git, base: str, head: str, cfg: Mapping[str, Any]) -> Tuple[bo
         fix = f"Run `{COMMAND}` on this branch, so its own runner scores its own code, commit the scorecard it writes in {folder} and paste its summary line in the pull request."
 
     frozen = _frozen(after, after.pins(), "the head")
-    if not tests:
+    if not sets_changed:
+        # Only a pull request that changes the sets brings pins of its own; any other, a runner
+        # change included, is held to the base's, so it can't pass on a set dev has replaced.
         frozen += _frozen(after, tip.pins(), "the base")
 
     paths = sorted(p for p in after.tree if p.startswith(folder) and "/" not in p[len(folder) :] and p.endswith(".json"))

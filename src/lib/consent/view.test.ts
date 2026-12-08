@@ -166,7 +166,8 @@ describe("each change on the timeline", () => {
 
 describe("with the consent check on (F2): whether they can be emailed, from the record", () => {
   it("says yes, some, or why not, as every send asks it", () => {
-    expect(personReach({ consents: priya })).toEqual({ ok: true, why: null, some: false });
+    // Priya confirmed her idea again after unsubscribing from everything; her product's later word never lifts her own stop.
+    expect(personReach({ consents: priya })).toEqual({ ok: true, why: null, some: true });
     expect(personReach({ consents: recordOf(entry({}), unsubscribed) })).toEqual({ ok: false, why: "unsubscribed", some: false });
     expect(personReach({ consents: recordOf(entry({}), { ...unsubscribed, stop: "marketing", how: "withdrawn", source: "hand" }, entry({ purpose: "product_email", scope: "product:pc_app", how: "your_app", source: "your_app", eventId: "ev_p" })) })).toEqual({ ok: true, why: null, some: true });
     expect(personReach({ consents: priya, optOuts: { blocked: "hard_bounce" } })).toEqual({ ok: false, why: "bounced", some: false });

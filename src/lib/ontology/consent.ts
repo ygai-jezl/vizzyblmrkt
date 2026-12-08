@@ -297,6 +297,13 @@ export interface ConsentAsk {
   signInCode?: boolean;
   /** For a product: whether its own basis now is one the connection accepts. The product keeps the final say. */
   productAllows?: boolean;
+  /**
+   * For a product's marketing class email (F2): the product's live answer (its basis in the context
+   * of this send) is one the connection accepts. It counts as agreement for the product while no stop
+   * names the email, so a product that sends consent only in its context, or a sandbox, isn't read as
+   * never agreed.
+   */
+  productLive?: boolean;
   /** They signed up for this place and haven't confirmed yet. */
   awaitingConfirm?: boolean;
 }
@@ -331,6 +338,27 @@ export function withdrawnWhy(entry: Pick<ConsentEntry, "source" | "how">): Conse
   return "unsubscribed";
 }
 
+/**
+ * A stop the person made themselves: their own unsubscribe from everything, or a spam report (a
+ * `brand` stop, whatever its source). An admin's Withdraw and a product's one-click are not.
+ */
+export const personMadeStop = (s: Pick<ConsentStop, "stop">): boolean => s.stop === "brand";
+
+/**
+ * The grants that can outrank a stop the person made (F2): a confirmed sign-up (the link in the
+ * confirmation email, or the site's Confirm page, live or from the backfill), or an admin who recorded
+ * it after the person told them (the route asks for that). A sign-up that needed no confirming or a
+ * product's word never lifts it.
+ */
+export const VERIFIED_SOURCES = ["confirm_link", "site_confirm", "hand"] as const satisfies readonly ConsentSource[];
+const CONFIRMED_HOW = ["confirmed_by_email", "confirmed_on_site"];
+const verified = (e: Pick<ConsentEntry, "source" | "how">) => (VERIFIED_SOURCES as readonly string[]).includes(e.source) || CONFIRMED_HOW.includes(e.how);
+
+/** Whether a grant outranks a stop: newer than it, and for a stop the person made, verified too. */
+export function outranks(e: Pick<ConsentEntry, "at" | "source" | "how">, s: Pick<ConsentStop, "at" | "stop">): boolean {
+  return time(e.at) > time(s.at) && (!personMadeStop(s) || verified(e));
+}
+
 /** The entries that answer for a place: the place's own, and for an idea all of the brand's marketing too. */
 function candidatesFor(entries: readonly ConsentEntry[], purpose: RecordedPurpose, scope: ConsentScope): ConsentEntry[] {
   return entries.filter((e) => e.purpose === purpose && (e.scope === scope || (purpose === "marketing_email" && e.scope === "brand" && scope.startsWith("idea:"))));
@@ -341,7 +369,8 @@ function candidatesFor(entries: readonly ConsentEntry[], purpose: RecordedPurpos
  * 1. a sign-in code always goes; a spam report or hard bounce on the address blocks everything else;
  * 2. transactional: yes;
  * 3. a stop blocks the purposes it names for every entry granted before it, so confirming again
- *    turns on only the place confirmed;
+ *    turns on only the place confirmed; a stop the person made (their unsubscribe from everything, a
+ *    spam report) also blocks every later grant that isn't verified (see `outranks`);
  * 4. a topic stop blocks that category;
  * 5. a granted entry for the place says yes (for an idea, all of the brand's marketing counts too),
  *    and for a product its own basis must allow it as well;
@@ -359,7 +388,7 @@ export function decide(entries: readonly ConsentEntry[], stops: readonly Consent
   const latestStop = naming.reduce<ConsentStop | null>((a, s) => (!a || time(s.at) > time(a.at) ? s : a), null);
   const candidates = candidatesFor(entries, purpose, ask.scope);
   const granted = candidates.filter((e) => e.state === "granted");
-  const live = granted.filter((e) => !latestStop || time(e.at) > time(latestStop.at));
+  const live = granted.filter((e) => naming.every((s) => outranks(e, s)));
   if (!live.length && latestStop) return { ok: false, why: stopWhy(latestStop), proof: latestStop.eventId };
 
   if (ask.topic) {
@@ -367,11 +396,10 @@ export function decide(entries: readonly ConsentEntry[], stops: readonly Consent
     if (topicStop) return { ok: false, why: "topic_off", proof: topicStop.eventId };
   }
 
-  // A product's service email needs no grant: only the product's own no, or their unsubscribe in it.
+  // A product's service email needs no grant: only a stop (above) or the product's own live no,
+  // never a withdrawal the record kept from before (they may have subscribed in the product since).
   if (ask.service && ask.scope.startsWith("product:") && purpose === "product_email") {
     if (ask.productAllows === false) return { ok: false, why: "product_says_no", proof: null };
-    const latest = [...candidates].sort((a, b) => time(b.at) - time(a.at))[0];
-    if (latest?.state === "withdrawn" && latest.how === "unsubscribed_in_app") return { ok: false, why: "product_says_no", proof: latest.eventId };
     const newest = live.reduce<ConsentEntry | null>((a, e) => (!a || time(e.at) > time(a.at) ? e : a), null);
     return { ok: true, why: null, proof: newest?.eventId ?? null };
   }
@@ -380,6 +408,11 @@ export function decide(entries: readonly ConsentEntry[], stops: readonly Consent
     if (ask.scope.startsWith("product:") && ask.productAllows === false) return { ok: false, why: "product_says_no", proof: null };
     const newest = live.reduce((a, e) => (time(e.at) > time(a.at) ? e : a));
     return { ok: true, why: null, proof: newest.eventId };
+  }
+
+  // The product's live answer counts for its marketing class email while no stop names it.
+  if (ask.productLive && ask.scope.startsWith("product:") && purpose === "product_email" && !naming.length && ask.productAllows !== false) {
+    return { ok: true, why: null, proof: null };
   }
 
   const withdrawn = candidates.filter((e) => e.state === "withdrawn").sort((a, b) => time(b.at) - time(a.at))[0];

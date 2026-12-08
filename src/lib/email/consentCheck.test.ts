@@ -96,10 +96,31 @@ describe("mayEmail", () => {
     await recordConsent(ctx, stop(), { db });
     for (const ask of [idea(), marketingClass, service]) expect(await mayEmail(ctx, ask, { db })).toMatchObject({ ok: false, why: "unsubscribed" });
     expect(await mayEmail(ctx, { email: ADA, purpose: "transactional" }, { db })).toEqual({ ok: true, why: null, proof: null });
-    // The product agreeing after the stop turns on that product only.
+    // The product's word after it never lifts their own stop: only they can, by confirming.
     await recordConsent(ctx, product({ at: T2 }), { db });
-    expect((await mayEmail(ctx, service, { db })).ok).toBe(true);
+    expect(await mayEmail(ctx, service, { db })).toMatchObject({ ok: false, why: "unsubscribed" });
+    expect(await mayEmail(ctx, { ...marketingClass, productLive: true }, { db })).toMatchObject({ ok: false, why: "unsubscribed" });
+    // Nor does a sign-up that needed no confirming; confirming does, for that idea only.
+    await recordConsent(ctx, grant({ scope: "idea:camp2", at: T2, how: "signed_up", source: "sign_up_form" }), { db });
+    expect(await mayEmail(ctx, idea("idea:camp2"), { db })).toMatchObject({ ok: false, why: "unsubscribed" });
+    await recordConsent(ctx, grant({ scope: "idea:camp2", at: T3, how: "confirmed_by_email", source: "confirm_link" }), { db });
+    expect((await mayEmail(ctx, idea("idea:camp2"), { db })).ok).toBe(true);
     expect((await mayEmail(ctx, idea(), { db })).ok).toBe(false);
+  });
+
+  it("a spam report stops everything, whatever is agreed later, even with no opt-out row", async () => {
+    const db = world();
+    await recordConsent(ctx, stop({ how: "reported_spam", source: "spam_report" }), { db });
+    await recordConsent(ctx, grant({ at: T2, how: "confirmed_by_email", source: "confirm_link" }), { db });
+    expect(await mayEmail(ctx, idea(), { db })).toMatchObject({ ok: false, why: "spam" });
+    expect(await mayEmail(ctx, { email: ADA, purpose: "transactional" }, { db })).toMatchObject({ ok: false, why: "spam" });
+  });
+
+  it("an admin's Withdraw is lifted by any later agreement; their own stop isn't", async () => {
+    const db = world();
+    await recordConsent(ctx, stop({ stop: "marketing", how: "withdrawn", source: "hand", recordedBy: "u_admin" }), { db });
+    await recordConsent(ctx, grant({ at: T2, how: "signed_up", source: "sign_up_form" }), { db });
+    expect((await mayEmail(ctx, idea(), { db })).ok).toBe(true);
   });
 
   it("a one-click on a category stops that category only", async () => {
@@ -110,14 +131,31 @@ describe("mayEmail", () => {
     expect(await mayEmail(ctx, { ...service, topic: "news" }, { db })).toMatchObject({ ok: true });
   });
 
-  it("the product keeps the final say: its own no, or their unsubscribe in it", async () => {
+  it("the product keeps the final say: its own live no; service emails follow it, not what the record kept", async () => {
     const db = world();
     await recordConsent(ctx, product(), { db });
     expect(await mayEmail(ctx, { ...marketingClass, productAllows: false }, { db })).toMatchObject({ ok: false, why: "product_says_no" });
     expect(await mayEmail(ctx, { ...service, productAllows: false }, { db })).toMatchObject({ ok: false, why: "product_says_no" });
     await recordConsent(ctx, product({ state: "withdrawn", basis: null, how: "unsubscribed_in_app", at: T1 }), { db });
-    expect(await mayEmail(ctx, service, { db })).toMatchObject({ ok: false, why: "product_says_no" });
     expect(await mayEmail(ctx, marketingClass, { db })).toMatchObject({ ok: false, why: "product_says_no" });
+    // They subscribed in the product again, with basis none: the record kept nothing new, the live answer says yes.
+    expect((await mayEmail(ctx, service, { db })).ok).toBe(true);
+  });
+
+  it("a marketing class email goes on the product's live basis when no stop names it, a sandbox's too", async () => {
+    const db = world();
+    expect(await mayEmail(ctx, marketingClass, { db })).toMatchObject({ ok: false, why: "never_agreed" });
+    expect(await mayEmail(ctx, { ...marketingClass, productLive: true }, { db })).toEqual({ ok: true, why: null, proof: null });
+    expect((await mayEmail(ctx, { ...marketingClass, email: "nobody@example.com", productLive: true }, { db: new FakeFirestore() })).ok).toBe(true);
+    await recordConsent(ctx, stop({ stop: "marketing", how: "withdrawn", source: "hand", recordedBy: "u_admin" }), { db });
+    expect(await mayEmail(ctx, { ...marketingClass, productLive: true }, { db })).toMatchObject({ ok: false, why: "withdrew" });
+  });
+
+  it("an opt-out row whose time can't be read fails closed", async () => {
+    const db = world();
+    await recordConsent(ctx, grant({ at: T3, how: "confirmed_by_email", source: "confirm_link" }), { db });
+    db.seed("email_suppressions", suppressionDocId("ten_A", ADA), { tenantId: "ten_A", email: ADA, reason: "unsubscribe", scope: "all" });
+    expect(await mayEmail(ctx, idea(), { db })).toMatchObject({ ok: false, why: "unsubscribed" });
   });
 
   it("a product's service emails need no basis: a product that sent none doesn't stop them", async () => {
@@ -140,10 +178,10 @@ describe("mayEmail", () => {
     optOut(bounced, "hard_bounce");
     expect(await mayEmail(ctx, tx, { db: bounced })).toEqual({ ok: false, why: "bounced", proof: null });
     expect((await mayEmail(ctx, { ...tx, signInCode: true }, { db: bounced })).ok).toBe(true);
-    // A transactional ask reads only the address's row, never the person's record.
+    // A transactional ask reads the address's row and the record (a spam report kept there) in one round trip.
     const reads = world();
     await mayEmail(ctx, tx, { db: reads });
-    expect(reads.getAllCalls).toEqual([1]);
+    expect(reads.getAllCalls).toEqual([2]);
   });
 
   it("an opt-out row the record missed still stops them, until a later agreement for that place", async () => {

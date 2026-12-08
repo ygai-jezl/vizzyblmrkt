@@ -35,6 +35,8 @@ export interface MayEmailAsk {
   topic?: string | null;
   /** A product's own answer now (its basis, its unsubscribe): it keeps the final say. */
   productAllows?: boolean;
+  /** A product's live basis accepts marketing now: agreement for its marketing class email while no stop names it. */
+  productLive?: boolean;
   signInCode?: boolean;
 }
 
@@ -57,15 +59,30 @@ export interface ConsentInputs {
 /** A stop made from an opt-out row: it has no event of its own, so it is never given as proof. */
 const FROM_OPT_OUT_ROW = "opt_out_row";
 
-/** What one person's documents say, with the opt-out rows read as stops beside the record's own. */
+/** An opt-out row whose time can't be read holds against every agreement: it fails closed. */
+const ALWAYS = "9999-12-31T23:59:59.999Z";
+const rowTime = (at: string | null | undefined) => (at && Number.isFinite(Date.parse(at)) ? at : ALWAYS);
+
+const BLOCK_RANK = { spam: 1, hard_bounce: 2 } as const;
+const stronger = (a: "spam" | "hard_bounce" | null, b: "spam" | "hard_bounce" | null) => (!a ? b : !b ? a : BLOCK_RANK[b] > BLOCK_RANK[a] ? b : a);
+
+/**
+ * What one person's documents say, with the opt-out rows read as stops beside the record's own. The
+ * address's block is the opt-out row's (a spam report or a hard bounce), or a spam report or bounce
+ * the record kept when the row says less.
+ */
 export function inputsOf(docs: ConsentDocs, topic?: string | null): ConsentInputs {
   const { entries, stops } = readRecord(docs.contact?.consents);
   const all: ConsentStop[] = [...stops];
   const reason = docs.optOut?.reason ?? null;
-  const addressBlock = reason === "spam" ? "spam" : reason === "hard_bounce" ? "hard_bounce" : null;
+  let addressBlock: "spam" | "hard_bounce" | null = reason === "spam" ? "spam" : reason === "hard_bounce" ? "hard_bounce" : null;
+  for (const st of stops) {
+    if (st.how === "reported_spam" || st.source === "spam_report") addressBlock = stronger(addressBlock, "spam");
+    if (st.how === "hard_bounce") addressBlock = stronger(addressBlock, "hard_bounce");
+  }
   const row = { source: "unsubscribe_link" as const, eventId: FROM_OPT_OUT_ROW, refs: null, recordedBy: null, note: null };
-  if (reason === "unsubscribe") all.push({ ...row, stop: "brand", how: "unsubscribed", at: docs.optOut?.createdAt ?? "" });
-  if (topic && docs.topicOptOut) all.push({ ...row, stop: `topic:${topic}`, how: "unsubscribed_topic", at: docs.topicOptOut.createdAt });
+  if (reason === "unsubscribe") all.push({ ...row, stop: "brand", how: "unsubscribed", at: rowTime(docs.optOut?.createdAt) });
+  if (topic && docs.topicOptOut) all.push({ ...row, stop: `topic:${topic}`, how: "unsubscribed_topic", at: rowTime(docs.topicOptOut.createdAt) });
   const awaitingIdeas = new Set((docs.contact?.campaigns ?? []).filter((l) => l.status === "unverified").map((l) => l.campaignId));
   return { entries, stops: all, addressBlock, awaitingIdeas };
 }
@@ -83,6 +100,7 @@ export function decideWith(inputs: ConsentInputs, ask: Omit<MayEmailAsk, "email"
     addressBlock: inputs.addressBlock,
     signInCode: ask.signInCode,
     productAllows: ask.productAllows,
+    productLive: ask.productLive,
     awaitingConfirm: !!idea && inputs.awaitingIdeas.has(idea),
   });
   return { ok: d.ok, why: d.why, proof: d.proof === FROM_OPT_OUT_ROW ? null : d.proof };
@@ -96,7 +114,7 @@ interface Reads {
 
 /**
  * The inputs for many people, in the order asked (null for no address): one getAll per 100 people.
- * `record: false` reads only the address's rows, for transactional email.
+ * `record: false` reads only the address's rows.
  */
 export async function readConsentInputs(
   ctx: TenantContext,
@@ -123,7 +141,7 @@ export async function readConsentInputs(
 
 /** May this one email go, from the record. One round trip. */
 export async function mayEmail(ctx: TenantContext, ask: MayEmailAsk, deps: Reads = {}): Promise<MayEmail> {
-  const [inputs] = await readConsentInputs(ctx, [{ email: ask.email, topic: ask.topic, record: ask.purpose !== "transactional" }], deps);
+  const [inputs] = await readConsentInputs(ctx, [{ email: ask.email, topic: ask.topic }], deps);
   return inputs ? decideWith(inputs, ask) : NO_ADDRESS;
 }
 
@@ -131,7 +149,7 @@ export async function mayEmail(ctx: TenantContext, ask: MayEmailAsk, deps: Reads
 export async function mayEmailMany(ctx: TenantContext, asks: readonly MayEmailAsk[], deps: Reads = {}): Promise<MayEmail[]> {
   const inputs = await readConsentInputs(
     ctx,
-    asks.map((a) => ({ email: a.email, topic: a.topic, record: a.purpose !== "transactional" })),
+    asks.map((a) => ({ email: a.email, topic: a.topic })),
     deps,
   );
   return asks.map((a, i) => {

@@ -125,7 +125,7 @@ describe("after a new agreement", () => {
     await grant(db, "idea:camp1");
     await grant(db, "idea:camp2");
     await stop(db);
-    await grant(db, "idea:camp1", T2);
+    await recordConsent(ctx, { personId: ADA_ID, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: T2 }, { db });
     const [inputs] = await readConsentInputs(ctx, [{ email: ADA }], { db });
     expect(tagsAfterGrant("ten_A", inputs!)).toEqual([
       { name: "yg-stop-ten_A", status: "inactive" },

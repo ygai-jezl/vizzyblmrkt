@@ -90,7 +90,7 @@ async function recordAnswer(ctx: TenantContext, ask: MayEmailAsk, deps: GateDeps
   const inputs =
     deps.inputs !== undefined
       ? deps.inputs
-      : (await readConsentInputs(ctx, [{ email: ask.email, topic: ask.topic, record: ask.purpose !== "transactional" }], { db: deps.db }))[0] ?? null;
+      : (await readConsentInputs(ctx, [{ email: ask.email, topic: ask.topic }], { db: deps.db }))[0] ?? null;
   return { answer: inputs ? decideWith(inputs, ask) : { ok: false, why: "never_agreed", proof: null }, inputs };
 }
 

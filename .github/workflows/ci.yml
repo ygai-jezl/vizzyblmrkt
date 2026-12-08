@@ -75,10 +75,12 @@ jobs:
   # and the gate.py of the BASE commit judges it, with the base's gate.json, so a pull request can't
   # weaken the check that judges it. Standard library only: nothing is installed. Its own job, so
   # "Vizzy tests" can be required while this stays advisory (enforce false in gate.json). Our public
-  # repository only, like the private paths step: a fork's own CI has no scores to check.
+  # repository only, like the private paths step: a fork's own CI has no scores to check. Pull
+  # requests into dev only: a dev to main promotion carries runner and Vizzy pull requests that each
+  # passed here, and follows the promotion rule instead (agents/evals/README.md).
   vizzy-gate:
     name: Vizzy test set gate
-    if: github.event_name == 'pull_request' && github.repository == 'ygai-jezl/vizzyblmrkt'
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'dev' && github.repository == 'ygai-jezl/vizzyblmrkt'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

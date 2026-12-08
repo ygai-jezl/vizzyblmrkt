@@ -633,6 +633,10 @@ def test_ci_runs_the_base_commits_gate_on_pull_requests():
     workflow = (paths.REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     job = workflow.split("  vizzy-gate:", 1)[1].split("\n  # ", 1)[0]
     assert "name: Vizzy test set gate" in job and "github.event_name == 'pull_request'" in job
+    # Pull requests into dev only: a dev to main promotion carries runner and Vizzy pull requests
+    # that each passed on dev, and follows the promotion rule instead (a checklist step).
+    condition = next(line for line in job.splitlines() if line.strip().startswith("if:"))
+    assert "github.event.pull_request.base.ref == 'dev'" in condition, condition
     assert "fetch-depth: 0" in job and 'python-version: "3.11"' in job
     assert 'git show "$BASE_SHA:agents/evals/gate.py" > "$RUNNER_TEMP/gate.py"' in job
     assert 'python "$RUNNER_TEMP/gate.py" --base "$BASE_SHA" --head "$HEAD_SHA"' in job

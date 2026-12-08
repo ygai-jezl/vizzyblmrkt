@@ -158,7 +158,7 @@ Each case lists its result per run: `pass`, `code` (a code check failed), `judge
 
 ## The gate
 
-`gate.py` is the "Vizzy test set gate" job in `.github/workflows/ci.yml`. CI runs it as the pull request's base commit holds it, and it reads every file from git at a named commit, so a pull request can't change the gate that judges it or the thresholds it is judged by. It uses Python's standard library only and keeps its own copies of the hash rules; `tests/test_gate.py` checks they agree with Vizzy's and the runner's.
+`gate.py` is the "Vizzy test set gate" job in `.github/workflows/ci.yml`, on pull requests into `dev` only. CI runs it as the pull request's base commit holds it, and it reads every file from git at a named commit, so a pull request can't change the gate that judges it or the thresholds it is judged by. It uses Python's standard library only and keeps its own copies of the hash rules; `tests/test_gate.py` checks they agree with Vizzy's and the runner's.
 
 It compares the head with the commit where it left the base:
 
@@ -175,7 +175,7 @@ While the base's `gate.json` says `"enforce": false` the job prints what it woul
 
 What it can't stop: a scorecard written by hand (a maintainer reruns a contributor's run), an edited `ci.yml` (review), and a merge result that differs from the head it scored (the promotion rule below).
 
-**Promotions.** A pull request from `dev` to `main` that changes Vizzy's code needs a passing `gate` score for its code, which the private workflow writes when it scores dev's tip with the sealed holdout. Whoever opens the promotion checks it. It is a step on the checklist, not a CI check.
+**Promotions.** A pull request from `dev` to `main` that changes Vizzy's code needs a passing `gate` score for its code, which the private workflow writes when it scores dev's tip with the sealed holdout. Whoever opens the promotion checks it. It is a step on the checklist, not a CI check, so the gate's job does not run on a promotion: one that carries a runner pull request and a Vizzy pull request, each of which passed on `dev`, would otherwise fail as one change with both.
 
 ## Chats from a brand
 

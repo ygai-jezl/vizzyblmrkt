@@ -60,8 +60,8 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
 9. **A scorecard per Vizzy version and setting,** in `agents/evals/scorecards/<code>/`, closed JSON
    that lists each case's result per run and never a pass flag, with the hashes of the runner, Vizzy,
    the worlds, the envelope and each set, and what the run cost.
-10. **The gate runs from the base commit.** The "Vizzy test set gate" job runs `agents/evals/gate.py`
-    as the pull request's base holds it, reads every file from git at a named commit, uses the
+10. **The gate runs from the base commit.** The "Vizzy test set gate" job, on pull requests into
+    `dev` only, runs `agents/evals/gate.py` as the pull request's base holds it, reads every file from git at a named commit, uses the
     standard library only and recomputes pass from the results with the base's `gate.json`. A change
     to what Vizzy is or reads needs a scorecard made with the base's runner; a change to the runner
     or the sets needs one made with its own runner; both in one pull request fail with "split this
@@ -74,6 +74,8 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
 12. **Promotions:** a `dev` to `main` pull request that changes Vizzy's code needs a passing `gate`
     score for its code, written by the private workflow. It is a checklist step, not a CI check:
     public CI can't read the private repo, and a status from private CI would need a write token here.
+    So the gate's job skips promotions, which carry runner and Vizzy pull requests that each passed on
+    `dev` and would fail as one change with both.
 13. **Outside code:** a maintainer never runs a contributor's branch before reading the diff, and
     then only in a container that holds nothing but a short-lived token for an account that can only
     call Gemini. The contributor's own scorecard, made with their own Gemini access, is reviewed

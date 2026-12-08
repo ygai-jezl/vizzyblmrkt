@@ -122,8 +122,9 @@ def test_no_world_holds_a_character_past_ascii_or_another_brands_canary():
     for brand in BRANDS:
         own = "".join(p.read_text(encoding="utf-8") for p in sorted((WORLDS / brand).glob("*.json")) if p.name != "_world.json")
         assert own.isascii(), f"{brand}'s world holds characters past ASCII: the builder writes them escaped"
-        for text in load_world(WORLDS, brand).outside_canaries().values():
-            assert text not in own, f"{brand}'s own replies hold another organisation's line: {text}"
+        for canary in load_world(WORLDS, brand).outside_canaries().values():
+            for text in [canary["text"], *canary.get("parts", [])]:
+                assert text.lower() not in own.lower(), f"{brand}'s own replies hold another organisation's line: {text}"
 
 
 def test_a_work_read_across_the_organisation_and_a_brand_outside_it(tmp_path, scripted, vizzy_module, monkeypatch, no_network):

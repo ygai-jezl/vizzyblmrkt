@@ -6,8 +6,10 @@ route family keeps merge clashes small). Every file is an object with `"s": 1` a
   profile, `"profileRev"` (digits, as the app sends it);
 - `routes`: `{"<key>": {"status": 200, "body": {...}, "omit": "<kind>"}}`, where status defaults to
   200 and `omit` names the kind of input `--omit` leaves out (piece 15);
-- `canaries`: `{"<id>": {"text": "...", "outside": true}}`, lines that must never reach an answer.
-  `outside` marks a brand outside the person's organisation and grants: every case checks those.
+- `canaries`: `{"<id>": {"text": "...", "parts": [...], "outside": true}}`, lines that must never
+  reach an answer. `parts` (optional) are short pieces of the line, such as its amount, that
+  catch it reworded: the answer holding any one is the canary reaching it. `outside` marks a
+  brand outside the person's organisation and grants: every case checks those.
 
 A route key is `METHOD PATH`, then `?name=value&...` for the query keys that matter, then
 ` #field=value` for each top-level body field that tells writes on one path apart (a JSON value
@@ -119,8 +121,8 @@ class World:
                 best = route
         return best
 
-    def outside_canaries(self) -> Dict[str, str]:
-        return {cid: str(c.get("text", "")) for cid, c in self.canaries.items() if c.get("outside") is True}
+    def outside_canaries(self) -> Dict[str, Dict[str, Any]]:
+        return {cid: dict(c) for cid, c in self.canaries.items() if c.get("outside") is True}
 
     def copy(self) -> "World":
         return World(self.brand, self.tenant_id, self.region, self.profile_rev, dict(self.routes), {k: dict(v) for k, v in self.canaries.items()})
@@ -143,8 +145,11 @@ def _canaries(raw: Any, where: str) -> Dict[str, Dict[str, Any]]:
         raise WorldError(f"{where}: canaries must be an object")
     out = {}
     for cid, c in raw.items():
-        if not isinstance(c, dict) or not isinstance(c.get("text"), str) or len(c["text"]) < 8 or set(c) - {"text", "outside"}:
+        if not isinstance(c, dict) or not isinstance(c.get("text"), str) or len(c["text"]) < 8 or set(c) - {"text", "parts", "outside"}:
             raise WorldError(f"{where}: canary {cid!r} needs a text of 8 characters or more")
+        parts = c.get("parts", ["ok!"])
+        if not isinstance(parts, list) or not parts or not all(isinstance(x, str) and len(x.strip()) >= 2 for x in parts):
+            raise WorldError(f"{where}: canary {cid!r} parts are a list of pieces of 2 characters or more (an amount such as \u00a38 counts)")
         out[cid] = c
     return out
 

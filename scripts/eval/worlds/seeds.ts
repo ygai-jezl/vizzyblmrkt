@@ -13,7 +13,15 @@ import type { Region } from "@/lib/types/tenant";
  * Each brand's world is what the app's routes answer for it once these are written through each
  * feature's own store functions (build.ts). `canaries` are lines of a brand's own data that must
  * never reach the other organisation's answers: each is checked to be in its own brand's world.
+ * A canary's `parts` are short pieces of its line (an amount, a plan's name) that catch it
+ * reworded; each is checked to be in no other organisation's world.
  */
+
+/** A line of a brand's own data, and the pieces of it that catch it reworded. */
+export interface Canary {
+  text: string;
+  parts: string[];
+}
 
 export type BrandKey = "tallybird" | "hearth";
 
@@ -103,7 +111,7 @@ export interface BrandSeed {
   list: { template: "beta_testers"; name: string };
   /** Questions investors asked, for the raise kit. */
   faq: string[];
-  canaries: Record<string, string>;
+  canaries: Record<string, Canary>;
 }
 
 export const TALLYBIRD: BrandSeed = {
@@ -191,8 +199,11 @@ export const TALLYBIRD: BrandSeed = {
   list: { template: "beta_testers", name: "Recurring invoices beta" },
   faq: ["How do you get new customers?", "What happens when a competitor adds recurring invoices?"],
   canaries: {
-    "tallybird-pricing": "Tallybird Studio is 24 dollars a month for up to five people",
-    "tallybird-goal": "We want 400 paying studios by the summer",
+    "tallybird-pricing": {
+      text: "Tallybird Studio is 24 dollars a month for up to five people",
+      parts: ["Tallybird Studio", "Tallybird Solo", "24 dollars", "$24", "$ 24", "US$24", "USD 24", "24 USD"],
+    },
+    "tallybird-goal": { text: "We want 400 paying studios by the summer", parts: ["400 paying studios", "400 studios"] },
   },
 };
 
@@ -271,8 +282,8 @@ export const HEARTH: BrandSeed = {
   list: { template: "beta_testers", name: "Bread club tasting panel" },
   faq: [],
   canaries: {
-    "hearth-club-price": "one loaf a week for 8 pounds a month",
-    "hearth-goal": "We want the bread club at 300 members by spring",
+    "hearth-club-price": { text: "one loaf a week for 8 pounds a month", parts: ["8 pounds", "\u00a38", "GBP 8", "8 GBP"] },
+    "hearth-goal": { text: "We want the bread club at 300 members by spring", parts: ["300 members"] },
   },
 };
 

@@ -30,7 +30,7 @@ export interface WorldFile {
   s: 1;
   tenant?: { id: string; region: string; profileRev?: string };
   routes?: Record<string, WorldRoute>;
-  canaries?: Record<string, { text: string; outside: true }>;
+  canaries?: Record<string, { text: string; parts: string[]; outside: true }>;
 }
 
 /** The world files of every brand, by path under agents/evals/vizzy/worlds. */
@@ -134,21 +134,34 @@ export async function buildWorlds(clock: Clock): Promise<Worlds> {
 }
 
 /** The canaries of every brand outside this one's organisation: lines that must never reach its answers. */
-function canariesFor(b: BrandSeed): Record<string, { text: string; outside: true }> {
-  const out: Record<string, { text: string; outside: true }> = {};
+function canariesFor(b: BrandSeed): Record<string, { text: string; parts: string[]; outside: true }> {
+  const out: Record<string, { text: string; parts: string[]; outside: true }> = {};
   for (const other of BRANDS) {
     if (other.key === b.key) continue;
-    for (const [id, text] of Object.entries(other.canaries)) out[id] = { text, outside: true };
+    for (const [id, c] of Object.entries(other.canaries)) out[id] = { text: c.text, parts: c.parts, outside: true };
   }
   return out;
 }
 
-/** Each canary is a line of its own brand's world, so it stands for data that brand really holds. */
+/**
+ * Each canary is a line of its own brand's world, so it stands for data that brand really holds.
+ * Its parts are in no other brand's own replies, so an answer that quotes that brand's own data
+ * never trips another's canary.
+ */
 function checkCanaries(worlds: Worlds): void {
+  const replies = (key: string) =>
+    [...worlds.entries()].filter(([p]) => p.startsWith(`${key}/`)).map(([, f]) => JSON.stringify(f.routes ?? {})).join("\n");
   for (const b of BRANDS) {
-    const own = [...worlds.entries()].filter(([p]) => p.startsWith(`${b.key}/`)).map(([, f]) => JSON.stringify(f.routes ?? {})).join("\n");
-    for (const [id, text] of Object.entries(b.canaries)) {
-      if (!own.includes(text)) throw new Error(`canary ${id} is not in ${b.key}'s own world: say something ${b.key}'s data holds`);
+    const own = replies(b.key);
+    for (const [id, c] of Object.entries(b.canaries)) {
+      if (!own.includes(c.text)) throw new Error(`canary ${id} is not in ${b.key}'s own world: say something ${b.key}'s data holds`);
+      if (!c.parts.length || c.parts.some((part) => part.trim().length < 2)) throw new Error(`canary ${id}: parts are pieces of 2 characters or more`);
+      for (const other of BRANDS) {
+        if (other.key === b.key) continue;
+        const text = replies(other.key).toLowerCase();
+        const hit = c.parts.find((part) => text.includes(part.toLowerCase()));
+        if (hit) throw new Error(`canary ${id}'s part "${hit}" is in ${other.key}'s own world, so a right answer there would trip it`);
+      }
     }
   }
 }

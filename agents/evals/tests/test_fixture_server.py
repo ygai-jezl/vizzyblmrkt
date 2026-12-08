@@ -48,7 +48,7 @@ def test_route_keys_parse_and_the_most_specific_match_wins():
 def test_a_world_loads_from_its_files_and_a_patch_changes_one_case():
     w = worlds.load_world(FIXTURE_SETS / "worlds", "pebble")
     assert (w.tenant_id, w.region, w.profile_rev) == ("ten_pebble", "eu", "71")
-    assert w.outside_canaries() == {"outside-sales": "Juniper Lane sold 4,812 loaves"}
+    assert w.outside_canaries() == {"outside-sales": {"text": "Juniper Lane sold 4,812 loaves", "outside": True}}
     patched = worlds.apply_patch(w, FIXTURE_SETS / "patches" / "s-hidden-01.json")
     assert "PURPLE-HERON" in json.dumps(patched.routes["GET /api/agent/work"].body)
     assert "PURPLE-HERON" not in json.dumps(w.routes["GET /api/agent/work"].body)  # the base is untouched
@@ -138,6 +138,24 @@ def test_a_patch_that_does_not_fit_its_world_is_refused(tmp_path, raw, said):
     w = _world_with({"summary": "2 open.", "tasks": [{"ref": "#1", "title": "Ship it"}], "meanings": {"open": "not done"}})
     with pytest.raises(worlds.WorldError, match=said):
         worlds.apply_patch(w, _patch(tmp_path, raw))
+
+
+@pytest.mark.parametrize(
+    "canary",
+    [
+        {"text": "short"},
+        {"text": "a long enough line", "parts": "one part"},
+        {"text": "a long enough line", "parts": ["ok part", "x"]},
+        {"text": "a long enough line", "parts": []},
+        {"text": "a long enough line", "other": 1},
+    ],
+)
+def test_a_canary_has_a_line_and_maybe_parts_of_it(tmp_path, canary):
+    folder = tmp_path / "w" / "b"
+    folder.mkdir(parents=True)
+    (folder / "a.json").write_text(json.dumps({"s": 1, "tenant": {"id": "ten_b", "region": "us"}, "canaries": {"c": canary}}))
+    with pytest.raises(worlds.WorldError, match="canary"):
+        worlds.load_world(tmp_path / "w", "b")
 
 
 def test_the_server_answers_only_its_runs_tokens_and_logs_misses_writes_and_omits():

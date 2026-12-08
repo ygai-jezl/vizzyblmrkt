@@ -44,7 +44,7 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund, a deck's look, or which investors on the board fit the brand (a shortlist)."
+        "fund or a deck's look."
     ),
     instruction=build_raise_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message

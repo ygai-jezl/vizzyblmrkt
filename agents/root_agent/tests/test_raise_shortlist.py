@@ -48,6 +48,31 @@ def test_the_steps_read_first_ask_the_round_explain_from_values_and_never_name_a
     assert "Never point them to public directories" in text
 
 
+def test_more_firms_than_one_answer_are_reached_with_where_and_complete_means_the_caps():
+    text = " ".join(RAISE_SHORTLIST_INSTRUCTION.split())
+    assert "With `total` more than the firms returned, call it again with `where`" in text
+    assert "`complete` false means the board was bigger than one read" in text
+    assert "With `complete` false, call it again with `where` to narrow" not in text
+
+
+def test_the_static_description_never_routes_a_shortlist_here():
+    pytest.importorskip("google.adk")
+    from root_agent_pkg.sub_agents.raise_ops.agent import raise_ops_agent
+
+    text = raise_ops_agent.description.lower()
+    for word in ("shortlist", "fit the brand", "which investors"):
+        assert word not in text, word
+
+
+def test_the_tool_says_the_list_has_one_stage_and_progress_stays_on_the_board():
+    pytest.importorskip("google.adk")
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as rt
+
+    doc = " ".join((rt.shortlist_propose.__doc__ or "").split())
+    assert "one stage, Shortlisted" in doc and "board's Stage" in doc
+    assert "Contacted, Talking" not in doc
+
+
 def test_the_tools_say_not_switched_on_without_it(monkeypatch):
     pytest.importorskip("google.adk")
     from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as rt

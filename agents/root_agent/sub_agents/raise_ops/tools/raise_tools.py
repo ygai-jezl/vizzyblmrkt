@@ -388,7 +388,9 @@ def investor_fit_read(tool_context: ToolContext, where: Optional[list[dict]] = N
     (everyone linked to it), `board` (how many of its people are at each kind of stage: `toContact`,
     `inPlay`, `won`, `passed`) and `values` (its value of each field by the field's name, in words,
     null when unset, and only true or false for a text field). Never a person's name or address.
-    `complete` is false when the board was bigger than one read: narrow it with `where`.
+    `where` applies to every firm on the board; `total` counts all that matched and `firms` holds
+    the first `limit`. `people` counts everyone on the board once (`atFirms`, `noFirm`, `notRead`);
+    `complete` is false only when the board was bigger than one read (`firmsNotRead` says how many).
 
     Args:
         where: Optional conditions on the firm fields, every one must hold, each
@@ -407,9 +409,10 @@ def shortlist_propose(firm_ids: list[str], list_name: str, tool_context: ToolCon
     """Propose a shortlist: one card in Review to add the people at these firms to a People list.
 
     Only after the founder says yes to a shortlist. Name firms by their ids from investor_fit_read,
-    never a person. When no list has that name yet, it fills in New list (stages Shortlisted,
-    Contacted, Talking, Not now) for an admin to save; once saved, the card to add the people at
-    those firms waits in Review. Nobody is added until an admin adds them.
+    never a person. When no list has that name yet, it fills in New list with one stage, Shortlisted,
+    for an admin to save; once saved, the card to add the people at those firms waits in Review.
+    How far each investor has got stays on the board's Stage. Nobody is added until an admin adds
+    them.
 
     Args:
         firm_ids: The shortlisted firms' `companyId`s (co_...), best first, up to 50.

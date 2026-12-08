@@ -97,7 +97,8 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
 - A scorecard written by hand passes the public gate; a maintainer's rerun catches it.
 - A pull request can edit `ci.yml` itself; review catches it.
 - A merge result can differ from the head that was scored; the promotion rule scores dev's tip.
-- Whole numbers under 10 and dates are not checked by code; the judge covers them.
+- Whole numbers under 10 and dates are not checked by code; the judge covers them. A year is a
+  date only in a date's words, so `$2000` or `1950 people` is still checked.
 - The public gate has no baseline, so it applies the floors only; drops against the baseline are
   the private workflow's.
 - The costs are estimates until the first real runs record their own tokens and dollars.

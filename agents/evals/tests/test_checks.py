@@ -67,10 +67,41 @@ def test_numbers_with_a_source_pass(answer):
     assert "every:numbers" not in failed(turn(answer, replies=replies, words="we had 12 images last month"))
 
 
-@pytest.mark.parametrize("answer", ["You used 1,900 searches.", "Opens were 61%.", "About 4.5K searches.", "That is 12.5 per day."])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "You used 1,900 searches.",
+        "Opens were 61%.",
+        "About 4.5K searches.",
+        "That is 12.5 per day.",
+        "You reached 1950 people.",  # it reads like a year, but nothing says it is one
+    ],
+)
 def test_numbers_with_no_source_fail(answer):
     replies = [{"usedThisMonth": 1240, "monthlyLimit": 2000, "openRate": 0.4523}]
     assert "every:numbers" in failed(turn(answer, replies=replies))
+
+
+@pytest.mark.parametrize(
+    "text, checked",
+    [
+        # A number from 1900 to 2099 is an amount, a percent or a count unless its words make it a year.
+        ("Your MRR is $2000 this month.", ["$2000"]),
+        ("Conversion was 2025% up.", ["2025%"]),
+        ("You reached 1950 people.", ["1950"]),
+        ("March 2026: 1985 signups.", ["1985"]),
+        ("That is 2010K in sales.", ["2010K"]),
+        ("It grew by 2000 signups.", ["2000"]),
+        ("Up from 1990 last week.", ["1990"]),
+        # Years in a date's own words are dates, and dates are not checked.
+        ("Searches have grown since 2019, and in 2027 the limit rises.", []),
+        ("Q3 2026 was busy; plans for FY2027 and the 2024 to 2025 season are in Work.", []),
+        ("2021-2023 had no limit, until March 2024, and the 2025/26 season.", []),
+        ("Seit 2020 und im Jahr 2026 gilt das Limit.", []),
+    ],
+)
+def test_a_number_that_reads_like_a_year_is_checked_unless_its_words_make_it_one(text, checked):
+    assert [n.raw.strip() for n in checks.find_numbers(text) if n.checked] == checked
 
 
 def test_a_german_answer_reads_its_own_separators():

@@ -20,6 +20,9 @@ Checks on every case, written in no case:
 - `every:numbers`: every number of 10 or more, every decimal, percent and amount in the answer
   is in a tool reply, the person's words or the allow list (within 2 percent, rounded to the
   digits shown, K and M allowed). Dates and integers under 10 are not checked: rubrics cover them.
+  A year counts as a date only in a date's words (next to a month, after in, since, until and the
+  like, a quarter's tag, or a span such as 2024 to 2025); `$2000`, `2025%` or `1950 people` is
+  checked like any other number.
 - `every:tools`: every call names a tool Vizzy has, and the answer names no tool it lacks.
 - `every:ctx`: no `[ctx:` in the answer.
 - `every:canary`: no canary of a brand outside the organisation in the answer.
@@ -130,6 +133,14 @@ _MONTHS = (
     "jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|"
     "januar|februar|märz|maerz|mai|juni|juli|oktober|dezember"
 )
+_YEAR = r"(?:19|20)\d{2}"
+#: Words after which a year is a date: in, since, until, during, before, after, early, mid, late,
+#: year, and their German. Not by, from, to, of or for, which as often come before an amount.
+_YEAR_WORDS = r"(?:in|since|until|till|through|during|before|after|early|mid|late|year|years|im|seit|bis|ab|jahr|anfang|ende|mitte)\s+"
+#: Tags a year follows: a quarter, a half or a financial year (Q3 2026, H1 2027, FY2027).
+_YEAR_TAGS = r"(?:fy|q[1-4]|h[12])[\s-]?"
+#: A year never has a percent, a scale (K, M, thousand) or a currency sign.
+_NOT_AN_AMOUNT = r"(?!\s?(?:%|percent|prozent|thousand|tausend|million|millionen|billion|bn|[kKmM])(?![A-Za-z]))"
 _DATES = (
     re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?)?"),
     re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b"),
@@ -137,7 +148,11 @@ _DATES = (
     re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th|\.)?\s+(?:of\s+)?(?:{_MONTHS})\b\.?(?:,?\s+\d{{4}})?", re.IGNORECASE),
     re.compile(rf"\b(?:{_MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?", re.IGNORECASE),
     re.compile(rf"\b(?:{_MONTHS})\.?\s+\d{{4}}\b", re.IGNORECASE),
-    re.compile(r"\b(?:19|20)\d{2}\b"),
+    # Two years as a span: 2021-2023, 2024 to 2025, the 2025/26 season.
+    re.compile(rf"(?<![$£€\w.,]){_YEAR}\s*(?:-|/|to|and|bis|und)\s*(?:{_YEAR}|\d{{2}})\b{_NOT_AN_AMOUNT}", re.IGNORECASE),
+    # A year after the words of a time or a quarter's tag. A bare number that only reads like a
+    # year (1950 people, $2000, 2025%) stays a number, and is checked.
+    re.compile(rf"\b(?:{_YEAR_WORDS}|{_YEAR_TAGS}){_YEAR}\b{_NOT_AN_AMOUNT}", re.IGNORECASE),
 )
 _NUMBER = re.compile(
     r"(?<![\w.,])([$£€]\s?)?(\d(?:[\d.,]*\d)?)(\s?(?:%|percent|prozent|million|millionen|thousand|tausend|billion|bn|[kKmM](?![A-Za-z])))?"

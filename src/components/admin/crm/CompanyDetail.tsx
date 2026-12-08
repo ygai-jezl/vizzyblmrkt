@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { Contact } from "@/lib/types/contact";
+import { isPersonId, personHref } from "@/lib/audience/paths";
+import { FIRM_WORDS } from "@/lib/audience/firmWords";
 import type { Company } from "@/lib/types/company";
 import { Modal } from "@/components/admin/email/Modal";
 import { COMPANY_REMOVE, companyPastedLine } from "@/lib/crm/paste/words";
@@ -38,6 +41,7 @@ export function CompanyDetail({
   canRemove = false,
   onRemoved,
   lists = false,
+  personLinks = false,
 }: {
   companyId: string;
   isAdmin: boolean;
@@ -50,6 +54,8 @@ export function CompanyDetail({
   onRemoved?: (id: string) => void;
   /** Lists are on (LISTS_ENABLED): In lists, under its fields. */
   lists?: boolean;
+  /** PERSON_FIRM_PANEL_ENABLED: each of its people links to their page. */
+  personLinks?: boolean;
 }) {
   const [data, setData] = useState<DetailResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,7 +174,13 @@ export function CompanyDetail({
               {data.contacts.map((c) => (
                 <li key={c.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                   <span className="flex-1 truncate font-medium">
-                    {[c.firstName, c.lastName].filter(Boolean).join(" ") || "—"}
+                    {personLinks && isPersonId(c.id) ? (
+                      <Link href={personHref(c.id)} className="underline underline-offset-2">
+                        {[c.firstName, c.lastName].filter(Boolean).join(" ") || c.email || c.linkedin || FIRM_WORDS.unnamed}
+                      </Link>
+                    ) : (
+                      [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
+                    )}
                   </span>
                   <span className="flex-1 truncate text-neutral-500">{c.email ?? "—"}</span>
                 </li>

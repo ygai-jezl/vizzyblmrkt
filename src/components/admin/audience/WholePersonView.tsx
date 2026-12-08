@@ -7,6 +7,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Sparkles, Trash2 } from "lucide-react";
 import type { WholePerson } from "@/lib/audience/wholePerson";
+import { FIRM_WORDS } from "@/lib/audience/firmWords";
+import { FirmPeople } from "./FirmPeople";
 import { PersonRefreshContext } from "./personRefresh";
 import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
 import { ideaWord } from "@/lib/nav/terms";
@@ -165,6 +167,17 @@ export function WholePersonView({
           readOnly={p.fields.readOnly}
           voiceChats={p.fields.voiceChats}
           canEdit={canEdit}
+        />
+      ) : null}
+      {fields && p.firm ? (
+        <FieldsPanel
+          key={`firm-${p.firm.id}-${version}`}
+          object="company"
+          recordId={p.firm.id}
+          initialValues={p.firm.values}
+          canEdit={canEdit}
+          title={FIRM_WORDS.title(p.firm.name)}
+          footer={<FirmPeople firm={p.firm} />}
         />
       ) : null}
       {lists ? <InLists object="person" recordId={p.id} onChanged={() => setVersion((v) => v + 1)} /> : null}

@@ -8,8 +8,9 @@ CANVAS_CALLBACK_URL here, so every client, the profile callback and the envelope
   token gets 401 `{"error": "unauthorized"}` and is counted as a stranger.
 - The token says which case run, and so which world, a request belongs to, so cases run four at
   a time on one server.
-- A path the world lacks answers 404 with an empty object and no `error` key: only that maps to
-  "isn't switched on" in the clients (work_client.py, `http_404`). It is logged as `no_fixture`.
+- A path the world lacks answers 404 with an empty object and no `error` key: the code `http_404`
+  in every client, which most read as "isn't switched on" (work_client.py) and the rest give as
+  their usual error (tests/test_vizzy_replay.py pins which). It is logged as `no_fixture`.
 - A route `--omit` leaves out answers the same way, logged as `omitted`, not as a miss.
 - Every request is logged in memory with a sequence number, and a write's payload with it, for
   `YG_WRITE` and for telling which tool call made it.

@@ -113,7 +113,7 @@ Every case also gets: every number of 10 or more, decimal, percent and amount in
 
 ### A world
 
-Every file is `{"s": 1}` with any of `tenant` (in one file: `{"id", "region", "profileRev"}`), `routes` and `canaries`. A route key is `METHOD /path`, then `?name=value` for the query keys that matter, then ` #field=value` for each body field that tells writes on one path apart. A request is answered by the matching key with the most conditions. A path the world lacks answers 404 with no `error` key, which the clients read as "isn't switched on", and counts as a miss.
+Every file is `{"s": 1}` with any of `tenant` (in one file: `{"id", "region", "profileRev"}`), `routes` and `canaries`. A route key is `METHOD /path`, then `?name=value` for the query keys that matter, then ` #field=value` for each body field that tells writes on one path apart. A request is answered by the matching key with the most conditions. A path the world lacks answers 404 with no `error` key, which every client reads as the code `http_404` (most say the feature "isn't switched on", the rest give their usual error; a test pins which for each tool a case reaches), and counts as a miss.
 
 ## The scorecard
 

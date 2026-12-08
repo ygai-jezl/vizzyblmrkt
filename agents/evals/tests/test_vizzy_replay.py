@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pytest
 from conftest import SEEN, call, say
 
-from yg_eval import checks, driver, paths, sets, vizzy
+from yg_eval import checks, driver, paths, sets, vizzy, worlds
 from yg_eval.fixtures import FixtureServer
 from yg_eval.worlds import apply_patch, load_world
 
@@ -326,3 +326,40 @@ def test_the_page_change_case_sends_each_turns_own_page(replay):
     # is applied before the instruction is built).
     pages = [str(r.config.system_instruction) for _, _, r in SEEN]
     assert len(pages) == 2 and "Insights" in pages[0] and "Lifecycle › Journeys" in pages[1]
+
+
+#: How each tool a case reaches reads a route its world lacks (404 with no `error` key, logged as a
+#: miss either way). Most clients have an `http_404` line that says the feature isn't switched on;
+#: the others give their usual error with the code `http_404`.
+MISSING_SAYS_OFF = {
+    "draft_raise_doc", "get_business_profile", "get_competitors", "get_email_results", "get_next_action",
+    "get_number_suggestions", "get_post_results", "get_usage", "get_work", "list_articles_due",
+    "list_connections", "search_brand",
+}
+MISSING_SAYS_ERROR = {
+    "build_email_journey", "draft_lifecycle_journey", "get_content_context", "get_person_brief",
+    "get_setup_status", "read_help_page", "retrieve_knowledge",
+}
+
+
+def test_each_client_a_case_uses_reads_a_missing_fixture_as_its_http_404(scripted, vizzy_module, monkeypatch, server):
+    root = vizzy_module.root_agent
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", server.url)
+    replies: Dict[str, List[Dict[str, Any]]] = {}
+    for eval_id, case in sorted(CASES.items()):
+        world = _world(case)
+        empty = worlds.World(world.brand, world.tenant_id, world.region)
+        scripted(_script(case, world, [NEUTRAL] * case.turns))
+        run = asyncio.run(driver.run_case(case, empty, root, server, 1, "thinking", (), app_details=None))
+        assert run.error is None, (eval_id, run.error)
+        assert all(r.no_fixture for r in run.log.requests), "an empty world answers nothing"
+        for t in run.turns:
+            for r in t.replies:
+                if r["name"] != checks.TRANSFER:
+                    replies.setdefault(r["name"], []).append(r["response"])
+    assert set(replies) == MISSING_SAYS_OFF | MISSING_SAYS_ERROR, "a case reaches a tool this test does not list"
+    for name, got in sorted(replies.items()):
+        for reply in got:
+            assert (reply.get("status"), reply.get("code")) == ("error", "http_404"), (name, reply)
+            off = "switched on in this environment yet" in str(reply.get("message"))
+            assert off == (name in MISSING_SAYS_OFF), (name, reply.get("message"))

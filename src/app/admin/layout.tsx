@@ -28,7 +28,7 @@ import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwit
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
-import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
@@ -244,6 +244,7 @@ export default async function AdminLayout({
               vizzyCompanies={isVizzyCompanyFieldsEnabled()}
               vizzyAddPerson={isVizzyAddPersonEnabled()}
               consentRecord={isConsentRecordEnabled()}
+              personFirm={isPersonFirmPanelEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
               connectorsChat={isConnectorsChatEnabled()}

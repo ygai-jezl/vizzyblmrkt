@@ -19,6 +19,7 @@ import { PASTE_WORDS } from "@/lib/crm/paste/words";
 import { PasteListSheet } from "./PasteListSheet";
 import type { BoardChoice } from "@/lib/crm/paste/board";
 import { withoutPaste } from "./pasteApi";
+import { isCompanyId } from "@/lib/audience/paths";
 
 const TABS = ["contacts", "product", "people", "companies", "engaged", "investors", "lists"] as const;
 type Tab = (typeof TABS)[number];
@@ -54,6 +55,7 @@ export function CrmClient({
   pasteKeepAll = false,
   pasteBatchId = null,
   lists = null,
+  personFirm = false,
 }: {
   isAdmin: boolean;
   initialContacts: Contact[];
@@ -107,6 +109,8 @@ export function CrmClient({
    * lands on People.
    */
   lists?: { raiseOn: boolean; openNew?: boolean; draftId?: string | null } | null;
+  /** PERSON_FIRM_PANEL_ENABLED: ?company= opens that company on Companies, and its people link to their pages. */
+  personFirm?: boolean;
 }) {
   /** AUDIENCE_ONE_VIEW_ENABLED: one People tab in place of Signups and Product users. */
   const oneView = Boolean(audience?.oneView);
@@ -247,6 +251,8 @@ export function CrmClient({
           fields={fields}
           canRemove={canPaste}
           lists={!!lists}
+          personLinks={personFirm}
+          initialCompany={personFirm && isCompanyId(params.get("company") ?? "") ? params.get("company") : null}
         />
       ) : (
         <EngagedView isAdmin={isAdmin} initialRows={initialEngaged} initialCursor={engagedCursor} />

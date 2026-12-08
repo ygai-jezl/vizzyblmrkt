@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { ReadOnlyValue, VoiceChatSummary } from "@/lib/audience/readOnlyFields";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
@@ -67,6 +67,7 @@ export function FieldsPanel({
   voiceChats = [],
   canEdit,
   title = "Fields",
+  footer = null,
 }: {
   object: RecordFieldObject;
   recordId: string;
@@ -75,6 +76,8 @@ export function FieldsPanel({
   voiceChats?: VoiceChatSummary[];
   canEdit: boolean;
   title?: string;
+  /** Under the fields, inside the panel: the firm card's people and its link (PERSON_FIRM_PANEL_ENABLED). */
+  footer?: ReactNode;
 }) {
   const [fields, setFields] = useState<RecordField[] | null>(null);
   const [team, setTeam] = useState<Team>([]);
@@ -176,6 +179,7 @@ export function FieldsPanel({
         </div>
       ) : null}
 
+      {footer}
       {reading ? <VoiceChatDialog personId={recordId} signupId={reading} onClose={() => setReading(null)} /> : null}
     </Section>
   );

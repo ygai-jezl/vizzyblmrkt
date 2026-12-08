@@ -5,7 +5,7 @@ import { CrmClient } from "@/components/admin/crm/CrmClient";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonLinksEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
-import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
+import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isVizzyAddPersonEnabled } from "@/lib/audience/peopleFlags";
 import { groupLabel, parseGroupTag } from "@/lib/audience/peopleList";
 import { ideaWord, peopleArea, peopleSubtitle } from "@/lib/nav/terms";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -158,6 +158,7 @@ export default async function CrmPage({
         pasteKeepAll={canPasteList && isPasteKeepAllActive()}
         pasteBatchId={pasteBatchId}
         lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list", draftId: listDraftId } : null}
+        personFirm={isPersonFirmPanelEnabled()}
       />
     </div>
   );

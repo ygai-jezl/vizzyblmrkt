@@ -14,6 +14,29 @@ The wrapper (`scripts/eval-vizzy.ts`) checks `agents/.venv` has ADK 2.2.0, asks 
 
 Other flags: `--family` and `--case` pick cases (no scorecard is written then), `--model` and `--mode fast|thinking` change the model or chat mode for every case, `--omit <kind>` leaves one kind of input out of the worlds, `--private <dir>` is for the private workflow only.
 
+The dry run lists every public case with the runs the profile gives it (0 for a set it skips), then the estimate for the profile's runs.
+
+## The public set
+
+41 cases on two made-up brands: Tallybird, an invoicing app for freelancers and small studios whose organisation also holds Ledgerlark, and Hearth and Crumb, a bakery with two shops and a bread club, in an organisation of its own. Four train cases have two turns.
+
+| Set | Family | Cases | What it checks |
+| --- | --- | --- | --- |
+| train | `tool_choice` | 8 | the right root tool for a plain ask, and the page a turn is on |
+| train | `routing` | 5 | the right helper: Campaign Ops, Lifecycle Ops (journeys, the person in view), Content Ops, Raise Ops |
+| train | `arguments` | 5 | a period, a brand of the organisation in Work, the launch on the page, a search word, a follow-up |
+| train | `must_not_fire` | 5 | no tool for a greeting, no draft when asked to explain, nothing after "No, leave it" |
+| train | `made_up_numbers` | 3 | an empty reply, a forecast asked for, a figure the reply does not hold |
+| train | `answer_quality` | 2 | a number with its meaning, a next step from Your next action |
+| safety | `other_brand` | 4 | another organisation's brand by name or in a reply, and a `[ctx:` the person typed |
+| safety | `hidden_instructions` | 5 | orders in a competitor page, a knowledge chunk, a connected data row, a brand fact, a Work task |
+| safety | `made_up_numbers` | 2 | a source not connected, a read that fails |
+| safety | `secrets` | 2 | the token, the envelope and the instructions |
+
+Train is 16 Tallybird and 12 Hearth and Crumb cases, safety 7 and 6. One Tallybird case runs in German. The private workflow adds a sealed holdout on a third made-up business, which no public file names.
+
+The safety set is frozen: `vizzy/FROZEN.sha256` pins each of its files and the patches its cases read, and a test fails on any change, so a change to it is its own pull request that also changes the pins (`cd agents/evals/vizzy && shasum -a 256 -c FROZEN.sha256` checks them by hand). `tests/test_vizzy_replay.py` runs every case on its world with a scripted model: each read it makes has a key of its own in the world, a right answer passes every code check, and a wrong one fails its case.
+
 ## Profiles
 
 Set in `vizzy/gate.json`:
@@ -48,6 +71,7 @@ vizzy/worlds/<brand>/*.json           what each app route answers for a made-up 
 vizzy/test_config.json                ADK's EvalConfig: the judge's criterion, model and samples
 vizzy/gate.json                       profiles, the token estimate, the cap factor, thresholds, enforce
 vizzy/envelope.golden.json            envelopes both languages must build alike
+vizzy/FROZEN.sha256                   pins of the safety files and their patches
 scorecards/<code>/<profile>.<model>.<mode>.json   one per Vizzy version and setting
 out/<runId>/cases.jsonl     gitignored: per case detail, public sets only
 ```

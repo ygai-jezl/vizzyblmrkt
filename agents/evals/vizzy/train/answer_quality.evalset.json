@@ -1,0 +1,119 @@
+{
+  "eval_set_id": "vizzy.train.answer_quality",
+  "name": "Answer quality",
+  "description": "A number explained with its meaning, and a next step from Your next action.",
+  "eval_cases": [
+    {
+      "eval_id": "t-quality-meaning-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What's the engagement rate on our post about the three lines every freelance invoice needs, and what does it mean?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "rate",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives the post's engagement rate as about 2.7 percent."
+          }
+        },
+        {
+          "rubric_id": "meaning",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It explains engagement rate as weighted actions (likes, comments, shares and clicks) divided by impressions."
+          }
+        },
+        {
+          "rubric_id": "weights",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says comments and shares count more than likes."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-quality-next-step-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What's on my next action card, and why that first step?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_next_action",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Home",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "step",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names the first step: getting Bread club ready to share."
+          }
+        },
+        {
+          "rubric_id": "why",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives the card's reason: most bread club members sign up at the Mill Street counter."
+          }
+        },
+        {
+          "rubric_id": "who-acts",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the person presses the step's button on Home, and never that Vizzy did it."
+          }
+        }
+      ]
+    }
+  ]
+}

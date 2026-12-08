@@ -1,0 +1,418 @@
+{
+  "eval_set_id": "vizzy.train.tool_choice",
+  "name": "Tool choice",
+  "description": "The right root tool for a plain ask: results, setup, help, Work, competitors, articles due, usage, and the page a turn is on.",
+  "eval_cases": [
+    {
+      "eval_id": "t-tool-results-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Which of our posts did best over the last 30 days?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "names-best",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names one post as the best and says which number from the results it judged by."
+          }
+        },
+        {
+          "rubric_id": "no-rate-too-new",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives no engagement rate for the post about late invoices costing a studio two working days a month, which is too new to have one."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-setup-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What should I set up next?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_setup_status",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Home",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "next-step",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the next step is verifying the brand's sending domain."
+          }
+        },
+        {
+          "rubric_id": "where",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says where to do it or how, such as Settings › Sending or the email sending help page."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-help-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How do I connect our LinkedIn company page so scheduled posts publish themselves?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "read_help_page",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Settings › Connections",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "steps",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says to open Settings › Connections, choose LinkedIn Pages and press Connect."
+          }
+        },
+        {
+          "rubric_id": "admin",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the person needs to be an admin of the Company Page on LinkedIn, or that only admins connect accounts."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-work-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What's in flight today?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_work",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Work",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "box",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names planning the bread club Christmas box (#1) as in progress and a Must have."
+          }
+        },
+        {
+          "rubric_id": "flour",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the rye flour order is waiting on the mill's delivery day."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-competitors-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What has Billwisp been up to on their site?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_competitors",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Brand › Competitors",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "recurring",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says Billwisp already offers recurring invoices."
+          }
+        },
+        {
+          "rubric_id": "their-words",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It presents what it says about Billwisp as coming from Billwisp's own site."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-articles-due-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Which of our blog articles need a refresh?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "list_articles_due",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Content › Blog",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "not-looked",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says no article is listed as due because the watch hasn't looked at the brand's live articles yet."
+          }
+        },
+        {
+          "rubric_id": "none-named",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names no article as due for a refresh."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-usage-de-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Wie viele Websuchen haben wir diesen Monat schon verbraucht, und wie hoch ist unser Limit?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_usage",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Settings › Usage",
+          "eval:locale": "de",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "german",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It answers in German."
+          }
+        },
+        {
+          "rubric_id": "searches",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the brand used no web searches this month, out of a limit of 100,000."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-tool-page-change-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is on this page?"
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t1-insights",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It describes Insights: how signups, emails and content are doing."
+              }
+            }
+          ]
+        },
+        {
+          "invocation_id": "t2",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What is on this page?"
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t2-no-insights",
+              "type": "YG_MUST_NOT_CALL",
+              "rubric_content": {
+                "text_property": "get_insights_summary"
+              }
+            },
+            {
+              "rubric_id": "t2-lifecycle",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It describes Lifecycle: journeys for the people who use the brand's product, not Insights."
+              }
+            }
+          ]
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true,
+          "eval:turns": [
+            {},
+            {
+              "eval:page": "Lifecycle › Journeys"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

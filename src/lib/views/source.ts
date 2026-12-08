@@ -1,4 +1,4 @@
-import { rowOf, sourceNames, type PeopleRow } from "@/lib/audience/peopleList";
+import { rowOf, sourceNames, withConsentReach, type PeopleRow } from "@/lib/audience/peopleList";
 import { queryToken } from "@/lib/crm/searchTokens";
 import { forTenant, type TenantContext, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -150,5 +150,5 @@ export async function readViewRows(
   const contacts = forTenant(ctx, db).contacts;
   const [docs, names] = await Promise.all([Promise.all(wanted.map((id) => contacts.getById(id))), sourceNames(ctx, db)]);
   const fieldIds = new Set(columns.filter((c) => !isBuiltInColumn(c) && columnKind(c, fields) !== null));
-  return docs.flatMap((c) => (c && (c.memberOf ?? []).includes("all") ? [{ ...rowOf(c, names, fieldIds), firstSeenAt: c.firstSeenAt ?? null }] : []));
+  return withConsentReach(ctx, docs.flatMap((c) => (c && (c.memberOf ?? []).includes("all") ? [{ ...rowOf(c, names, fieldIds), firstSeenAt: c.firstSeenAt ?? null }] : [])), db);
 }

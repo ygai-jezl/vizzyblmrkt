@@ -19,7 +19,7 @@ import { suppressEmail } from "@/lib/email/suppression";
 import { deterministicSignupId } from "./identifiers";
 import { createSiteKey, siteKeyView } from "./siteKeys";
 import { addSiteSignup, confirmSiteSignup, launchHasWeeklyStep, peekSiteConfirm } from "./siteSignup";
-import { consentOnSignup, consentOnStop } from "@/lib/consent/record";
+import { consentOnSignup, consentOnStop, recordConsentSafely } from "@/lib/consent/record";
 import { createSignup } from "./signupService";
 import { decide, readRecord } from "@/lib/ontology/consent";
 import { deterministicContactId } from "@/lib/crm/identifiers";
@@ -336,6 +336,22 @@ describe("confirming a site sign-up", () => {
       expect(await peekSiteConfirm(ctx, "news", fresh, w.db)).toEqual({ state: "done", locale: "en" });
       expect(await w.add({ email: "sam@example.com" }, NOW + 4 * DAY)).toEqual({ ok: true, reply: { status: "already_confirmed" } });
       expect(w.sent).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("with the consent check on, after the team's Withdraw the page says only that confirming turns this list on", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      const sam = deterministicContactId("ten_A", "sam@example.com");
+      w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+      await w.add({ email: "sam@example.com" });
+      await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW });
+      await recordConsentSafely(ctx, { personId: sam, stop: "marketing", how: "withdrawn", source: "hand", at: new Date(NOW + DAY).toISOString(), recordedBy: "u_admin" }, { db: w.db });
+      expect(await w.add({ email: "sam@example.com" }, NOW + 2 * DAY)).toEqual({ ok: true, reply: { status: "confirmation_sent" } });
+      expect(await peekSiteConfirm(ctx, "news", tokenFrom(w.sent[1]!), w.db)).toEqual({ state: "ready", backAgain: true, only: true, withdrawn: true, locale: "en" });
     } finally {
       vi.unstubAllEnvs();
     }

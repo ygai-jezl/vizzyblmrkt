@@ -1,4 +1,5 @@
 import {
+  decide,
   entryKey,
   isStop,
   outranks,
@@ -29,23 +30,49 @@ import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AG
  * (CONSENT_CHECK_ENABLED): then `personReach` answers it from the record, as every send does.
  */
 
+/** What a send reads about one person, as the screens get it: their record, their address's block, the ideas they haven't confirmed. */
+export interface ReachInputs {
+  entries: readonly ConsentEntry[];
+  stops: readonly ConsentStop[];
+  addressBlock: "spam" | "hard_bounce" | null;
+  awaitingIdeas?: ReadonlySet<string>;
+}
+
 /**
  * Whether the record lets anything but transactional email reach them, and if not why (F2, with the
- * check on): People's Can email and the person page's header read it. `some`: some of their places
- * do and some don't. Their address's own block comes from the person record's opt-outs. Pure.
+ * check on), from the same inputs every send reads (their record and their opt-out rows): People's
+ * Can email and the person page's header read it. `some`: some of their places do and some don't,
+ * or only a product's service emails go (they need no agreement). `products`: the products they
+ * use, by connection id. Pure.
  */
+export function personReachOf(inputs: ReachInputs, products: readonly string[] = []): { ok: boolean; why: ConsentWhy | null; some: boolean } {
+  const { entries, stops } = inputs;
+  const r = recordReach(entries, stops, { addressBlock: inputs.addressBlock, awaitingConfirm: (inputs.awaitingIdeas?.size ?? 0) > 0 });
+  if (inputs.addressBlock) return { ok: false, why: r.why, some: false };
+  const service = products.some((id) => decide(entries, stops, { purpose: "product_email", scope: `product:${id}`, service: true, productAllows: true }).ok);
+  if (r.ok) return { ok: true, why: null, some: r.places < entries.length };
+  if (service) return { ok: true, why: null, some: true };
+  return { ok: false, why: r.why, some: false };
+}
+
+/** The same from a person record alone (its opt-outs as the address's block), where the rows aren't read. Pure. */
 export function personReach(c: {
   consents?: unknown;
   optOuts?: { blocked?: string | null } | null;
   campaigns?: ReadonlyArray<{ campaignId: string; status: string }> | null;
+  products?: ReadonlyArray<{ connectionId: string }> | null;
 }): { ok: boolean; why: ConsentWhy | null; some: boolean } {
   const { entries, stops } = readRecord(c.consents);
   const blocked = c.optOuts?.blocked;
-  const r = recordReach(entries, stops, {
-    addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
-    awaitingConfirm: (c.campaigns ?? []).some((l) => l.status === "unverified"),
-  });
-  return { ok: r.ok, why: r.why, some: r.ok && r.places < entries.length };
+  return personReachOf(
+    {
+      entries,
+      stops,
+      addressBlock: blocked === "spam" || blocked === "hard_bounce" ? blocked : null,
+      awaitingIdeas: new Set((c.campaigns ?? []).filter((l) => l.status === "unverified").map((l) => l.campaignId)),
+    },
+    (c.products ?? []).map((p) => p.connectionId),
+  );
 }
 
 /**
@@ -65,7 +92,8 @@ export function standingPersonStop(entries: readonly ConsentEntry[], stops: read
 export function marketingWithdrawn(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): boolean {
   const withdraw = stops.filter((s) => s.stop === "marketing").sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   if (!withdraw) return false;
-  return !entries.some((e) => e.purpose === "marketing_email" && e.state === "granted" && Date.parse(e.at) > Date.parse(withdraw.at));
+  // A Withdraw stops a product's marketing class emails too, so a product's later agreement lifts it there.
+  return !entries.some((e) => (e.purpose === "marketing_email" || e.purpose === "product_email") && e.state === "granted" && Date.parse(e.at) > Date.parse(withdraw.at));
 }
 
 export type ConsentTone = "green" | "neutral" | "red" | "always";

@@ -8,7 +8,7 @@ import { forTenant } from "@/lib/tenant";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { consentNames } from "@/lib/consent/load";
 import { consentCard, proofSummary } from "@/lib/consent/view";
-import { WHY_SENTENCE } from "@/lib/consent/words";
+import { limitedSentence, WHY_SENTENCE } from "@/lib/consent/words";
 import { decideWith, readConsentInputs } from "@/lib/email/consentCheck";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 
@@ -323,7 +323,7 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
     canEmail: {
       can,
       marketing: marketing.ok,
-      why: answer.ok || !answer.why ? null : scrub(WHY_SENTENCE[answer.why]),
+      why: answer.ok || !answer.why ? null : scrub(can === "limited" ? limitedSentence(answer.why) : WHY_SENTENCE[answer.why]),
       proof: proof ? scrubAll(proof, scrub) : null,
     },
   };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { applyToRecord, type ConsentEntry, type ConsentItem, type ConsentRecord, type ConsentStop } from "@/lib/ontology/consent";
-import { consentCard, consentChangeWords, consentProof, personReach, proofSummary, type ConsentNames } from "./view";
+import { consentCard, consentChangeWords, consentProof, marketingWithdrawn, personReach, personReachOf, proofSummary, type ConsentNames } from "./view";
 import { CONSENT_WORDS, consentFootnote, howText, REACH_REASON, REACH_WORDS, reachLine, stopStandsText, WHY_LABEL, WHY_SENTENCE, whereText } from "./words";
 import { readRecord } from "@/lib/ontology/consent";
 
@@ -173,6 +173,21 @@ describe("with the consent check on (F2): whether they can be emailed, from the 
     expect(personReach({ consents: priya, optOuts: { blocked: "hard_bounce" } })).toEqual({ ok: false, why: "bounced", some: false });
     expect(personReach({ campaigns: [{ campaignId: "audits", status: "unverified" }] })).toEqual({ ok: false, why: "not_confirmed", some: false });
     expect(personReach({})).toEqual({ ok: false, why: "never_agreed", some: false });
+  });
+
+  it("a product user who gets only service emails reads Some, never Not yet; a bounced address reads why", () => {
+    expect(personReachOf({ entries: [], stops: [], addressBlock: null }, ["pc_app"])).toEqual({ ok: true, why: null, some: true });
+    expect(personReachOf({ entries: [], stops: [], addressBlock: null }, [])).toEqual({ ok: false, why: "never_agreed", some: false });
+    expect(personReachOf({ entries: [], stops: [], addressBlock: "hard_bounce" }, ["pc_app"])).toEqual({ ok: false, why: "bounced", some: false });
+    // Their own unsubscribe from everything stops the service emails too.
+    expect(personReachOf({ entries: [], stops: [unsubscribed], addressBlock: null }, ["pc_app"])).toEqual({ ok: false, why: "unsubscribed", some: false });
+  });
+
+  it("a Withdraw stands until any marketing agreement after it, a product's marketing class one too", () => {
+    const withdraw = { ...unsubscribed, stop: "marketing" as const, how: "withdrawn", source: "hand" as const };
+    const product = entry({ purpose: "product_email", scope: "product:pc_app", how: "your_app", source: "your_app", at: "2026-11-01T00:00:00.000Z", eventId: "ev_p" });
+    expect(marketingWithdrawn([entry({})], [withdraw])).toBe(true);
+    expect(marketingWithdrawn([entry({}), product], [withdraw])).toBe(false);
   });
 
   it("offers Withdraw on any marketing row while their marketing email stands, and says what it stops", () => {

@@ -25,6 +25,7 @@
   "siteConfirm.button": "Confirm subscription",
   "siteConfirm.backAgain": "You unsubscribed before. Confirming turns all of {brand}'s emails back on for you.",
   "siteConfirm.backAgainOne": "You unsubscribed before. Confirming turns {name} back on for you. Other emails from {brand} stay off.",
+  "siteConfirm.backAgainWithdrawn": "Confirming turns {name} back on for you.",
   "siteConfirm.doneTitle": "You're subscribed",
   "siteConfirm.doneLead": "Thanks for confirming. {name} will arrive in your inbox.",
   "siteConfirm.invalidTitle": "This link doesn't work",

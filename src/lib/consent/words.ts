@@ -71,6 +71,21 @@ export const WHY_SENTENCE: Record<ConsentWhy, string> = {
   not_confirmed: "They signed up but haven't confirmed yet.",
 };
 
+/** Why only service emails reach them (Vizzy's brief, "limited"): the reason marketing email doesn't. */
+export function limitedSentence(why: ConsentWhy): string {
+  switch (why) {
+    case "withdrew":
+      return "Your team withdrew their agreement to marketing email, so only service emails go to them.";
+    case "never_agreed":
+    case "not_confirmed":
+      return "They haven't agreed to marketing email, so only service emails go to them.";
+    case "product_says_no":
+      return "Your app says they haven't agreed to marketing email, so only service emails go to them.";
+    default:
+      return WHY_SENTENCE[why];
+  }
+}
+
 export const STATE_AGREED = "Agreed";
 export const STATE_ALWAYS = "Always";
 

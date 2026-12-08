@@ -202,7 +202,7 @@ describe("loadPersonBrief for a whole person (the one view)", () => {
     // An admin's Withdraw: marketing stops, service emails go on.
     await recordConsent(system, { personId: id, stop: "marketing", how: "withdrawn", source: "hand", at: iso(T0 + MIN), recordedBy: "u_admin" }, { db });
     const some = (await loadPersonBrief(ctx, user.id, { db, nowMs: T0 + 2 * MIN })) as unknown as { brief: { canEmail: Record<string, unknown> } };
-    expect(some.brief.canEmail).toMatchObject({ can: "limited", marketing: false, why: "Your team withdrew their agreement, so no marketing email goes to them.", proof: { how: "Withdrawn by your team" } });
+    expect(some.brief.canEmail).toMatchObject({ can: "limited", marketing: false, why: "Your team withdrew their agreement to marketing email, so only service emails go to them.", proof: { how: "Withdrawn by your team" } });
     // Their own unsubscribe from everything stops both.
     await recordConsent(system, { personId: id, stop: "brand", how: "unsubscribed", source: "one_click", at: iso(T0 + 2 * MIN) }, { db });
     const none = (await loadPersonBrief(ctx, id, { db, nowMs: T0 + 3 * MIN })) as unknown as { brief: Record<string, unknown> & { canEmail: Record<string, unknown> } };

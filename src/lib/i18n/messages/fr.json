@@ -25,6 +25,7 @@
   "siteConfirm.button": "Confirmer l'abonnement",
   "siteConfirm.backAgain": "Vous vous étiez désabonné. En confirmant, vous recevrez à nouveau tous les e-mails de {brand}.",
   "siteConfirm.backAgainOne": "Vous vous étiez désabonné. En confirmant, vous recevrez à nouveau {name}. Les autres e-mails de {brand} restent désactivés.",
+  "siteConfirm.backAgainWithdrawn": "En confirmant, vous recevrez à nouveau {name}.",
   "siteConfirm.doneTitle": "Vous êtes abonné",
   "siteConfirm.doneLead": "Merci d'avoir confirmé. {name} arrivera dans votre boîte de réception.",
   "siteConfirm.invalidTitle": "Ce lien ne fonctionne pas",

@@ -60,13 +60,14 @@ export type SiteSignupOutcome =
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /**
- * With the consent check on: whether the record stops this launch's emails now (an unsubscribe or
- * a Withdraw), so confirming is coming back. Confirming again then turns on this launch only.
+ * With the consent check on: what stops this launch's emails now, if it is their own unsubscribe or
+ * the team's Withdraw, so confirming is coming back. Confirming again then turns on this launch only.
  */
-async function stoppedHere(ctx: TenantContext, email: string, campaignId: string, db?: FirestoreLike): Promise<boolean> {
+async function stopHere(ctx: TenantContext, email: string, campaignId: string, db?: FirestoreLike): Promise<"unsubscribed" | "withdrew" | null> {
   const r = await mayEmail(ctx, { email, purpose: "marketing_email", scope: `idea:${campaignId}` }, { db });
-  return !r.ok && (r.why === "unsubscribed" || r.why === "withdrew");
+  return !r.ok && (r.why === "unsubscribed" || r.why === "withdrew") ? r.why : null;
 }
+const stoppedHere = async (ctx: TenantContext, email: string, campaignId: string, db?: FirestoreLike) => (await stopHere(ctx, email, campaignId, db)) !== null;
 
 /** A provider that may have taken the message counts as sent: never risk a second email. */
 function wasSent(r: EmailResult): boolean {
@@ -207,7 +208,7 @@ export type SiteConfirmState =
    * Ready to confirm. `backAgain`: they unsubscribed before; confirming lifts it brand-wide, or with
    * the consent check on (`only`) turns on this launch only.
    */
-  | { state: "ready"; backAgain: boolean; only?: boolean; locale: string | null }
+  | { state: "ready"; backAgain: boolean; only?: boolean; withdrawn?: boolean; locale: string | null }
   | { state: "done"; locale: string | null }
   | { state: "blocked" }
   | { state: "invalid" };
@@ -239,9 +240,10 @@ export async function peekSiteConfirm(
   const locale = signup.locale ?? null;
   // With the consent check on, confirming turns on this launch only, a link only list's too.
   if (isConsentCheckEnabled()) {
-    const back = await stoppedHere(ctx, signup.email!, campaignId, db);
-    if (signup.status === "verified_active" && !back) return { state: "done", locale };
-    return { state: "ready", backAgain: back, only: true, locale };
+    const stop = await stopHere(ctx, signup.email!, campaignId, db);
+    if (signup.status === "verified_active" && !stop) return { state: "done", locale };
+    // After the team's Withdraw the page never says they unsubscribed, nor that other emails stay off.
+    return { state: "ready", backAgain: stop !== null, only: true, ...(stop === "withdrew" ? { withdrawn: true } : {}), locale };
   }
   // Joining a link only list (investor updates) never lifts an unsubscribe from all the brand's emails.
   const linkOnly = (await forTenant(ctx, db).campaigns.getById(campaignId))?.linkOnly === true;

@@ -20,6 +20,8 @@ export const CONSENT_WORDS = {
   withdrawAsk: "Withdraw their agreement to marketing email?",
   withdrawHint: "Records it and stops all of your marketing email to them.",
   withdrawService: "Product emails keep going: they carry useful information about using the product.",
+  /** Record that they agreed, over a stop they made themselves (F2): the box the admin ticks. */
+  overrideStopBox: "They told me they want email again",
   stopsTitle: "Stops, as they happened",
   notePlaceholder: "A short note, if you like",
   transactional: "Sign-in links, receipts, confirmations",
@@ -167,3 +169,14 @@ export const REACH_WORDS = {
   nobody: "Nobody here gets it: everyone has a reason below.",
   loadFailed: "Couldn't count who gets it. Try again in a moment.",
 } as const;
+
+/**
+ * Over a stop the person made themselves, Record that they agreed asks first (F2): their own
+ * unsubscribe from everything, or a spam report (after which nothing goes to them, whatever is
+ * recorded). `day` is the date as the page shows it.
+ */
+export function stopStandsText(kind: "unsubscribed" | "spam", day: string): string {
+  return kind === "spam"
+    ? `They marked an email as spam on ${day}. Nothing more goes to them, whatever you record.`
+    : `They unsubscribed from everything on ${day}. Record only if they told you they want email again.`;
+}

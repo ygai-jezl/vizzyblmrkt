@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { applyToRecord, type ConsentEntry, type ConsentItem, type ConsentRecord, type ConsentStop } from "@/lib/ontology/consent";
 import { consentCard, consentChangeWords, consentProof, personReach, proofSummary, type ConsentNames } from "./view";
-import { CONSENT_WORDS, consentFootnote, howText, REACH_REASON, REACH_WORDS, reachLine, WHY_LABEL, WHY_SENTENCE, whereText } from "./words";
+import { CONSENT_WORDS, consentFootnote, howText, REACH_REASON, REACH_WORDS, reachLine, stopStandsText, WHY_LABEL, WHY_SENTENCE, whereText } from "./words";
 import { readRecord } from "@/lib/ontology/consent";
 
 /** The mockup's two people, made up: Priya on an idea and a product, and Tom at a bakery with no product. */
@@ -222,6 +222,8 @@ describe("the words", () => {
       REACH_WORDS.sendButton(412, false),
       REACH_WORDS.sendTitle("Week 8 update"),
       REACH_WORDS.inviteButton(12),
+      stopStandsText("unsubscribed", "21 Nov 2026"),
+      stopStandsText("spam", "21 Nov 2026"),
       consentFootnote("Acme"),
       ...["signed_up", "confirmed_by_email", "confirmed_on_site", "your_app", "unsubscribed_in_app", "no_basis", "withdrawn", "unsubscribed", "unsubscribed_topic", "reported_spam", "in_person", "zzz"].map((h) => howText(h, "soft_opt_in")),
       ...(["sign_up_form", "confirm_link", "site_confirm", "your_app", "hand", "unsubscribe_link", "one_click", "spam_report", "mailchimp", "before_f"] as const).map((s) => whereText(s, "Acme app")),

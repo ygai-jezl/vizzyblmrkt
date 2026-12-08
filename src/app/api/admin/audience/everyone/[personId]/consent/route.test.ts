@@ -126,6 +126,39 @@ describe("PATCH Record that they agreed, for anyone", () => {
   });
 });
 
+describe("PATCH Record that they agreed, over a stop the person made (F2)", () => {
+  it("asks the admin to confirm over their own unsubscribe from everything, and records once confirmed", async () => {
+    seedPerson(ADA);
+    const { recordConsent } = await import("@/lib/tenant");
+    const at = new Date(Date.now() - 60_000).toISOString();
+    await recordConsent({ tenantId: "ten_A", region: "us", source: "system" }, { personId: ADA, stop: "brand", how: "unsubscribed", source: "one_click", at });
+    const refused = await agree(ADA, { how: "email_reply" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "person_stopped", stop: { kind: "unsubscribed", at } });
+    expect(consentRows()).toHaveLength(1);
+    // The card shows it before anyone presses anything.
+    const page = (await (await whole(ADA)).json()) as { person: { consent?: { personStop?: unknown } } };
+    expect(page.person.consent?.personStop).toEqual({ kind: "unsubscribed", at });
+    const ok = await agree(ADA, { how: "email_reply", overrideStop: true });
+    expect(ok.status).toBe(200);
+    expect(consentRows()).toHaveLength(2);
+    // Their stop is lifted for all of the brand's marketing now: no more asking.
+    expect(((await (await whole(ADA)).json()) as { person: { consent?: { personStop?: unknown } } }).person.consent?.personStop).toBeNull();
+  });
+
+  it("asks over an unsubscribe row the record never had, and over a spam report", async () => {
+    seedPerson(ADA);
+    const { suppressionDocId } = await import("@/lib/email/suppression");
+    db.seed("email_suppressions", suppressionDocId("ten_A", "ada@example.com"), { tenantId: "ten_A", email: "ada@example.com", reason: "spam", createdAt: "2026-10-01T00:00:00.000Z" });
+    const refused = await agree(ADA, { how: "in_person" });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { stop: { kind: string } }).stop.kind).toBe("spam");
+    // Someone with no stop of their own is recorded at once, as before.
+    seedPerson(SAM);
+    expect((await agree(SAM, { how: "in_person" })).status).toBe(200);
+  });
+});
+
 describe("POST Withdraw, where piece B offered it (people added by hand)", () => {
 
   it("refuses anyone not added by hand, and anyone with nothing recorded, as B did: no send reads the record yet", async () => {

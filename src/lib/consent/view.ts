@@ -1,6 +1,8 @@
 import {
   entryKey,
   isStop,
+  outranks,
+  personMadeStop,
   readRecord,
   recordReach,
   stopNames,
@@ -46,6 +48,19 @@ export function personReach(c: {
   return { ok: r.ok, why: r.why, some: r.ok && r.places < entries.length };
 }
 
+/**
+ * The latest stop the person made themselves (an unsubscribe from everything, a spam report) that no
+ * verified agreement to all of the brand's marketing came after: Record that they agreed asks the
+ * admin to confirm over it. Null when none stands. Pure.
+ */
+export function standingPersonStop(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): { kind: "unsubscribed" | "spam"; at: string } | null {
+  const latest = stops.filter(personMadeStop).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  if (!latest) return null;
+  const lifted = entries.some((e) => e.purpose === "marketing_email" && e.scope === "brand" && e.state === "granted" && outranks(e, latest));
+  if (lifted) return null;
+  return { kind: latest.how === "reported_spam" || latest.source === "spam_report" ? "spam" : "unsubscribed", at: latest.at };
+}
+
 /** Whether an admin's Withdraw stands: a marketing stop with no marketing grant after it. Pure. */
 export function marketingWithdrawn(entries: readonly ConsentEntry[], stops: readonly ConsentStop[]): boolean {
   const withdraw = stops.filter((s) => s.stop === "marketing").sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
@@ -73,6 +88,11 @@ export interface ConsentCardRow {
 export interface ConsentCard {
   /** The record decides every send (CONSENT_CHECK_ENABLED): Record that they agreed lets email reach them. */
   live?: boolean;
+  /**
+   * A stop they made themselves that still stands for all of the brand's marketing (their own
+   * unsubscribe from everything, or a spam report): Record that they agreed asks first.
+   */
+  personStop?: { kind: "unsubscribed" | "spam"; at: string } | null;
   rows: ConsentCardRow[];
   /** The stops on the record, newest first, as they happened: unsubscribes, spam reports, a Withdraw, a one-click. */
   stops: Array<{ text: string; detail: string; at: string }>;
@@ -167,7 +187,8 @@ export function consentCard(input: CardInput): ConsentCard {
       const w = consentChangeWords(st, names);
       return { text: w.text, detail: w.detail, at: st.at };
     });
-  return { ...(input.live ? { live: true } : {}), rows, stops: stopLines, footnote: consentFootnote(names.brand) };
+  const standing = standingPersonStop(entries, stops);
+  return { ...(input.live ? { live: true } : {}), personStop: standing, rows, stops: stopLines, footnote: consentFootnote(names.brand) };
 }
 
 // --- One change, in words -----------------------------------------------------------------------

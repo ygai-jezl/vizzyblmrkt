@@ -3,8 +3,9 @@ import { grantInMailchimp, stopInMailchimp } from "@/lib/consent/mailchimpStop";
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Contact, ContactConsentEntry } from "@/lib/types/contact";
-import { decide, type ConsentEntry, type ConsentItem, type ConsentStop } from "@/lib/ontology/consent";
-import { marketingWithdrawn } from "@/lib/consent/view";
+import { decide, personMadeStop, readRecord, type ConsentEntry, type ConsentItem, type ConsentStop } from "@/lib/ontology/consent";
+import { marketingWithdrawn, standingPersonStop } from "@/lib/consent/view";
+import { readConsentInputs } from "@/lib/email/consentCheck";
 import { isContactPersonId } from "@/lib/ontology/person";
 import { handAddedOf, summarize } from "./personLinks";
 import { consentEntry } from "./addPerson";
@@ -35,7 +36,9 @@ import { WITHDRAWN_HOW, type ConsentWay } from "./newPerson";
 
 export type AdminConsentResult =
   | { outcome: "recorded" | "withdrawn" | "unchanged"; item: ConsentItem | null }
-  | { outcome: "rejected"; error: "not_found" | "no_user" | "consent_elsewhere" | "nothing_to_withdraw" };
+  | { outcome: "rejected"; error: "not_found" | "no_user" | "consent_elsewhere" | "nothing_to_withdraw" }
+  /** Record that they agreed over a stop they made themselves, without the admin's confirm (F2). */
+  | { outcome: "rejected"; error: "person_stopped"; stop: { kind: "unsubscribed" | "spam"; at: string } };
 
 /** B's entry and reach for someone added by hand, after this change; null for anyone else, or nothing to change. */
 function handPatch(contact: Contact, entry: ContactConsentEntry | null): Partial<Contact> | null {
@@ -50,17 +53,30 @@ function brandAgreed(entries: readonly ConsentEntry[], stops: readonly ConsentSt
   return decide(entries, stops, { purpose: "marketing_email", scope: "brand" }).ok;
 }
 
-/** Record that someone agreed to all of the brand's marketing email. Admins only (the route checks). */
+/**
+ * Record that someone agreed to all of the brand's marketing email. Admins only (the route checks).
+ * Over a stop they made themselves (their own unsubscribe from everything, a spam report, read from
+ * the record and their opt-out row) it needs `overrideStop`: the admin confirms they told them they
+ * want email again (decision 10 stands, never silently). Otherwise it is refused with the stop.
+ */
 export async function recordAgreed(
   ctx: TenantContext,
   personId: string,
-  agreed: { how: ConsentWay; note: string | null },
+  agreed: { how: ConsentWay; note: string | null; overrideStop?: boolean },
   deps: { db?: FirestoreLike; nowIso?: string } = {},
 ): Promise<AdminConsentResult> {
   const userId = ctx.userId;
   if (!userId || userId.includes("@")) return { outcome: "rejected", error: "no_user" };
   if (!isContactPersonId(personId)) return { outcome: "rejected", error: "not_found" };
   const at = deps.nowIso ?? new Date().toISOString();
+  if (!agreed.overrideStop) {
+    const person = await forTenant(ctx, deps.db).contacts.getById(personId);
+    if (!person) return { outcome: "rejected", error: "not_found" };
+    const [inputs] = person.email ? await readConsentInputs(ctx, [{ email: person.email }], { db: deps.db }) : [null];
+    const { entries, stops } = inputs ?? readRecord(person.consents);
+    const stop = inputs?.addressBlock === "spam" ? { kind: "spam" as const, at: stops.find(personMadeStop)?.at ?? at } : standingPersonStop(entries, stops);
+    if (stop) return { outcome: "rejected", error: "person_stopped", stop };
+  }
   const r = await recordConsent(
     ctx,
     { personId, purpose: "marketing_email", scope: "brand", state: "granted", basis: "consent", how: agreed.how, source: "hand", at, note: agreed.note, recordedBy: userId },

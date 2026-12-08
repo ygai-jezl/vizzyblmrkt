@@ -81,7 +81,7 @@ export function inputsOf(docs: ConsentDocs, topic?: string | null): ConsentInput
     if (st.how === "hard_bounce") addressBlock = stronger(addressBlock, "hard_bounce");
   }
   const row = { source: "unsubscribe_link" as const, eventId: FROM_OPT_OUT_ROW, refs: null, recordedBy: null, note: null };
-  if (reason === "unsubscribe") all.push({ ...row, stop: "brand", how: "unsubscribed", at: rowTime(docs.optOut?.createdAt) });
+  if (reason === "unsubscribe") all.push({ ...row, stop: "brand", how: "unsubscribed", at: rowTime(docs.optOut?.latestAt ?? docs.optOut?.createdAt) });
   if (topic && docs.topicOptOut) all.push({ ...row, stop: `topic:${topic}`, how: "unsubscribed_topic", at: rowTime(docs.topicOptOut.createdAt) });
   const awaitingIdeas = new Set((docs.contact?.campaigns ?? []).filter((l) => l.status === "unverified").map((l) => l.campaignId));
   return { entries, stops: all, addressBlock, awaitingIdeas };

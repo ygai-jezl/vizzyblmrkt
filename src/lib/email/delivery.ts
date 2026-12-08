@@ -28,6 +28,7 @@ import {
   sendCampaign,
   getCampaignStatus,
   findTagSegmentId,
+  ensureTagSegment,
   campaignTag,
   weeklyTag,
   syncSignupToWeekly,
@@ -486,9 +487,15 @@ async function processBroadcastJob(
     );
     if (segmentId == null) throw new Error("no_audience_segment_for_launch");
     // With the consent check on (CONSENT_CHECK_ENABLED, decision 7): everyone the record stops
-    // carries the brand's stop tag, and the broadcast goes to the launch's tag AND NOT that one.
-    // Until anyone is stopped the tag has no segment, and the launch's tag alone is the audience.
-    const excludeSegmentId = isConsentCheckEnabled() ? ((await findTagSegmentId(cfg.config, stopTag(ctx.tenantId))) ?? undefined) : undefined;
+    // carries the brand's stop tag, and the broadcast goes to the launch's tag AND NOT that one. The
+    // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
+    // retries: a broadcast never goes without the exclusion while the check is on.
+    let excludeSegmentId: number | undefined;
+    if (isConsentCheckEnabled()) {
+      const stopSegment = await ensureTagSegment(cfg.config, stopTag(ctx.tenantId));
+      if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
+      excludeSegmentId = stopSegment.data;
+    }
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,

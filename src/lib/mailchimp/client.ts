@@ -242,19 +242,104 @@ export async function getCampaignReport(
   return call<CampaignReport>(cfg, "GET", `/reports/${campaignId}`);
 }
 
+/** Mailchimp's page size for lists of segments and members. */
+const PAGE = 1000;
+/** The most pages any lookup walks (a million rows), so a bad answer can't loop for ever. */
+const MAX_PAGES = 1000;
+/** Members added to or removed from a static segment per call, Mailchimp's limit. */
+export const SEGMENT_BATCH = 500;
+
 /**
- * Find the static-segment id backing a MailChimp tag (tags are static segments
- * under the hood). Used to scope a broadcast to one launch's subscribers.
+ * The static segment backing a tag (tags are static segments under the hood): its id, null when the
+ * audience has no such tag, or why it couldn't be read. Walks every page of segments, so an audience
+ * with more than 1000 tags still finds it, and tells "not there" from "couldn't ask".
+ */
+export async function lookupTagSegment(
+  cfg: ResolvedMailchimpConfig,
+  tagName: string,
+): Promise<{ ok: true; id: number | null } | { ok: false; reason: string }> {
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res = await call<{ segments: Array<{ id: number; name: string }> }>(
+      cfg,
+      "GET",
+      `/lists/${cfg.audienceId}/segments?type=static&count=${PAGE}&offset=${page * PAGE}`,
+    );
+    if (!res.ok || !Array.isArray(res.data?.segments)) return { ok: false, reason: res.reason ?? "unreadable" };
+    const hit = res.data.segments.find((s) => s.name === tagName);
+    if (hit) return { ok: true, id: hit.id };
+    if (res.data.segments.length < PAGE) return { ok: true, id: null };
+  }
+  return { ok: true, id: null };
+}
+
+/**
+ * Find the static-segment id backing a MailChimp tag. Used to scope a broadcast to one launch's
+ * subscribers. Null when there is no such tag or it couldn't be read (lookupTagSegment tells them apart).
  */
 export async function findTagSegmentId(
   cfg: ResolvedMailchimpConfig,
   tagName: string,
 ): Promise<number | null> {
-  const res = await call<{ segments: Array<{ id: number; name: string }> }>(
-    cfg,
-    "GET",
-    `/lists/${cfg.audienceId}/segments?type=static&count=1000`,
-  );
-  if (!res.ok || !res.data?.segments) return null;
-  return res.data.segments.find((s) => s.name === tagName)?.id ?? null;
+  const r = await lookupTagSegment(cfg, tagName);
+  return r.ok ? r.id : null;
+}
+
+/** A tag's static segment, made empty when the audience has none yet. Never throws. */
+export async function ensureTagSegment(cfg: ResolvedMailchimpConfig, tagName: string): Promise<MailchimpResult<number>> {
+  const found = await lookupTagSegment(cfg, tagName);
+  if (!found.ok) return { ok: false, reason: found.reason };
+  if (found.id != null) return { ok: true, data: found.id };
+  const made = await call<{ id: number }>(cfg, "POST", `/lists/${cfg.audienceId}/segments`, { name: tagName, static_segment: [] });
+  return made.ok && typeof made.data?.id === "number" ? { ok: true, data: made.data.id } : { ok: false, reason: made.reason ?? "not_made", status: made.status };
+}
+
+/**
+ * Add members to, or take them off, a static segment (a tag), SEGMENT_BATCH addresses per call.
+ * Addresses Mailchimp doesn't know are its own errors and change nothing. Never throws.
+ */
+export async function changeSegmentMembers(
+  cfg: ResolvedMailchimpConfig,
+  segmentId: number,
+  change: { add?: readonly string[]; remove?: readonly string[] },
+): Promise<MailchimpResult> {
+  for (const [key, list] of [
+    ["members_to_add", change.add ?? []],
+    ["members_to_remove", change.remove ?? []],
+  ] as const) {
+    for (let i = 0; i < list.length; i += SEGMENT_BATCH) {
+      const res = await call(cfg, "POST", `/lists/${cfg.audienceId}/segments/${segmentId}`, { [key]: list.slice(i, i + SEGMENT_BATCH) });
+      if (!res.ok) return res;
+    }
+  }
+  return { ok: true };
+}
+
+/** Every member address of a static segment (a tag), lowercased, page by page. Never throws. */
+export async function segmentMembers(cfg: ResolvedMailchimpConfig, segmentId: number): Promise<MailchimpResult<string[]>> {
+  const out: string[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res = await call<{ members: Array<{ email_address?: string }> }>(
+      cfg,
+      "GET",
+      `/lists/${cfg.audienceId}/segments/${segmentId}/members?count=${PAGE}&offset=${page * PAGE}&fields=members.email_address`,
+    );
+    if (!res.ok || !Array.isArray(res.data?.members)) return { ok: false, reason: res.reason ?? "unreadable", status: res.status };
+    for (const m of res.data.members) if (m.email_address) out.push(m.email_address.trim().toLowerCase());
+    if (res.data.members.length < PAGE) break;
+  }
+  return { ok: true, data: out };
+}
+
+/** A member's tag names, every page. A member Mailchimp doesn't know has none. Never throws. */
+export async function memberTags(cfg: ResolvedMailchimpConfig, email: string): Promise<MailchimpResult<string[]>> {
+  const hash = subscriberHash(email);
+  const out: string[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res = await call<{ tags: Array<{ name?: string }> }>(cfg, "GET", `/lists/${cfg.audienceId}/members/${hash}/tags?count=${PAGE}&offset=${page * PAGE}`);
+    if (!res.ok && res.status === 404) return { ok: true, data: [] };
+    if (!res.ok || !Array.isArray(res.data?.tags)) return { ok: false, reason: res.reason ?? "unreadable", status: res.status };
+    for (const t of res.data.tags) if (t.name) out.push(t.name);
+    if (res.data.tags.length < PAGE) break;
+  }
+  return { ok: true, data: out };
 }

@@ -22,6 +22,7 @@ vi.mock("@/lib/email/sends", async (importOriginal) => ({
 }));
 
 const { POST } = await import("./route");
+const { StopTagBatch } = await import("@/lib/consent/mailchimpStop");
 
 const KEY = "test-webhook-key";
 const URL_ = "https://mk.test/api/webhooks/mandrill";
@@ -93,6 +94,21 @@ describe("POST /api/webhooks/mandrill", () => {
     expect(recordEmailEvent).not.toHaveBeenCalled();
     expect(suppressEmail).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ email: "alex@customer.test", reason: "hard_bounce", signupId: "pu_1" }));
     expect(notifyProductOfSuppression).toHaveBeenCalledWith(expect.anything(), { connectionId: "pcn_1", productUserId: "pu_1", reason: "hard_bounce" });
+  });
+
+  it("with the consent check on, gathers the batch's stop tags and puts them on Mailchimp once, after the loop", async () => {
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(k, "true");
+    try {
+      const flush = vi.spyOn(StopTagBatch.prototype, "flush").mockResolvedValue({ tagged: 2, missed: 0 });
+      const bounce = (email: string) => ({ event: "hard_bounce", ts: 1_790_000_000, msg: { _id: `m_${email}`, email, metadata: NAMED } });
+      await POST(post([bounce("alex@customer.test"), bounce("sam@customer.test")]));
+      expect(suppressEmail).toHaveBeenCalledTimes(2);
+      for (const call of suppressEmail.mock.calls as unknown[][]) expect(call[3]).toEqual({ stopTags: expect.any(StopTagBatch) });
+      expect(flush).toHaveBeenCalledTimes(1);
+      flush.mockRestore();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("skips an email that isn't ours, another brand's, or a request that isn't signed", async () => {

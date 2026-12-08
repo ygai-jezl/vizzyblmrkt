@@ -18,7 +18,7 @@ import { enqueueBroadcast, processEmailJobs } from "@/lib/email/delivery";
 import { readConsentInputs } from "@/lib/email/consentCheck";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
-import { grantInMailchimp, stopInMailchimp, stopTag, syncAllowed, tagsAfterGrant } from "./mailchimpStop";
+import { grantInMailchimp, stopInMailchimp, StopTagBatch, stopTag, syncAllowed, tagsAfterGrant } from "./mailchimpStop";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
@@ -37,20 +37,37 @@ const checkOn = () => {
 /** Mailchimp, faked: every call recorded, answered by path. */
 let calls: Array<{ method: string; path: string; body: unknown }>;
 let segments: Array<{ id: number; name: string }>;
+/** Make the segments read fail (an outage), or hang (a slow Mailchimp). */
+let segmentsFail = false;
+let hang = false;
 beforeEach(() => {
   calls = [];
   segments = [{ id: 11, name: "waitlist-camp1" }];
+  segmentsFail = false;
+  hang = false;
   vi.stubEnv("MAILCHIMP_API_KEY", "key-us21");
   vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "aud1");
   vi.stubEnv("EMAIL_REPLY_TO", "hello@example.com");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: { method?: string; body?: string } = {}) => {
-      const path = new URL(url).pathname.replace("/3.0", "");
+      const u = new URL(url);
+      const path = u.pathname.replace("/3.0", "");
       const method = init.method ?? "GET";
       calls.push({ method, path, body: init.body ? JSON.parse(init.body) : null });
+      if (hang) await new Promise(() => {});
       const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
-      if (path.endsWith("/segments")) return json({ segments });
+      if (path.endsWith("/segments") && method === "GET") {
+        if (segmentsFail) return json({ title: "Service Unavailable" }, 503);
+        const offset = Number(u.searchParams.get("offset") ?? 0);
+        const count = Number(u.searchParams.get("count") ?? 1000);
+        return json({ segments: segments.slice(offset, offset + count) });
+      }
+      if (path.endsWith("/segments") && method === "POST") {
+        const made = { id: 900 + segments.length, name: String((JSON.parse(init.body ?? "{}") as { name?: string }).name) };
+        segments.push(made);
+        return json(made);
+      }
       if (method === "POST" && path === "/campaigns") return json({ id: "mc_1" });
       if (method === "GET" && path === "/campaigns/mc_1") return json({ status: "save" });
       if (path.endsWith("/actions/send")) return new Response(null, { status: 204 });
@@ -200,18 +217,69 @@ describe("a broadcast", () => {
     expect(recipients()).toEqual({ list_id: "aud1", segment_opts: { saved_segment_id: 11 } });
   });
 
-  it("with the check on: the launch's tag AND NOT the brand's stop tag, once anyone carries it", async () => {
+  it("with the check on: always the launch's tag AND NOT the brand's stop tag, made empty when nobody carries it yet", async () => {
     checkOn();
     const db = new FakeFirestore();
     await queued(db);
     await processEmailJobs(ctx, 25, db);
-    expect(recipients()).toEqual({ list_id: "aud1", segment_opts: { saved_segment_id: 11 } });
-    calls = [];
-    segments.push({ id: 99, name: "yg-stop-ten_A" });
-    const again = new FakeFirestore();
-    await queued(again);
-    await processEmailJobs(ctx, 25, again);
+    const made = segments.find((x) => x.name === "yg-stop-ten_A")!;
+    expect(calls.some((c) => c.method === "POST" && c.path === "/lists/aud1/segments")).toBe(true);
+    expect(recipients()).toEqual({ list_id: "aud1", segment_opts: segmentOptsFor(11, made.id) });
+    expect(db.raw("broadcasts", "b1")).toMatchObject({ status: "sent" });
+  });
+
+  it("with the check on: finds the tags past the first 1000, and never sends when the lookup fails", async () => {
+    checkOn();
+    segments = [...Array.from({ length: 1500 }, (_, i) => ({ id: 2000 + i, name: `waitlist-other${i}` })), { id: 11, name: "waitlist-camp1" }, { id: 99, name: "yg-stop-ten_A" }];
+    const db = new FakeFirestore();
+    await queued(db);
+    await processEmailJobs(ctx, 25, db);
     expect(recipients()).toEqual({ list_id: "aud1", segment_opts: segmentOptsFor(11, 99) });
-    expect(again.raw("broadcasts", "b1")).toMatchObject({ status: "sent" });
+    // An outage: the job fails and retries, and no campaign is made.
+    calls = [];
+    segments = [{ id: 11, name: "waitlist-camp1" }];
+    const down = new FakeFirestore();
+    await queued(down);
+    segmentsFail = true;
+    await processEmailJobs(ctx, 25, down);
+    expect(recipients()).toBeUndefined();
+    expect(down.raw("email_jobs", "broadcast:b1")).toMatchObject({ status: "pending" });
+    expect(String(down.raw("email_jobs", "broadcast:b1")?.lastError)).toMatch(/^no_audience_segment_for_launch|^stop_tag:/);
+  });
+});
+
+describe("a webhook's batch of stops", () => {
+  it("tags each brand's addresses with one segment call, after the batch", async () => {
+    checkOn();
+    const batch = new StopTagBatch();
+    batch.add(ctx, "ada@example.com");
+    batch.add(ctx, "BO@example.com");
+    batch.add(ctx, "ada@example.com");
+    expect(calls).toEqual([]);
+    expect(await batch.flush({ deadlineMs: 2000 })).toEqual({ tagged: 2, missed: 0 });
+    const posts = calls.filter((c) => c.method === "POST" && /\/segments\/\d+$/.test(c.path));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toEqual({ members_to_add: ["ada@example.com", "bo@example.com"] });
+    expect(batch.size).toBe(0);
+  });
+
+  it("never holds the request past its deadline, and leaves the rest to the re-tag script", async () => {
+    checkOn();
+    hang = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const batch = new StopTagBatch();
+    batch.add(ctx, "ada@example.com");
+    const started = Date.now();
+    expect(await batch.flush({ deadlineMs: 50 })).toEqual({ tagged: 0, missed: 1 });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(warn.mock.calls.map((c) => String(c[0])).join(" ")).not.toContain("@");
+    warn.mockRestore();
+  });
+
+  it("does nothing while the check is off", async () => {
+    const batch = new StopTagBatch();
+    batch.add(ctx, "ada@example.com");
+    expect(await batch.flush()).toEqual({ tagged: 0, missed: 0 });
+    expect(calls).toEqual([]);
   });
 });

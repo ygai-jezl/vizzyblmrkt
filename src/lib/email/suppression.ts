@@ -6,6 +6,7 @@ import type { EmailSuppressionReason } from "@/lib/types/emailSuppression";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import type { StopTagBatch } from "@/lib/consent/mailchimpStop";
 
 /**
  * The person record keeps the address's opt-outs (AUDIENCE_PERSON_LINKS_ENABLED), so
@@ -23,10 +24,35 @@ async function personFollows(ctx: TenantContext, normalizedEmail: string, db?: F
  * spam report or a hard bounce, again each time, since the row may already be there. Loaded lazily:
  * the Mailchimp module reads the record, which reads this one.
  */
-async function mailchimpFollows(ctx: TenantContext, email: string, db?: FirestoreLike): Promise<void> {
+async function mailchimpFollows(ctx: TenantContext, email: string, db?: FirestoreLike, batch?: StopTagBatch): Promise<void> {
   if (!isConsentCheckEnabled()) return;
+  // A batch (a webhook's many events) tags once per brand when it ends.
+  if (batch) return batch.add(ctx, email);
   const { stopInMailchimp } = await import("@/lib/consent/mailchimpStop");
   await stopInMailchimp(ctx, email, { db });
+}
+
+/** The strongest block wins: a bounce, then a spam report, then an unsubscribe. Never downgraded. */
+const REASON_RANK: Record<EmailSuppressionReason, number> = { unsubscribe: 1, spam: 2, hard_bounce: 3 };
+
+/**
+ * The row was there already: a spam report or a bounce after an unsubscribe upgrades its reason
+ * (never the other way). With the consent check on, a repeat unsubscribe moves its time on, so it is
+ * newer than a confirm that came between (the row is kept when someone confirms again), as `latestAt`. True when
+ * the reason changed.
+ */
+async function updateOptOut(ctx: TenantContext, id: string, input: SuppressInput, db?: FirestoreLike): Promise<boolean> {
+  const repo = forTenant(ctx, db).emailSuppressions;
+  const existing = await repo.getById(id);
+  if (!existing) return false;
+  if (REASON_RANK[input.reason] > REASON_RANK[existing.reason]) {
+    await repo.update(id, { reason: input.reason, source: input.source });
+    return true;
+  }
+  if (input.reason === "unsubscribe" && existing.reason === "unsubscribe" && isConsentCheckEnabled()) {
+    await repo.update(id, { latestAt: new Date().toISOString(), source: input.source });
+  }
+  return false;
 }
 
 /**
@@ -70,6 +96,8 @@ export async function suppressEmail(
   ctx: TenantContext,
   input: SuppressInput,
   db?: FirestoreLike,
+  /** With the consent check on: gather the Mailchimp stop tag in this batch instead of calling now. */
+  opts: { stopTags?: StopTagBatch } = {},
 ): Promise<void> {
   const normalizedEmail = normalizeEmail(input.email);
   if (!normalizedEmail) return;
@@ -88,14 +116,16 @@ export async function suppressEmail(
   } catch (err) {
     // Already suppressed (same tenant + email) — the deterministic id collided.
     if (err instanceof TenantIsolationError) {
-      // Kept with the check on after they confirmed again: a new stop still tags them.
-      await mailchimpFollows(ctx, normalizedEmail, db);
+      // There already: upgrade it when this block is stronger, and (kept with the check on after
+      // they confirmed again) a new stop still tags them.
+      if (await updateOptOut(ctx, id, input, db)) await personFollows(ctx, normalizedEmail, db);
+      await mailchimpFollows(ctx, normalizedEmail, db, opts.stopTags);
       return;
     }
     throw err;
   }
   await personFollows(ctx, normalizedEmail, db);
-  await mailchimpFollows(ctx, normalizedEmail, db);
+  await mailchimpFollows(ctx, normalizedEmail, db, opts.stopTags);
 }
 
 /** Whether an address is currently suppressed for this tenant. */

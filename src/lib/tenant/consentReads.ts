@@ -30,7 +30,7 @@ export interface ConsentDocsAsk {
 
 export interface ConsentDocs {
   contact: Pick<Contact, "consents" | "campaigns"> | null;
-  optOut: Pick<EmailSuppression, "reason" | "createdAt"> | null;
+  optOut: (Pick<EmailSuppression, "reason" | "createdAt"> & { latestAt?: string | null }) | null;
   topicOptOut: Pick<EmailSuppression, "createdAt" | "category"> | null;
 }
 
@@ -76,7 +76,9 @@ export async function readConsentDocs(ctx: TenantContext, asks: readonly Consent
       const topic = a.topicOptOutId ? found.get(a.topicOptOutId) : undefined;
       out.push({
         contact: contact ? { consents: contact.consents as Contact["consents"], campaigns: contact.campaigns as Contact["campaigns"] } : null,
-        optOut: optOut ? { reason: optOut.reason as EmailSuppression["reason"], createdAt: String(optOut.createdAt ?? "") } : null,
+        optOut: optOut
+          ? { reason: optOut.reason as EmailSuppression["reason"], createdAt: String(optOut.createdAt ?? ""), latestAt: typeof optOut.latestAt === "string" ? optOut.latestAt : null }
+          : null,
         topicOptOut: topic ? { createdAt: String(topic.createdAt ?? ""), category: (topic.category as string | null | undefined) ?? null } : null,
       });
     }

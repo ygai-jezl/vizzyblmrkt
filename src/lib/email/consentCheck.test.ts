@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { recordConsent, type TenantContext } from "@/lib/tenant";
 import type { ConsentEntryChange, ConsentStopChange } from "@/lib/ontology/consent";
 import { personIdForAddress } from "@/lib/ontology/personRef";
-import { categorySuppressionDocId, suppressionDocId } from "./suppression";
+import { categorySuppressionDocId, suppressEmail, suppressionDocId } from "./suppression";
 import { mayEmail, mayEmailMany } from "./consentCheck";
 
 /**
@@ -208,6 +208,50 @@ describe("mayEmail", () => {
     // Brand A has neither: never agreed, and no spam block borrowed from B.
     expect(await mayEmail(ctx, idea(), { db })).toEqual({ ok: false, why: "never_agreed", proof: null });
     expect((await mayEmail(ctx, { email: ADA, purpose: "transactional" }, { db })).ok).toBe(true);
+  });
+});
+
+describe("stops that come after confirming again (piece F2)", () => {
+  const CHECK = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"];
+
+  it("a spam report or a bounce after confirming again blocks everything, the kept unsubscribe row upgraded", async () => {
+    for (const s of CHECK) vi.stubEnv(s, "true");
+    try {
+      for (const [reason, why] of [
+        ["spam", "spam"],
+        ["hard_bounce", "bounced"],
+      ] as const) {
+        const db = world();
+        await recordConsent(ctx, grant(), { db });
+        await suppressEmail(ctx, { email: ADA, reason: "unsubscribe", source: "footer" }, db);
+        await recordConsent(ctx, grant({ at: new Date(Date.now() + 60_000).toISOString(), how: "confirmed_on_site", source: "site_confirm" }), { db });
+        expect((await mayEmail(ctx, idea(), { db })).ok).toBe(true);
+        await suppressEmail(ctx, { email: ADA, reason, source: `mandrill-${reason}` }, db);
+        expect(await mayEmail(ctx, idea(), { db })).toMatchObject({ ok: false, why });
+        expect(await mayEmail(ctx, { email: ADA, purpose: "transactional" }, { db })).toMatchObject({ ok: false, why });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("unsubscribing again after confirming again stops them again, through the kept row's newer time", async () => {
+    for (const s of CHECK) vi.stubEnv(s, "true");
+    try {
+      const db = world();
+      await suppressEmail(ctx, { email: ADA, reason: "unsubscribe", source: "footer" }, db);
+      const back = new Date(Date.now() + 1000).toISOString();
+      await recordConsent(ctx, grant({ at: back, how: "confirmed_on_site", source: "site_confirm" }), { db });
+      expect((await mayEmail(ctx, idea(), { db })).ok).toBe(true);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.parse(back) + 60_000);
+      await suppressEmail(ctx, { email: ADA, reason: "unsubscribe", source: "footer" }, db);
+      vi.useRealTimers();
+      expect(await mayEmail(ctx, idea(), { db })).toMatchObject({ ok: false, why: "unsubscribed" });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -30,7 +30,7 @@ describe("readConsentDocs", () => {
     expect(docs[0]).toEqual({ contact: null, optOut: null, topicOptOut: null });
     expect(docs[1]).toEqual({
       contact: { consents: { x: 1 }, campaigns: [{ campaignId: "camp1", status: "unverified" }] },
-      optOut: { reason: "unsubscribe", createdAt: T0 },
+      optOut: { reason: "unsubscribe", createdAt: T0, latestAt: null },
       topicOptOut: { createdAt: T0, category: "tips" },
     });
     // Never the address: only what a send asks.
@@ -44,7 +44,7 @@ describe("readConsentDocs", () => {
     const [mine] = await readConsentDocs(ctx, [{ personId: person(1), optOutId: "sup_1" }], { db });
     expect(mine).toEqual({ contact: null, optOut: null, topicOptOut: null });
     const [theirs] = await readConsentDocs(other, [{ personId: person(1), optOutId: "sup_1" }], { db });
-    expect(theirs?.optOut).toEqual({ reason: "spam", createdAt: T0 });
+    expect(theirs?.optOut).toEqual({ reason: "spam", createdAt: T0, latestAt: null });
   });
 
   it("asks for up to 100 people per round trip", async () => {

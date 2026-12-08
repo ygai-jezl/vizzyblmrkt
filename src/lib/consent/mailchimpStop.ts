@@ -1,7 +1,7 @@
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
-import { setTags } from "@/lib/mailchimp/client";
+import { changeSegmentMembers, ensureTagSegment, setTags } from "@/lib/mailchimp/client";
 import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
 import type { MailchimpResult } from "@/lib/mailchimp/types";
 import { decideWith, readConsentInputs, type ConsentInputs } from "@/lib/email/consentCheck";
@@ -43,6 +43,60 @@ async function configFor(ctx: TenantContext, db?: FirestoreLike) {
 
 function warnIfFailed(ctx: TenantContext, what: string, r: MailchimpResult): void {
   if (!r.ok) console.warn(`[consent] Mailchimp ${what} failed tenant=${ctx.tenantId}: ${(r.reason ?? "error").slice(0, 80)}`);
+}
+
+/**
+ * Stops gathered over one request (the Mandrill webhook's batch), put on Mailchimp once per brand
+ * when it ends: one segment call per 500 addresses instead of one call per event, all under one
+ * deadline. Whatever the deadline cuts off is caught by the re-tag script
+ * (scripts/consent-mailchimp-retag.ts). Holds addresses only in memory, and never logs one.
+ */
+export class StopTagBatch {
+  private readonly byBrand = new Map<string, { ctx: TenantContext; emails: Set<string> }>();
+
+  add(ctx: TenantContext, email: string): void {
+    const key = ctx.tenantId;
+    const group = this.byBrand.get(key) ?? { ctx, emails: new Set<string>() };
+    group.emails.add(email.trim().toLowerCase());
+    this.byBrand.set(key, group);
+  }
+
+  /** How many addresses wait, across brands. */
+  get size(): number {
+    let n = 0;
+    for (const g of this.byBrand.values()) n += g.emails.size;
+    return n;
+  }
+
+  /** Tag every waiting address, per brand, within the deadline. Never throws. */
+  async flush(opts: { deadlineMs?: number; db?: FirestoreLike } = {}): Promise<{ tagged: number; missed: number }> {
+    const total = this.size;
+    if (!total || !isConsentCheckEnabled()) {
+      this.byBrand.clear();
+      return { tagged: 0, missed: 0 };
+    }
+    let tagged = 0;
+    const work = (async () => {
+      for (const { ctx, emails } of this.byBrand.values()) {
+        const cfg = await configFor(ctx, opts.db).catch(() => null);
+        if (!cfg) continue;
+        const segment = await ensureTagSegment(cfg, stopTag(ctx.tenantId));
+        if (!segment.ok || segment.data == null) {
+          console.warn(`[consent] Mailchimp stop tag unavailable tenant=${ctx.tenantId}: ${(segment.reason ?? "error").slice(0, 80)}`);
+          continue;
+        }
+        const r = await changeSegmentMembers(cfg, segment.data, { add: [...emails] });
+        if (r.ok) tagged += emails.size;
+        else warnIfFailed(ctx, "stop tags", r);
+      }
+    })().catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, opts.deadlineMs ?? 5000)))]);
+    if (timer) clearTimeout(timer);
+    this.byBrand.clear();
+    if (tagged < total) console.warn(`[consent] Mailchimp stop tags left for the re-tag script: ${total - tagged}`);
+    return { tagged, missed: total - tagged };
+  }
 }
 
 /** A stop on this address: the brand's stop tag goes on the member. */

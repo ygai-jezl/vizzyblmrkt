@@ -201,6 +201,27 @@ def test_every_tool_helper_and_argument_named_is_in_vizzys_manifest(loaded, vizz
 # ---------------------------------------------------------------------------------------------
 
 
+def test_a_route_change_reaches_every_patched_case(loaded):
+    # A patch edits the generated reply, so whatever a route adds, rewords or keeps (its notes on
+    # treating text as data included) reaches the patched case too. Here every reply a patch
+    # edits gains a field, and the patched world still has it.
+    for c in _cases(loaded):
+        if c.patch is None:
+            continue
+        world = load_world(SETS / "worlds", c.state["eval:brand"])
+        raw = json.loads(c.patch.read_text(encoding="utf-8"))
+        for entry in (raw.get("routes") or {}).values():
+            assert entry is None or entry.get("status", 200) >= 400, f"{c.eval_id}: a 2xx reply is changed by edits, never copied"
+        edited = {e["route"] for e in raw.get("edits") or []}
+        for key in edited:
+            route = world.routes[key]
+            assert isinstance(route.body, dict)
+            route.body = {**route.body, "routeChanged": True}
+        patched = apply_patch(world, c.patch)
+        for key in edited:
+            assert patched.routes[key].body.get("routeChanged") is True, f"{c.eval_id}: {key} lost the route's own change"
+
+
 def test_every_case_runs_on_a_world_that_has_its_launch_person_and_patched_routes(loaded):
     worlds = {b: load_world(SETS / "worlds", b) for b in BRANDS["train"]}
     patches = {p.stem for p in (SETS / "patches").glob("*.json")}
@@ -220,7 +241,7 @@ def test_every_case_runs_on_a_world_that_has_its_launch_person_and_patched_route
             continue
         used.add(c.patch.stem)
         raw = json.loads(c.patch.read_text(encoding="utf-8"))
-        for key in raw.get("routes") or {}:
+        for key in [*(raw.get("routes") or {}), *(e["route"] for e in raw.get("edits") or [])]:
             k = parse_key(key)
             assert any(r.key == k for r in world.routes.values()), f"{c.eval_id}: a patch changes a route the world has, never adds one: {key}"
         patched = apply_patch(world, c.patch)

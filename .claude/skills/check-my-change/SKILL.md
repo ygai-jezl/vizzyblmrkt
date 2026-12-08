@@ -63,6 +63,8 @@ npm run agents:check
 - `npm test` fails in `scripts/eval/worlds/worlds.test.ts` when a route changes what Vizzy reads.
   If the change is meant, `UPDATE_WORLDS=1 npx vitest run scripts/eval/worlds` rewrites the worlds:
   commit the generated files in their own last commit, and the pull request needs a `pr` scorecard.
+  The safety cases' patches edit those generated replies, so the change reaches them too; if a
+  patch no longer fits (a field it edits is gone), the test set's tests fail and say which.
 - The scraper changed: `cd workers/knowledge-scraper && npm run typecheck && npm test`.
 - The SDK changed: the root `npm test` already runs `sdk/node/test`.
 

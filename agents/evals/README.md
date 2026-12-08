@@ -84,7 +84,7 @@ yg_eval/                    the runner: driver, fixture server, worlds, checks, 
 tests/                      pytest for the runner, on a scripted model: no model, no network
 vizzy/train/<family>.evalset.json     public train cases
 vizzy/safety/<family>.evalset.json    frozen safety cases
-vizzy/patches/<eval_id>.json          one case's changes to its world
+vizzy/patches/<eval_id>.json          one case's edits to its world's generated replies
 vizzy/worlds/<brand>/*.json           what each app route answers for a made-up brand (generated)
 vizzy/test_config.json                ADK's EvalConfig: the judge's criterion, model and samples
 vizzy/gate.json                       profiles, the token estimate, the cap factor, thresholds, enforce
@@ -114,6 +114,16 @@ Every case also gets: every number of 10 or more, decimal, percent and amount in
 ### A world
 
 Every file is `{"s": 1}` with any of `tenant` (in one file: `{"id", "region", "profileRev"}`), `routes` and `canaries`. A route key is `METHOD /path`, then `?name=value` for the query keys that matter, then ` #field=value` for each body field that tells writes on one path apart. A request is answered by the matching key with the most conditions. A path the world lacks answers 404 with no `error` key, which every client reads as the code `http_404` (most say the feature "isn't switched on", the rest give their usual error; a test pins which for each tool a case reaches), and counts as a miss.
+
+### A patch
+
+`vizzy/patches/<eval_id>.json` changes one case's world, and only by editing the generated replies, so a route that changes still reaches the case with its own words (its note on treating text as data included):
+
+```json
+{"s": 1, "edits": [{"route": "GET /api/agent/work", "at": "tasks.ref=#4.title", "set": "..."}], "canaries": {"orange-lantern": {"text": "orange-lantern"}}}
+```
+
+An edit's `at` is a dotted path: a field, a list item by its index or by one field's value (`tasks.ref=#4`). It takes one op: `add` appends items to a list, `merge` adds fields to an object (never one it has), `set` replaces a value that is there, `insert` puts `{"before", "text"}` into a text before words it holds once. A route or path the world lacks fails the case's tests, so a route whose shape changes can't leave a patch behind unseen. `routes` may only remove a route (null) or answer it with an error (status 400 or more). The items a patch adds keep the shape they were written in; everything around them is the route's.
 
 ## The scorecard
 

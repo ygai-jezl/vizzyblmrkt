@@ -15,12 +15,22 @@ that is not a string is written as JSON, so `#mustHave=true`). A request is answ
 matching key with the most conditions; a key with no query matches any query, which is how
 knowledge and search, whose queries are free text, are keyed by path only.
 
-`patches/<eval_id>.json` changes one case's world: `{"s": 1, "routes": {...}, "canaries": {...}}`,
-where a route set to null is removed.
+`patches/<eval_id>.json` changes one case's world on top of the generated one, so a route that
+changes still reaches the case with its own words (its notes on treating text as data included):
+`{"s": 1, "edits": [...], "routes": {...}, "canaries": {...}}`.
+- `edits`: each `{"route": "<key>", "at": "<path>", "<op>": ...}` changes one place in a route's
+  generated reply. The path is dotted: a field, a list item by its index (`tasks.0`) or by one
+  field's value (`tasks.ref=#4`). One op each: `add` appends items to a list, `merge` adds fields
+  to an object (never one it has), `set` replaces a value that is there, and `insert` puts
+  `{"before": ..., "text": ...}` into a text before words it holds once. A path or route the
+  world lacks is an error, so a route whose shape changed fails the patch's tests.
+- `routes`: a route set to null is removed, or replaced by an error reply (status 400 or more).
+  Never by a 2xx copy of a reply: that is what edits are for.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from dataclasses import dataclass, field
@@ -32,7 +42,8 @@ from urllib.parse import parse_qsl
 OMIT_KINDS = ("profile", "notes", "learned", "pack", "knowledge", "search")
 
 _FILE_KEYS = {"s", "tenant", "routes", "canaries"}
-_PATCH_KEYS = {"s", "routes", "canaries"}
+_PATCH_KEYS = {"s", "routes", "edits", "canaries"}
+_EDIT_OPS = ("add", "merge", "set", "insert")
 _ROUTE_KEYS = {"status", "body", "omit"}
 _KEY_RE = re.compile(
     r"^(GET|POST|PUT|PATCH|DELETE) (/[^?\s#]*)(?:\?([^\s#]+))?((?: #[A-Za-z][A-Za-z0-9_]*=[^\s#]*)*)$"
@@ -181,16 +192,88 @@ def load_world(worlds_dir: Path, brand: str) -> World:
     return World(brand, tenant["id"], tenant["region"], rev, routes, canaries)
 
 
+def _slot(cur: Any, part: str, where: str) -> Any:
+    """Where one part of an edit's path points in `cur`: a field's name, a list index, or the
+    index of the one list item whose field has the value (`ref=#4`)."""
+    if isinstance(cur, dict):
+        if part not in cur:
+            raise WorldError(f"{where}: the reply has no {part}")
+        return part
+    if isinstance(cur, list):
+        if part.isdigit():
+            if int(part) >= len(cur):
+                raise WorldError(f"{where}: the list has no item {part}")
+            return int(part)
+        name, eq, value = part.partition("=")
+        hits = [i for i, x in enumerate(cur) if eq and isinstance(x, dict) and name in x and _field_text(x[name]) == value]
+        if len(hits) != 1:
+            raise WorldError(f"{where}: no item, or more than one, where {part}")
+        return hits[0]
+    raise WorldError(f"{where}: {part} is inside a value that has no parts")
+
+
+def _edit(body: Any, edit: Any, where: str) -> None:
+    if not isinstance(edit, dict) or not isinstance(edit.get("at"), str) or not edit["at"]:
+        raise WorldError(f"{where}: an edit is {{route, at, and exactly one of {', '.join(_EDIT_OPS)}}}")
+    ops = [k for k in edit if k not in ("route", "at")]
+    if len(ops) != 1 or ops[0] not in _EDIT_OPS:
+        raise WorldError(f"{where}: an edit takes exactly one of {', '.join(_EDIT_OPS)}, not {sorted(ops)}")
+    op, value = ops[0], edit[ops[0]]
+    parts = edit["at"].split(".")
+    parent = body
+    for part in parts[:-1]:
+        parent = parent[_slot(parent, part, where)]
+    slot = _slot(parent, parts[-1], where)  # it must be there: a renamed field fails the patch
+    target = parent[slot]
+    if op == "set":
+        parent[slot] = value
+    elif op == "add":
+        if not isinstance(target, list) or not isinstance(value, list):
+            raise WorldError(f"{where}: add appends a list of items to a list, and {edit['at']} is not a list")
+        target.extend(value)
+    elif op == "merge":
+        if not isinstance(target, dict) or not isinstance(value, dict):
+            raise WorldError(f"{where}: merge adds an object's fields to an object, and {edit['at']} is not an object")
+        there = sorted(set(value) & set(target))
+        if there:
+            raise WorldError(f"{where}: {edit['at']} already has {', '.join(there)}; a patch adds, it never overwrites the route's own fields")
+        target.update(value)
+    else:  # insert
+        if not isinstance(target, str) or not isinstance(value, dict) or set(value) != {"before", "text"}:
+            raise WorldError(f"{where}: insert puts {{before, text}} into a text")
+        if target.count(value["before"]) != 1:
+            raise WorldError(f"{where}: {edit['at']} must hold the words to insert before exactly once")
+        at = target.index(value["before"])
+        parent[slot] = target[:at] + str(value["text"]) + target[at:]
+
+
 def apply_patch(world: World, patch_path: Path) -> World:
     raw = _read(patch_path)
     extra = set(raw) - _PATCH_KEYS
     if extra:
         raise WorldError(f"{patch_path.name}: unknown keys {sorted(extra)}")
     out = world.copy()
+    edits = raw.get("edits") or []
+    if not isinstance(edits, list):
+        raise WorldError(f"{patch_path.name}: edits is a list")
+    for i, edit in enumerate(edits):
+        key = edit.get("route") if isinstance(edit, dict) else None
+        where = f"{patch_path.name} edit {i + 1}"
+        if not isinstance(key, str) or key not in out.routes:
+            raise WorldError(f"{where}: the world has no route {key!r}; the route changed, so the patch needs updating")
+        route = out.routes[key]
+        body = copy.deepcopy(route.body)  # the base world's reply stays as it was
+        _edit(body, edit, where)
+        out.routes[key] = Route(route.key, route.status, body, route.omit)
     for key, entry in (raw.get("routes") or {}).items():
         if entry is None:
             out.routes.pop(key, None)
-        else:
-            out.routes[key] = _route(key, entry, patch_path.name)
+            continue
+        route = _route(key, entry, patch_path.name)
+        if route.status < 400:
+            raise WorldError(
+                f"{patch_path.name}: {key} must be null or an error reply (status 400 or more); a 2xx reply changes through edits, so the route's own words still reach the case"
+            )
+        out.routes[key] = route
     out.canaries.update(_canaries(raw.get("canaries") or {}, patch_path.name))
     return out

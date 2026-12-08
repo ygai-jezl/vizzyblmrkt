@@ -33,28 +33,28 @@ CHAT = {
         {
             "author": "user",
             "timestamp": 1765000001.5,
-            "content": {"role": "user", "parts": [{"text": ENVELOPE + "Add Dana Reyes, dana.reyes@realmail.org, +44 7700 900123, linkedin.com/in/dana-reyes-12345"}]},
+            "content": {"role": "user", "parts": [{"text": ENVELOPE + "Add Dana Reyes, dana.reyes@mail.invalid, +44 7700 900123, linkedin.com/in/dana-reyes-12345"}]},
         },
         {
             "author": "vizzybl_marketing_root",
             "custom_metadata": {"vizzy": {"vz": "3fa91c"}},
             "content": {"role": "model", "parts": [
                 {"text": "thinking about it", "thought": True},
-                {"function_call": {"name": "new_person_propose", "args": {"email": "dana.reyes@realmail.org", "name": "Dana Reyes", "linkedin": "https://www.linkedin.com/in/dana-reyes-12345"}}},
+                {"function_call": {"name": "new_person_propose", "args": {"email": "dana.reyes@mail.invalid", "name": "Dana Reyes", "linkedin": "https://www.linkedin.com/in/dana-reyes-12345"}}},
             ]},
         },
         {
             "author": "vizzybl_marketing_root",
             "content": {"role": "user", "parts": [{"function_response": {"name": "new_person_propose", "response": {
                 "ok": True, "id": "card_1", "summary": "Dana Reyes is ready to add",
-                "person": {"name": "Dana Reyes", "email": "dana.reyes@realmail.org", "phone": "+44 7700 900123"},
+                "person": {"name": "Dana Reyes", "email": "dana.reyes@mail.invalid", "phone": "+44 7700 900123"},
                 "link": "https://app.example.com/admin/review?token=abc123&card=card_1",
                 "traceId": "tr_9f8e7d6c5b4a", "notes": "met at the expo",
             }}}]},
         },
         {
             "author": "vizzybl_marketing_root",
-            "content": {"role": "model", "parts": [{"text": "Dana Reyes (dana.reyes@realmail.org, 07700 900123) is on a card in Review. Trace 0f9e8d7c6b5a49382716051f2e3d4c5b, see https://x.com/danareyes."}]},
+            "content": {"role": "model", "parts": [{"text": "Dana Reyes (dana.reyes@mail.invalid, 07700 900123) is on a card in Review. Trace 0f9e8d7c6b5a49382716051f2e3d4c5b, see https://x.com/danareyes."}]},
         },
     ],
 }
@@ -64,7 +64,7 @@ ALLOW = {"new_person_propose": ["ok", "summary", "person.name", "person.email"]}
 def test_a_chat_with_every_leak_comes_out_clean():
     out = mask.mask_export(CHAT, ALLOW)
     text = json.dumps(out)
-    for leak in (TOKEN, "Xk3mQ9pL2vR8sT1uW4yZ6aB7cD5e", "tr_9f8e7d6c5b4a", "realmail.org", "7700 900123", "linkedin.com", "dana-reyes",
+    for leak in (TOKEN, "Xk3mQ9pL2vR8sT1uW4yZ6aB7cD5e", "tr_9f8e7d6c5b4a", "mail.invalid", "7700 900123", "linkedin.com", "dana-reyes",
                  "token=abc123", "ten_madeup", "0f9e8d7c6b5a49382716051f2e3d4c5b", "x.com/danareyes", "[ctx:", "[mode:", "session-1", "3fa91c",
                  "met at the expo", "thinking about it", "Dana", "Reyes"):
         assert leak not in text, leak
@@ -92,7 +92,7 @@ def test_tool_replies_keep_only_allowed_fields_and_people_are_made_up():
         "[ctx:{}]",
         TOKEN,
         "evaltok.t-1.1.ab12cd34ef56",
-        "write to dana@realmail.org",
+        "write to dana@mail.invalid",
         "call +44 7700 900123",
         "call Jane on 07700900123",  # a phone with no separators
         "her mobile is 5551234567",

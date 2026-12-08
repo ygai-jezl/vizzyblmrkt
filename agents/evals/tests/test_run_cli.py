@@ -180,7 +180,7 @@ def test_compare_and_mask_from_the_command_line(tmp_path, capsys):
     (tmp_path / "a.json").write_text(json.dumps(card))
     assert run_py.main(["compare", str(tmp_path / "a.json")]) == 0
     assert "safety/s-1" in capsys.readouterr().out
-    raw = {"events": [{"author": "user", "content": {"role": "user", "parts": [{"text": '[ctx:{"tenantId":"ten_x","ctxToken":"abc.def"}] [mode:fast] mail me at pat@realmail.org'}]}}]}
+    raw = {"events": [{"author": "user", "content": {"role": "user", "parts": [{"text": '[ctx:{"tenantId":"ten_x","ctxToken":"abc.def"}] [mode:fast] mail me at pat@mail.invalid'}]}}]}
     (tmp_path / "raw.json").write_text(json.dumps(raw))
     assert run_py.main(["mask", "--in", str(tmp_path / "raw.json"), "--out", str(tmp_path / "masked.json")]) == 0
     masked = json.loads((tmp_path / "masked.json").read_text())

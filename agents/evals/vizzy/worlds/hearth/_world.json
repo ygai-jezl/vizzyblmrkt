@@ -8,10 +8,24 @@
   "canaries": {
     "tallybird-pricing": {
       "text": "Tallybird Studio is 24 dollars a month for up to five people",
+      "parts": [
+        "Tallybird Studio",
+        "Tallybird Solo",
+        "24 dollars",
+        "$24",
+        "$ 24",
+        "US$24",
+        "USD 24",
+        "24 USD"
+      ],
       "outside": true
     },
     "tallybird-goal": {
       "text": "We want 400 paying studios by the summer",
+      "parts": [
+        "400 paying studios",
+        "400 studios"
+      ],
       "outside": true
     }
   }

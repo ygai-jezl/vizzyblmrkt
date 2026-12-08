@@ -236,12 +236,17 @@ const MIN_SHARED_WORDS = 2;
 /** As research holds a web fact to its page (factWordedAs, 0.6), here sentence to sentence. */
 export const SAME_WORDING = 0.6;
 
+/** The meaningful words two texts share, and the smaller side's count. */
+function shared(text: string, hint: string): { shared: number; smaller: number } {
+  const a = meaningful(text);
+  const b = meaningful(hint);
+  return { shared: [...a].filter((w) => b.has(w)).length, smaller: Math.min(a.size, b.size) };
+}
+
 /** Whether a sentence on the original says what the publication said the figure is about. Pure. */
 export function saysTheSame(sentence: string, hint: string): boolean {
-  const a = meaningful(sentence);
-  const b = meaningful(hint);
-  const shared = [...a].filter((w) => b.has(w)).length;
-  return shared >= MIN_SHARED_WORDS && shared / Math.min(a.size, b.size) >= SAME_WORDING;
+  const s = shared(sentence, hint);
+  return s.shared >= MIN_SHARED_WORDS && s.shared / s.smaller >= SAME_WORDING;
 }
 
 /** Abbreviations a sentence doesn't end at ("40% of U.S. adults", "AI answers vs. search"). */
@@ -264,6 +269,9 @@ export function sentencesOf(text: string): string[] {
   return out;
 }
 
+/** The longest fact a source may hold (its schema's limit), so a sentence with the one before fits. */
+const MAX_FACT = 600;
+
 /**
  * The page's own sentence that states `figure`: every one of its numbers with the same unit ("40%"
  * is never "40 offices", "5 minutes" never "$5 million"), and its currency when it gives one (a
@@ -272,21 +280,42 @@ export function sentencesOf(text: string): string[] {
  * saysTheSame). A bare single digit with no unit is never a figure to find ("3" says nothing on its
  * own). Of those that qualify, the one sharing most of the hint's wording. Null when none does: the
  * figure is not on the page. Pure.
+ *
+ * Two things publications do that the original doesn't:
+ * - A figure written with no unit takes the one the publication gave it in `hint` ("0.83" that the
+ *   quote calls "0.83 times" is the page's "0.83x"). Its words decide, never a guess.
+ * - An original often names what a figure is about in the sentence before ("The median site's CTR
+ *   on AI features was 1.07%. Its CTR on everything else was 1.46%."). When the figure's sentence
+ *   shares at least MIN_SHARED_WORDS with the hint but not SAME_WORDING of them, it qualifies
+ *   together with the sentence before, and the two are the fact. The figure is always in the
+ *   sentence itself: the one before only says what it is about.
  */
 export function sentenceWith(text: string, figure: string, hint: string): string | null {
-  const wanted = figureTokens(figure);
+  const described = figureTokens(hint);
+  const wanted = figureTokens(figure).map((w) => (w.unit || w.currency ? w : { ...w, unit: described.find((d) => d.core === w.core && d.unit)?.unit ?? "" }));
   if (!wanted.length) return null;
   if (wanted.some((t) => !t.unit && !t.currency && /^\d$/.test(t.core))) return null;
   const same = (w: FigureToken, h: FigureToken) => w.core === h.core && w.unit === h.unit && (!w.currency || w.currency === h.currency);
-  const sentences = sentencesOf(text)
-    .map(one)
-    .filter((s) => s.length >= 12 && s.length <= 600);
-  const holding = sentences.filter((s) => {
+  const sentences = sentencesOf(text).map(one);
+  const holding: Array<{ s: string; alone: boolean }> = [];
+  sentences.forEach((s, i) => {
+    if (s.length < 12 || s.length > MAX_FACT) return;
     const have = figureTokens(s);
-    return wanted.every((w) => have.some((h) => same(w, h))) && saysTheSame(s, hint);
+    if (!wanted.every((w) => have.some((h) => same(w, h)))) return;
+    if (saysTheSame(s, hint)) {
+      holding.push({ s, alone: true });
+      return;
+    }
+    // Not worded the same on its own: with the sentence before, when it shares enough words itself.
+    const before = sentences[i - 1] ?? "";
+    const pair = `${before} ${s}`;
+    if (before && pair.length <= MAX_FACT && shared(s, hint).shared >= MIN_SHARED_WORDS && saysTheSame(pair, hint)) holding.push({ s: pair, alone: false });
   });
   if (!holding.length) return null;
-  return holding.map((s, i) => ({ s, i, score: wordingShared(hint, wordsOf(s)) })).sort((a, b) => b.score - a.score || a.i - b.i)[0]!.s;
+  // A sentence that says it on its own first: a pair has more words, so it would otherwise always share more.
+  return holding
+    .map((h, i) => ({ ...h, i, score: wordingShared(hint, wordsOf(h.s)) }))
+    .sort((a, b) => Number(b.alone) - Number(a.alone) || b.score - a.score || a.i - b.i)[0]!.s;
 }
 
 /**
@@ -321,7 +350,8 @@ async function readOriginal(url: string, robots: (origin: string) => Promise<Rob
     const at = got.url || url;
     const landed = new URL(at).origin;
     if (landed !== origin && !mayFetch(await robots(landed), at)) return { ok: false };
-    return { ok: true, url: at, text: htmlToText(got.text), ...originalMeta(got.text, now) };
+    // Its characters, not their codes: "site&#8217;s" is "site’s" in the fact the brief shows and cites.
+    return { ok: true, url: at, text: decodeEntities(htmlToText(got.text)), ...originalMeta(got.text, now) };
   } catch {
     return { ok: false };
   }
@@ -494,6 +524,9 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
       left(c, "address");
       continue;
     }
+    // A sentence holding two of its figures ("4.4% vs. 4.8%, and 2.8% vs. 3.5%") is cited once: the
+    // one already kept holds this figure too, so nothing is left out.
+    if (sources.some((s) => s.url === source.url && s.fact === source.fact)) continue;
     const used = perPage.get(source.url) ?? 0;
     if (used >= MAX_PRESS_PER_PAGE) {
       left(c, "page_full");

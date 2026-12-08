@@ -287,6 +287,33 @@ describe("what the press says on a question (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(namedCompetitor("See kneeco.example for more.", rivals)?.name).toBe("Knee Co");
   });
 
+  it("cites a sentence once when it holds two of the figures, and says nothing is left out", async () => {
+    on();
+    seedPublishers();
+    const quote = "In our reader survey, 38% of runners said their knees click and 21% said they ache.";
+    await article(A, RW, "0123456789abcdef", {
+      stats: [stat("38%", { theirOwn: true, quote }), stat("21%", { theirOwn: true, quote }), stat("27%", { theirOwn: true, quote: "In our reader survey, 27% of runners stretch before a run." })],
+    });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites().fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((s) => [s.figure, s.fact])).toEqual([
+      ["38%", quote],
+      ["27%", "In our reader survey, 27% of runners stretch before a run."],
+    ]);
+    expect(press.leftOut).toEqual([]);
+  });
+
+  it("reads an original's characters, not their codes", async () => {
+    on();
+    seedPublishers();
+    const CODED = "https://research.example.org/coded";
+    const html = `<html><body><p>Of the clinic&#8217;s patients, 62% of people with clicking knees reported no pain&#x2026; at&#160;all.</p></body></html>`;
+    await article(A, RW, "0123456789abcdef", { stats: [named("62%", CODED, { about: "people with clicking knees who reported no pain" })] });
+    const press = await pressOn(A, QUESTION, deps({ fetch: sites({ [CODED]: { status: 200, body: html, type: "text/html" } }).fetch as never }));
+    if (!isPress(press)) throw new Error("expected the press");
+    expect(press.sources.map((s) => s.fact)).toEqual(["Of the clinic’s patients, 62% of people with clicking knees reported no pain… at all."]);
+  });
+
   it("leaves out a figure from two or more years ago", async () => {
     on();
     seedPublishers();
@@ -411,6 +438,32 @@ describe("reading an original", () => {
     expect(sentenceWith("Our team of 3 engineers built it in a week.", "3x", "how much faster teams ship")).toBeNull();
     expect(sentenceWith("Revenue hit $5 million last year.", "5 minutes", "time it takes to set up")).toBeNull();
     expect(sentenceWith("About 13 runners in the group reported knee pain.", "1 in 3", "runners who report knee pain")).toBeNull();
+  });
+
+  it("takes a figure's unit from the publication's own words, never a guess", () => {
+    const page = "Across 200 clinics, the median clinic's rebooking rate was 0.83x the national rate.";
+    // "0.83" with no unit: the quote calls it "0.83 times", so it is the page's "0.83x".
+    expect(sentenceWith(page, "0.83", "median clinic rebooking rate compared with the national rate The median clinic rebooked at 0.83 times the national rate.")).toBe(page);
+    // Without the publication saying so, a figure with no unit is never one with a unit.
+    expect(sentenceWith(page, "0.83", "median clinic rebooking rate compared with the national rate")).toBeNull();
+    // A word that isn't a unit gives none ("40 offices" is no "40%"), and a unit it gave is never another ("3 minutes" is no "3x").
+    expect(sentenceWith("Some 40% of clinics now track AI answers.", "40", "clinics that track AI answers, 40 offices in all")).toBeNull();
+    expect(sentenceWith("Clinics that track AI answers book 3x faster.", "3", "clinics that track AI answers book faster, in 3 minutes")).toBeNull();
+    // A bare single digit the publication gave a unit to is a figure: "3 times" is "3x".
+    expect(sentenceWith("Clinics that track AI answers book 3x faster.", "3", "clinics that track AI answers book faster, 3 times")).toBe("Clinics that track AI answers book 3x faster.");
+  });
+
+  it("reads what a figure is about from the sentence before, when its own sentence shares enough words", () => {
+    const page = "From June to August, the median clinic's rebooking rate after knee surgery was 41%. Its rate for everything else it treats was 57%. Rent rose 12% across the region.";
+    const hint = "median clinic rebooking rate for other treatments From June to August, the median clinic's rebooking rate was 41%, compared with 57% for other treatments.";
+    // "Its rate for everything else it treats was 57%." doesn't say whose on its own: with the sentence before, it does, and both are the fact.
+    expect(saysTheSame("Its rate for everything else it treats was 57%.", hint)).toBe(false);
+    expect(sentenceWith(page, "57%", hint)).toBe("From June to August, the median clinic's rebooking rate after knee surgery was 41%. Its rate for everything else it treats was 57%.");
+    // A sentence that says it on its own is kept on its own.
+    expect(sentenceWith(page, "41%", "median clinic rebooking rate after knee surgery from June to August")).toBe("From June to August, the median clinic's rebooking rate after knee surgery was 41%.");
+    // A figure in a sentence about something else is never taken because the sentence before is on the subject.
+    expect(sentenceWith(page, "12%", "median clinic rebooking rate rose for sports injuries")).toBeNull();
+    expect(sentenceWith("Firms that track AI answers spend more on search. In 2026, 40% of the budget went on travel and meals.", "40%", "share of firms that track AI answers")).toBeNull();
   });
 
   it("reads each figure with its unit and currency, and a ratio as one", () => {

@@ -58,6 +58,8 @@ export interface HelpBodyProps {
   addPerson?: boolean;
   /** Consent in one place: the record, its Proof and Withdraw for anyone (isConsentRecordEnabled()). */
   consentRecord?: boolean;
+  /** A person's page shows their firm, and Companies links each person (isPersonFirmPanelEnabled()). */
+  personFirm?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

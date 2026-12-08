@@ -180,7 +180,8 @@ export function WholePersonView({
           footer={<FirmPeople firm={p.firm} />}
         />
       ) : null}
-      {lists ? <InLists object="person" recordId={p.id} onChanged={() => setVersion((v) => v + 1)} /> : null}
+      {/* Reload, then redraw: a value just saved on the firm card or in Fields must not revert. */}
+      {lists ? <InLists object="person" recordId={p.id} onChanged={changed} /> : null}
       {suggestions && !timeline ? suggestions : null}
 
       {p.launches.length ? (

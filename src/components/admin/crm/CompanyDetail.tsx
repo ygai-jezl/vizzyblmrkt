@@ -19,6 +19,28 @@ interface DetailResponse {
   contacts: Contact[];
 }
 
+/** What the panel says when a company can't be shown. House style: src/lib/content/writingRules.ts. */
+export const COMPANY_DETAIL_WORDS = {
+  gone: "This company isn't here any more. It was removed, or the link is old.",
+  error: "Couldn't load this company. Close it and try again.",
+} as const;
+
+/**
+ * The company detail route's answer: the company only from a good answer that holds one. A 404 (a
+ * stale or wrong ?company= link, or another brand's id) is gone, never data, so the panel says so
+ * rather than loading for ever.
+ */
+export function detailOutcome(status: number, body: unknown): { kind: "ok"; data: DetailResponse } | { kind: "gone" } | { kind: "error" } {
+  if (status === 404) return { kind: "gone" };
+  const b = body as Partial<DetailResponse> | null;
+  return status >= 200 && status < 300 && b && typeof b === "object" && b.company && Array.isArray(b.contacts) ? { kind: "ok", data: b as DetailResponse } : { kind: "error" };
+}
+
+async function readDetail(companyId: string) {
+  const res = await fetch(`/api/admin/crm/companies/${encodeURIComponent(companyId)}`);
+  return detailOutcome(res.status, await res.json().catch(() => null));
+}
+
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
   return (
     <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
@@ -58,24 +80,31 @@ export function CompanyDetail({
   personLinks?: boolean;
 }) {
   const [data, setData] = useState<DetailResponse | null>(null);
+  const [problem, setProblem] = useState<"gone" | "error" | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeFailed, setRemoveFailed] = useState<string | null>(null);
 
+  const show = (r: Awaited<ReturnType<typeof readDetail>>) => {
+    if (r.kind === "ok") {
+      setData(r.data);
+      setProblem(null);
+    } else setProblem(r.kind);
+  };
   const reload = () =>
-    fetch(`/api/admin/crm/companies/${companyId}`)
-      .then((r) => r.json())
-      .then((d: DetailResponse) => setData(d))
-      .catch(() => {});
+    readDetail(companyId)
+      .then(show)
+      .catch(() => setProblem("error"));
 
   useEffect(() => {
     let live = true;
-    fetch(`/api/admin/crm/companies/${companyId}`)
-      .then((r) => r.json())
-      .then((d: DetailResponse) => {
-        if (live) setData(d);
+    readDetail(companyId)
+      .then((r) => {
+        if (live) show(r);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setProblem("error");
+      });
     return () => {
       live = false;
     };
@@ -109,7 +138,9 @@ export function CompanyDetail({
 
   return (
     <Modal open onClose={onClose} title={company?.name ?? company?.domain ?? "Company"} wide>
-      {!data || !company ? (
+      {problem && !data ? (
+        <Banner tone={problem === "gone" ? "info" : "err"}>{COMPANY_DETAIL_WORDS[problem]}</Banner>
+      ) : !data || !company ? (
         <p className="text-sm text-neutral-500">Loading…</p>
       ) : (
         <div className="space-y-4">

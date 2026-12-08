@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HELP_BODIES } from "@/components/help/bodies";
 import { Messages } from "@/components/help/blocks";
+import { WHY_SENTENCE } from "@/lib/consent/words";
 import { HELP_LOADERS } from "@/components/help/loaders";
 import { H2 } from "@/components/developers/Doc";
 import { SETUP_HOW_TO } from "@/lib/connect/setupChecklist";
@@ -847,6 +848,40 @@ describe("the consent record's sections (CONSENT_RECORD_ENABLED)", () => {
   it("stay hidden while it is off, and the page says what it said before", () => {
     for (const [slug, line] of Object.entries(lines)) expect(md(slug, false), slug).not.toContain(line);
     expect(md("your-audience", false)).toContain("**Consent, in one place**");
+  });
+});
+
+describe("the consent check's sections (CONSENT_CHECK_ENABLED, piece F2)", () => {
+  const md = (slug: string, consentCheck: boolean) =>
+    docToMarkdown(
+      HELP_BODIES[slug]!({ people: true, fields: true, fieldFilters: true, addPerson: true, timeline: true, paste: true, lists: true, consentRecord: true, consentCheck }),
+      "https://app.example.com",
+    );
+  const lines: Record<string, string> = {
+    "email-sending": "every email asks that record before it goes",
+    "launch-and-waitlist": "## Who gets each email",
+    "investor-updates": "confirms this list again gets updates again",
+    "onboarding-journeys": "## Consent before each email",
+    "invite-your-waitlist": "picked for this wave get it",
+    troubleshooting: "## Someone didn't get an email",
+    "your-audience": "Product emails keep going",
+    people: "Every email asks that record before it goes",
+  };
+
+  it("show while it is on: what every send asks, Withdraw for anyone, the counts before a send, and why someone wasn't emailed", () => {
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, true), slug).toContain(line);
+    const audience = md("your-audience", true);
+    for (const words of ["only that", "To stop their marketing email", "from then on your marketing email can reach them"]) expect(audience).toContain(words);
+    expect(audience).not.toContain("doesn't change who gets emails yet");
+    expect(md("launch-and-waitlist", true)).toContain('"412 of 450 on the waitlist get it"');
+    expect(md("email-sending", true)).toContain("**yg-stop-**");
+    expect(md("onboarding-journeys", true)).toContain(WHY_SENTENCE.withdrew);
+  });
+
+  it("stay hidden while it is off, so the pages promise nothing sends don't do", () => {
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, false), slug).not.toContain(line);
+    expect(md("your-audience", false)).toContain("doesn't change who gets emails yet");
+    expect(md("email-sending", false)).toContain("Who gets each email doesn't change yet");
   });
 });
 

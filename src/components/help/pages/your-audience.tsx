@@ -18,7 +18,7 @@ import { isKeepAllEnabled, isPasteEnabled } from "@/lib/crm/paste/flags";
 import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
-import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { FIRM_WORDS } from "@/lib/audience/firmWords";
 import { CONSENT_WORDS } from "@/lib/consent/words";
 
@@ -38,7 +38,9 @@ import { CONSENT_WORDS } from "@/lib/consent/words";
  * many at once points to Paste a list while RAISE_PASTE_ENABLED is on (`paste`). The Lists tab and a
  * person's place in lists show while LISTS_ENABLED is on (`lists`, piece E). Consent in one place,
  * the card that reads the record, its Proof and Withdraw for anyone, shows while
- * CONSENT_RECORD_ENABLED is on (`consentRecord`, piece F). A person's firm on their page, and each
+ * CONSENT_RECORD_ENABLED is on (`consentRecord`, piece F). With every send asking the record too
+ * (`consentCheck`, CONSENT_CHECK_ENABLED, F2), Can email, Withdraw and agreeing again say what the
+ * record now does. A person's firm on their page, and each
  * company's people linking to their pages, show while PERSON_FIRM_PANEL_ENABLED is on (`personFirm`).
  */
 export default function YourAudienceHelp({
@@ -60,8 +62,10 @@ export default function YourAudienceHelp({
   pasteKeepAll = isKeepAllEnabled(),
   consentRecord = isConsentRecordEnabled(),
   personFirm = isPersonFirmPanelEnabled(),
+  consentCheck = isConsentCheckEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
+  const live = consentRecord && consentCheck;
   const w = ideaWord(ideaWords);
   // Text fields Vizzy may read need Vizzy's fields, which need fields.
   const vizzyText = fields && vizzyFields && vizzyTextFields;
@@ -295,7 +299,13 @@ export default function YourAudienceHelp({
               To add many at once, use <Open href="/help/paste-a-list">Paste a list</Open>.
             </P>
           ) : null}
-          {consentRecord ? (
+          {live ? (
+            <P>
+              How they agreed is on their page, under <Open href="/help/your-audience#consent">Consent</Open>. An admin can press{" "}
+              <strong>Record that they agreed</strong> there later, or <strong>Withdraw</strong> from a marketing row&apos;s proof,
+              which stops all of your marketing email to them.
+            </P>
+          ) : consentRecord ? (
             <P>
               How they agreed is on their page, under <Open href="/help/your-audience#consent">Consent</Open>. An admin can press{" "}
               <strong>Record that they agreed</strong> there later, or <strong>Withdraw</strong> from a marketing row&apos;s proof. A
@@ -398,22 +408,50 @@ export default function YourAudienceHelp({
               Press <strong>Proof</strong> on a row to see who, when, how and where they agreed, the words they saw when YouGrow kept
               them, and every change since. Nothing is deleted when they change their mind: each change is added.
             </li>
-            <li>
-              An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
-              record with their name and the time, and it doesn&apos;t change who gets emails yet.
-            </li>
-            <li>
-              For someone added by hand, an admin can still withdraw what your team recorded: open a marketing row&apos;s{" "}
-              <strong>Proof</strong> and press <strong>Withdraw</strong>, as before. Whatever they agreed to on {w.a} or in your product
-              still stands, so they may still get emails from there.
-            </li>
+            {live ? (
+              <>
+                <li>
+                  An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
+                  record with their name and the time, and from then on your marketing email can reach them.
+                </li>
+                <li>
+                  To stop their marketing email, an admin opens a marketing row&apos;s <strong>Proof</strong>, presses{" "}
+                  <strong>Withdraw</strong>, adds a note if they like, and presses <strong>Withdraw</strong> again. Product emails keep
+                  going: they carry useful information about using the product.
+                </li>
+                <li>
+                  One unsubscribe from everything, or a spam report, stops all of your marketing and product email to them. If they
+                  confirm one {w.one} again later, only that {w.one} is on again.
+                </li>
+              </>
+            ) : (
+              <>
+                <li>
+                  An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
+                  record with their name and the time, and it doesn&apos;t change who gets emails yet.
+                </li>
+                <li>
+                  For someone added by hand, an admin can still withdraw what your team recorded: open a marketing row&apos;s{" "}
+                  <strong>Proof</strong> and press <strong>Withdraw</strong>, as before. Whatever they agreed to on {w.a} or in your product
+                  still stands, so they may still get emails from there.
+                </li>
+              </>
+            )}
             <li>Everyone on your team sees the card and its proof. Vizzy can read where it stands, but can&apos;t record or withdraw.</li>
           </UL>
-          <P>
-            Who gets each email doesn&apos;t change yet: sends still check what they always have, and the page&apos;s Can email says
-            what they do. Their export has the record and every change, and erasing them removes both; their unsubscribe keeps
-            holding, without their address.
-          </P>
+          {live ? (
+            <P>
+              Every email asks this record before it goes, and the page&apos;s Can email says what it answers: yes, some emails only, or
+              why not. An email it stops is skipped, and the skip keeps its reason. Their export has the record and every change, and
+              erasing them removes both; their unsubscribe keeps holding, without their address.
+            </P>
+          ) : (
+            <P>
+              Who gets each email doesn&apos;t change yet: sends still check what they always have, and the page&apos;s Can email says
+              what they do. Their export has the record and every change, and erasing them removes both; their unsubscribe keeps
+              holding, without their address.
+            </P>
+          )}
           <Messages rows={[[CONSENT_WORDS.loadFailed, "Close it and press Proof again. If it keeps happening, reload the page."]]} />
         </>
       ) : null}

@@ -1,4 +1,4 @@
-import { H1, H2, Lead, P } from "@/components/developers/Doc";
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isEditModeEmailsEnabled } from "@/lib/content/editor/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
@@ -9,16 +9,26 @@ import { ideaMessages } from "@/lib/ideas/words";
 import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isResultsChatEnabled } from "@/lib/metrics/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { REACH_REASON, REACH_WORDS } from "@/lib/consent/words";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
 
 /**
  * With ideas on (LAUNCH_IDEAS_ENABLED) the page explains a launch's idea, and handing it off; comparing
  * launches and the status filter need the launches list too (nav v2). With ideas in the words
- * (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea; the slug and anchors stay. The
- * switches are read on the server, so the How to drawer passes them in.
+ * (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea; the slug and anchors stay. With
+ * every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
+ * F2) it says who gets each email and what a broadcast's confirm counts. The switches are read on
+ * the server, so the How to drawer passes them in.
  */
-export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function LaunchAndWaitlistHelp({
+  ideas = isIdeasEnabled(),
+  ideaWords = isIdeaWordsEnabled(),
+  consentRecord = isConsentRecordEnabled(),
+  consentCheck = isConsentCheckEnabled(),
+}: HelpBodyProps = {}) {
+  const live = consentRecord && consentCheck;
   const compare = ideas && isNavV2Enabled();
   const w = ideaWord(ideaWords);
   const messages = ideaMessages(ideaWords);
@@ -93,6 +103,27 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
         invites. With double opt-in on, people are verified once they confirm their email. With it off, everyone is verified
         as soon as they join.
       </P>
+      {live ? (
+        <>
+          <H2 id="consent">Who gets each email</H2>
+          <P>
+            Every email from your {w.one} asks each person&apos;s <Open href="/help/your-audience#consent">consent record</Open> first.
+            It goes to people who agreed to this {w.one}, or to all of your marketing, unless they unsubscribed from everything,
+            marked an email as spam, their address bounced, or your team withdrew their agreement. If someone who unsubscribed
+            confirms this {w.one} again on your site, only this {w.one} is on again, and the Confirm page tells them so.
+          </P>
+          <P>
+            Press <strong>Send now</strong> on a broadcast and the confirm says how many get it, such as &quot;412 of 450 on the
+            waitlist get it&quot;, with the reasons for the rest: {REACH_REASON.unsubscribed}, {REACH_REASON.not_confirmed},{" "}
+            {REACH_REASON.bounced}, {REACH_REASON.withdrew} and so on. Above 20,000 people it says &quot;at least&quot;. Press{" "}
+            <strong>Send to</strong> and the number to send it.
+          </P>
+          <UL>
+            <li>A weekly newsletter asks as before, without a count.</li>
+            <li>In Mailchimp, everyone the record stops carries your brand&apos;s stop tag, and every broadcast leaves it out.</li>
+          </UL>
+        </>
+      ) : null}
       {isEditModeEmailsEnabled() ? (
         <P>
           In a broadcast or a welcome journey email, press <strong>Edit mode</strong> above the <strong>Body</strong> to write
@@ -385,6 +416,12 @@ export default function LaunchAndWaitlistHelp({ ideas = isIdeasEnabled(), ideaWo
             </>,
           ],
           ["Add at least one email.", "The welcome journey has no email yet. Add one on the Canvas tab, or ask Vizzy to draft it."],
+          ...(live
+            ? ([
+                [REACH_WORDS.loadFailed, "Press Send now again in a moment. Nothing was sent."],
+                [REACH_WORDS.nobody, "Everyone on this list has a reason not to get it. Check the reasons, then send to people who agreed."],
+              ] as Array<[string, string]>)
+            : []),
           ["Fix the issues listed before publishing.", "Open the list above the tabs, fix each item, then press Publish again."],
           ...(voiceInsights && voiceThemes
             ? ([[THEMES_WORDS.openFailed, "Press the theme again in a minute. Only admins can open a theme."]] as Array<[string, string]>)

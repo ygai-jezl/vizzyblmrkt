@@ -244,6 +244,106 @@ writer); `src/lib/consent/` (flags, sources, product changes, backfill, words, v
 `scripts/consent-backfill.ts`; help `/help/your-audience#person`, `/help/people`,
 `/help/email-sending`, `/help/paste-a-list` and `/help/lists-and-boards`.
 
+### Addendum, F2: every send checks it (2026-12-08)
+
+Context: F2 of the same plan. F1 kept everything that says whether someone can be emailed on
+today's reach; F2 makes the record the answer, first beside each send's own check, then as it.
+Two switches, both server, off, in the Email group, and both need `CONSENT_RECORD_ENABLED` (without
+it they behave as off): `CONSENT_CHECK_SHADOW_ENABLED`, then `CONSENT_CHECK_ENABLED`.
+`LIFECYCLE_CONSENT_AT_SEND` stays as it is. No new collection, composite index, rule, service,
+secret or dependency.
+
+Decided:
+
+1. **One reader, `mayEmail(ctx, { email, purpose, scope })`** in `src/lib/email/consentCheck.ts`,
+   answering `{ ok, why, proof }` with `decide` in its order. It reads the person's record and
+   their address's opt-out rows: `email_suppressions` stays the address-level block and the safety
+   net, so a spam or hard bounce row blocks everything but sign-in codes, a brand-wide unsubscribe
+   row reads as a stop at the time it was written, and a category's row as that topic's stop.
+   `mayEmailMany` reads 100 people per `getAll` (`src/lib/tenant/consentReads.ts`, the only
+   Firestore code; a database without `getAll` reads one at a time). Transactional asks read the
+   address's row only.
+2. **A product's service class emails need no grant**, as today (`decide` takes `service`): only a
+   stop on everything, a topic stop, the address's block, the product's own no or their unsubscribe
+   in it stops them. Marketing class emails need a grant for the product on the record and the
+   product's own basis (its checks still run first). So an admin's Withdraw stops marketing and
+   service emails keep going (decision 5), and their own unsubscribe from everything stops both.
+3. **Shadow** asks every path beside its own check and changes nothing sent. Only disagreements are
+   logged: one line per path, way and why, `[consent-shadow] {"path","way","why","n"}`, once per
+   run (the delivery drain, each runner's tick) or at once on a single send. Never an address, a
+   person id or a brand id; a failed read logs its error's kind only and never touches the send.
+4. **The check decides, and every skip keeps its reason.** The legacy journey ends the step as
+   `consent` with `consentSkip` on the job instead of deleting it; the waitlist and product runners
+   stop the enrolment with `consent: <why>`, and a product's marketing class email is skipped with
+   it so the journey goes on; an invite is skipped with `consent: <why>` and stays on the waitlist;
+   an investor update's job keeps `consentSkip`. Offboarding and the hosted and site confirmations
+   are transactional: only a spam report or a hard bounce stops them, whatever the style switch
+   says. A blocked hosted confirmation keeps `confirmationSkip` on the sign-up and answers like any
+   other, so the form never says an address is blocked.
+5. **Confirming again keeps the unsubscribe row** with the check on: `liftUnsubscribe` runs only
+   while it is off. Whether someone is coming back is the record's answer for that list, a link
+   only list's too, and the Confirm page says only that list is on again (decision 3).
+6. **Mailchimp follows the record through a per-brand stop tag** (decision 7), `yg-stop-<brand id>`
+   beside the launch tags. Every brand-wide opt-out row (unsubscribe, spam, hard bounce, from any
+   source, again each time) and an admin's Withdraw add it; a new marketing agreement removes it
+   and, so confirming again turns on only what was confirmed, sets inactive the launch tags of
+   every launch the record still stops; a bounced or complaining address keeps it. A broadcast's
+   recipients are the launch's tag AND NOT the stop tag once the tag exists: Mailchimp's campaign
+   `recipients.segment_opts` takes `match: "all"` with `StaticSegment` conditions `static_is` and
+   `static_not`, each naming a tag's static segment by id
+   (https://mailchimp.com/developer/marketing/api/campaigns/add-campaign/). The sync never sets a
+   bounced or complaining address back to subscribed, and the weekly step asks the record. The
+   fallback (unsubscribing stopped members, which reaches other brands sharing an audience) was not
+   needed.
+7. **Before a send**, the broadcast confirm (a launch broadcast) and the invite wave confirm say
+   "N of M get it" with the reasons, counted from the record: at most 20,000 people read, past which
+   it says "at least" beside the whole count. Only with the check on.
+8. **The Resend path sends List-Unsubscribe and List-Unsubscribe-Post** as Mandrill does, with the
+   check on, so the switches' promise (nothing changes while off) holds for self-hosted copies.
+9. **The screens F1 kept on reach follow the record** with the check on: People's Can email and the
+   person page's header (yes, some, or why not), Withdraw for anyone with decision 5's words, and
+   Vizzy's brief, whose `canEmail` is the record's answer for the product with why and a proof
+   summary (purpose, place, how, the day; never the words, a name or an address).
+   `get_audience_counts` gives each launch's `canEmail` from the record (20,000 people read in all).
+   Vizzy still never records or withdraws.
+
+Turned down:
+
+- One read batched across a runner's tick: each enrolment reads its own person in one round trip
+  (the record and the rows together), and a product run reads once for both of its questions; the
+  batched form serves the sends to many (counts, waves).
+- Counts before a send in shadow: they would describe sends that don't happen.
+- A meaning for "can be emailed" in the semantic layer: the numbers stay a registry gap.
+
+Gaps we accept:
+
+- Stop tags are added from the moment the check is on. Someone stopped earlier was archived from
+  Mailchimp by their unsubscribe, as before; a Mandrill spam report, bounce or admin Withdraw from
+  before the check carries no tag until their next stop.
+- People's "Only people we can email" filter and the overall canEmail count still read reach.
+- A product's agreement doesn't take the stop tag off (it never changes a broadcast's audience).
+- A brand-wide unsubscribe row keeps its first time: a later unsubscribe after confirming again is
+  held by the record's newer stop.
+- A weekly newsletter's confirm has no count: its tag isn't a set the record can list.
+
+Before the prod flip (outside the code): the F1 backfill applied; shadow on dev for a week with the
+`[consent-shadow]` counts read daily; then the check on dev and one test broadcast to a seeded dev
+waitlist; then the same on prod, each as its own private flip. A Vizzy redeploy carries the new
+`get_audience_counts` description.
+
+Rollback: switch the check off and every path goes back to its own check. The unsubscribe rows were
+kept, so nothing is lost; skips recorded meanwhile stay (a legacy step ended as consent isn't sent
+later). The stop tag stays on members and broadcasts stop leaving it out.
+
+Where: `src/lib/email/consentCheck.ts`, `src/lib/email/consentGate.ts`,
+`src/lib/tenant/consentReads.ts`, `src/lib/consent/mailchimpStop.ts`, `src/lib/consent/reach.ts`,
+the send paths (`src/lib/email/delivery.ts`, `src/lib/lifecycle/runner.ts`,
+`src/lib/lifecycle/waitlist/runner.ts`, `src/lib/invites/send.ts`, `src/lib/raise/updates/send.ts`,
+the sign-up route, `src/lib/waitlist/siteSignup.ts`), `src/lib/email/index.ts`; help
+`/help/email-sending`, `/help/launch-and-waitlist`, `/help/investor-updates`,
+`/help/onboarding-journeys`, `/help/invite-your-waitlist`, `/help/troubleshooting`,
+`/help/your-audience` and `/help/people`.
+
 ---
 
 ## ADR-0042 · The weekly retro: once a week the copy reads itself, writes one entry for the people who run it, and suggests up to 3 tasks (learning loops step 6) (2026-12-04)

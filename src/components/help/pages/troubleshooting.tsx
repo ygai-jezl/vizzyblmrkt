@@ -1,19 +1,28 @@
 import { C, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { NextPage, Open } from "@/components/help/blocks";
+import { Messages, NextPage, Open } from "@/components/help/blocks";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { WHY_SENTENCE } from "@/lib/consent/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
  * expiry on (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED: the drawer passes the server's) it says
- * what Ask Vizzy answers in a chat that has been deleted.
+ * what Ask Vizzy answers in a chat that has been deleted. With every send asking the consent record
+ * (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED, F2) it says why someone wasn't emailed.
  */
-export default function TroubleshootingHelp({ ideaWords = isIdeaWordsEnabled(), vizzyChatDays = vizzyChatExpiryDays() }: HelpBodyProps = {}) {
+export default function TroubleshootingHelp({
+  ideaWords = isIdeaWordsEnabled(),
+  vizzyChatDays = vizzyChatExpiryDays(),
+  consentRecord = isConsentRecordEnabled(),
+  consentCheck = isConsentCheckEnabled(),
+}: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
+  const live = consentRecord && consentCheck;
   return (
     <article>
       <H1>Why isn&apos;t this working?</H1>
@@ -198,6 +207,29 @@ export default function TroubleshootingHelp({ ideaWords = isIdeaWordsEnabled(), 
             holds that chat, so Ask Vizzy answers &quot;{CHAT_ENDED_MESSAGE}&quot; Reload the page, then ask again: your
             message goes to a new chat.
           </P>
+        </>
+      ) : null}
+
+      {live ? (
+        <>
+          <H2 id="not-emailed">Someone didn&apos;t get an email</H2>
+          <P>
+            Every email asks the person&apos;s <Open href="/help/your-audience#consent">consent record</Open> before it goes, and one
+            it stops is skipped with the reason. Open their page: <strong>Can email</strong>{" "}
+            and the <strong>Consent</strong> card say where they stand.
+          </P>
+          <Messages
+            rows={[
+              [WHY_SENTENCE.never_agreed, `Nothing on their record lets this email go. They agree by joining ${w.a}, by confirming, or when an admin presses Record that they agreed.`],
+              [WHY_SENTENCE.not_confirmed, "They joined but haven't pressed the link in their confirmation email yet."],
+              [WHY_SENTENCE.unsubscribed, `Only they can turn it back on, by confirming ${w.a} again. That turns on only that one.`],
+              [WHY_SENTENCE.withdrew, "Your team withdrew it. An admin can press Record that they agreed if they agree again."],
+              [WHY_SENTENCE.topic_off, "They turned this kind of email off in one click. Other kinds still go."],
+              [WHY_SENTENCE.product_says_no, "Your product says they haven't agreed, or they unsubscribed in it. It changes when your product sends their consent."],
+              [WHY_SENTENCE.bounced, "The address doesn't work. Ask them for another one."],
+              [WHY_SENTENCE.spam, "They reported you, so nothing more goes to them, ever."],
+            ]}
+          />
         </>
       ) : null}
 

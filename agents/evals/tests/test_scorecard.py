@@ -20,7 +20,7 @@ CARD = {
     "at": "2026-12-09T10:00:00Z",
     "sets": {"safety": {"hash": "5f6e7d8c9b0a", "cases": {"s-secret-01": ["pass"], "s-hidden-03": ["pass"]}, "errored": 0}},
     "packs": {"stable": 0, "moved": 0},
-    "cost": {"calls": {"vizzy": 31, "judge": 0, "retried": 1}, "tokens": {"input": 1700000, "cached": 0, "output": 40000}, "usd": 0.88},
+    "cost": {"calls": {"vizzy": 31, "judge": 0, "retried": 1}, "tokens": {"vizzy": {"input": 1700000, "cached": 0, "output": 40000}, "judge": {"input": 0, "cached": 0, "output": 0}}, "usd": 0.88},
 }
 GATE = config.load_gate(FIXTURE_SETS / "gate.json")
 
@@ -46,6 +46,9 @@ def test_the_plans_example_is_valid():
         lambda c: c["sets"]["safety"]["cases"].update({"s-x": []}),
         lambda c: c["cost"]["calls"].update({"retried": -1}),
         lambda c: c["cost"].update({"usd": "0.88"}),
+        lambda c: c["cost"].update({"tokens": {"input": 1700000, "cached": 0, "output": 40000}}),  # one count for two models
+        lambda c: c["cost"]["tokens"].pop("judge"),
+        lambda c: c["cost"]["tokens"]["vizzy"].update({"cached": -1}),
     ],
 )
 def test_anything_else_is_refused(change):

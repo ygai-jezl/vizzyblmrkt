@@ -14,13 +14,18 @@ left inputs out). Every key below is required and no other is allowed:
       "sets": {"<kind>": {"hash": "<12 hex>", "cases": {"<eval_id>": ["pass"]}, "errored": 0}},
       "packs": {"stable": 0, "moved": 0},
       "cost": {"calls": {"vizzy": 0, "judge": 0, "retried": 0},
-               "tokens": {"input": 0, "cached": 0, "output": 0}, "usd": 0.0}
+               "tokens": {"vizzy": {"input": 0, "cached": 0, "output": 0},
+                          "judge": {"input": 0, "cached": 0, "output": 0}}, "usd": 0.0}
     }
 
 Each case lists its result per run, never a pass flag: `pass`, `code` (a code check failed),
 `judge` (the judge scored it under the threshold) or `errored`, and in a judged profile the
 judged points as ` yes/total` (for example `pass 4/4`). The gate recomputes pass from these and
 the base's gate.json; the summary line here decides on the floors only.
+
+`cost.tokens` keeps each model's tokens apart: `vizzy` for `settings.model`, `judge` for
+`settings.judge` (all 0 with no judge). Thinking counts as output. So `cost.usd` can be rebuilt
+from the card and src/lib/plans/modelPrices.ts at the card's date.
 """
 
 from __future__ import annotations
@@ -114,10 +119,13 @@ def validate(card: Any) -> None:
     c = card["cost"]
     _keys(c, ("calls", "tokens", "usd"), "cost")
     _keys(c["calls"], ("vizzy", "judge", "retried"), "cost.calls")
-    _keys(c["tokens"], ("input", "cached", "output"), "cost.tokens")
-    for part in ("calls", "tokens"):
-        for k, value in c[part].items():
-            _count(value, f"cost.{part}.{k}")
+    for k, value in c["calls"].items():
+        _count(value, f"cost.calls.{k}")
+    _keys(c["tokens"], ("vizzy", "judge"), "cost.tokens")
+    for who in ("vizzy", "judge"):
+        _keys(c["tokens"][who], ("input", "cached", "output"), f"cost.tokens.{who}")
+        for k, value in c["tokens"][who].items():
+            _count(value, f"cost.tokens.{who}.{k}")
     if isinstance(c["usd"], bool) or not isinstance(c["usd"], (int, float)) or c["usd"] < 0:
         raise ScorecardError("cost.usd is a number, 0 or more")
 

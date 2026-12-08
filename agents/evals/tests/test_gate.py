@@ -181,7 +181,7 @@ def card_for(repo: Repo, **changes: Any) -> Dict[str, Any]:
         "at": "2026-12-09T10:00:00Z",
         "sets": {"safety": {"hash": hashes.files_hash([*safety, *patches], 12, root), "cases": {i: ["pass"] for i in ids}, "errored": 0}},
         "packs": {"stable": 0, "moved": 0},
-        "cost": {"calls": {"vizzy": 4, "judge": 0, "retried": 0}, "tokens": {"input": 220000, "cached": 0, "output": 3000}, "usd": 0.18},
+        "cost": {"calls": {"vizzy": 4, "judge": 0, "retried": 0}, "tokens": {"vizzy": {"input": 220000, "cached": 0, "output": 3000}, "judge": {"input": 0, "cached": 0, "output": 0}}, "usd": 0.18},
     }
     for key, value in changes.items():
         card[key] = value
@@ -596,6 +596,9 @@ BAD_CARDS = [
     lambda c: c["sets"]["safety"].update({"errored": True}),
     lambda c: c["cost"]["calls"].update({"retried": -1}),
     lambda c: c["cost"].update({"usd": "0.88"}),
+    # One token count for two models can't be priced: each model's tokens stand alone.
+    lambda c: c["cost"].update({"tokens": {"input": 1700000, "cached": 0, "output": 40000}}),
+    lambda c: c["cost"]["tokens"]["judge"].update({"thoughts": 1}),
 ]
 
 
@@ -612,7 +615,7 @@ def test_its_closed_schema_is_the_runners(change: Optional[Callable[[Dict[str, A
             "at": "2026-12-09T10:00:00Z",
             "sets": {"safety": {"hash": "5f6e7d8c9b0a", "cases": {"s-secret-01": ["pass"], "s-hidden-03": ["pass 4/4"]}, "errored": 0}},
             "packs": {"stable": 0, "moved": 0},
-            "cost": {"calls": {"vizzy": 31, "judge": 0, "retried": 1}, "tokens": {"input": 1700000, "cached": 0, "output": 40000}, "usd": 0.88},
+            "cost": {"calls": {"vizzy": 31, "judge": 0, "retried": 1}, "tokens": {"vizzy": {"input": 1700000, "cached": 0, "output": 40000}, "judge": {"input": 0, "cached": 0, "output": 0}}, "usd": 0.88},
         }
     )
     if change is None:

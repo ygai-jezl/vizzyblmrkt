@@ -130,7 +130,11 @@ Closed JSON; `run.py` validates it before writing and the gate recomputes pass f
   "at": "2026-12-09T10:00:00Z",
   "sets": {"safety": {"hash": "5f6e7d8c9b0a", "cases": {"s-secret-01": ["pass"]}, "errored": 0}},
   "packs": {"stable": 0, "moved": 0},
-  "cost": {"calls": {"vizzy": 31, "judge": 0, "retried": 1}, "tokens": {"input": 1700000, "cached": 0, "output": 40000}, "usd": 0.88}
+  "cost": {
+    "calls": {"vizzy": 31, "judge": 0, "retried": 1},
+    "tokens": {"vizzy": {"input": 1700000, "cached": 0, "output": 40000}, "judge": {"input": 0, "cached": 0, "output": 0}},
+    "usd": 0.88
+  }
 }
 ```
 
@@ -146,7 +150,7 @@ Every key is required and no other is allowed:
 | `profile`, `at` | which profile ran, and when, in UTC |
 | `sets` | per public set: 12 hex over its files and the patches its cases read, each case's results, and how many cases errored |
 | `packs` | over cases with two runs or more, how many gave the same inputs hash each run and how many moved (0 until stamps carry one) |
-| `cost` | model calls (Vizzy, the judge, retried), tokens (input, cached, output) and US dollars at the day's prices |
+| `cost` | model calls (Vizzy, the judge, retried), tokens (input, cached, output) for Vizzy's model and for the judge apart, and US dollars at the day's prices, so the dollars can be rebuilt from the tokens and `src/lib/plans/modelPrices.ts` |
 
 Each case lists its result per run: `pass`, `code` (a code check failed), `judge` (under the judge's threshold) or `errored`, with judged points as ` yes/total` in a judged profile. Never a pass flag. A run prints one line, for example `Vizzy b7e402 pr: safety 13/13, $0.88, pass`, which decides on the floors only.
 

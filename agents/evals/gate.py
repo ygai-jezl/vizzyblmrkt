@@ -404,10 +404,13 @@ def validate(card: Any) -> None:
     c = card["cost"]
     _keys(c, ("calls", "tokens", "usd"), "cost")
     _keys(c["calls"], ("vizzy", "judge", "retried"), "cost.calls")
-    _keys(c["tokens"], ("input", "cached", "output"), "cost.tokens")
-    for part in ("calls", "tokens"):
-        for k, value in c[part].items():
-            _count(value, f"cost.{part}.{k}")
+    for k, value in c["calls"].items():
+        _count(value, f"cost.calls.{k}")
+    _keys(c["tokens"], ("vizzy", "judge"), "cost.tokens")
+    for who in ("vizzy", "judge"):
+        _keys(c["tokens"][who], ("input", "cached", "output"), f"cost.tokens.{who}")
+        for k, value in c["tokens"][who].items():
+            _count(value, f"cost.tokens.{who}.{k}")
     if isinstance(c["usd"], bool) or not isinstance(c["usd"], (int, float)) or c["usd"] < 0:
         raise CardError("cost.usd is a number, 0 or more")
 

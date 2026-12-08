@@ -245,5 +245,7 @@ def totals(outcomes: Sequence[Outcome]) -> Dict[str, Any]:
         for k in judge_tokens:
             judge_tokens[k] += o.tally.tokens[k]
         usd += o.usd
-    tokens = {k: vizzy.as_dict()[k] + judge_tokens[k] for k in judge_tokens}
+    # Per model, never added together: Vizzy's model and the judge are priced apart, so the
+    # dollars can be rebuilt from these counts and modelPrices.ts.
+    tokens = {"vizzy": vizzy.as_dict(), "judge": judge_tokens}
     return {"vizzy_calls": vizzy.calls, "judge_calls": calls_judge, "judge_retries": judge_retries, "tokens": tokens, "usd": round(usd, 4)}

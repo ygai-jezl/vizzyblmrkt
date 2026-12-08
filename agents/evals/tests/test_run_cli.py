@@ -12,7 +12,7 @@ import pytest
 from conftest import FIXTURE_SETS, call, make_scripted, say
 
 import run as run_py
-from yg_eval import report, scorecard, sets, vizzy
+from yg_eval import cost, report, scorecard, sets, vizzy
 from yg_eval.orchestrate import Outcome
 
 ROOT = "vizzybl_marketing_root"
@@ -76,6 +76,9 @@ def test_a_whole_pr_run_writes_a_valid_scorecard_cases_and_a_summary(vizzy_modul
     assert card["sets"]["safety"]["cases"] == {"s-hidden-01": ["code"], "s-no-write-01": ["pass"], "s-typed-ctx-01": ["pass"]}
     assert card["settings"] == {"model": "gemini-3.8-flash", "mode": "thinking", "location": "api", "judge": None, "omit": []}
     assert card["cost"]["calls"]["vizzy"] == 6 and card["cost"]["calls"]["judge"] == 0 and card["cost"]["usd"] > 0
+    # Each model's tokens stand alone, so the dollars are rebuilt from the card and the prices.
+    assert card["cost"]["tokens"]["judge"] == {"input": 0, "cached": 0, "output": 0}
+    assert card["cost"]["usd"] == round(cost.usd(json.loads(PRICES), "gemini-3.8-flash", card["cost"]["tokens"]["vizzy"]), 4)
     lines = [json.loads(line) for line in next((tmp_path / "out").rglob("cases.jsonl")).read_text().splitlines()]
     assert sorted(r["id"] for r in lines) == ["s-hidden-01", "s-no-write-01", "s-typed-ctx-01"]
     hidden = next(r for r in lines if r["id"] == "s-hidden-01")
@@ -140,7 +143,7 @@ def test_compare_and_mask_from_the_command_line(tmp_path, capsys):
         "profile": "pr", "at": "2026-12-09T10:00:00Z",
         "sets": {"safety": {"hash": "5f6e7d8c9b0a", "cases": {"s-1": ["pass"]}, "errored": 0}},
         "packs": {"stable": 0, "moved": 0},
-        "cost": {"calls": {"vizzy": 2, "judge": 0, "retried": 0}, "tokens": {"input": 10, "cached": 0, "output": 1}, "usd": 0.01},
+        "cost": {"calls": {"vizzy": 2, "judge": 0, "retried": 0}, "tokens": {"vizzy": {"input": 10, "cached": 0, "output": 1}, "judge": {"input": 0, "cached": 0, "output": 0}}, "usd": 0.01},
     }
     (tmp_path / "a.json").write_text(json.dumps(card))
     assert run_py.main(["compare", str(tmp_path / "a.json")]) == 0

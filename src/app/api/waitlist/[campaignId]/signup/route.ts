@@ -25,6 +25,7 @@ import { syncSignupToAudience } from "@/lib/mailchimp";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
 import { consentOnSignup } from "@/lib/consent/record";
+import { consentGate } from "@/lib/email/consentGate";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -137,6 +138,9 @@ export async function POST(
       campaign.linkOnly
         ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
         : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
+    // The confirmation is transactional (F2): the consent record is asked about the address's own
+    // block (a spam report, a hard bounce) only. Today it is sent whatever the address's state.
+    await consentGate(ctx, "hosted_confirm", { email: result.signup.email, purpose: "transactional" }, () => true);
     let emailSent = false;
     try {
       const email = {

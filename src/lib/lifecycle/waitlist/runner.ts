@@ -17,6 +17,7 @@ import {
 } from "@/lib/types/lifecycle";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { isSuppressed } from "@/lib/email/suppression";
+import { consentGate, ShadowTally } from "@/lib/email/consentGate";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -94,6 +95,8 @@ export class WaitlistRunCache {
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
+  /** Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged when it ends. */
+  readonly consent = new ShadowTally();
 
   constructor(
     private readonly ctx: TenantContext,
@@ -167,6 +170,7 @@ export async function processWaitlistEnrolment(
     return await processWaitlistWith(ctx, enrolmentId, deps, { ...opts, cache });
   } finally {
     await cache.counts.flush();
+    cache.consent.flush();
   }
 }
 
@@ -213,7 +217,15 @@ async function processWaitlistWith(
     }
     // Unverified and unsubscribed people leave before any hold, as on the original engine.
     if (signup.status !== "verified_active" || !signup.email) return await stop("not_verified");
-    if (await isSuppressed(ctx, signup.email, deps.db)) return await stop("unsubscribed");
+    const to = signup.email;
+    const consent = await consentGate(
+      ctx,
+      "waitlist_journey",
+      { email: to, purpose: "marketing_email", scope: `idea:${campaign.id}` },
+      async () => !(await isSuppressed(ctx, to, deps.db)),
+      { db: deps.db, tally: cache.consent },
+    );
+    if (!consent.ok) return await stop("unsubscribed");
     // One engine per person: someone the original engine emails never gets these
     // (a shadow rehearsal only ever mails the operator's inbox).
     if (!leased.rehearsal && signup.journeyEngine === "legacy") return await stop("on_original_engine");
@@ -479,6 +491,7 @@ export async function drainWaitlistTenant(
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker));
   // The run's counts, in one write for the brand (learning loops step 5).
   await cache.counts.flush();
+  cache.consent.flush();
   return { due: due.length, outcomes, deferred };
 }
 

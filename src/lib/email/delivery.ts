@@ -17,6 +17,7 @@ import {
   broadcastFooterValues,
 } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
+import { consentGate, ShadowTally } from "@/lib/email/consentGate";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
 import {
   resolveMailchimpConfig,
@@ -144,6 +145,8 @@ export async function processEmailJobs(
   const loops: JobLoops = { stamps: new LoopsRunCache({}), counts: new CountBuffer({ db }) };
   // AI credits: the run's company lookups, written once for the brand at the end.
   const credits = new ActionTally();
+  // Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged once at the end.
+  const consentTally = new ShadowTally();
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -185,10 +188,10 @@ export async function processEmailJobs(
           await processBroadcastJob(ctx, job, db);
           break;
         case "journey_step":
-          outcome = await processJourneyStepJob(ctx, job, rankCache, db, loops);
+          outcome = await processJourneyStepJob(ctx, job, rankCache, db, loops, consentTally);
           break;
         case "lifecycle":
-          outcome = await processLifecycleJob(ctx, job, db);
+          outcome = await processLifecycleJob(ctx, job, db, consentTally);
           break;
         case "contact_enrich":
           outcome = await processContactEnrichJob(ctx, job, db, credits);
@@ -197,13 +200,13 @@ export async function processEmailJobs(
           outcome = await processContactEraseJob(ctx, job, db);
           break;
         case "invite":
-          outcome = await processInviteJob(ctx, job, db);
+          outcome = await processInviteJob(ctx, job, db, consentTally);
           break;
         case "person_repoint":
           outcome = await processPersonRepointJob(ctx, job, db);
           break;
         case "raise_update":
-          outcome = await processRaiseUpdateJob(ctx, job, db);
+          outcome = await processRaiseUpdateJob(ctx, job, db, { consentTally });
           break;
         default: {
           const _exhaustive: never = job.type;
@@ -299,6 +302,7 @@ export async function processEmailJobs(
   }
   await loops.counts.flush();
   await credits.flush(ctx, { db });
+  consentTally.flush();
   return { processed, done, failed };
 }
 
@@ -543,6 +547,7 @@ async function processLifecycleJob(
   ctx: TenantContext,
   job: EmailJob,
   db?: FirestoreLike,
+  consentTally?: ShadowTally,
 ): Promise<JobOutcome> {
   if (job.emailSentAt) return "done"; // already dispatched on a prior attempt
 
@@ -558,7 +563,15 @@ async function processLifecycleJob(
   }
   // With the offboarding email styled (EMAIL_STYLE_TRANSACTIONAL_ENABLED), an unsubscribed,
   // bounced or complaining address gets none, as journey emails skip it. Off: sent as today.
-  if (isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, signup.email, db))) return "done";
+  const address = signup.email;
+  const consent = await consentGate(
+    ctx,
+    "offboarding",
+    { email: address, purpose: "transactional" },
+    async () => !(isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, address, db))),
+    { db, tally: consentTally },
+  );
+  if (!consent.ok) return "done";
 
   const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
   if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
@@ -634,6 +647,7 @@ async function processJourneyStepJob(
   rankCache: Map<string, Map<string, number>>,
   db: FirestoreLike | undefined,
   loops: JobLoops,
+  consentTally?: ShadowTally,
 ): Promise<JobOutcome> {
   const journeyId = String(job.payload.journeyId ?? "");
   const nodeId = String(job.payload.nodeId ?? "");
@@ -668,7 +682,15 @@ async function processJourneyStepJob(
   // Tenant-wide unsubscribe / spam / hard-bounce opt-out: stop the chain here for
   // any suppressed address (the footer's Unsubscribe writes to this store). Drop
   // (free the dedupe key) rather than tombstone, matching the guards above.
-  if (await isSuppressed(ctx, signup.email, db)) return "drop";
+  const to = signup.email;
+  const consent = await consentGate(
+    ctx,
+    "legacy_journey",
+    { email: to, purpose: "marketing_email", scope: `idea:${journey.campaignId}` },
+    async () => !(await isSuppressed(ctx, to, db)),
+    { db, tally: consentTally },
+  );
+  if (!consent.ok) return "drop";
 
   // One engine per person (engine move): someone the lifecycle engine now emails
   // leaves this journey rather than getting both engines' emails.

@@ -22,6 +22,8 @@ import { effectiveBasis } from "@/lib/connect/profile";
 import type { ProductContext } from "@/lib/connect/protocol";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { isSuppressedFor } from "@/lib/email/suppression";
+import { consentGate, ShadowTally } from "@/lib/email/consentGate";
+import type { ConsentInputs } from "@/lib/email/consentCheck";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { lifecycleUnsubscribeLinks, resolvePrivacyUrl } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -140,6 +142,8 @@ export class RunCache {
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
+  /** Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged when it ends. */
+  readonly consent = new ShadowTally();
 
   constructor(
     private readonly ctx: TenantContext,
@@ -199,6 +203,8 @@ interface RunScope {
   policy: SendPolicy;
   settings: LifecycleSettings;
   nowMs: number;
+  /** Their consent record as this run read it (shadow and check), so a marketing email asks it again without a read. */
+  consentInputs?: ConsentInputs | null;
 }
 
 /**
@@ -218,6 +224,7 @@ export async function processEnrolment(
     return await processWith(ctx, enrolmentId, deps, { ...opts, cache });
   } finally {
     await cache.counts.flush();
+    cache.consent.flush();
   }
 }
 
@@ -286,8 +293,20 @@ async function processWith(
     // API v2: exclusion and the product's opt-out are stored state — no context pull needed.
     if (user.excluded) return await stop(`excluded: ${user.excluded.reason}`);
     if (user.subscribed === false) return await stop("unsubscribed_in_product");
-    if (user.email && (await isSuppressedFor(ctx, user.email, settings.category.key, deps.db))) {
-      return await stop("unsubscribed");
+    // Their opt-outs (and, with F2's switches, the consent record for this product's service
+    // email: a stop on everything, this category's one-click, their unsubscribe in the product).
+    let consentInputs: ConsentInputs | null | undefined;
+    if (user.email) {
+      const email = user.email;
+      const consent = await consentGate(
+        ctx,
+        "product_journey",
+        { email, purpose: "product_email", scope: `product:${connection.id}`, service: true, topic: settings.category.key, productAllows: true },
+        async () => !(await isSuppressedFor(ctx, email, settings.category.key, deps.db)),
+        { db: deps.db, tally: cache.consent },
+      );
+      if (!consent.ok) return await stop("unsubscribed");
+      consentInputs = consent.inputs ?? undefined;
     }
     // A journey that started when a date passed stops once that date has moved on (they came
     // back). Here from the stored state; again below from the product's live answer.
@@ -322,6 +341,7 @@ async function processWith(
       policy,
       settings,
       nowMs,
+      consentInputs,
     };
 
     const startCursor = leased.cursor?.nodeId ?? null;
@@ -508,6 +528,17 @@ async function deliver(
     }
   }
   if (!user.email) return { kind: "hold", untilMs: nextDayWindow(), event: "no_email" };
+  // A marketing class email asks the record too (F2): an admin's Withdraw stops it, while the
+  // product's service emails keep going. The product's own answer, just checked, still has the final say.
+  if (item.messageClass === "marketing") {
+    await consentGate(
+      ctx,
+      "product_journey_marketing",
+      { email: user.email, purpose: "product_email", scope: `product:${connection.id}`, marketingClass: true, topic: settings.category.key, productAllows: true },
+      () => true,
+      { db: deps.db, tally: s.cache.consent, inputs: s.consentInputs ?? undefined },
+    );
+  }
 
   // Who actually receives it, by delivery mode.
   let to = user.email;
@@ -862,6 +893,7 @@ export async function drainLifecycleTenant(
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker));
   // The run's counts, in one write for the brand (learning loops step 5).
   await cache.counts.flush();
+  cache.consent.flush();
 
   const webhooks =
     clock() < deadline

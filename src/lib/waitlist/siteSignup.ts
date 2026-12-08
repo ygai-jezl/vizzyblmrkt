@@ -12,6 +12,7 @@ import { resolveSender } from "@/lib/email/sender";
 import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { liftUnsubscribe, suppressionReasonOf } from "@/lib/email/suppression";
+import { consentGate } from "@/lib/email/consentGate";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
@@ -120,7 +121,16 @@ export async function addSiteSignup(
 
   const email = normalizeEmail(body.email);
   const suppressed = await suppressionReasonOf(ctx, email, deps.db);
-  if (suppressed === "spam" || suppressed === "hard_bounce") {
+  // The confirmation is transactional: only a spam report or a hard bounce on the address stops it,
+  // today and with the consent check on (F2), when the record's answer reads the same row.
+  const consent = await consentGate(
+    ctx,
+    "site_confirm",
+    { email, purpose: "transactional" },
+    () => suppressed !== "spam" && suppressed !== "hard_bounce",
+    { db: deps.db },
+  );
+  if (!consent.ok) {
     return { ok: true, reply: { status: "not_sent", reason: "blocked" } };
   }
 

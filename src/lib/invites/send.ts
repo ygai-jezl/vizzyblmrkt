@@ -8,6 +8,7 @@ import { sendMetadata } from "@/lib/email/sends";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin, journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
+import { consentGate, type ShadowTally } from "@/lib/email/consentGate";
 import { recordEmailEvent } from "@/lib/email/events";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { offboardSignup } from "@/lib/waitlist/offboard";
@@ -43,6 +44,7 @@ export async function processInviteJob(
   ctx: TenantContext,
   job: EmailJob,
   db?: FirestoreLike,
+  consentTally?: ShadowTally,
 ): Promise<"done" | "hold"> {
   if (!isInvitesEnabled()) return "hold";
   const repos = forTenant(ctx, db);
@@ -76,7 +78,15 @@ export async function processInviteJob(
   if (!signup) return skip("left_waitlist");
   if (!signup.email) return skip("no_email");
   if (signup.status !== "verified_active") return skip("left_waitlist");
-  if (await isSuppressed(ctx, signup.email, db)) return skip("unsubscribed");
+  const to = signup.email;
+  const consent = await consentGate(
+    ctx,
+    "invite",
+    { email: to, purpose: "marketing_email", scope: `idea:${invite.campaignId}` },
+    async () => !(await isSuppressed(ctx, to, db)),
+    { db, tally: consentTally },
+  );
+  if (!consent.ok) return skip("unsubscribed");
   const campaign = await repos.campaigns.getById(invite.campaignId);
   if (!campaign) throw new Error("campaign_not_found");
   if (campaign.archivedAt) return skip("launch_archived");

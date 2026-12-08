@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { readRecord } from "@/lib/ontology/consent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { suppressEmail } from "@/lib/email/suppression";
 import { deterministicAgentActionId, deterministicCompanyId } from "@/lib/crm/identifiers";
@@ -70,6 +71,25 @@ describe("addPerson", () => {
     const consent = events(db).find((e) => e.kind === "consent.recorded")!;
     expect(consent).toMatchObject({ personId: personIdOf(TENANT_ID, "kim@labs.test"), actor: { type: "member", id: "usr_1" }, properties: { purpose: "marketing_email", how: "signed_form", recordedBy: "usr_1" } });
     expect(JSON.stringify(events(db))).not.toContain("kim@labs.test");
+  });
+
+  it("with the consent record on, also puts their agreement on the record, proved by one piece F event", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const db = new FakeFirestore();
+      seedWorld(db);
+      await addPerson(ctx, input({ email: "kim@labs.test", agreed: { how: "signed_form", note: "At the stand" } }), { db, nowIso: NOW });
+      const rows = events(db).filter((e) => e.kind === "consent.recorded");
+      expect(rows).toEqual([expect.objectContaining({ properties: expect.objectContaining({ scope: "brand", source: "hand", how: "signed_form", recordedBy: "usr_1", note: "At the stand" }) })]);
+      const kim = contact(db, "kim@labs.test")!;
+      expect(kim).toMatchObject({ reach: "yes", consent: { marketing_email: { state: "granted" } } });
+      const [entry] = readRecord(kim.consents).entries;
+      expect(entry).toMatchObject({ purpose: "marketing_email", scope: "brand", source: "hand" });
+      // The entry's proof is the one event written.
+      expect(db.raw("ontology_events", entry!.eventId)).toMatchObject({ kind: "consent.recorded", key: rows[0]!.key });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps an address that unsubscribed unreachable from the start", async () => {

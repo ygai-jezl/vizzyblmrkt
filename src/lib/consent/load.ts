@@ -1,0 +1,105 @@
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { listPersonEvents, TIMELINE_PAGE } from "@/lib/ontology/timeline";
+import { itemFromEvent, readRecord, type ConsentItem } from "@/lib/ontology/consent";
+import { isContactPersonId } from "@/lib/ontology/person";
+import { ENVIRONMENT_LABEL, environmentOf, productNameOf } from "@/lib/connect/environments";
+import { teamMemberNames, type UserLookup } from "@/lib/team/names";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ideaWord } from "@/lib/nav/terms";
+import type { Contact } from "@/lib/types/contact";
+import { consentProof, type ConsentNames, type ConsentProof } from "./view";
+
+/**
+ * Reads for the consent record's screens (CONSENT_RECORD_ENABLED): the names its places need, and
+ * one row's Proof with its history. The history reads the person's events through the timeline's
+ * own query (personId, newest first) and keeps the consent rows in code: no new index.
+ */
+
+/** At most this many of a person's events are read for one Proof's history. */
+export const PROOF_EVENTS_MAX = 1000;
+
+const ideaOf = (scope: string) => (scope.startsWith("idea:") ? scope.slice(5) : null);
+const productOf = (scope: string) => (scope.startsWith("product:") ? scope.slice(8) : null);
+
+/**
+ * The brand's name and the names of the ideas and products a record (and the extra ids given)
+ * mentions, read once each. A place that's gone keeps a plain name.
+ */
+export async function consentNames(
+  ctx: TenantContext,
+  record: unknown,
+  known: { ideas?: ReadonlyMap<string, string>; products?: ReadonlyMap<string, string>; extraIdeas?: readonly string[]; extraProducts?: readonly string[] } = {},
+  db?: FirestoreLike,
+): Promise<ConsentNames> {
+  const repo = forTenant(ctx, db);
+  const { entries, stops } = readRecord(record);
+  const ideas = new Map(known.ideas ?? []);
+  const products = new Map(known.products ?? []);
+  const wantIdeas = new Set([...entries.map((e) => ideaOf(e.scope)), ...(known.extraIdeas ?? [])].filter((id): id is string => !!id && !ideas.has(id)));
+  const wantProducts = new Set(
+    [...entries.map((e) => productOf(e.scope)), ...stops.map((s) => s.refs?.connectionId ?? null), ...(known.extraProducts ?? [])].filter((id): id is string => !!id && !products.has(id)),
+  );
+  const word = ideaWord(isIdeaWordsEnabled());
+  const [tenant, campaigns, connections] = await Promise.all([
+    getTenantById(ctx.tenantId, ...(db ? [db] : [])).catch(() => null),
+    Promise.all([...wantIdeas].slice(0, 100).map(async (id) => [id, await repo.campaigns.getById(id).catch(() => null)] as const)),
+    Promise.all([...wantProducts].slice(0, 50).map(async (id) => [id, await repo.productConnections.getById(id).catch(() => null)] as const)),
+  ]);
+  for (const [id, c] of campaigns) ideas.set(id, c?.waitlistName || word.A);
+  for (const [id, c] of connections) {
+    if (!c) continue;
+    const env = environmentOf(c);
+    products.set(id, `${productNameOf(c)}${env ? ` · ${ENVIRONMENT_LABEL[env]}` : ""}`);
+  }
+  return { brand: tenant?.tenantName || "your brand", ideas, products, unnamedIdea: word.A };
+}
+
+/** A person's consent changes from their event history, newest first. */
+export async function consentHistory(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<ConsentItem[]> {
+  if (!isContactPersonId(personId)) return [];
+  const out: ConsentItem[] = [];
+  let cursor: string | null = null;
+  for (let read = 0; read < PROOF_EVENTS_MAX; read += TIMELINE_PAGE.max) {
+    const page = await listPersonEvents(ctx, personId, { cursor, limit: TIMELINE_PAGE.max, kinds: ["consent.recorded"], db });
+    for (const e of page.events) {
+      const item = itemFromEvent(e.id, e.at, e.properties, e.refs);
+      if (item) out.push(item);
+    }
+    if (!page.next) break;
+    cursor = page.next;
+  }
+  return out;
+}
+
+/** One row's Proof: null when there's no such person in this brand, or the key isn't a place. */
+export async function loadConsentProof(
+  ctx: TenantContext,
+  personId: string,
+  key: string,
+  deps: { db?: FirestoreLike; lookup?: UserLookup } = {},
+): Promise<ConsentProof | null> {
+  if (!isContactPersonId(personId)) return null;
+  const contact: Contact | null = await forTenant(ctx, deps.db).contacts.getById(personId);
+  if (!contact) return null;
+  const history = await consentHistory(ctx, personId, deps.db);
+  const scope = key.split("|")[1] ?? "";
+  const [names, people] = await Promise.all([
+    consentNames(ctx, contact.consents, { extraIdeas: [ideaOf(scope)].filter((v): v is string => !!v), extraProducts: [productOf(scope)].filter((v): v is string => !!v) }, deps.db),
+    teamMemberNames(ctx, history.map((i) => i.recordedBy), { db: deps.db, lookup: deps.lookup }),
+  ]);
+  const idea = ideaOf(scope);
+  const live = (contact.campaigns ?? []).filter((l) => l.status !== "deleted");
+  return consentProof({
+    key,
+    record: contact.consents,
+    history,
+    names,
+    who: contact.email ?? contact.phone ?? null,
+    people,
+    awaitingConfirm: !!idea && live.some((l) => l.campaignId === idea && l.status === "unverified"),
+    // Withdraw where piece B offers it: someone added by hand whose recorded agreement stands.
+    handAgreed: !!contact.addedBy && contact.consent?.marketing_email?.state === "granted",
+    elsewhere: live.length > 0 || (contact.products ?? []).length > 0,
+  });
+}

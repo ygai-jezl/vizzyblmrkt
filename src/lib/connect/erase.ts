@@ -1,4 +1,5 @@
-import { eraseHistory, forTenant, type TenantContext } from "@/lib/tenant";
+import { eraseHistory, forgetProductConsents, forTenant, type TenantContext } from "@/lib/tenant";
+import { personIdOf } from "@/lib/audience/personSync";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { tombstoneOf } from "./profile";
 import { personAfterProductErase, previousPersonKey } from "@/lib/audience/personHooks";
@@ -28,6 +29,9 @@ export async function eraseProductUser(
     cur.status === "deleted" ? null : tombstoneOf(cur, nowMs),
   );
   await eraseProductUserHistory(ctx, productUserId, db);
+  // Their product's consent leaves their person (piece F), whatever any switch says: its events went
+  // with their history above; the hashed opt-out rows stay.
+  if (personKey) await forgetProductConsents(ctx, { personId: personIdOf(ctx.tenantId, personKey), connectionId }, { db });
   if (email) await scrubSuppressionEmails(ctx, email, db);
   await personAfterProductErase(ctx, personKey, { db, nowMs });
   // Their person's event history and agent actions, when the person record went with them.

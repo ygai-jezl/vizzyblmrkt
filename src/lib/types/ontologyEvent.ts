@@ -21,7 +21,7 @@ import {
   type StoredEventKind,
   type SubjectKey,
 } from "@/lib/ontology/events";
-import { ConsentRecordedPropertiesSchema } from "@/lib/ontology/consent";
+import { CONSENT_REF_KEYS, ConsentRecordedPropertiesSchema } from "@/lib/ontology/consent";
 import { ContactPersonIdSchema, type ContactPersonId } from "@/lib/ontology/person";
 import { AGENT_ACTION_STATES, AgentActionIdSchema, DECLINE_REASONS, DECLINE_WHY, EventActorSchema, type AgentActionId } from "./agentAction";
 
@@ -193,7 +193,11 @@ function checkWrite(w: WriteLike, c: Ctx): void {
   }
   if (w.kind === "consent.recorded") {
     if (w.subject.type !== "person") issue(["subject"], "consent is recorded on a person");
-    if (!ConsentRecordedPropertiesSchema.safeParse(w.properties).success) issue(["properties"], "consent.recorded needs purpose, state, how, note, recordedBy and agreedAt");
+    const props = ConsentRecordedPropertiesSchema.safeParse(w.properties);
+    if (!props.success) issue(["properties"], "consent.recorded needs purpose, state, how, note, recordedBy and agreedAt");
+    // Piece F: a stop is a withdrawal, and a consent row's refs name only its sign-up, product and email.
+    else if (props.data.stop && props.data.state !== "withdrawn") issue(["properties"], "a stop is recorded as withdrawn");
+    if (w.refs && Object.keys(w.refs).some((k) => !(CONSENT_REF_KEYS as readonly string[]).includes(k))) issue(["refs"], "a consent row's refs are signupId, connectionId and emailSendId");
   }
   if (isAgentEventKind(w.kind)) {
     if (!w.agentActionId) issue(["agentActionId"], "an agent.* row names its agent action");

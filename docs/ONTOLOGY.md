@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-120 types: 101 built and 19 planned.
+120 types: 102 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -849,16 +849,24 @@ What a person can agree to. The starting purposes are marketing email, product e
 
 ### Consent record (`consent_record`)
 
-One person's consent for one purpose. The current state stays on the person record; each change is a consent.recorded event in the event history, shaped by `src/lib/ontology/consent.ts`. Every send checks it. Piece B records agreement and its withdrawal for people added by hand, each as easy as the other; this type brings consent for every channel (piece F).
+One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.
 
-- Status: planned, in F
+- Status: built
 - Home: the brand's region
 - Personal: yes, the brand's people
-- Links: `person` through personId; `consent_purpose` through purpose; `ontology_event` through its consent.recorded events (many)
-- Erase: gap. Planned: piece F erases and exports it with the person.
-- Export: gap. Planned: piece F erases and exports it with the person.
+- Stores:
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `consents` on the person: one entry per `purpose|place` and the `stop|...` keys, each with its event id; written only by `src/lib/tenant/consent.ts`, newest change per key.
+  - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its consent.recorded rows, the proof, written in the same transaction as the record; a team member's user id when one recorded it, ids only in refs.
+- Links: `person` through contacts.consents, and personId on each event; `consent_purpose` through purpose; `ontology_event` through eventId, its consent.recorded events (many); `signup` through refs.signupId; `email_suppression` through the address's own block, read beside it
+- Events: `consent.recorded`
+- Erase:
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (the record goes with their person record and every consent.recorded row by their person id; the hashed opt-out row stays so the address is never emailed again)
+  - `eraseProductUser` in `src/lib/connect/erase.ts`, on a product user's erase or export (their product's entry and its one-click stops leave their person's record, and that product's consent.recorded rows (filed under the product user) go with their history; the hashed opt-out rows stay)
+  - Gap: a team member's user id in recordedBy stays an id after they leave and shows as Former team member
+- Export:
+  - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: the record on the person, and every consent.recorded row in their events)
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: none. Planned: piece F decides it with the store.
+- Numbers: gap. Who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts).
 
 ### View (`view`)
 
@@ -2355,8 +2363,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: an erased value can still sit in piece C's view rows until C extends the erase, and in Vizzy's chat sessions and the per person Memory Bank where Vizzy read it before
   - Export: team member ids stay as ids, with no export by team member; a person's export names each field of theirs with its label
 - Consent record (`consent_record`):
-  - Erase: planned: piece F erases and exports it with the person
-  - Export: planned: piece F erases and exports it with the person
+  - Erase: a team member's user id in recordedBy stays an id after they leave and shows as Former team member
+  - Numbers: who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)
 - View (`view`):
   - Erase: neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do
   - Export: neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member
@@ -2423,11 +2431,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-130 kinds: 5 learn, 0 fleet only, 24 own, 43 gap and 58 none.
+131 kinds: 5 learn, 0 fleet only, 24 own, 43 gap and 59 none.
 
-174 call sites: 8 learn, 0 fleet only, 34 own, 52 gap and 80 none.
+175 call sites: 8 learn, 0 fleet only, 34 own, 52 gap and 81 none.
 
-Not learning: 132 of 174 call sites, under gap and none lines.
+Not learning: 133 of 175 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2761,6 +2769,8 @@ No line says this yet.
   - `src/lib/lists/templates.ts`
 - `press_sources` (rule, Press figures an article may cite). A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it.
   - `src/lib/publishers/press.ts`
+- `consent_check` (rule, Who may be emailed). Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks.
+  - `src/lib/ontology/consent.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

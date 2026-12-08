@@ -12,6 +12,8 @@ vi.mock("@/lib/tenant", () => ({ getTenantById: async (id: string) => (id === "t
 vi.mock("@/lib/email/events", () => ({ recordEmailEvent: (...a: unknown[]) => recordEmailEvent(...(a as [])) }));
 vi.mock("@/lib/email/suppression", () => ({ suppressEmail: (...a: unknown[]) => suppressEmail(...(a as [])) }));
 vi.mock("@/lib/connect/suppressed", () => ({ notifyProductOfSuppression: (...a: unknown[]) => notifyProductOfSuppression(...(a as [])) }));
+const consentOnStop = vi.fn(async () => undefined);
+vi.mock("@/lib/consent/record", () => ({ consentOnStop: (...a: unknown[]) => consentOnStop(...(a as [])) }));
 vi.mock("@/lib/lifecycle/sendAttribution", () => ({ attributionOfEnrolmentSend: (...a: unknown[]) => attributionOfEnrolmentSend(...a) }));
 const attributionOfSend = vi.fn<(...a: unknown[]) => Promise<EventMetadata | null>>(async () => null);
 vi.mock("@/lib/email/sends", async (importOriginal) => ({
@@ -136,6 +138,29 @@ describe("POST /api/webhooks/mandrill with send records", () => {
     expect(recordEmailEvent).not.toHaveBeenCalled();
     expect(attributionOfSend).not.toHaveBeenCalled();
     expect(suppressEmail).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_a" }), expect.objectContaining({ reason: "spam", campaignId: null, signupId: null }));
+  });
+});
+
+describe("POST /api/webhooks/mandrill: the consent record", () => {
+  beforeEach(() => {
+    vi.stubEnv("MANDRILL_WEBHOOK_KEY", KEY);
+    vi.stubEnv("MANDRILL_WEBHOOK_URL", URL_);
+    consentOnStop.mockClear();
+    suppressEmail.mockClear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("records a spam report as a stop on everything with the email it came from, and a bounce as nothing", async () => {
+    await POST(post([{ event: "spam", ts: 1_790_000_000, msg: { _id: "m_7", email: "sam@customer.test", metadata: { t: "ten_a", s: "es_AAAAAAAAAAAAAAAAAAAAAA" } } }]));
+    // At the time Mandrill says it happened, keyed by the message and the event, so a retried batch records it once.
+    expect(consentOnStop).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_a" }), "sam@customer.test", "brand", "reported_spam", "spam_report", { emailSendId: "es_AAAAAAAAAAAAAAAAAAAAAA" }, {
+      nowIso: new Date(1_790_000_000_000).toISOString(),
+      keyPart: "mandrill:m_7:spam",
+    });
+    consentOnStop.mockClear();
+    await POST(post([{ event: "hard_bounce", ts: 1_790_000_000, msg: { _id: "m_8", email: "sam@customer.test", metadata: { t: "ten_a" } } }]));
+    expect(suppressEmail).toHaveBeenCalled();
+    expect(consentOnStop).not.toHaveBeenCalled();
   });
 });
 

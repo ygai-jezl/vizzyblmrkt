@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   const { ok } =
     verified.version === 2
       ? await applyLifecycleUnsubscribe(verified.claims, scope, urlToken ? "list-unsubscribe" : "preferences-page")
-      : await applyUnsubscribe(verified.claims, "footer");
+      : await applyUnsubscribe(verified.claims, "footer", { oneClick: !!urlToken });
   if (!ok) return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
   return NextResponse.json({ ok: true, scope: verified.version === 2 ? scope : "all" });
 }

@@ -13,6 +13,8 @@ import { consentWayLabel } from "./newPerson";
 import { personReadOnly, type ReadOnlyValue, type VoiceChatSummary } from "./readOnlyFields";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
+import { consentCard, type ConsentCard } from "@/lib/consent/view";
+import { consentNames } from "@/lib/consent/load";
 
 /**
  * One person, whole (AUDIENCE_ONE_VIEW_ENABLED): their person record with each launch
@@ -81,6 +83,11 @@ export interface WholePerson {
     /** The team withdrew the agreement it recorded: who, when and their note. Null unless withdrawn. */
     withdrawn: { note: string | null; by: string; at: string } | null;
   } | null;
+  /**
+   * The consent record (CONSENT_RECORD_ENABLED): a row per purpose and place, with how, when,
+   * the state and a Proof. Absent while it is off, and the card shows today's view.
+   */
+  consent?: ConsentCard;
 }
 
 function inviteStageOf(inv: { invited: boolean; signedUp: boolean; activated: boolean } | null): InviteStage | null {
@@ -96,8 +103,11 @@ export async function loadWholePerson(
   ctx: TenantContext,
   personId: string,
   db?: FirestoreLike,
-  /** `insights`: AI's reading of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032); off leaves it out. */
-  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup; insights?: boolean; nowMs?: number } = {},
+  /**
+   * `insights`: AI's reading of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032); off leaves it out.
+   * `consent`: the consent record's card (CONSENT_RECORD_ENABLED).
+   */
+  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup; insights?: boolean; nowMs?: number; consent?: boolean } = {},
 ): Promise<WholePerson | null> {
   const repo = forTenant(ctx, db);
   const contact = await repo.contacts.getById(personId);
@@ -164,6 +174,24 @@ export async function loadWholePerson(
       withdrawn: withdrawn ? { note: withdrawn.note, by: memberLabel(withdrawn.recordedBy, names), at: withdrawn.at } : null,
     };
   }
+  let consent: ConsentCard | undefined;
+  if (opts.consent) {
+    const names = await consentNames(
+      ctx,
+      contact.consents,
+      {
+        ideas: new Map(links.map((l, i) => [l.campaignId, campaigns[i]?.waitlistName || unnamed])),
+        products: new Map((contact.products ?? []).map((p, i) => [p.connectionId, productName(connections[i])])),
+      },
+      db,
+    );
+    consent = consentCard({
+      record: contact.consents,
+      names,
+      launches: links.map((l) => ({ campaignId: l.campaignId, status: l.status })),
+      products: (contact.products ?? []).map((p) => p.connectionId),
+    });
+  }
   return {
     id: contact.id,
     name: [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || null,
@@ -216,5 +244,6 @@ export async function loadWholePerson(
     launchEmails,
     fields,
     added,
+    ...(consent ? { consent } : {}),
   };
 }

@@ -18,6 +18,8 @@ import { isKeepAllEnabled, isPasteEnabled } from "@/lib/crm/paste/flags";
 import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { CONSENT_WORDS } from "@/lib/consent/words";
 
 /**
  * Shown only while AUDIENCE_ONE_VIEW_ENABLED is on (src/lib/help/pages.ts). With People on
@@ -33,7 +35,9 @@ import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/
  * is called an idea, and the messages quoted are the ones the screens show then. Views on People
  * (filters, columns, sort and saved views) show while CRM_VIEWS_ENABLED is on (`views`). Adding
  * many at once points to Paste a list while RAISE_PASTE_ENABLED is on (`paste`). The Lists tab and a
- * person's place in lists show while LISTS_ENABLED is on (`lists`, piece E).
+ * person's place in lists show while LISTS_ENABLED is on (`lists`, piece E). Consent in one place,
+ * the card that reads the record, its Proof and Withdraw for anyone, shows while
+ * CONSENT_RECORD_ENABLED is on (`consentRecord`, piece F).
  */
 export default function YourAudienceHelp({
   people = isPeopleNameEnabled(),
@@ -52,6 +56,7 @@ export default function YourAudienceHelp({
   paste = isPasteEnabled(),
   lists = isListsEnabled(),
   pasteKeepAll = isKeepAllEnabled(),
+  consentRecord = isConsentRecordEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const w = ideaWord(ideaWords);
@@ -287,19 +292,30 @@ export default function YourAudienceHelp({
               To add many at once, use <Open href="/help/paste-a-list">Paste a list</Open>.
             </P>
           ) : null}
-          <P>
-            On the page of someone added by hand, <strong>Consent, in one place</strong> says who added them and whether they agreed. An
-            admin can press <strong>Record that they agreed</strong> later. Consent for people from {w.a} or your product comes from
-            there, not from here.
-          </P>
-          <P>
-            If they change their mind, an admin presses <strong>Withdraw</strong> there, adds a note if they like, and presses{" "}
-            <strong>Withdraw</strong> again. It is saved with their name and the time, the person can no longer be emailed from what your
-            team recorded, and Marketing emails says Withdrawn. If they also joined {w.a} or use your product, whatever they agreed
-            to there still stands, so they may still get emails from there. To record that they agreed again later, press{" "}
-            <strong>Record that they agreed</strong>, as the first time. Everyone else on your team sees where it stands but can&apos;t
-            change it.
-          </P>
+          {consentRecord ? (
+            <P>
+              How they agreed is on their page, under <Open href="/help/your-audience#consent">Consent</Open>. An admin can press{" "}
+              <strong>Record that they agreed</strong> there later, or <strong>Withdraw</strong> from a marketing row&apos;s proof. A
+              Withdraw works as it always has: what your team recorded no longer lets them be emailed, and whatever they agreed to on{" "}
+              {w.a} or in your product still stands.
+            </P>
+          ) : (
+            <>
+              <P>
+                On the page of someone added by hand, <strong>Consent, in one place</strong> says who added them and whether they agreed. An
+                admin can press <strong>Record that they agreed</strong> later. Consent for people from {w.a} or your product comes from
+                there, not from here.
+              </P>
+              <P>
+                If they change their mind, an admin presses <strong>Withdraw</strong> there, adds a note if they like, and presses{" "}
+                <strong>Withdraw</strong> again. It is saved with their name and the time, the person can no longer be emailed from what your
+                team recorded, and Marketing emails says Withdrawn. If they also joined {w.a} or use your product, whatever they agreed
+                to there still stands, so they may still get emails from there. To record that they agreed again later, press{" "}
+                <strong>Record that they agreed</strong>, as the first time. Everyone else on your team sees where it stands but can&apos;t
+                change it.
+              </P>
+            </>
+          )}
           <P>
             For someone added by hand, can email means your team recorded that they agreed. Nothing is sent to them yet: journeys and
             broadcasts reach people added by hand once lists come. They stay in People whatever happens to their {w.many} or products,
@@ -333,10 +349,17 @@ export default function YourAudienceHelp({
           Each <strong>product</strong> they use: their steps, journeys, emails and story, as on{" "}
           <Open href="/help/people">one person&apos;s view</Open>.
         </li>
-        <li>
-          <strong>Emails from your {w.many}</strong>, and <strong>Consent, in one place</strong>: whether you can email
-          them and why not.
-        </li>
+        {consentRecord ? (
+          <li>
+            <strong>Emails from your {w.many}</strong>, and <strong>Consent</strong>: a row for each place they agreed to or were asked
+            about, each with <Open href="/help/your-audience#consent">its proof</Open>.
+          </li>
+        ) : (
+          <li>
+            <strong>Emails from your {w.many}</strong>, and <strong>Consent, in one place</strong>: whether you can email
+            them and why not.
+          </li>
+        )}
         {timeline ? (
           <li>
             Their <Open href="/help/your-audience#timeline">timeline</Open>, beside the rest.
@@ -350,6 +373,41 @@ export default function YourAudienceHelp({
         ) : null}
       </UL>
 
+      {consentRecord ? (
+        <>
+          <H2 id="consent">Consent</H2>
+          <P>
+            The <strong>Consent</strong> card on a person&apos;s page keeps what they agreed to and every change since, as proof. It has
+            one row for each purpose and place: marketing email for each {w.one} they joined, marketing email for all of your brand,
+            product email for each product they use, and transactional email (sign-in links, receipts, confirmations), which always
+            goes. Each row says the last change recorded for that place and when: Agreed, Not yet, Not confirmed, Withdrawn or Your
+            app says no. Unsubscribes and spam reports are listed under the rows, as they happened.
+          </P>
+          <UL>
+            <li>
+              Press <strong>Proof</strong> on a row to see who, when, how and where they agreed, the words they saw when YouGrow kept
+              them, and every change since. Nothing is deleted when they change their mind: each change is added.
+            </li>
+            <li>
+              An admin can press <strong>Record that they agreed</strong> for anyone, pick how and add a note. It is saved on their
+              record with their name and the time, and it doesn&apos;t change who gets emails yet.
+            </li>
+            <li>
+              For someone added by hand, an admin can still withdraw what your team recorded: open a marketing row&apos;s{" "}
+              <strong>Proof</strong> and press <strong>Withdraw</strong>, as before. Whatever they agreed to on {w.a} or in your product
+              still stands, so they may still get emails from there.
+            </li>
+            <li>Everyone on your team sees the card and its proof. Vizzy can read where it stands, but can&apos;t record or withdraw.</li>
+          </UL>
+          <P>
+            Who gets each email doesn&apos;t change yet: sends still check what they always have, and the page&apos;s Can email says
+            what they do. Their export has the record and every change, and erasing them removes both; their unsubscribe keeps
+            holding, without their address.
+          </P>
+          <Messages rows={[[CONSENT_WORDS.loadFailed, "Close it and press Proof again. If it keeps happening, reload the page."]]} />
+        </>
+      ) : null}
+
       {timeline ? (
         <>
           <H2 id="timeline">The timeline</H2>
@@ -359,7 +417,10 @@ export default function YourAudienceHelp({
             <li>starting to use one of your products, moving from one stage to another in it, going quiet and coming back;</li>
             <li>the emails your {w.many} sent them, and what they did with them;</li>
             <li>a voice chat on a sign-up page, which an admin can read;</li>
-            {addPerson ? <li>being added by hand, agreeing to marketing emails, and withdrawing;</li> : null}
+            {consentRecord ? (
+              <li>every change to their consent: agreeing, confirming again, unsubscribing, a spam report and an admin&apos;s Withdraw;</li>
+            ) : null}
+            {addPerson ? <li>{consentRecord ? "being added by hand;" : "being added by hand, agreeing to marketing emails, and withdrawing;"}</li> : null}
             {fields ? <li>each change to your own fields, with who made it and the values before and after;</li> : null}
             {vizzyFields || vizzyAdds ? <li>what Vizzy suggested, and what came of it.</li> : null}
           </UL>
@@ -617,12 +678,17 @@ export default function YourAudienceHelp({
             ? ([
                 [NEW_PERSON_MESSAGES.email_or_phone, "Type an email address, or a phone number for someone with no email."],
                 [NEW_PERSON_MESSAGES.note_needed, "With Other picked, say in a few words how they agreed."],
-                [
-                  ideaWords ? NEW_PERSON_AS_IDEAS.consent_elsewhere : NEW_PERSON_MESSAGES.consent_elsewhere,
-                  `Nothing to fix. Their consent shows under Consent, in one place, from their ${w.one} or product.`,
-                ],
+                // With the consent record on, an admin records and withdraws for anyone, so neither refusal shows.
+                ...(consentRecord
+                  ? []
+                  : ([
+                      [
+                        ideaWords ? NEW_PERSON_AS_IDEAS.consent_elsewhere : NEW_PERSON_MESSAGES.consent_elsewhere,
+                        `Nothing to fix. Their consent shows under Consent, in one place, from their ${w.one} or product.`,
+                      ],
+                    ] as Array<[string, string]>)),
                 [NEW_PERSON_MESSAGES.fields_not_saved, "Open their page and set the values in Fields."],
-                [NEW_PERSON_MESSAGES.nothing_to_withdraw, "Nothing to fix. Someone may have withdrawn it already; reload the page."],
+                ...(consentRecord ? [] : ([[NEW_PERSON_MESSAGES.nothing_to_withdraw, "Nothing to fix. Someone may have withdrawn it already; reload the page."]] as Array<[string, string]>)),
                 [ideaWords ? NEW_PERSON_AS_IDEAS.withdrawElsewhere : NEW_PERSON_NOTES.withdrawElsewhere, "To stop those too, they unsubscribe from any email: that stops all of your marketing email to their address."],
                 [NEW_PERSON_NOTES.nothingSent, "Nothing to fix. People added by hand get emails once lists reach them."],
                 ...(vizzyAdds

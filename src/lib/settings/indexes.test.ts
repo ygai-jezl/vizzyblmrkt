@@ -91,7 +91,7 @@ describe("the values piece B stores", () => {
   it("adds no other exemption on the collections it writes", () => {
     const mine = new Set(EXEMPT.map((e) => e.collection));
     const theirs = OVERRIDES.filter((o) => mine.has(o.collectionGroup) && !EXEMPT.some((e) => e.collection === o.collectionGroup && e.field === o.fieldPath));
-    // contacts.products and contacts.optOuts were exempt before piece B.
-    expect(theirs.map((o) => `${o.collectionGroup}.${o.fieldPath}`).sort()).toEqual(["contacts.optOuts", "contacts.products"]);
+    // contacts.products and contacts.optOuts were exempt before piece B; contacts.consents is piece F's (src/lib/consent/indexes.test.ts).
+    expect(theirs.map((o) => `${o.collectionGroup}.${o.fieldPath}`).sort()).toEqual(["contacts.consents", "contacts.optOuts", "contacts.products"]);
   });
 });

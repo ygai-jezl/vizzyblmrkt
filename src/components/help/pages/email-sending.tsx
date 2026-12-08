@@ -1,11 +1,16 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 
-/** With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. */
-export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+/**
+ * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With
+ * consent in one place on (`consentRecord`, CONSENT_RECORD_ENABLED) it says each unsubscribe is
+ * kept as proof.
+ */
+export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), consentRecord = isConsentRecordEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -77,6 +82,18 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled() }: H
           Press <strong>Save sender</strong>.
         </li>
       </Steps>
+
+      {consentRecord ? (
+        <>
+          <H2 id="unsubscribes">Unsubscribes and consent</H2>
+          <P>
+            Every unsubscribe, spam report and confirmation is also kept on the person&apos;s{" "}
+            <Open href="/help/your-audience#consent">consent record</Open>, with when and how, as proof. An unsubscribe from an
+            inbox&apos;s own button is kept as one-click. Who gets each email doesn&apos;t change yet: sends check the same things as
+            before.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>

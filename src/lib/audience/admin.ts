@@ -6,6 +6,7 @@ import { isAddPersonEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyAddPerso
 import { isViewsEnabled } from "@/lib/views/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 
 /**
  * Gate for the person view's admin APIs: its flag (off = these routes don't exist),
@@ -127,4 +128,21 @@ export async function vizzyFieldsAdmin(req: Request, opts: { mutate: boolean }):
 /** Gate for opening and dismissing Vizzy's New person drafts (AUDIENCE_VIZZY_ADD_PERSON_ENABLED): admins only, as New person is. */
 export async function vizzyAddPersonAdmin(req: Request): Promise<AdminGate> {
   return switchedAdmin(isVizzyAddPersonEnabled(), req, { mutate: true });
+}
+
+/**
+ * Gate for the consent record's routes on a person (CONSENT_RECORD_ENABLED), in build-a-feature's
+ * order: same origin, the switch (off = they don't exist), a session, then the admin role for a
+ * change. Anyone on the team reads a person's consent and its proof; only admins record or
+ * withdraw. Vizzy's canvas token is never a session, so it gets 401 here.
+ */
+export async function consentAdmin(req: Request, opts: { mutate: boolean }): Promise<AdminGate> {
+  const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  const blocked = sameOriginGuard(req);
+  if (blocked) return { ok: false, response: blocked };
+  if (!isConsentRecordEnabled()) return { ok: false, response: json(404, { error: "not_found" }) };
+  const ctx = await getAdminContext();
+  if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
+  if (opts.mutate && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
+  return { ok: true, ctx };
 }

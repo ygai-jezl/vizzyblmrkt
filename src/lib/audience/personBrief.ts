@@ -4,6 +4,11 @@ import { loadPersonRecord, type PersonRecord } from "./personRecord";
 import { reachText, stageText } from "./personStage";
 import { isOneViewEnabled } from "./flags";
 import { loadWholePerson } from "./wholePerson";
+import { forTenant } from "@/lib/tenant";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { consentNames } from "@/lib/consent/load";
+import { consentCard } from "@/lib/consent/view";
+import { personIdForProductUser } from "@/lib/ontology/personRef";
 
 /**
  * What Vizzy may know about ONE person: their situation, not who they are.
@@ -41,7 +46,14 @@ export interface PersonBrief {
   /** When they last used the product; null = the product doesn't say. */
   lastActive: string | null;
   stage: { summary: string; kind: string; stepsDone: number; stepsTotal: number; nextStep: string | null; daysOnStep: number | null; quietDays: number | null };
+  /** What sends do today (reach, consent basis and opt-outs). The consent record never changes it until F2's check. */
   canEmail: { can: "yes" | "limited" | "no"; marketing: boolean; why: string | null };
+  /**
+   * The consent record (CONSENT_RECORD_ENABLED), as history: each place with something recorded,
+   * its purpose, place, last change, how and the day, never the words they saw or an address.
+   * Absent while it is off.
+   */
+  consent?: ConsentSummary[];
   onboarding: Array<{ step: string; done: boolean; doneOn: string | null }>;
   /** What they have several of (brands, workspaces…), as the product named them. */
   has: Array<{ kind: string; name: string | null; stepsDone: number; stepsTotal: number; facts: Array<{ label: string; value: string }> }>;
@@ -231,10 +243,56 @@ export async function loadPersonBrief(
   deps: { db?: FirestoreLike; nowMs?: number } = {},
 ): Promise<{ found: true; brief: PersonBrief } | { found: false; erased: boolean; onlyLaunches?: boolean }> {
   const nowMs = deps.nowMs ?? Date.now();
-  if (personId.startsWith("ct_")) return loadWholeBrief(ctx, personId, { db: deps.db, nowMs });
-  const r = await loadPersonRecord(ctx, personId, { db: deps.db, nowMs });
+  const read = personId.startsWith("ct_") ? await loadWholeBrief(ctx, personId, { db: deps.db, nowMs }) : await loadProductBrief(ctx, personId, { db: deps.db, nowMs });
+  if (!read.found || !isConsentRecordEnabled()) return read.found ? { found: true, brief: read.brief } : read;
+  const brief = await withConsentRecord(ctx, read.brief, read.whole ?? null, read.scrub, deps.db).catch(() => read.brief);
+  return { found: true, brief };
+}
+
+type BriefRead =
+  | { found: true; brief: PersonBrief; whole?: string | null; scrub: (s: string) => string }
+  | { found: false; erased: boolean; onlyLaunches?: boolean };
+
+async function loadProductBrief(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike; nowMs: number }): Promise<BriefRead> {
+  const r = await loadPersonRecord(ctx, personId, deps);
   if (!r.found) return { found: false, erased: Boolean(r.erasedAt) };
-  return { found: true, brief: personBrief(r.person, nowMs) };
+  return { found: true, brief: personBrief(r.person, deps.nowMs), scrub: identityScrubber({ name: r.person.name, email: r.person.email, userId: r.person.externalUserId }) };
+}
+
+/** One place on the consent record, as Vizzy reads it. */
+export interface ConsentSummary {
+  purpose: string;
+  place: string;
+  state: string;
+  how: string;
+  /** The day it last changed, as a plain date. */
+  on: string | null;
+}
+
+/**
+ * The consent record in the brief (CONSENT_RECORD_ENABLED), as its own field: each recorded place
+ * summed up, as the person page's card says it. canEmail stays what sends do today. Their person
+ * record is the whole person's, or the product user's person. Scrubbed like the rest; never the
+ * words they saw or an address.
+ */
+async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: string | null, scrub: (s: string) => string, db?: FirestoreLike): Promise<PersonBrief> {
+  const repo = forTenant(ctx, db);
+  const user = await repo.productUsers.getById(brief.productUserId);
+  const connection = user ? await repo.productConnections.getById(user.connectionId) : null;
+  const personId = whole ?? (user ? personIdForProductUser(ctx.tenantId, user, connection) : null);
+  const contact = personId ? await repo.contacts.getById(personId) : null;
+  if (!contact) return brief;
+  const names = await consentNames(ctx, contact.consents, {}, db);
+  const card = consentCard({
+    record: contact.consents,
+    names,
+    launches: (contact.campaigns ?? []).filter((l) => l.status !== "deleted").map((l) => ({ campaignId: l.campaignId, status: l.status })),
+    products: (contact.products ?? []).map((p) => p.connectionId),
+  });
+  const record: ConsentSummary[] = card.rows
+    .filter((r) => r.proof)
+    .map((r) => ({ purpose: r.purpose, place: r.place, state: r.state, how: r.how, on: r.at ? r.at.slice(0, 10) : null }));
+  return { ...brief, consent: scrubAll(record, scrub) };
 }
 
 const LAUNCH_STATUS = { verified_active: "confirmed", unverified: "not_confirmed", offboarded: "offboarded" } as const;
@@ -244,11 +302,7 @@ const LAUNCH_STATUS = { verified_active: "confirmed", unverified: "not_confirmed
  * launches they joined and the other products they use, all scrubbed the same way.
  * Someone who only joined launches has no product situation to read.
  */
-async function loadWholeBrief(
-  ctx: TenantContext,
-  personId: string,
-  deps: { db?: FirestoreLike; nowMs: number },
-): Promise<{ found: true; brief: PersonBrief } | { found: false; erased: boolean; onlyLaunches?: boolean }> {
+async function loadWholeBrief(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike; nowMs: number }): Promise<BriefRead> {
   if (!isOneViewEnabled()) return { found: false, erased: false };
   const whole = await loadWholePerson(ctx, personId, deps.db);
   if (!whole) return { found: false, erased: false };
@@ -272,5 +326,5 @@ async function loadWholeBrief(
     })),
     alsoUses: whole.products.filter((p) => p.productUserId !== product.productUserId).map((p) => p.name),
   };
-  return { found: true, brief: { ...brief, ...scrubAll(extra, (s: string) => scrub(s)) } };
+  return { found: true, brief: { ...brief, ...scrubAll(extra, (s: string) => scrub(s)) }, whole: personId, scrub };
 }

@@ -217,6 +217,14 @@ export const ContactSchema = z.object({
   addedBy: ContactAddedBySchema.optional(),
   /** Consent the team recorded for someone added by hand. Reach is yes only with marketing email granted here. */
   consent: ContactConsentSchema.optional(),
+  /**
+   * Piece F's consent record (CONSENT_RECORD_ENABLED): one entry per purpose and place
+   * (`marketing_email|idea:<id>`, `marketing_email|brand`, `product_email|product:<connectionId>`)
+   * and the stops beside them (`stop|brand`, `stop|marketing|brand`, `stop|topic:<category>`), each
+   * with the consent.recorded event that proves it. Written only by src/lib/tenant/consent.ts and
+   * read through readRecord (src/lib/ontology/consent.ts), which leaves out anything malformed.
+   */
+  consents: z.record(z.string(), z.unknown()).optional(),
 
   /**
    * The brand's own fields (AUDIENCE_FIELDS_ENABLED), by field id: written only by

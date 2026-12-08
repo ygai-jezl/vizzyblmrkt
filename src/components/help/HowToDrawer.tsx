@@ -34,6 +34,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     fields: shell?.fields ?? false,
     fieldFilters: shell?.fieldFilters ?? false,
     addPerson: shell?.addPerson ?? false,
+    consentRecord: shell?.consentRecord ?? false,
     timeline: shell?.timeline ?? false,
     vizzyFields: shell?.vizzyFields ?? false,
     vizzyTextFields: shell?.vizzyTextFields ?? false,

@@ -1,6 +1,6 @@
 import { EventWriteSchema, type EventWrite } from "@/lib/types/ontologyEvent";
 import type { AgentActionId } from "@/lib/types/agentAction";
-import type { ConsentPurpose, ConsentState } from "./consent";
+import { changeProperties, consentEventKey, type ConsentChange, type ConsentPurpose, type ConsentState } from "./consent";
 import {
   LIST_STAGE_FIELD,
   subjectKey,
@@ -155,6 +155,31 @@ export function consentRecordedEvent(a: ConsentRecordedArgs): EventWrite {
     source: { system: "app" },
     actor: a.actor,
     properties: { purpose: a.purpose, state, how: a.how, note: a.note, recordedBy: a.recordedBy, agreedAt: a.agreedAt },
+  });
+}
+
+/**
+ * Piece F's consent.recorded row for one change (CONSENT_RECORD_ENABLED): the place, the basis,
+ * where it came from and the ids it names in refs (never an address). The key is
+ * consentEventKey's, so a retried write is stored once. A product's change comes from the product
+ * (source connect); a spam report from Mandrill; everything else from the app.
+ */
+export function consentChangeEvent(c: ConsentChange, actor: EventActor): EventWrite {
+  const at = canonical(c.at);
+  const personId = c.personId as ContactPersonId;
+  const system = c.source === "your_app" ? "connect" : c.source === "spam_report" ? "mandrill" : "app";
+  const connectionId = c.source === "your_app" ? c.refs?.connectionId : undefined;
+  return checked({
+    key: consentEventKey({ ...c, at }),
+    kind: "consent.recorded",
+    at,
+    subject: { type: "person", id: personId },
+    personId,
+    productUserId: c.productUserId ?? null,
+    source: { system, ...(connectionId ? { connectionId } : {}) },
+    actor,
+    refs: c.refs && Object.keys(c.refs).length ? { ...c.refs } : null,
+    properties: { ...changeProperties(c) },
   });
 }
 

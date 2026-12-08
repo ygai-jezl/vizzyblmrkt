@@ -23,6 +23,7 @@ import { isClosed } from "./closed";
 import { generateVerificationToken, normalizeEmail } from "./identifiers";
 import { createSignup } from "./signupService";
 import { afterVerify } from "./afterVerify";
+import { consentOnSignup } from "@/lib/consent/record";
 import { recordSiteKeyUse } from "./siteKeys";
 import { SITE_SIGNUP_LIMITS, type SiteSignupReply, type SiteSignupRequest } from "./siteSignupContract";
 
@@ -269,11 +270,18 @@ export async function confirmSiteSignup(
   const locale = signup.locale ?? null;
   if (!claimed) return wasConfirmed ? { outcome: "already", campaign, locale } : { outcome: "invalid" };
 
+  // Lifting the row stays as it is while sends read it (F2 changes that); the record keeps the stop.
   if (backAgain) await liftUnsubscribe(ctx, signup.email!, deps.db);
+  // Consent in one place (CONSENT_RECORD_ENABLED): a grant for this idea only, newer than any
+  // earlier unsubscribe, which stays as an event. A link only list's page is its confirmation link.
+  const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
   if (!wasConfirmed) {
     await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain });
+    await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
+  // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
+  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true });
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {

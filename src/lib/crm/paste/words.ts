@@ -63,6 +63,8 @@ export const PASTE_MESSAGES = {
   failed: "That didn't work. Try again.",
   // Add them to a list (piece E): the list was archived or a stage taken out of use meanwhile.
   list_not_found: "That list or stage isn't in use any more. Pick another, or paste without a list.",
+  // Put them on the board (RAISE_REASONS_ENABLED): the stage was taken out of use meanwhile.
+  board_stage_gone: "That stage isn't on your board any more. Pick another, or paste without putting them on the board.",
   fields_full: "That would pass 100 fields in use on one list. Untick some new fields, or archive fields you don't use, then add again.",
   name_taken: "A field with that name is already there. Give the new field a name of its own, or use the field you have.",
   options_full: "A field would pass 50 options. Untick that column, or archive options you don't use, then add again.",
@@ -206,6 +208,21 @@ export const COMPANY_REMOVE = {
 /** Under an empty investor or funding board, for an admin with Paste a list: pasted people join it by the board's Stage field. */
 export const boardStageHint = (stage: string) => `Add a column named ${stage} with a stage from this board in each row, and the new people you paste show up here.`;
 
+/**
+ * Put them on the board (RAISE_REASONS_ENABLED, keep-all paste): the box's choice, the card's line and
+ * the line after Add. The help pages (paste-a-list, investor-intros) quote them.
+ */
+export const PASTE_BOARD_WORDS = {
+  label: "Put them on your board at",
+  none: "Not on the board",
+  hint: "Their firm's name fills Firm too. Anyone already here keeps the Stage and Firm they have.",
+} as const;
+/** The card's line: where the people on it start. */
+export const boardJoinsLine = (stage: string | undefined) =>
+  stage ? `Everyone on it starts on your board at ${stage}, unless they have a Stage already.` : "Everyone on it starts on your board, unless they have a Stage already.";
+/** After Add: how many now start at that stage. */
+export const boardAddedLine = (n: number, stage: string) => `Put ${plural(n, "person", "people")} on your board at ${stage}.`;
+
 /** Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the sheet's words when every column is kept. */
 export const PASTE_KEEP_WORDS = {
   lead: "Paste rows from a sheet or a CSV file, with the header row first. A row with an email, a phone or a LinkedIn profile becomes a person, and a firm's web address a company, linked to them. Every column is kept.",
@@ -287,8 +304,9 @@ export function keepAddWords(fields: number, people: number, companies: number, 
   return `Add ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
 }
 /** After a keep-all add: fields made, values filled, people joined. */
-export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number }): string[] {
+export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number; board?: { added: number; stage: string } }): string[] {
   return [
+    k.board?.added ? boardAddedLine(k.board.added, k.board.stage) : null,
     k.fieldsMade ? `Made ${plural(k.fieldsMade, "field", "fields")}, as one change in Settings › History.` : null,
     k.optionsAdded ? `Added ${plural(k.optionsAdded, "option", "options")} to fields you have.` : null,
     k.filled.values ? `Filled ${plural(k.filled.values, "empty value", "empty values")} on records already here.` : null,
@@ -311,6 +329,10 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   ...Object.values(PASTE_TIMELINE),
   ...Object.values(COMPANY_REMOVE),
   boardStageHint("Stage"),
+  ...Object.values(PASTE_BOARD_WORDS),
+  boardJoinsLine("Research"),
+  boardJoinsLine(undefined),
+  boardAddedLine(3, "Research"),
   KEEP_NO_CONTACT,
   COMPANY_VIZZY_NOTE,
   ...Object.values(PASTE_KEEP_WORDS),

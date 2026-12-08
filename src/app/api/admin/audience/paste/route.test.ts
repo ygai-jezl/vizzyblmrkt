@@ -122,6 +122,19 @@ describe("POST /api/admin/audience/paste", () => {
     expect(db.dump("agent_actions")).toHaveLength(0);
   });
 
+  it("takes a board stage only in its own shape, and answers 404 board_stage_gone for one not on the board", async () => {
+    for (const board of [{ stage: "Research" }, { stage: "opt_zzzzzzzz", extra: 1 }, "opt_zzzzzzzz"]) {
+      const bad = await post({ text: DONE_WHEN_TSV, source: "An event", board });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ error: "invalid_input" });
+    }
+    for (const s of ["AUDIENCE_FIELDS_ENABLED", "PASTE_KEEP_ALL_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED"]) vi.stubEnv(s, "true");
+    const gone = await post({ text: DONE_WHEN_TSV, source: "An event", board: { stage: "opt_zzzzzzzz" } });
+    expect(gone.status).toBe(404);
+    expect(await gone.json()).toEqual({ error: "board_stage_gone" });
+    expect(db.dump("agent_actions")).toHaveLength(0);
+  });
+
   it("answers 429 past its rate, per member", async () => {
     limiter.isRateLimited.mockResolvedValueOnce(true);
     const res = await post({ text: DONE_WHEN_TSV, source: "An event" });

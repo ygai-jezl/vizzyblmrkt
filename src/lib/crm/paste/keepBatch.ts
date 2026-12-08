@@ -14,6 +14,7 @@ import type { Sheet } from "./parse";
 import { PASTE_LIMITS } from "./parse";
 import { COMPANY_VIZZY_NOTE, type RowReason } from "./words";
 import { PasteExistingIds, PasteListTarget } from "./listTarget";
+import { boardValues, PasteBoardTarget, type BoardFill } from "./board";
 
 /**
  * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): the card's keep-all shape (v 3). It keeps the plan
@@ -56,6 +57,8 @@ const RowSchema = z.discriminatedUnion("kind", [
     firstName: z.string().nullable(),
     lastName: z.string().nullable(),
     firm: z.string().nullable(),
+    /** The firm's name on the row, kept only on a card that puts people on the board (for their Firm). */
+    firmName: z.string().min(1).max(200).optional(),
     here: z.boolean(),
     fold: z.boolean(),
     /** A person already in People this row fills, found by their LinkedIn. */
@@ -80,6 +83,8 @@ export const KeepProposalSchema = z.object({
   list: PasteListTarget.optional(),
   /** With a list: the rows already here with nothing new, by record id only, which join it too. */
   existing: PasteExistingIds.optional(),
+  /** Put them on the board (RAISE_REASONS_ENABLED): the Stage option every person on the card starts at. */
+  board: PasteBoardTarget.optional(),
 });
 export type KeepProposal = z.infer<typeof KeepProposalSchema>;
 export type KeepStoredRow = KeepProposal["rows"][number];
@@ -242,6 +247,16 @@ function fillCount(cells: Record<string, string>, items: readonly PlanItem[], he
   return n;
 }
 
+/** The fields a row's own cells fill, by key (an existing field's; a new field has no key yet). */
+function columnKeys(cells: Record<string, string>, items: readonly PlanItem[]): Record<string, true> {
+  const out: Record<string, true> = {};
+  for (const [id, raw] of Object.entries(cells)) {
+    const key = raw.trim() ? items.find((i) => i.id === id && i.kind !== "new")?.fieldKey : null;
+    if (key) out[key] = true;
+  }
+  return out;
+}
+
 export interface KeepRead {
   plan: ColumnPlan;
   rows: KeepProposal["rows"];
@@ -265,6 +280,8 @@ export async function readKeep(
   sheet: Sheet,
   lists: PlanLists,
   deps: { db?: MeaningDeps["db"]; meaning?: false | MeaningDeps } = {},
+  /** Put them on the board: someone already here whose Stage or Firm it would fill brings something new. */
+  board: BoardFill | null = null,
 ): Promise<KeepRead> {
   let plan = planColumns(sheet, lists);
   if (deps.meaning !== false && plan.items.some((i) => i.kind === "new")) {
@@ -360,6 +377,7 @@ export async function readKeep(
         if (r.firm && !c.companyId) n += 1;
         if (r.firstName && !c.firstName) n += 1;
         if (r.lastName && !c.lastName) n += 1;
+        if (board) n += Object.keys(boardValues(board, r, columnKeys(r.cells, plan.items), c.fields as Record<string, unknown> | undefined)).length;
       }
       if (n === 0 && !fold) {
         keep = false;
@@ -377,7 +395,20 @@ export async function readKeep(
     const index = String(rows.length);
     rows.push(
       r.kind === "person"
-        ? { row: r.row, kind: "person", email: r.email, phone: r.phone, linkedin: r.linkedin, firstName: r.firstName, lastName: r.lastName, firm: r.firm, here: !!held, fold, ...(r.target ? { target: r.target } : {}) }
+        ? {
+            row: r.row,
+            kind: "person",
+            email: r.email,
+            phone: r.phone,
+            linkedin: r.linkedin,
+            firstName: r.firstName,
+            lastName: r.lastName,
+            firm: r.firm,
+            ...(board && r.firmName ? { firmName: r.firmName.slice(0, 200) } : {}),
+            here: !!held,
+            fold,
+            ...(r.target ? { target: r.target } : {}),
+          }
         : { row: r.row, kind: "company", domain: r.domain, name: r.name, here: !!held },
     );
     for (const [id, v] of Object.entries(r.cells)) (cells[id] ??= {})[index] = v;

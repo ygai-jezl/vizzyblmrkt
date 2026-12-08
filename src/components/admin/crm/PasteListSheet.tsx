@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { PASTE_KEEP_WORDS, PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
+import { PASTE_BOARD_WORDS, PASTE_KEEP_WORDS, PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
+import type { BoardChoice } from "@/lib/crm/paste/board";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
@@ -60,6 +61,8 @@ export function PasteListSheet({
   target = null,
   listsOn = false,
   keepAll = false,
+  board = null,
+  boardStart = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -74,6 +77,10 @@ export function PasteListSheet({
   listsOn?: boolean;
   /** Every column is kept (PASTE_KEEP_ALL_ENABLED): the box's lead says so. */
   keepAll?: boolean;
+  /** Put them on the board (RAISE_REASONS_ENABLED): the board's stages, for a brand set up for it. */
+  board?: BoardChoice | null;
+  /** The stage the choice starts at: the board's first open stage when opened from the board, else none. */
+  boardStart?: string | null;
 }) {
   const [phase, setPhase] = useState<Phase>(batchId ? "loading" : "box");
   const [text, setText] = useState("");
@@ -88,6 +95,8 @@ export function PasteListSheet({
   /** Add them to a list (piece E): the list picked in the box, or the one the sheet was opened from. */
   const [lists, setLists] = useState<Array<{ id: string; name: string }> | null>(null);
   const [listId, setListId] = useState<string>(target?.listId ?? "");
+  /** Put them on the board: the Stage option picked, or "" for not on the board. */
+  const [boardStage, setBoardStage] = useState<string>(board && boardStart && board.stages.some((s) => s.optionId === boardStart) ? boardStart : "");
   /** Columns whose new field names are in use (name_taken): the sheet asks for a name of their own. */
   const [clash, setClash] = useState<string[]>([]);
   const added = useRef(false);
@@ -141,7 +150,7 @@ export function PasteListSheet({
     if (problem) return setError(boxMessage(problem));
     setError(null);
     setPhase("reading");
-    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null);
+    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null);
     if (r.ok && r.data.batch) {
       setView(r.data.batch);
       setSkipped(r.data.skipped ?? []);
@@ -255,6 +264,22 @@ export function PasteListSheet({
                   ))}
                 </select>
                 <span className={hint}>{LIST_MESSAGES.consent}</span>
+              </div>
+            ) : null}
+            {board && board.stages.length ? (
+              <div className="space-y-1">
+                <label className={label} htmlFor="paste-board">
+                  {PASTE_BOARD_WORDS.label}
+                </label>
+                <select id="paste-board" value={boardStage} onChange={(e) => setBoardStage(e.target.value)} className={inputClass}>
+                  <option value="">{PASTE_BOARD_WORDS.none}</option>
+                  {board.stages.map((s) => (
+                    <option key={s.optionId} value={s.optionId}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <span className={hint}>{PASTE_BOARD_WORDS.hint}</span>
               </div>
             ) : null}
             <div>

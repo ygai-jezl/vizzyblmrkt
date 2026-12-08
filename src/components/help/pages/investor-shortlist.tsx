@@ -1,8 +1,8 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { BeforeAndUnlocks, Checks, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LIST_REVIEW } from "@/lib/lists/words";
-import { firmsLine, SHORTLIST_DRAFT_NOTE, SHORTLIST_STAGES } from "@/lib/raise/shortlist/words";
+import { firmsLine, SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
 
 /**
  * /help/investor-shortlist, shown only while RAISE_SHORTLIST_ENABLED is on. The card's words are
@@ -58,9 +58,10 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
         </li>
       </Steps>
       <P>
-        With no list by that name yet, Vizzy fills in New list for you, with the stages{" "}
-        {SHORTLIST_STAGES.map((s) => s.name).join(", ")}. {SHORTLIST_DRAFT_NOTE}
+        With no list by that name yet, Vizzy fills in New list for you. {SHORTLIST_WORDS.draftNote} When you save it, the message
+        under the form says so, for example &quot;{SHORTLIST_WORDS.cardWaiting(9)}&quot;
       </P>
+      <P>{SHORTLIST_WORDS.progress}</P>
 
       <H2 id="what-it-reads">What Vizzy reads</H2>
       <UL>
@@ -74,6 +75,14 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
         <li>Vizzy names firms from your board, not public directories, and each reason matches that firm&apos;s fields.</li>
         <li>The card in Review counts the people at the firms you picked, and adds them to the list at its first stage.</li>
       </Checks>
+
+      <H2 id="messages">Messages you might see</H2>
+      <Messages
+        rows={[
+          [SHORTLIST_WORDS.notAdded, "The people at those firms are already in the list, or no longer linked to them. Ask Vizzy for a shortlist again."],
+          [SHORTLIST_WORDS.off, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
+        ]}
+      />
 
       <NextPage slug="investor-shortlist" ideaWords={ideaWords} />
     </article>

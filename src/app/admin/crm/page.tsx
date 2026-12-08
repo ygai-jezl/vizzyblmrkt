@@ -158,7 +158,7 @@ export default async function CrmPage({
         pasteKeepAll={canPasteList && isPasteKeepAllActive()}
         pasteBatchId={pasteBatchId}
         lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list", draftId: listDraftId } : null}
-        personFirm={phase3 && isPersonFirmPanelEnabled()}
+        personFirm={isPersonFirmPanelEnabled()}
       />
     </div>
   );

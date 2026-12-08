@@ -100,6 +100,12 @@ export interface WholePerson {
 /** How many other people at the firm the page names; the rest are a count. */
 export const FIRM_OTHERS_SHOWN = 10;
 
+/**
+ * How many of the firm's people are read to find names, newest first, as a company's own panel
+ * reads them. People pasted together share one time, so the read is one page, not a cursor.
+ */
+export const FIRM_PEOPLE_READ = 200;
+
 export interface WholePersonFirm {
   id: string;
   /** The firm's name, else its web address. */
@@ -277,11 +283,12 @@ export async function loadWholePerson(
  * A person's firm: its values for the company fields in use (archived ones left out, as a person's
  * are) and the other people linked to it, newest first, by the contacts' company index. Names
  * only, never an address or a phone. Someone with no name on their record isn't named: they are
- * counted with the rest.
+ * counted with the rest. Up to FIRM_PEOPLE_READ are read, so older named people are found behind
+ * newer ones with no name; past that, the count still covers everyone.
  */
 async function firmOf(ctx: TenantContext, company: Company, personId: string, db?: FirestoreLike): Promise<WholePersonFirm> {
   const repo = forTenant(ctx, db);
-  const page = FIRM_OTHERS_SHOWN + 2;
+  const page = FIRM_PEOPLE_READ;
   const [list, rows] = await Promise.all([
     readFieldList(ctx, "company", db),
     repo.contacts.find({ where: [["companyId", "==", company.id]], orderBy: [["createdAt", "desc"]], limit: page }).catch(() => []),

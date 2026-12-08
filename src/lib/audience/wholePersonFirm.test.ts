@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { T0, TENANT_ID, ctx, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { setRecordFieldValues } from "@/lib/tenant";
@@ -7,6 +7,8 @@ import { personIdOf } from "./personSync";
 import { FIRM_OTHERS_SHOWN, loadWholePerson } from "./wholePerson";
 import { ALL_FIRM_STRINGS, FIRM_WORDS } from "./firmWords";
 import { companyHref, isCompanyId } from "./paths";
+import { isPersonFirmPanelEnabled } from "./peopleFlags";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 /** The firm on a person's page (PERSON_FIRM_PANEL_ENABLED). Made-up people and funds at .test only. */
 
@@ -70,6 +72,31 @@ describe("loadWholePerson: their firm", () => {
     expect(firm.more).toBe(4);
   });
 
+  it("names older people there when the newest have no name, and keeps the count exact", async () => {
+    const { db, jo } = await world();
+    for (let i = 1; i <= 3; i++) person(db, `named${i}@meadowseed.test`, { firstName: `Named${i}`, companyId: FIRM }, i);
+    for (let i = 1; i <= 60; i++) person(db, `blank${i}@meadowseed.test`, { companyId: FIRM }, 100 + i);
+    const firm = (await loadWholePerson(ctx, jo, db, { fields: true, firm: true }))!.firm!;
+    expect(firm.others.map((o) => o.name)).toEqual(["Named3", "Named2", "Named1"]);
+    expect(firm.more).toBe(60);
+  });
+
+  it("leaves another brand's people with the same company id out of the names and the count", async () => {
+    const { db, jo } = await world();
+    person(db, "sam@meadowseed.test", { firstName: "Sam", companyId: FIRM }, 1);
+    for (let i = 1; i <= 14; i++) {
+      db.seed(`contacts`, `ct_other_${i}`, { tenantId: "ten_other", email: `x${i}@other.test`, firstName: `Other${i}`, companyId: FIRM, firstSeenAt: AT, createdAt: new Date(T0 + (50 + i) * 60_000).toISOString() });
+    }
+    const firm = (await loadWholePerson(ctx, jo, db, { fields: true, firm: true }))!.firm!;
+    expect(firm.others.map((o) => o.name)).toEqual(["Sam"]);
+    expect(firm.more).toBe(0);
+    for (let i = 1; i <= 12; i++) person(db, `p${i}@meadowseed.test`, { firstName: `Person${i}`, companyId: FIRM }, 10 + i);
+    const full = (await loadWholePerson(ctx, jo, db, { fields: true, firm: true }))!.firm!;
+    expect(full.others).toHaveLength(FIRM_OTHERS_SHOWN);
+    expect(full.others.every((o) => !o.name.startsWith("Other"))).toBe(true);
+    expect(full.more).toBe(3);
+  });
+
   it("has no firm for someone with no company, or a company that isn't this brand's", async () => {
     const { db } = await world();
     const solo = person(db, "solo@example.test", { firstName: "Solo" });
@@ -90,13 +117,44 @@ describe("loadWholePerson: their firm", () => {
 
 describe("the firm's words and links", () => {
   it("are in house style, and a company link opens it on Companies", () => {
-    const dashes = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]| - `);
-    for (const s of ALL_FIRM_STRINGS) expect(s).not.toMatch(dashes);
+    for (const s of ALL_FIRM_STRINGS) {
+      expect(dashesIn(s)).toEqual([]);
+      expect(aiTellsIn(s)).toEqual([]);
+    }
     expect(FIRM_WORDS.onlyCount(1)).toBe("1 other person at this firm");
     expect(FIRM_WORDS.onlyCount(3)).toBe("3 other people at this firm");
     expect(companyHref(FIRM)).toBe(`/admin/crm?tab=companies&company=${FIRM}`);
     expect(isCompanyId(FIRM)).toBe(true);
     expect(isCompanyId("../api/admin")).toBe(false);
     expect(isCompanyId("")).toBe(false);
+  });
+});
+
+describe("isPersonFirmPanelEnabled", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const on = (extra: Record<string, string> = {}) => {
+    for (const [k, v] of Object.entries({
+      AUDIENCE_ONE_VIEW_ENABLED: "true",
+      AUDIENCE_PERSON_LINKS_ENABLED: "true",
+      ONTOLOGY_PERSON_IDS_ENABLED: "true",
+      AUDIENCE_FIELDS_ENABLED: "true",
+      NEXT_PUBLIC_NAV_V2_ENABLED: "true",
+      NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED: "true",
+      NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED: "true",
+      PERSON_FIRM_PANEL_ENABLED: "true",
+      ...extra,
+    }))
+      vi.stubEnv(k, v);
+  };
+
+  it("is on only with the fields and People's tabs in the address (nav phase 3), so Open the firm lands", () => {
+    on();
+    expect(isPersonFirmPanelEnabled()).toBe(true);
+    on({ NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED: "false" });
+    expect(isPersonFirmPanelEnabled()).toBe(false);
+    on({ AUDIENCE_FIELDS_ENABLED: "false" });
+    expect(isPersonFirmPanelEnabled()).toBe(false);
+    on({ PERSON_FIRM_PANEL_ENABLED: "1" });
+    expect(isPersonFirmPanelEnabled()).toBe(false);
   });
 });

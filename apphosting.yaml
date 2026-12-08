@@ -727,7 +727,7 @@ env:
       - RUNTIME
   # The firm on a person's page: their firm's fields, edited in place like their own, who else is
   # at the firm, and a link to it in Companies, where each person links back to their page (needs
-  # AUDIENCE_FIELDS_ENABLED). Off: the page is as before.
+  # AUDIENCE_FIELDS_ENABLED and NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED). Off: the page is as before.
   - variable: PERSON_FIRM_PANEL_ENABLED
     value: "false"
     availability:

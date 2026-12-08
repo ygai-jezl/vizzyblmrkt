@@ -109,10 +109,11 @@ export function isVizzyCompanyTextEnabled(): boolean {
  * The firm on a person's page (PERSON_FIRM_PANEL_ENABLED, needs the fields): for someone linked to a
  * company, its fields in use, which admins edit in place and members read, who else is at the firm
  * (names only, each linking to their page), and Open the firm in Companies, where each person links
- * back to their page. Off: the page and Companies are as before.
+ * back to their page. Off: the page and Companies are as before. Needs nav phase 3 too, where
+ * People keeps its tab in the address, so Open the firm (?tab=companies&company=) lands on it.
  */
 export function isPersonFirmPanelEnabled(): boolean {
-  return isFieldsEnabled() && process.env.PERSON_FIRM_PANEL_ENABLED === "true";
+  return isFieldsEnabled() && isNavV2Phase3Enabled() && process.env.PERSON_FIRM_PANEL_ENABLED === "true";
 }
 
 /**

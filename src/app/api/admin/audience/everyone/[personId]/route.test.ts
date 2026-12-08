@@ -61,12 +61,19 @@ describe("GET /api/admin/audience/everyone/[personId]", () => {
     expect(whole.loadWholePerson).toHaveBeenCalledWith(admin, "ct_1", undefined, { fields: true, groups: false, insights: false });
   });
 
-  it("adds their firm with PERSON_FIRM_PANEL_ENABLED, for anyone on the team, and never without the fields", async () => {
+  it("adds their firm with PERSON_FIRM_PANEL_ENABLED, for anyone on the team, never without the fields or nav phase 3", async () => {
     vi.stubEnv("PERSON_FIRM_PANEL_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED", "true");
     await call("ct_1");
     expect(whole.loadWholePerson).toHaveBeenLastCalledWith(admin, "ct_1", undefined, { fields: false, groups: false, insights: false });
     vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
     vi.stubEnv("AUDIENCE_FIELDS_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED", "false");
+    await call("ct_1");
+    expect(whole.loadWholePerson).toHaveBeenLastCalledWith(admin, "ct_1", undefined, { fields: true, groups: false, insights: false });
+    vi.stubEnv("NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED", "true");
     session.getAdminContext.mockResolvedValue({ ...admin, role: "member" });
     await call("ct_1");
     expect(whole.loadWholePerson).toHaveBeenLastCalledWith({ ...admin, role: "member" }, "ct_1", undefined, { fields: true, groups: false, insights: false, firm: true });

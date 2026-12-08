@@ -18,6 +18,11 @@ import {
   overflowWords,
   timelineDetail,
   existingFieldWords,
+  firmFieldWords,
+  PASTE_COLUMN_WORDS,
+  peopleFieldWords,
+  unnamedColumnWords,
+  widerWords,
 } from "@/lib/crm/paste/words";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { PasteWorking } from "./PasteWorking";
@@ -69,6 +74,8 @@ export function PasteKeepPreview({
   const standard = view.columns.read.filter((c) => !keep.items.some((i) => i.headers.some((h) => h === c.header)));
   const fills = fillsWords(keep.fills);
   const liOnly = linkedinOnlyWords(keep.linkedinOnly);
+  // Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED): columns with no name, and rows wider than the header.
+  const unnamed = keep.unnamed ?? [];
 
   return (
     <div className="space-y-4">
@@ -88,12 +95,26 @@ export function PasteKeepPreview({
           {standard.map((c) => (
             <span key={`${c.header}:${c.as}`} className={chip}>
               {columnChip(c)}
+              {c.example ? <span className="text-neutral-500"> · {c.example}</span> : null}
             </span>
           ))}
         </div>
       ) : null}
 
-      {keep.items.length ? (
+      {keep.wider ? (
+        <div role="note" className="space-y-0.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <p className="text-xs font-semibold uppercase tracking-wide">{PASTE_COLUMN_WORDS.checkTitle}</p>
+          <p>
+            {widerWords(
+              keep.wider.cells,
+              keep.wider.names,
+              unnamed.map((u) => u.column),
+            )}
+          </p>
+        </div>
+      ) : null}
+
+      {keep.items.length || unnamed.length ? (
         <div className="space-y-1.5">
           <p className="font-medium">{PASTE_KEEP_WORDS.whereTitle}</p>
           <div className="max-h-96 overflow-auto rounded-md border border-neutral-200 dark:border-neutral-800">
@@ -144,6 +165,22 @@ export function PasteKeepPreview({
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
                             <ItemNotes item={i} use="existing" />
                           </span>
+                        ) : i.kind === "ask" && i.fieldObject === "person" && i.object === "company" ? (
+                          <fieldset className="space-y-1">
+                            <legend className="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">{PASTE_COLUMN_WORDS.peopleQuestion}</legend>
+                            <label className="flex items-center gap-1.5 text-sm">
+                              <input type="radio" name={`ask-${i.id}`} checked={c.use === "new"} disabled={busy} onChange={() => set(i.id, { use: "new" })} />
+                              {firmFieldWords(c.label)}
+                            </label>
+                            <label className="flex items-center gap-1.5 text-sm">
+                              <input type="radio" name={`ask-${i.id}`} checked={c.use === "existing"} disabled={busy} onChange={() => set(i.id, { use: "existing" })} />
+                              {peopleFieldWords(i.fieldLabel ?? "")}
+                            </label>
+                            {c.use === "new" ? name : null}
+                            {refused}
+                            {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}
+                            {c.use === "skip" ? null : <ItemNotes item={i} use={c.use} />}
+                          </fieldset>
                         ) : i.kind === "ask" ? (
                           <fieldset className="space-y-1">
                             <legend className="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">{PASTE_KEEP_WORDS.closeMatch}</legend>
@@ -197,6 +234,16 @@ export function PasteKeepPreview({
                     </tr>
                   );
                 })}
+                {unnamed.map((u) => (
+                  <tr key={`unnamed-${u.column}`} className="border-b border-neutral-100 bg-amber-50 last:border-0 dark:border-neutral-900 dark:bg-amber-950/30">
+                    <td className={cell} />
+                    <td className={`${cell} font-mono text-xs`}>{unnamedColumnWords(u.column)}</td>
+                    <td className={`${cell} text-xs text-amber-800 dark:text-amber-300`}>{PASTE_COLUMN_WORDS.leftUntilNamed}</td>
+                    <td className={cell} />
+                    <td className={`${cell} max-w-[14rem] break-words text-xs text-neutral-600 dark:text-neutral-400`}>{u.example ?? ""}</td>
+                    <td className={cell} />
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

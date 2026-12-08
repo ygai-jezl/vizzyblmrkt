@@ -36,7 +36,6 @@ beforeEach(() => {
   send.mockReset();
   send.mockResolvedValue({ sent: true, provider: "mandrill", id: "msg_1" });
   vi.stubEnv("EMAIL_LINK_ORIGIN", "https://app.example.com");
-  vi.stubEnv("UNSUBSCRIBE_SIGNING_SECRET", "test-secret-test-secret-test-secret");
   info = vi.spyOn(console, "info").mockImplementation(() => {});
 });
 afterEach(() => {

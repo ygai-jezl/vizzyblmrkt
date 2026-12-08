@@ -8,6 +8,9 @@ import { ideaWord, type IdeaWord } from "@/lib/nav/terms";
 import { useWords } from "../nav/WordsProvider";
 import { Modal } from "./Modal";
 import { EmailComposer, type EmailComposerValue } from "./EmailComposer";
+import { SendReachDialog } from "./SendReachDialog";
+import type { SendReach } from "@/lib/consent/reach";
+import { REACH_AMONG, REACH_WORDS } from "@/lib/consent/words";
 
 const STATUS_STYLES: Record<string, string> = {
   draft: "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
@@ -42,9 +45,12 @@ function toLocalInput(d: Date): string {
 export function BroadcastsView({
   campaignId,
   initial,
+  reachOn = false,
 }: {
   campaignId: string;
   initial: Broadcast[];
+  /** The consent check is on (CONSENT_CHECK_ENABLED): Send now shows who gets it first. */
+  reachOn?: boolean;
 }) {
   const router = useRouter();
   const { ideas } = useWords();
@@ -56,6 +62,8 @@ export function BroadcastsView({
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Before a send, with the consent check on: who gets it, counted from the record.
+  const [reachFor, setReachFor] = useState<{ b: Broadcast; reach: SendReach } | null>(null);
 
   // Schedule modal state (separate from the composer modal).
   const [scheduleId, setScheduleId] = useState<string | null>(null);
@@ -132,7 +140,25 @@ export function BroadcastsView({
   }
 
   async function send(b: Broadcast) {
+    // A launch broadcast with the consent check on: count who gets it first (a weekly one goes to
+    // the weekly tag, which the count can't see, so it asks as before).
+    if (reachOn && (b.audienceMode ?? "launch") === "launch") {
+      setBusyId(b.id);
+      const res = await fetch(`/api/admin/campaigns/${campaignId}/reach`);
+      const data = (await res.json().catch(() => ({}))) as { reach?: SendReach };
+      setBusyId(null);
+      if (!res.ok || !data.reach) {
+        window.alert(REACH_WORDS.loadFailed);
+        return;
+      }
+      setReachFor({ b, reach: data.reach });
+      return;
+    }
     if (!window.confirm(`Send "${b.name}" to this ${w.own} subscribers now?`)) return;
+    await dispatch(b);
+  }
+
+  async function dispatch(b: Broadcast) {
     setBusyId(b.id);
     const res = await fetch(
       `/api/admin/campaigns/${campaignId}/broadcasts/${b.id}/send`,
@@ -433,6 +459,21 @@ export function BroadcastsView({
           </div>
         </div>
       </Modal>
+      {reachFor ? (
+        <SendReachDialog
+          title={REACH_WORDS.sendTitle(reachFor.b.name)}
+          among={REACH_AMONG.waitlist}
+          reach={reachFor.reach}
+          confirm={REACH_WORDS.sendButton(reachFor.reach.get, reachFor.reach.atLeast)}
+          busy={busyId === reachFor.b.id}
+          onCancel={() => setReachFor(null)}
+          onConfirm={() => {
+            const b = reachFor.b;
+            setReachFor(null);
+            void dispatch(b);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

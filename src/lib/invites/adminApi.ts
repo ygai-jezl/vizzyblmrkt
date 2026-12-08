@@ -11,6 +11,8 @@ import { zodReason } from "@/lib/connect/protocol";
 import { inviteProductName } from "./eligibility";
 import { inviteLockText } from "./lockText";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { addressesReach } from "@/lib/consent/reach";
 import { loadFunnel } from "./funnel";
 import { closeDraft, memberOf } from "@/lib/agentRecord/record";
 import { wavePrint } from "@/lib/agentRecord/fingerprints";
@@ -183,6 +185,8 @@ export async function previewWave(ctx: TenantContext, campaignId: string, waveId
     noEmail: selection.noEmail,
     existingUsers: selection.existingUsers,
     sample: sample ? { subject: sample.subject, html: sample.html } : null,
+    // With the consent check on: how many of them the record lets the invite reach, and why not.
+    ...(isConsentCheckEnabled() ? { reach: await addressesReach(ctx, campaignId, selection.selected.map((s) => s.email ?? null), { db }) } : {}),
   });
 }
 

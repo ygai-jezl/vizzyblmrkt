@@ -48,7 +48,7 @@ import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEn
 import { isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
@@ -279,6 +279,7 @@ export default async function AdminLayout({
               lists={isListsEnabled()}
               listsVizzy={isListsVizzyEnabled()}
               pasteKeepAll={isPasteKeepAllActive()}
+              pasteColumnCheck={isPasteColumnCheckEnabled()}
               assetTranslations={isAssetTranslationsEnabled()}
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}

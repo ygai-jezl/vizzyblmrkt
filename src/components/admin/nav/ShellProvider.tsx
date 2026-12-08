@@ -115,6 +115,8 @@ interface Shell {
   /** Vizzy drafts lists and proposes entries (isListsVizzyEnabled(), from the server), for the How to drawer. */
   listsVizzy: boolean;
   pasteKeepAll: boolean;
+  /** Paste shows what goes where (isPasteColumnCheckEnabled(), from the server), for the How to drawer. */
+  pasteColumnCheck: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), from the server), for the How to drawer. */
   assetTranslations: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), from the server), for the How to drawer. */
@@ -208,6 +210,7 @@ export function ShellProvider({
   lists = false,
   listsVizzy = false,
   pasteKeepAll = false,
+  pasteColumnCheck = false,
   assetTranslations = false,
   pageLanguages = false,
   vizzyChatDays = null,
@@ -316,6 +319,8 @@ export function ShellProvider({
   listsVizzy?: boolean;
   /** Paste keeps every column (PASTE_KEEP_ALL_ENABLED), for the How to drawer. */
   pasteKeepAll?: boolean;
+  /** Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED), for the How to drawer. */
+  pasteColumnCheck?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), from the server): the How to drawer says so. */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), from the server): the How to drawer says so. */
@@ -442,6 +447,7 @@ export function ShellProvider({
       lists,
       listsVizzy,
       pasteKeepAll,
+      pasteColumnCheck,
       assetTranslations,
       pageLanguages,
       vizzyChatDays,
@@ -449,7 +455,7 @@ export function ShellProvider({
       loopsRetro,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

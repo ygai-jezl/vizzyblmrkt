@@ -4,6 +4,7 @@ import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
+import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "@/lib/crm/paste/words";
 
 /**
  * /help/investor-intros, shown only while RAISE_REASONS_ENABLED is on. Every label and message is
@@ -42,6 +43,17 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         }
       />
 
+      <H2 id="pasted">Investors from a list</H2>
+      <P>
+        On the Investors board, press <strong>{PASTE_WORDS.button}</strong> and paste the list with its header row. Under{" "}
+        <strong>{PASTE_BOARD_WORDS.label}</strong> pick a stage, such as Research. {PASTE_BOARD_WORDS.hint} Each of them shows on
+        the board and gets an {INTRO_WORDS.title} panel. The card in Review says, for example, &quot;{boardJoinsLine("Research")}&quot;
+      </P>
+      <P>
+        Pasted a list before without a stage? Paste the same list again from the board with a stage picked: the people already here
+        join the board and get their Firm, and nothing else on their record changes.
+      </P>
+
       <H2 id="intro">Draft an intro</H2>
       <Steps>
         <li>Open an investor from the Investors board. The {INTRO_WORDS.title} panel is under their name.</li>
@@ -62,7 +74,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
           <strong>{INTRO_WORDS.openProfile}</strong> and paste it into a connection note.
         </li>
         <li>
-          After you send it, choose <strong>{INTRO_WORDS.sentIt}</strong>.
+          After you send it, choose <strong>{INTRO_WORDS.sentIt}</strong>. Their fields on the page show the change at once.
         </li>
       </Steps>
       <P>{INTRO_WORDS.never}</P>
@@ -90,8 +102,8 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         Paste their reply or your notes into Ask Vizzy, for example &quot;Jo from Meadow replied: we like the team but the space
         feels crowded&quot;. Vizzy proposes their Stage, a Pass reason and Last touch on their page, and you confirm. Only what you
         confirm is saved to their record. What you paste stays in your chat history, like anything you type there
-        {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}. Vizzy then offers
-        to add the questions they asked to your FAQ, without who asked.
+        {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}. Vizzy then lists
+        the questions they asked and asks whether to add them to your FAQ, without who asked.
       </P>
 
       <H2 id="faq">{FAQ_WORDS.title}</H2>
@@ -126,6 +138,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
 
       <H2 id="check">Check it worked</H2>
       <Checks>
+        <li>A list pasted from the board with a stage picked puts each investor on the board, with their firm in Firm.</li>
         <li>An investor&apos;s page shows the Intro panel, and Open in Gmail fills in the subject and the message.</li>
         <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
         <li>The deck&apos;s versions list keeps the version you sent.</li>
@@ -142,6 +155,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
           [SAID_MESSAGES.sent_full!, `Every version you send is kept, so a deck has room for so many. On the next investor's page, press ${INTRO_WORDS.makeForFund} under Intro, or ask Vizzy to copy this deck for their fund, and send the copy.`],
           [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
+          [PASTE_MESSAGES.board_stage_gone, "Pick a stage your board still uses, or choose Not on the board, and read the list again."],
         ]}
       />
 

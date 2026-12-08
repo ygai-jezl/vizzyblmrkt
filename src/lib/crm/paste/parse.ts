@@ -51,6 +51,12 @@ export interface Sheet {
   header: string[];
   /** Rows with something in them, in order. */
   rows: SheetRow[];
+  /**
+   * Read `wide` (PASTE_COLUMN_CHECK_ENABLED) and some row had more cells than the header has names:
+   * the header's names and the most cells a row had. The header then runs on with blank names to
+   * the widest row (at most 40 columns), so no cell is dropped without a word.
+   */
+  wider?: { names: number; cells: number };
 }
 
 const BLANK = /^\s*$/;
@@ -129,7 +135,7 @@ function markdownCells(cells: string[]): string[] {
  * header (or nothing at all), with that one line as `header` so the caller can tell a header from
  * a single row of values.
  */
-export function parseSheet(text: string): { ok: true; sheet: Sheet } | { ok: false; error: ParseError; header?: string[] } {
+export function parseSheet(text: string, opts: { wide?: boolean } = {}): { ok: true; sheet: Sheet } | { ok: false; error: ParseError; header?: string[] } {
   if (typeof text !== "string") return { ok: false, error: "empty" };
   if (text.length > PASTE_LIMITS.textChars) return { ok: false, error: "too_long" };
   const clean = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
@@ -154,6 +160,23 @@ export function parseSheet(text: string): { ok: true; sheet: Sheet } | { ok: fal
   if (header.length === 0) return { ok: false, error: "empty" };
   if (header.length > PASTE_LIMITS.columns) return { ok: false, error: "too_many_columns" };
 
+  // Wide: a row with cells past the last name keeps them, under blank names (Column N on the card).
+  let wider: Sheet["wider"];
+  if (opts.wide) {
+    const names = header.length;
+    let cells = names;
+    for (let i = 1; i < all.length; i += 1) {
+      const r = all[i]!;
+      let last = r.length;
+      while (last > 0 && r[last - 1] === "") last -= 1;
+      if (last > cells) cells = last;
+    }
+    if (cells > names) {
+      wider = { names, cells };
+      while (header.length < Math.min(cells, PASTE_LIMITS.columns)) header.push("");
+    }
+  }
+
   const rows: SheetRow[] = [];
   for (let i = 1; i < all.length; i += 1) {
     const cells = all[i]!.slice(0, header.length);
@@ -162,5 +185,5 @@ export function parseSheet(text: string): { ok: true; sheet: Sheet } | { ok: fal
     rows.push({ row: i + 1, cells: header.map((_, c) => (c < cells.length ? (cells[c]!.length > PASTE_LIMITS.cellChars ? null : cells[c]!) : "")) });
   }
   if (rows.length === 0) return { ok: false, error: "empty", header };
-  return { ok: true, sheet: { delimiter, header, rows } };
+  return { ok: true, sheet: { delimiter, header, rows, ...(wider ? { wider } : {}) } };
 }

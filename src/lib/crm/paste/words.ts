@@ -304,6 +304,35 @@ export const conflictWords = (rows: number, headers: readonly string[]) =>
 
 /** "Use HQ city, a field you have" */
 export const existingFieldWords = (label: string) => `Use ${label}, a field you have`;
+
+/** Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED): the card's words for columns it checks. */
+export const PASTE_COLUMN_WORDS = {
+  checkTitle: "Check the columns",
+  leftUntilNamed: "Left out until your sheet names it",
+  peopleQuestion: "You have this on People",
+} as const;
+
+/** A column with values but no name in the header: "Column 16 (no name)". */
+export const unnamedColumnWords = (column: number) => `Column ${column} (no name)`;
+
+/** "Column 16" or "Columns 15 and 16", for the warning. */
+function columnsList(columns: readonly number[]): string {
+  if (columns.length === 1) return `Column ${columns[0]}`;
+  return `Columns ${columns.slice(0, -1).join(", ")} and ${columns[columns.length - 1]}`;
+}
+
+/** The warning when rows have more cells than the header has names (a name missing shifts the rest). */
+export function widerWords(cells: number, names: number, unnamed: readonly number[]): string {
+  const lead = `Your rows have ${cells} cells, but the header has ${names} ${names === 1 ? "name" : "names"}. If an example sits under the wrong name, a name is missing in your sheet: add it and paste again.`;
+  if (!unnamed.length) return lead;
+  return `${lead} ${columnsList(unnamed)} ${unnamed.length === 1 ? "is left out until you name it" : "are left out until you name them"}.`;
+}
+
+/** A firm's column that a People field means: the firm's choice. */
+export const firmFieldWords = (label: string) => `On the firm, as ${label}`;
+
+/** A firm's column that a People field means: the People choice, filled on each person at the firm. */
+export const peopleFieldWords = (label: string) => `In your People field ${label}, on each person at the firm`;
 /** "Create Headquarters" */
 export const createNewWords = (label: string) => `Create ${label}`;
 /** "Companies fields 12 of 100, this adds 4" */
@@ -371,6 +400,13 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   conflictWords(2, ["HQ", "Headquarters"]),
   existingFieldWords("HQ city"),
   createNewWords("Headquarters"),
+  ...Object.values(PASTE_COLUMN_WORDS),
+  unnamedColumnWords(16),
+  widerWords(16, 15, [16]),
+  widerWords(17, 15, [16, 17]),
+  widerWords(16, 15, []),
+  firmFieldWords("Investments made"),
+  peopleFieldWords("Total Number of Investments"),
   budgetWords("company", 12, 100, 4),
   manyNewWords(7),
   fillsWords({ people: 2, companies: 47, values: 312 })!,

@@ -112,6 +112,16 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
   return out;
 }
 
+/**
+ * A firm's column asked against a People field (PASTE_COLUMN_CHECK_ENABLED): choosing the People
+ * field moves the item to People, whose rows hold its cells too; the firm (the default) keeps it.
+ */
+export function withChosenSide(it: PlanItem, c: KeepChoices[string] | undefined): PlanItem {
+  if (!it.fieldObject || it.fieldObject === it.object) return it;
+  const use = c?.use ?? it.defaultUse ?? "new";
+  return use === "existing" ? { ...it, object: it.fieldObject } : it;
+}
+
 /** Turn a stored card's cells for an item into the distinct raw values its rows hold. */
 function rawsOf(cells: Record<string, Record<string, string>>, id: string): string[] {
   return Object.values(cells[id] ?? {}).filter((v) => v.trim());
@@ -230,7 +240,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const parsed = KeepProposalSchema.safeParse(a.proposal);
   if (!parsed.success) return { ok: false, error: "paste_gone" };
   const { rows, cells, source, plan } = parsed.data;
-  const items = plan.items as PlanItem[];
+  const items = (plan.items as PlanItem[]).map((it) => withChosenSide(it, choices[it.id]));
   const nowMs = deps.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const actor = actorOf(ctx);

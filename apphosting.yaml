@@ -790,6 +790,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Paste shows what goes where (S2d PR 1): rows wider than the header keep their extra columns as
+  # Column N (left out, with a sample, and a warning), the firm's name and web address show a sample,
+  # a firm column with a People look-alike is asked, and a person's place never fills a People field
+  # named for a firm without asking (needs PASTE_KEEP_ALL_ENABLED).
+  - variable: PASTE_COLUMN_CHECK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Email style ==
   # A logo, name and colours on branded emails, then header options, themes, web fonts

@@ -72,6 +72,13 @@ export interface PlanItem {
   defaultUse?: "existing" | "new";
   /** Rows where two columns of this item held different values: the first is kept, the rest counted. */
   conflicts?: number;
+  /**
+   * Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED): the list the field the brand has is on,
+   * when it isn't `object`. A firm's column that a People field already means is asked: the firm
+   * (a new field, `object`) by default, or that People field (`fieldKey`), whose values then go on
+   * the people of each row.
+   */
+  fieldObject?: RecordFieldObject;
 }
 
 export type ColumnDest =
@@ -83,12 +90,22 @@ export type ColumnDest =
 export interface ColumnPlan {
   dest: ColumnDest[];
   items: PlanItem[];
-  /** How the header was read, header names only (the sheet's chips). */
-  read: Array<{ header: string; as: string }>;
+  /**
+   * How the header was read, header names (the sheet's chips). With the column check on, the firm's
+   * name and web address carry an example too, never a person's details.
+   */
+  read: Array<{ header: string; as: string; example?: string }>;
   left: string[];
   /** A column of people's LinkedIn profiles was read. */
   linkedin: boolean;
   isHeader: boolean;
+  /**
+   * With the column check on: columns with values but no name (1 based, as the sheet counts them),
+   * each with an example, left out until the sheet names them.
+   */
+  unnamed?: Array<{ column: number; example: string | null }>;
+  /** With the column check on: rows had more cells than the header has names. */
+  wider?: { names: number; cells: number };
 }
 
 /** The firm, the place and the people words that make a header about a firm, not a person. */
@@ -286,8 +303,13 @@ export function firmMeaning(header: string): boolean {
   return FIRM_MEANINGS.has(meaning);
 }
 
-/** Where each column of a sheet goes. */
-export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
+/**
+ * Where each column of a sheet goes. `check` (PASTE_COLUMN_CHECK_ENABLED): the paste shows what goes
+ * where (columns with no name kept and named on the card, examples for the firm's name and web
+ * address, and a question where a firm's column or a person's place meets a People field).
+ */
+export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: boolean } = {}): ColumnPlan {
+  const check = opts.check === true;
   const header = sheet.header;
   const rows = sheet.rows.length;
   const dest: ColumnDest[] = header.map(() => ({ kind: "left" }) as ColumnDest);
@@ -310,7 +332,9 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
     const named = [...lists.person, ...lists.company].some((f) => !f.archivedAt && headerKey(f.label) === key);
     if (named && ["business", "shop", "store"].includes(key)) return;
     dest[i] = { kind: "standard", column: std };
-    read.push({ header: shown(h), as: STANDARD_WORDS[std] });
+    // The firm's name and web address show an example; a person's details never do.
+    const example = check && (std === "company_name" || std === "website") ? exampleOf(columnValues(sheet, i)) : null;
+    read.push({ header: shown(h), as: STANDARD_WORDS[std], ...(example ? { example } : {}) });
     known = true;
   });
   // A firm is made from its web address: without one, the other columns are about the people.
@@ -363,7 +387,24 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
     } else if (d.kind === "left" && h) left.push(shown(h));
   });
   const looksLikeData = (cell: string) => cell.includes("@") || /^https?:\/\//i.test(cell) || /^www\./i.test(cell) || /^\+?\d[\d ().-]{5,}$/.test(cell);
-  return { dest, items, read: read.slice(0, PASTE_LIMITS.columns), left: left.slice(0, PASTE_LIMITS.columns), linkedin, isHeader: known && !header.some(looksLikeData) };
+  // A column with values but no name: kept on the card with an example, never dropped without a word.
+  const unnamed = check
+    ? header.flatMap((h, i) => {
+        if (h.trim() || dest[i]!.kind !== "left") return [];
+        const values = columnValues(sheet, i);
+        return values.length ? [{ column: i + 1, example: exampleOf(values) }] : [];
+      })
+    : [];
+  return {
+    dest,
+    items,
+    read: read.slice(0, PASTE_LIMITS.columns),
+    left: left.slice(0, PASTE_LIMITS.columns),
+    linkedin,
+    isHeader: known && !header.some(looksLikeData),
+    ...(unnamed.length ? { unnamed } : {}),
+    ...(check && sheet.wider ? { wider: sheet.wider } : {}),
+  };
 
   function countFilled(cols: number[]): number {
     return sheet.rows.filter((r) => cols.some((i) => typeof r.cells[i] === "string" && r.cells[i]!.trim() !== "")).length;
@@ -425,8 +466,11 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
         return items.length - 1;
       }
     }
+    // With the check on, a People field named for a firm (Fund HQ) is never filled by a column that
+    // doesn't name one (a person's City, State and Country) without asking: a new field by default.
+    const firmNamed = check && object === "person" && !!m.field && FIRM_WORDS.test(m.field.label) && !headers.some((h) => FIRM_WORDS.test(h));
     let item: PlanItem;
-    if ((m.kind === "same" || m.kind === "meaning") && fits) {
+    if ((m.kind === "same" || m.kind === "meaning") && fits && !firmNamed) {
       taken[object].add(m.field!.key);
       item = { ...base, kind: "existing", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true };
     } else if (m.kind !== "none") {
@@ -434,12 +478,28 @@ export function planColumns(sheet: Sheet, lists: PlanLists): ColumnPlan {
       // name of its own: a type in brackets when they differ, else "(new)", unique on the list.
       taken[object].add(m.field!.key);
       const suggested = sameNameField(label, [m.field!]) ? `${label} (${m.field!.type === type ? "new" : FIELD_TYPE_LABEL[type]})` : label;
-      item = { ...base, label: uniqueName(suggested, object), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits ? "existing" : "new" };
+      item = { ...base, label: uniqueName(suggested, object), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits && !firmNamed ? "existing" : "new" };
     } else {
-      item = { ...base, label: uniqueName(label, object), kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
+      // With the check on, a firm's column that a People field already means is asked, the firm
+      // first: no twin is made on Companies without the admin seeing the People field.
+      const people = check && object === "company" ? peopleMatch(candidate, label) : null;
+      if (people) {
+        taken.person.add(people.field!.key);
+        item = { ...base, label: uniqueName(label, object), kind: "ask", fieldKey: people.field!.key, fieldLabel: people.field!.label, fieldObject: "person", ...why(people), ticked: true, defaultUse: "new" };
+      } else {
+        item = { ...base, label: uniqueName(label, object), kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
+      }
     }
     items.push(item);
     return items.length - 1;
+  }
+
+  /** A People field a firm's column means, by the same check (never the board's own fields), or null. */
+  function peopleMatch(candidate: { label: string; type: FieldType; values: string[] }, label: string) {
+    const people = comparableFields(lists.person, "person").filter((f) => !f.preset);
+    let pm = matchField(candidate, people, { exclude: taken.person });
+    if (pm.kind === "none" && plainName(label) !== plainName(candidate.label)) pm = matchField({ ...candidate, label }, people, { exclude: taken.person });
+    return pm.kind !== "none" && pm.field ? pm : null;
   }
 
   /** A new field's name that no field in use and no other new field of this paste has: "Title (text) 2". */
@@ -526,7 +586,8 @@ function cellsFor(cells: ReadonlyArray<string | null>, plan: ColumnPlan, object:
   plan.dest.forEach((d, i) => {
     if (d.kind !== "item") return;
     const it = plan.items[d.item]!;
-    if (it.object !== object) return;
+    // A firm's column asked against a People field: its cells go on the people too, for that choice.
+    if (it.object !== object && it.fieldObject !== object) return;
     const c = cells[i];
     if (c === null) {
       cut = true;
@@ -544,8 +605,9 @@ function cellsFor(cells: ReadonlyArray<string | null>, plan: ColumnPlan, object:
       const seen = new Set(partsOf(out[it.id]!).map(optionKey));
       const more = partsOf(v).filter((x) => !seen.has(optionKey(x)));
       if (more.length) out[it.id] = [out[it.id]!, ...more].join(", ");
-    } else if (optionKey(out[it.id]!) !== optionKey(v)) {
-      // Two columns of one field disagree on this row: the first is kept, and the card says so.
+    } else if (optionKey(out[it.id]!) !== optionKey(v) && it.object === object) {
+      // Two columns of one field disagree on this row: the first is kept, and the card says so
+      // (counted once, on the item's own object).
       it.conflicts = (it.conflicts ?? 0) + 1;
     }
   });

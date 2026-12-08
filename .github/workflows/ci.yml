@@ -71,6 +71,36 @@ jobs:
       - name: The test set's own tests (formats, frozen files, checks, runner on a scripted model)
         run: python -m pytest agents/evals/tests -q
 
+  # A pull request that changes what Vizzy is or reads carries a scorecard (agents/evals/scorecards),
+  # and the gate.py of the BASE commit judges it, with the base's gate.json, so a pull request can't
+  # weaken the check that judges it. Standard library only: nothing is installed. Its own job, so
+  # "Vizzy tests" can be required while this stays advisory (enforce false in gate.json). Our public
+  # repository only, like the private paths step: a fork's own CI has no scores to check.
+  vizzy-gate:
+    name: Vizzy test set gate
+    if: github.event_name == 'pull_request' && github.repository == 'ygai-jezl/vizzyblmrkt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The base's gate decides
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:agents/evals/gate.py" 2>/dev/null; then
+            git show "$BASE_SHA:agents/evals/gate.py" > "$RUNNER_TEMP/gate.py"
+            python "$RUNNER_TEMP/gate.py" --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            echo "No gate on the base yet: this pull request adds it."
+          fi
+
   # Enterprise code (src/ee) is optional: the app must typecheck, lint, test and build without it.
   # It runs beside verify, so a result takes no longer. agents:check and the check:* steps stay in
   # verify, since the guides name files in src/ee on purpose. Until Enterprise code lands there,

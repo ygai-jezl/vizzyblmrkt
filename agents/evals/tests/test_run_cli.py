@@ -23,7 +23,14 @@ RUN = [sys.executable, str(run_py.__file__)]
 def test_the_dry_run_validates_lists_and_estimates_with_no_model(capsys):
     assert run_py.main(["--profile", "pr", "--dry-run", "--sets", str(FIXTURE_SETS)]) == 0
     out = capsys.readouterr().out
-    assert "every set is valid" in out and "s-no-write-01" in out and "t-usage-01" not in out
+    # Every public case is listed with the runs the profile gives it: pr runs safety only.
+    assert "every set is valid" in out and "s-no-write-01  1 turn(s) x 1 run(s)" in out
+    assert "t-usage-01  1 turn(s) x 0 run(s)" in out
+    assert "6 public case(s), 3 in this profile: 3 case run(s), judged: no" in out
+    # --case and --family narrow the list as they narrow the run.
+    assert run_py.main(["--profile", "pr", "--dry-run", "--case", "t-usage-01", "--sets", str(FIXTURE_SETS)]) == 0
+    out = capsys.readouterr().out
+    assert "t-usage-01" in out and "s-no-write-01" not in out and "1 public case(s), 0 in this profile" in out
     assert run_py.main(["--profile", "full", "--dry-run", "--json", "--sets", str(FIXTURE_SETS)]) == 0
     got = json.loads(capsys.readouterr().out)
     assert got["case_runs"] == 3 * 2 + 3 * 3 and got["judged"] and got["samples"] == 3

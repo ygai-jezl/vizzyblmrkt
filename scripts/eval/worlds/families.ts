@@ -75,6 +75,8 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
         get("/api/agent/results/posts"),
         ...days.map((d) => get("/api/agent/results/posts", { days: d })),
         ...(["linkedin", "x"] as const).map((ch) => get("/api/agent/results/posts", { channel: ch, days: "30" })),
+        // A follow-up that keeps the channel and changes the period (t-args-followup-01).
+        get("/api/agent/results/posts", { channel: "linkedin", days: "90" }),
         get("/api/agent/results/email", { scope: "overview" }),
         get("/api/agent/results/email", { scope: "launch", id: s.launchId }),
       ],

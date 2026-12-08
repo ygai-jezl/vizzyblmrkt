@@ -125,12 +125,15 @@ def dry_run(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(summary))
         return EXIT_PASS
+    # Every public case the filters allow is listed, with the runs this profile gives it (0 for a
+    # kind it skips), so one dry run shows the whole public set as well as this run's share of it.
+    listed = sets.select(got["loaded"], {k: 1 for k in paths.PUBLIC_KINDS}, _list(args.family), _list(args.case))
     _say(f"Dry run, {profile.name}: every set is valid. No model is called.")
-    for r in rows:
-        _say(f"  {r['set']}/{r['family']}  {r['id']}  {r['turns']} turn(s) x {r['runs']} run(s)")
+    for c in listed:
+        _say(f"  {c.kind}/{c.family}  {c.eval_id}  {c.turns} turn(s) x {profile.runs.get(c.kind, 0)} run(s)")
     if private_count:
         _say(f"  private sets: {private_count} case run(s), named nowhere")
-    _say(f"{summary['case_runs']} case run(s), judged: {'yes' if profile.judge else 'no'}")
+    _say(f"{len(listed)} public case(s), {len(rows)} in this profile: {summary['case_runs']} case run(s), judged: {'yes' if profile.judge else 'no'}")
     for who, t in tokens.items():
         _say(f"  {who}: about {t['input']:,} input and {t['output']:,} output tokens")
     return EXIT_PASS

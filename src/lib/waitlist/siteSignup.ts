@@ -314,8 +314,8 @@ export async function confirmSiteSignup(
   // earlier unsubscribe, which stays as an event. A link only list's page is its confirmation link.
   const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
   if (!wasConfirmed) {
-    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain });
-    await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now });
+    // The agreement is recorded inside, before the journey and the sync.
+    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now } });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
   // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
@@ -323,8 +323,8 @@ export async function confirmSiteSignup(
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {
-    await syncSignupToAudience(ctx, campaign, claimed, { resubscribe: true });
-    if (await launchHasWeeklyStep(ctx, campaign, deps.db)) await syncSignupToWeekly(ctx, campaign, claimed, { resubscribe: true });
+    await syncSignupToAudience(ctx, campaign, claimed, { resubscribe: true, withAgreement: true });
+    if (await launchHasWeeklyStep(ctx, campaign, deps.db)) await syncSignupToWeekly(ctx, campaign, claimed, { resubscribe: true, withAgreement: true });
   } catch (err) {
     console.warn(`[site-signups] re-adding ${campaign.id} to the newsletter failed:`, err);
   }

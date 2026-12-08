@@ -26,6 +26,8 @@ import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
 import { consentOnSignup } from "@/lib/consent/record";
 import { consentGate } from "@/lib/email/consentGate";
+import { personStopped } from "@/lib/email/consentCheck";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -115,9 +117,17 @@ export async function POST(
     tenant,
   });
 
+  // With the consent check on (piece F2): an address whose own unsubscribe from everything or spam
+  // report stands is asked to confirm, as a site sign-up is, instead of agreeing at once. Only a
+  // confirmed agreement lifts a stop they made. A record that can't be read changes nothing.
+  const askToConfirm =
+    !campaign.linkOnly && !campaign.usesSignupVerification && isConsentCheckEnabled() && parsed.data.email
+      ? await personStopped(ctx, parsed.data.email).catch(() => false)
+      : false;
+
   const result = await createSignup(ctx, campaign, parsed.data, {
     // A link only list always asks people to confirm, whatever its settings say.
-    ...(campaign.linkOnly ? { requireVerification: true } : {}),
+    ...(campaign.linkOnly || askToConfirm ? { requireVerification: true } : {}),
     hostedPageBaseUrl: origin,
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
@@ -141,7 +151,8 @@ export async function POST(
     // The confirmation is transactional (F2): with the consent check on, only a spam report or a
     // hard bounce on the address stops it, and the sign-up keeps why. The answer is the same as for
     // anyone, so it never says an address is blocked. Off: sent whatever the address's state.
-    const consent = await consentGate(ctx, "hosted_confirm", { email: result.signup.email, purpose: "transactional" }, () => true);
+    // A read that fails sends it, as today: the sign-up must never be stranded half way.
+    const consent = await consentGate(ctx, "hosted_confirm", { email: result.signup.email, purpose: "transactional" }, () => true).catch(() => ({ ok: true, why: null }));
     const blocked = !consent.ok;
     if (blocked) await forTenant(ctx).signups.update(result.signup.id, { confirmationSkip: consent.why ?? "never_agreed" }).catch(() => {});
     let emailSent = false;
@@ -223,6 +234,22 @@ export async function POST(
     }
   }
 
+  // Unified CRM: materialise/refresh the person-level contact for ANY retained
+  // signup (verified or unverified — a failed-verification signup was already
+  // deleted above, so no orphan contact). Best-effort: a CRM hiccup must never
+  // fail the signup. Corporate + verified contacts also queue Agent-1 enrichment.
+  try {
+    await recordSignupContact(ctx, campaign, result.signup);
+  } catch (err) {
+    console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
+  }
+  // Consent in one place (CONSENT_RECORD_ENABLED): an idea that needs no confirming is agreed to
+  // now, after the person record above and before the journey and the audience sync below, so they
+  // find it. Never fails the sign-up.
+  if (!result.alreadyJoined && result.signup.status === "verified_active") {
+    await consentOnSignup(ctx, result.signup, "sign_up_form");
+  }
+
   // No-verification campaigns are verified_active immediately → sync to the
   // marketing audience now (verification campaigns sync on the verify step).
   if (
@@ -250,20 +277,6 @@ export async function POST(
     }
   }
 
-  // Unified CRM: materialise/refresh the person-level contact for ANY retained
-  // signup (verified or unverified — a failed-verification signup was already
-  // deleted above, so no orphan contact). Best-effort: a CRM hiccup must never
-  // fail the signup. Corporate + verified contacts also queue Agent-1 enrichment.
-  try {
-    await recordSignupContact(ctx, campaign, result.signup);
-  } catch (err) {
-    console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
-  }
-  // Consent in one place (CONSENT_RECORD_ENABLED): an idea that needs no confirming is agreed to
-  // now, after the person record above. Never fails the sign-up.
-  if (!result.alreadyJoined && result.signup.status === "verified_active") {
-    await consentOnSignup(ctx, result.signup, "sign_up_form");
-  }
 
   // A link only list (an updates list, RAISE_UPDATES_ENABLED) answers the same for a new address
   // and one already on it, so the answer never says who is on the list: never a count, a position

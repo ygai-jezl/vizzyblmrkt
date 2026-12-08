@@ -1,6 +1,6 @@
 import { readConsentDocs, type ConsentDocs, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { decide, readRecord, type ConsentEntry, type ConsentPurpose, type ConsentScope, type ConsentStop, type ConsentWhy } from "@/lib/ontology/consent";
+import { decide, personMadeStop, readRecord, type ConsentEntry, type ConsentPurpose, type ConsentScope, type ConsentStop, type ConsentWhy } from "@/lib/ontology/consent";
 import { personIdForAddress } from "@/lib/ontology/personRef";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { categorySuppressionDocId, suppressionDocId } from "./suppression";
@@ -156,4 +156,14 @@ export async function mayEmailMany(ctx: TenantContext, asks: readonly MayEmailAs
     const got = inputs[i];
     return got ? decideWith(got, a) : NO_ADDRESS;
   });
+}
+
+/**
+ * Whether a stop the person made stands on this address: their own unsubscribe from everything, a
+ * spam report or a bounced address. A new sign-up from them is asked to confirm first (F2), since
+ * only a confirmed agreement lifts a stop they made.
+ */
+export async function personStopped(ctx: TenantContext, email: string | null | undefined, deps: Reads = {}): Promise<boolean> {
+  const [inputs] = await readConsentInputs(ctx, [{ email }], deps);
+  return !!inputs && (!!inputs.addressBlock || inputs.stops.some(personMadeStop));
 }

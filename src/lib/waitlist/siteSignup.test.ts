@@ -252,8 +252,8 @@ describe("confirming a site sign-up", () => {
     expect(r).toMatchObject({ outcome: "confirmed", backAgain: true });
     expect(await forTenant(ctx, w.db).emailSuppressions.find({})).toHaveLength(0);
     expect(await w.signup()).toMatchObject({ resubscribedAt: new Date(NOW + 2 * DAY).toISOString(), unsubscribedAt: null });
-    expect(syncAudience).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true });
-    expect(syncWeekly).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true });
+    expect(syncAudience).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true, withAgreement: true });
+    expect(syncWeekly).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: true, withAgreement: true });
     expect(enrol).not.toHaveBeenCalled(); // a journey takes a person once
   });
 
@@ -350,6 +350,29 @@ describe("confirming a site sign-up", () => {
       expect(w.sent).toHaveLength(0);
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it("records the agreement before the journey and the audience sync see the person (F2)", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      const sam = deterministicContactId("ten_A", "sam@example.com");
+      w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+      const seen: string[] = [];
+      const granted = () => readRecord(w.db.raw("contacts", sam)?.consents).entries.some((e) => e.scope === "idea:news" && e.state === "granted");
+      contact.mockImplementation(async () => void seen.push(`contact:${granted()}`));
+      syncAudience.mockImplementation(async () => (seen.push(`sync:${granted()}`), { ok: true }));
+      enrol.mockImplementation(async () => void seen.push(`enrol:${granted()}`));
+      await w.add({ email: "sam@example.com" });
+      await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW });
+      expect(seen).toEqual(["contact:false", "sync:true", "enrol:true"]);
+      expect(syncAudience).toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(), { resubscribe: false, withAgreement: true });
+    } finally {
+      vi.unstubAllEnvs();
+      contact.mockImplementation(async () => undefined);
+      syncAudience.mockImplementation(async () => ({ ok: true }));
+      enrol.mockImplementation(async () => undefined);
     }
   });
 

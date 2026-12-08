@@ -50,6 +50,8 @@ const m = vi.hoisted(() => ({
   updateSignup: vi.fn(async () => undefined),
   /** The address's own block, as the consent check reads it (F2). */
   block: null as "spam" | "hard_bounce" | null,
+  /** Their own unsubscribe from everything stands (F2). */
+  stopped: false,
   readConsentInputs: vi.fn(),
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
@@ -84,7 +86,7 @@ vi.mock("@/lib/consent/record", () => ({ consentOnSignup: m.consentOnSignup }));
 // The consent check's read (F2): the record says nothing, and the address's block is the test's.
 vi.mock("@/lib/email/consentCheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/consentCheck")>();
-  return { ...actual, readConsentInputs: m.readConsentInputs };
+  return { ...actual, readConsentInputs: m.readConsentInputs, personStopped: async () => m.stopped || m.block !== null };
 });
 
 const { POST } = await import("./route");
@@ -124,6 +126,7 @@ beforeEach(() => {
   m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup(), totalSignups: 12 });
   m.sendEmail.mockResolvedValue({ sent: true, provider: "mandrill", id: "m_1" });
   m.block = null;
+  m.stopped = false;
   m.readConsentInputs.mockImplementation(async (_ctx: unknown, people: unknown[]) =>
     people.map(() => ({ entries: [], stops: [], addressBlock: m.block, awaitingIdeas: new Set<string>() })),
   );
@@ -355,7 +358,7 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation and the conse
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     expect((await post({ email: "maya@example.com" })).status).toBe(201);
     expect(m.sendEmail).toHaveBeenCalledTimes(1);
-    expect(info.mock.calls.map((c) => String(c[0]))).toEqual(['[consent-shadow] {"path":"hosted_confirm","way":"check_skips","why":"bounced","n":1}']);
+    expect(info.mock.calls.map((c) => String(c[0]))).toEqual(['[consent-shadow] {"tenant":"ten_A","path":"hosted_confirm","way":"check_skips","why":"bounced","n":1}']);
     info.mockRestore();
   });
 
@@ -375,5 +378,42 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation and the conse
     }
     expect(m.sendEmail).toHaveBeenCalledTimes(1);
     expect(m.deleteSignup).not.toHaveBeenCalled();
+  });
+
+  it("check: an address whose own unsubscribe from everything stands is asked to confirm, not agreed at once", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    m.campaign = { ...CAMPAIGN, usesSignupVerification: false };
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls.at(-1)?.[3]).not.toHaveProperty("requireVerification");
+    m.stopped = true;
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls.at(-1)?.[3]).toMatchObject({ requireVerification: true });
+    // Off: never asked.
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "false");
+    await post({ email: "maya@example.com" });
+    expect(m.createSignup.mock.calls.at(-1)?.[3]).not.toHaveProperty("requireVerification");
+  });
+
+  it("check: a read that fails sends the confirmation, as today, and never strands the sign-up", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    m.readConsentInputs.mockRejectedValue(new Error("UNAVAILABLE"));
+    const res = await post({ email: "maya@example.com" });
+    expect(res.status).toBe(201);
+    expect(m.sendEmail).toHaveBeenCalledTimes(1);
+    expect(m.deleteSignup).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: the agreement comes before the journey (F2)", () => {
+  it("records a sign-up's agreement before it syncs and enrols them", async () => {
+    const order: string[] = [];
+    m.consentOnSignup.mockImplementation(async () => void order.push("consent"));
+    const { syncSignupToAudience } = await import("@/lib/mailchimp");
+    const { enrolSignupInWaitlistJourney } = await import("@/lib/journey/router");
+    vi.mocked(syncSignupToAudience).mockImplementation(async () => (order.push("sync"), { ok: true }));
+    vi.mocked(enrolSignupInWaitlistJourney).mockImplementation(async () => (order.push("enrol"), "enqueued" as const));
+    m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
+    await post({ email: "maya@example.com" });
+    expect(order).toEqual(["consent", "sync", "enrol"]);
   });
 });

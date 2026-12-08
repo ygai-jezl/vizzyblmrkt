@@ -14,7 +14,7 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { listSavedViews } from "@/lib/views/savedViews";
 import { LIST_LIMITS, liveStages, type ListDefinition, type ListStage } from "@/lib/types/list";
 import { readableList, readableLists } from "./definitions";
-import { isRaiseShortlistEnabled } from "@/lib/raise/shortlist/flags";
+import { shortlistOnFor } from "@/lib/raise/shortlist/access";
 import { firmsLine } from "@/lib/raise/shortlist/words";
 import { COMPANY_ID, FIRMS_MAX, resolveFirmPeople, resolveSource, type ListSource } from "./sources";
 import { recordLabels } from "./read";
@@ -127,13 +127,13 @@ async function sourceOf(ctx: TenantContext, list: ListDefinition, input: Propose
     return c ? { ok: true, source: { kind: "idea", campaignId: c.id }, name: c.waitlistName } : { ok: false, error: "source_not_found" };
   }
   if (s.kind === "firms") {
-    if (!isRaiseShortlistEnabled()) return { ok: false, error: "source_not_found" };
+    if (!(await shortlistOnFor(ctx))) return { ok: false, error: "source_not_found" };
     if (list.object !== "person") return { ok: false, error: "wrong_object" };
     const repo = forTenant(ctx, db);
     const ids = [...new Set(s.firms)];
     const firms = (await Promise.all(ids.map((id) => repo.companies.getById(id).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c);
     if (!firms.length) return { ok: false, error: "source_not_found" };
-    return { ok: true, source: { kind: "firms", companyIds: firms.map((c) => c.id) }, name: firmsLine(firms.map((c) => c.name ?? c.domain), firms.length) };
+    return { ok: true, source: { kind: "firms", companyIds: firms.map((c) => c.id) }, name: firmsLine(firms.map((c) => c.name || c.domain), firms.length) };
   }
   if (s.kind === "product") {
     const products = await forTenant(ctx, db).productConnections.find({ limit: 50 });
@@ -149,8 +149,8 @@ async function sourceOf(ctx: TenantContext, list: ListDefinition, input: Propose
 /** The record ids a stored source names now, up to 2,000. */
 async function idsOf(ctx: TenantContext, list: ListDefinition, source: z.infer<typeof StoredSource>, db?: FirestoreLike): Promise<{ ok: true; ids: string[] } | { ok: false; error: ProposeError }> {
   if (source.kind === "person") return (await forTenant(ctx, db).contacts.getById(source.personId)) ? { ok: true, ids: [source.personId] } : { ok: false, error: "source_not_found" };
-  // Firms are read again only while investors that fit is on: a card made before it was turned off adds nobody.
-  const r = source.kind === "firms" ? (isRaiseShortlistEnabled() ? await resolveFirmPeople(ctx, list, source.companyIds, db) : ({ ok: false, error: "source_not_found" } as const)) : await resolveSource(ctx, list, source as ListSource, db);
+  // Firms are read again only while the brand has investors that fit: a card made before it was turned off, or the grant went, adds nobody.
+  const r = source.kind === "firms" ? ((await shortlistOnFor(ctx)) ? await resolveFirmPeople(ctx, list, source.companyIds, db) : ({ ok: false, error: "source_not_found" } as const)) : await resolveSource(ctx, list, source as ListSource, db);
   return r.ok ? { ok: true, ids: r.ids } : { ok: false, error: r.error === "views_busy" ? "views_busy" : r.error === "wrong_object" ? "wrong_object" : "source_not_found" };
 }
 

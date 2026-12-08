@@ -27,7 +27,8 @@ import { countsForLists, decodeCursor, entriesOfRecord, FIND_READ, findRecords, 
 /** People or companies Add's Find shows. */
 const FIND_SHOWN = 20;
 import { ListSourceSchema, resolveSource } from "./sources";
-import { closeListDraft, dismissListDraft, readListDraft } from "./drafts";
+import { closeListDraft, closeListDraftWithShortlist, dismissListDraft, readListDraft } from "./drafts";
+import { SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
 import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
 import { isAtRateLimit } from "@/lib/tenant/rateLimit";
 import { isListsVizzyEnabled } from "./flags";
@@ -155,7 +156,11 @@ export async function createListRequest(ctx: TenantContext, raw: unknown, deps: 
     deps.db,
   );
   if (!r.ok && r.error === "lists_limit") return atLimit(ctx, deps);
-  if (r.ok && body.data.draftId) await closeListDraft(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => false);
+  if (r.ok && body.data.draftId) {
+    // A shortlist's draft (investors that fit) says whether its card followed, in the save's message.
+    const closed = await closeListDraftWithShortlist(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => ({ closed: false, notice: SHORTLIST_WORDS.notAdded }));
+    if (closed.notice) return { status: 200, body: { list: r.list, message: `${r.message} ${closed.notice}` } };
+  }
   return saved(r);
 }
 

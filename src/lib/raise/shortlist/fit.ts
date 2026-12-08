@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { fieldTag } from "@/lib/audience/fieldTags";
-import { buildTest, CompanyConditionSchema, vizzyCompanyFields } from "@/lib/audience/agentCompanies";
+import { buildTest, COMPANY_SCAN, CompanyConditionSchema, vizzyCompanyFields } from "@/lib/audience/agentCompanies";
 import { describe, words } from "@/lib/audience/agentFields";
 import { isVizzyCompanyTextEnabled } from "@/lib/audience/peopleFlags";
 import { decidedBrandMap } from "@/lib/brandMap/store";
@@ -21,16 +21,22 @@ import { ROUND_WORDS } from "./words";
  * linked to it; with the brand's category and statement from its saved brand map, and the round its
  * investor decks are for.
  *
- * Never a person: the board is read as each person's firm id only, by the indexes the board already
- * uses (tenantId, memberOf CONTAINS). A text field shows only whether it is set, as the company
- * filter does: Vizzy reads one firm (fund_read) for its text, scrubbed. Read only.
+ * Read in full, not sampled: everyone on the board's live stages, as their firm id only (by the
+ * indexes the board already uses: tenantId, memberOf CONTAINS), up to BOARD_SCAN people; then every
+ * firm they belong to, up to the company filter's COMPANY_SCAN. Conditions (`where`) apply to every
+ * firm read, before anything is ranked or cut: an answer holds the first `limit`, those with the
+ * most people still to contact first, and `total` counts them all. `complete` is false only when
+ * people or firms past those caps weren't read, and says how many.
+ *
+ * Never a person. A text field shows only whether it is set, as the company filter does: Vizzy reads
+ * one firm (fund_read) for its text, scrubbed. Read only.
  */
 
 export const FIT_LIMITS = {
-  /** People read from one Stage option, for their firm ids. */
-  peoplePerStage: 500,
-  /** Firms read in one call, those with the most people still to contact first. */
-  firms: 200,
+  /** People on the board read, across its live stages. */
+  boardPeople: 5000,
+  /** Firms read, as many as the company filter reads. */
+  firms: COMPANY_SCAN,
   /** Firms one answer holds, at most (`limit`, default 100). */
   answer: 100,
   conditions: 10,
@@ -44,6 +50,8 @@ export const FitQuerySchema = z
   .strict();
 export type FitQuery = z.infer<typeof FitQuerySchema>;
 
+type Tally = { toContact: number; inPlay: number; won: number; passed: number };
+
 export interface FitFirm {
   companyId: string;
   name: string | null;
@@ -51,7 +59,7 @@ export interface FitFirm {
   /** Everyone linked to the firm. */
   people: number;
   /** Its people on the board by the kind of stage they are at. */
-  board: { toContact: number; inPlay: number; won: number; passed: number };
+  board: Tally;
   /** Its values of the fields Vizzy may read, by the field's name: in words, null when unset, true or false for text. */
   values: Record<string, string | boolean | null>;
 }
@@ -67,19 +75,22 @@ export type FitRead =
       round: string | null;
       decks: Array<{ stage: DeckStage; round: string }>;
       fields: ReturnType<typeof describe>[];
+      /** The first `limit` firms that match, the most people still to contact first. */
       firms: FitFirm[];
-      /** Firms matching, of the board's firms read. */
+      /** Every firm read that matches. */
       total: number;
-      /** Firms the board's people belong to. */
-      boardFirms: number;
-      /** People on the board with no firm linked: they can't be shortlisted by firm. */
-      noFirm: number;
-      /** False when the board had more people or firms than one read takes. */
+      /** Everyone on the board, once: at a firm read, with no firm (or one that's gone), or not read. */
+      people: { onBoard: number; atFirms: number; noFirm: number; notRead: number };
+      /** Firms on the board past FIT_LIMITS.firms, not read. */
+      firmsNotRead: number;
+      /** False when people or firms past the caps weren't read. */
       complete: boolean;
     }
   | { ok: false; status: number; error: string; field?: string };
 
 const ROLE_KEY = { open: "toContact", active: "inPlay", won: "won", passed: "passed" } as const;
+const empty = (): Tally => ({ toContact: 0, inPlay: 0, won: 0, passed: 0 });
+const sum = (t: Tally) => t.toContact + t.inPlay + t.won + t.passed;
 
 const isSet = (v: unknown) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0) && v !== "";
 
@@ -100,38 +111,40 @@ export async function readInvestorFit(ctx: TenantContext, query: FitQuery = {}, 
   const rf = raiseFieldsOf(personFields.items);
   if (!rf.setUp || !rf.stage) return { ok: true, setUp: false };
   const repo = forTenant(ctx, db);
-
-  // The board, as firm ids only, by the kind of stage each person is at.
+  const stageKey = rf.stage.field.key;
   const live = rf.stage.options.filter((o) => !o.archived);
-  const read = await Promise.all(
-    live.map((o) => repo.contacts.findFields(["companyId"] as const, { where: [["memberOf", "array-contains", fieldTag(rf.stage!.field.key, o.optionId)]], limit: FIT_LIMITS.peoplePerStage + 1 })),
-  );
-  let complete = true;
-  let noFirm = 0;
-  const byFirm = new Map<string, FitFirm["board"]>();
-  live.forEach((o, i) => {
-    const rows = read[i]!;
-    if (rows.length > FIT_LIMITS.peoplePerStage) complete = false;
-    for (const r of rows.slice(0, FIT_LIMITS.peoplePerStage)) {
+  const tag = (optionId: string) => fieldTag(stageKey, optionId);
+
+  // Everyone on the board, counted exactly, then read as firm ids, stage by stage, up to the cap.
+  const counts = await Promise.all(live.map((o) => repo.contacts.count([["memberOf", "array-contains", tag(o.optionId)]])));
+  const onBoard = counts.reduce((n, c) => n + c, 0);
+  const byFirm = new Map<string, Tally>();
+  let read = 0;
+  let noFirmRead = 0;
+  for (const [i, o] of live.entries()) {
+    const room = FIT_LIMITS.boardPeople - read;
+    if (room <= 0 || !counts[i]) continue;
+    const rows = await repo.contacts.findFields(["companyId"] as const, { where: [["memberOf", "array-contains", tag(o.optionId)]], limit: room });
+    read += rows.length;
+    for (const r of rows) {
       const id = (r as { companyId?: unknown }).companyId;
       if (typeof id !== "string" || !id) {
-        noFirm += 1;
+        noFirmRead += 1;
         continue;
       }
-      const tally = byFirm.get(id) ?? { toContact: 0, inPlay: 0, won: 0, passed: 0 };
-      tally[ROLE_KEY[o.role]] += 1;
-      byFirm.set(id, tally);
+      const t = byFirm.get(id) ?? empty();
+      t[ROLE_KEY[o.role]] += 1;
+      byFirm.set(id, t);
     }
-  });
+  }
 
-  // The firms with the most people still to contact first, then the most in play.
-  const ranked = [...byFirm.entries()].sort((a, b) => b[1].toContact - a[1].toContact || b[1].inPlay - a[1].inPlay || a[0].localeCompare(b[0]));
-  if (ranked.length > FIT_LIMITS.firms) complete = false;
-  const chosen = ranked.slice(0, FIT_LIMITS.firms);
-
+  // Every firm they belong to, up to the cap, in a fixed order that ranks nothing.
+  const ids = [...byFirm.keys()].sort();
+  const toRead = ids.slice(0, FIT_LIMITS.firms);
+  const firmsNotRead = ids.length - toRead.length;
   const [companyFields, companies, map, decks] = await Promise.all([
     readFieldList(ctx, "company", db),
-    Promise.all(chosen.map(([id]) => repo.companies.getById(id).catch(() => null))),
+    Promise.all(toRead.map((id) => repo.companies.getById(id).catch(() => null))),
     decidedBrandMap(ctx, db).catch(() => null),
     listRaiseDocs(ctx, { db }).catch(() => []),
   ]);
@@ -143,21 +156,32 @@ export async function readInvestorFit(ctx: TenantContext, query: FitQuery = {}, 
     tests.push((values) => t.test(values[t.field.key]));
   }
 
+  // Each person once: a firm that's gone counts its people with no firm, a firm past the cap as not read.
+  let atFirms = 0;
+  let goneFirms = 0;
   const firms: FitFirm[] = [];
-  chosen.forEach(([, board], i) => {
+  toRead.forEach((id, i) => {
+    const board = byFirm.get(id)!;
     const co = companies[i] as Company | null;
-    if (!co) return;
+    if (!co) {
+      goneFirms += sum(board);
+      return;
+    }
+    atFirms += sum(board);
     const values = (co.fields ?? {}) as Record<string, FieldValue>;
     if (!tests.every((t) => t(values))) return;
     firms.push({
       companyId: co.id,
-      name: co.name ?? null,
+      name: co.name || null,
       domain: co.domain,
       people: co.contactCount ?? 0,
       board,
       values: Object.fromEntries(fields.map((f) => [f.label, valueOf(f, values[f.key])])),
     });
   });
+  firms.sort((a, b) => b.board.toContact - a.board.toContact || b.board.inPlay - a.board.inPlay || (a.name ?? a.domain).localeCompare(b.name ?? b.domain));
+  const noFirm = noFirmRead + goneFirms;
+  const notRead = onBoard - atFirms - noFirm;
 
   const investorDecks = decks.filter((d) => d.audience === "investor" && !d.fund);
   const identity = map?.identity;
@@ -171,8 +195,8 @@ export async function readInvestorFit(ctx: TenantContext, query: FitQuery = {}, 
     fields: fields.map((f) => describe(f)),
     firms: firms.slice(0, query.limit ?? FIT_LIMITS.answer),
     total: firms.length,
-    boardFirms: byFirm.size,
-    noFirm,
-    complete,
+    people: { onBoard, atFirms, noFirm, notRead },
+    firmsNotRead,
+    complete: notRead === 0 && firmsNotRead === 0,
   };
 }

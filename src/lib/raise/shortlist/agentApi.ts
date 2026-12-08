@@ -1,7 +1,7 @@
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
-import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { shortlistOnFor } from "./access";
 import { FitQuerySchema, readInvestorFit } from "./fit";
 import { isRaiseShortlistEnabled } from "./flags";
 import { FIT_NOTE } from "./words";
@@ -35,8 +35,7 @@ export async function fitAgentGate(req: Request, deps: FitDeps = {}): Promise<{ 
 
 /** The board's firms that fit `raw` (null for all), for a brand with the Raise kit. */
 export async function fitAgentRead(ctx: TenantContext, raw: unknown, deps: FitDeps = {}): Promise<ApiResult> {
-  const granted = await (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
-  if (!granted) return { status: 403, body: { error: "not_included" } };
+  if (!(await shortlistOnFor(ctx, deps.granted))) return { status: 403, body: { error: "not_included" } };
   const parsed = FitQuerySchema.safeParse(raw ?? {});
   if (!parsed.success) return { status: 400, body: { error: "invalid_input", issues: parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const r = await readInvestorFit(ctx, parsed.data, deps.db);

@@ -86,27 +86,27 @@ export const FIRMS_MAX = 50;
 /**
  * Everyone linked to these firms (RAISE_SHORTLIST_ENABLED: Vizzy shortlists firms, never people),
  * read again on the server from the firms' ids: People lists only, only people in Everyone, in the
- * firms' order, up to 2,000. A firm another brand has, or one gone since, adds nobody. Not a source
- * the screens send: only Vizzy's list proposals name it (proposals.ts).
+ * firms' order, up to 2,000. Firm by firm, each read only for the room left, stopping once past the
+ * cap. A firm another brand has, or one gone since, adds nobody. Not a source the screens send: only
+ * Vizzy's list proposals name it (proposals.ts), which check the brand may use it.
  */
-export async function resolveFirmPeople(ctx: TenantContext, list: ListDefinition, companyIds: readonly string[], db?: FirestoreLike): Promise<SourceResult> {
+export async function resolveFirmPeople(ctx: TenantContext, list: ListDefinition, companyIds: readonly string[], db?: FirestoreLike, cap: number = LIST_LIMITS.addFromSource): Promise<SourceResult> {
   if (list.object !== "person") return { ok: false, error: "wrong_object" };
-  const cap = LIST_LIMITS.addFromSource;
   const repo = forTenant(ctx, db);
   const ids = [...new Set(companyIds.filter((id) => COMPANY_ID.test(id)))].slice(0, FIRMS_MAX);
   const firms = (await Promise.all(ids.map((id) => repo.companies.getById(id).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c);
   if (!firms.length) return { ok: false, error: "source_not_found" };
-  const rows = await Promise.all(firms.map((c) => repo.contacts.findFields(["memberOf"] as const, { where: [["companyId", "==", c.id]], limit: cap + 1 }).catch(() => [])));
   const seen = new Set<string>();
-  let capped = false;
-  for (const batch of rows) {
-    if (batch.length > cap) capped = true;
-    for (const r of batch) {
+  for (const c of firms) {
+    // One past the cap is enough to know there are more.
+    const room = cap + 1 - seen.size;
+    if (room <= 0) break;
+    const rows = await repo.contacts.findFields(["memberOf"] as const, { where: [["companyId", "==", c.id]], limit: room }).catch(() => []);
+    for (const r of rows) {
       const memberOf = (r as { memberOf?: unknown }).memberOf;
-      if (!Array.isArray(memberOf) || !memberOf.includes("all")) continue;
-      seen.add(r.id);
+      if (Array.isArray(memberOf) && memberOf.includes("all")) seen.add(r.id);
     }
   }
   const all = [...seen];
-  return { ok: true, ids: all.slice(0, cap), capped: capped || all.length > cap, name: null };
+  return { ok: true, ids: all.slice(0, cap), capped: all.length > cap, name: null };
 }

@@ -5,24 +5,35 @@ import type { TenantContext } from "@/lib/tenant";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { deterministicCompanyId, deterministicContactId } from "@/lib/crm/identifiers";
 import { readFieldList, saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
+import { fieldTag } from "@/lib/audience/fieldTags";
+import { COMPANY_SCAN } from "@/lib/audience/agentCompanies";
 import { dashesIn, aiTellsIn } from "@/lib/content/writingRules";
 import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import { createList } from "@/lib/lists/definitions";
-import { closeListDraft, draftList, readListDraft } from "@/lib/lists/drafts";
+import { closeListDraftWithShortlist, draftList, readListDraft } from "@/lib/lists/drafts";
 import { addFromCard, listReviewItems, proposeListEntries, readAddCard } from "@/lib/lists/proposals";
+import { resolveFirmPeople } from "@/lib/lists/sources";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { fitAgentGate, fitAgentRead } from "./agentApi";
-import { readInvestorFit } from "./fit";
+import { shortlistOnFor } from "./access";
+import { FIT_LIMITS, readInvestorFit } from "./fit";
 import { isRaiseShortlistEnabled } from "./flags";
 import { raiseShortlistForVizzy } from "./vizzy";
-import { ALL_SHORTLIST_STRINGS, firmsLine } from "./words";
+import { ALL_SHORTLIST_STRINGS, firmsLine, SHORTLIST_STAGES, SHORTLIST_WORDS } from "./words";
 
 /**
  * Investors that fit (RAISE_SHORTLIST_ENABLED): Vizzy reads the board's firms with their fields and
  * the brand's round, never a person, and a shortlist is one card an admin adds, of the people at
- * the firms Vizzy named by id. Made-up firms and people at .test only.
+ * the firms Vizzy named by id, for a brand with the Raise kit. Made-up firms and people at .test only.
  */
+
+// The Raise kit grant, as brandCanUse answers it (tests flip it).
+const grant = vi.hoisted(() => ({ raiseKit: true }));
+vi.mock("@/lib/plans/brandAccess", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/plans/brandAccess")>()),
+  brandCanUse: async (_ctx: unknown, feature: string) => (feature === "raise_kit" ? grant.raiseKit : false),
+}));
 
 const ON = [
   "AUDIENCE_PERSON_LINKS_ENABLED",
@@ -42,6 +53,7 @@ const ON = [
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "agent", role: "admin", userId: "u_admin" };
 const other: TenantContext = { ...ctx, tenantId: "ten_B" };
+const admin = { ...ctx, source: "idtoken" as const };
 const T0 = Date.parse("2026-12-08T09:00:00.000Z");
 const by = { type: "member", id: "u_admin" } as const;
 const F = { stages: "fld_ssssssssss01", sectors: "fld_ssssssssss02", investments: "fld_ssssssssss03", portfolio: "fld_ssssssssss04", inbox: "fld_ssssssssss05" };
@@ -64,10 +76,18 @@ function firm(tenantId: string, domain: string, name: string, fields: Record<str
   return id;
 }
 
-/** Someone on the board at a stage, linked to a firm. */
+/** Someone on the board at a stage, linked to a firm, through the one field writer. */
 async function investor(email: string, first: string, stage: string, companyId: string | null) {
   const id = await w.add({ email, first, last: "Example", stage });
   if (companyId) db.seed("contacts", id, { ...(db.raw("contacts", id) as object), companyId });
+  return id;
+}
+
+/** Someone on the board at a stage, seeded with the board's tag directly (for many at once). */
+function seededInvestor(n: number, stage: string, companyId: string | null) {
+  const email = `p${n}@many.test`;
+  const id = deterministicContactId("ten_A", email);
+  db.seed("contacts", id, { tenantId: "ten_A", contactKey: email, email, memberOf: ["all", fieldTag(w.ids.stage, w.stage(stage))], sortKey: `2026-11-01|${id}`, ...(companyId ? { companyId } : {}) });
   return id;
 }
 
@@ -75,15 +95,16 @@ let firms: { meadow: string; harbour: string; birch: string; quiet: string; thei
 
 beforeEach(async () => {
   __resetRateLimitState();
+  grant.raiseKit = true;
   for (const k of ON) vi.stubEnv(k, "true");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "test-only-canvas-key");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(T0 + 60_000));
   db = new FakeFirestore();
   nextOption = 0;
-  w = await boardWorld(db, { ctx: { ...ctx, source: "idtoken" } });
+  w = await boardWorld(db, { ctx: admin });
   await field(F.stages, { op: "add", label: "Stages", type: "multi_select", options: ["Pre-seed", "Seed", "Series B"] });
-  await field(F.sectors, { op: "add", label: "Sectors", type: "multi_select", options: ["Health", "SaaS", "Fintech"] });
+  await field(F.sectors, { op: "add", label: "Sectors", type: "multi_select", options: ["Health", "SaaS", "Fintech", "Climate"] });
   await field(F.investments, { op: "add", label: "Total Number of Investments", type: "number" });
   await field(F.portfolio, { op: "add", label: "Recent Investments", type: "text", vizzyReads: true });
   await field(F.inbox, { op: "add", label: "Deals inbox", type: "email" });
@@ -109,7 +130,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("the switch", () => {
+describe("the switch and the grant", () => {
   it("needs the board, Vizzy on decks, Vizzy reading firms and Vizzy's list proposals", () => {
     expect(isRaiseShortlistEnabled()).toBe(true);
     for (const k of ["RAISE_SHORTLIST_ENABLED", "RAISE_PIPELINE_ENABLED", "VIZZY_RAISE_ENABLED", "VIZZY_COMPANY_FIELDS_ENABLED", "LISTS_VIZZY_ENABLED"]) {
@@ -117,6 +138,15 @@ describe("the switch", () => {
       expect(isRaiseShortlistEnabled(), k).toBe(false);
       vi.stubEnv(k, "true");
     }
+  });
+
+  it("is on for a brand only with the switch and the Raise kit", async () => {
+    expect(await shortlistOnFor(ctx)).toBe(true);
+    grant.raiseKit = false;
+    expect(await shortlistOnFor(ctx)).toBe(false);
+    grant.raiseKit = true;
+    vi.stubEnv("RAISE_SHORTLIST_ENABLED", "false");
+    expect(await shortlistOnFor(ctx)).toBe(false);
   });
 
   it("tells Vizzy 1 only with the Raise kit, empty otherwise, and nothing while Vizzy can't work on decks", async () => {
@@ -138,11 +168,10 @@ describe("the fit read", () => {
     expect(r.board).toBe("Investors");
     expect(r.round).toBe("Seed");
     expect(r.decks).toEqual([{ stage: "seed", round: "Seed" }]);
-    expect(r.boardFirms).toBe(3);
-    expect(r.noFirm).toBe(1);
     expect(r.complete).toBe(true);
     // The most people still to contact first; Quiet Fund has no one on the board, Their Fund is another brand's.
     expect(r.firms.map((f) => f.name)).toEqual(["Meadow Seed Fund", "Harbour Health Ventures", "Birch Growth"]);
+    expect(r.total).toBe(3);
     const meadow = r.firms.find((f) => f.companyId === firms.meadow)!;
     expect(meadow.board).toEqual({ toContact: 1, inPlay: 1, won: 0, passed: 0 });
     expect(meadow.people).toBe(2);
@@ -160,14 +189,50 @@ describe("the fit read", () => {
     expect(await readInvestorFit(ctx, { where: [{ field: F.inbox, set: true }] }, db)).toEqual({ ok: false, status: 400, error: "field_not_allowed", field: F.inbox });
   });
 
+  it("counts everyone on the board once: at a firm read, with no firm or a firm that's gone, or not read", async () => {
+    // Someone linked to a firm that has since gone.
+    await investor("eve@gone.test", "Eve", "research", deterministicCompanyId("ten_A", "gone.test"));
+    const r = await readInvestorFit(ctx, {}, db);
+    if (!r.ok || !r.setUp) throw new Error("not set up");
+    expect(r.people).toEqual({ onBoard: 6, atFirms: 4, noFirm: 2, notRead: 0 });
+    const atFirms = r.firms.reduce((n, f) => n + f.board.toContact + f.board.inPlay + f.board.won + f.board.passed, 0);
+    expect(atFirms).toBe(r.people.atFirms);
+    expect(r.people.atFirms + r.people.noFirm + r.people.notRead).toBe(r.people.onBoard);
+  });
+
+  it("finds a firm wherever it would rank, so conditions reach every firm on the board", async () => {
+    // More firms with people to contact than one answer holds, and the one asked for has none left to contact.
+    for (let i = 0; i < FIT_LIMITS.answer + 5; i += 1) seededInvestor(i, "research", firm("ten_A", `busy${i}.test`, `Busy Fund ${i}`, {}));
+    const climate = await opt(F.sectors, "Climate");
+    const zed = firm("ten_A", "zed.test", "Zed Climate Capital", { [F.sectors]: [climate] });
+    seededInvestor(999, "passed", zed);
+    const all = await readInvestorFit(ctx, {}, db);
+    if (!all.ok || !all.setUp) throw new Error("not set up");
+    expect(all.firms).toHaveLength(FIT_LIMITS.answer);
+    expect(all.total).toBe(FIT_LIMITS.answer + 5 + 4);
+    expect(all.complete).toBe(true);
+    const r = await readInvestorFit(ctx, { where: [{ field: F.sectors, any: ["Climate"] }] }, db);
+    if (!r.ok || !r.setUp) throw new Error("not set up");
+    expect(r.firms.map((f) => f.name)).toEqual(["Zed Climate Capital"]);
+    expect(r.firms[0]!.board).toEqual({ toContact: 0, inPlay: 0, won: 0, passed: 1 });
+  });
+
+  it("says how many it didn't read only when the board has more firms than one read takes", async () => {
+    for (let i = 0; i < COMPANY_SCAN + 2; i += 1) seededInvestor(i, "research", firm("ten_A", `many${i}.test`, `Many Fund ${i}`, {}));
+    const r = await readInvestorFit(ctx, {}, db);
+    if (!r.ok || !r.setUp) throw new Error("not set up");
+    expect(r.complete).toBe(false);
+    expect(r.firmsNotRead).toBe(COMPANY_SCAN + 2 + 3 - COMPANY_SCAN);
+    expect(r.people.atFirms + r.people.noFirm + r.people.notRead).toBe(r.people.onBoard);
+  });
+
   it("says when there is no board", async () => {
     const plain = new FakeFirestore();
     expect(await readInvestorFit(ctx, {}, plain)).toEqual({ ok: true, setUp: false });
   });
 
   it("never reads another brand's board or firms", async () => {
-    const r = await readInvestorFit(other, {}, db);
-    expect(r).toEqual({ ok: true, setUp: false });
+    expect(await readInvestorFit(other, {}, db)).toEqual({ ok: true, setUp: false });
   });
 });
 
@@ -185,20 +250,23 @@ describe("Vizzy's route", () => {
   });
 
   it("needs the Raise kit, checks the input, and answers with a note and no person", async () => {
-    expect(await fitAgentRead(ctx, null, { db, granted: async () => false })).toEqual({ status: 403, body: { error: "not_included" } });
-    expect((await fitAgentRead(ctx, { bad: true }, { db, granted: async () => true })).status).toBe(400);
-    const r = await fitAgentRead(ctx, null, { db, granted: async () => true });
+    grant.raiseKit = false;
+    expect(await fitAgentRead(ctx, null, { db })).toEqual({ status: 403, body: { error: "not_included" } });
+    grant.raiseKit = true;
+    expect((await fitAgentRead(ctx, { bad: true }, { db })).status).toBe(400);
+    const r = await fitAgentRead(ctx, null, { db });
     expect(r.status).toBe(200);
     const body = r.body as { firms: unknown[]; note: string; round: string };
     expect(body.firms).toHaveLength(3);
     expect(body.round).toBe("Seed");
     expect(body.note).toContain("Never who the people are");
+    expect(body.note).toContain("`total`");
     expect(JSON.stringify(body)).not.toMatch(/Jo|Sam|@meadowseed/);
   });
 });
 
 async function shortlistList() {
-  const r = await createList({ ...ctx, source: "idtoken" }, { template: "beta_testers", label: "Shortlist: seed, health", currency: "GBP", nowIso: new Date(T0).toISOString(), newId: () => "lst_shortlist001" }, db);
+  const r = await createList(admin, { template: "beta_testers", label: "Shortlist: seed, health", currency: "GBP", nowIso: new Date(T0).toISOString(), newId: () => "lst_shortlist001" }, db);
   if (!r.ok) throw new Error(r.error);
   return r.list;
 }
@@ -214,19 +282,30 @@ describe("a shortlist card", () => {
     expect((r.action.proposal as { source: unknown }).source).toEqual({ kind: "firms", companyIds: [firms.meadow, firms.harbour] });
     const items = await listReviewItems(ctx, db);
     expect(items.some((i) => i.detail === "People at Meadow Seed Fund and Harbour Health Ventures")).toBe(true);
-    const card = await readAddCard({ ...ctx, source: "idtoken" }, r.action.id, { db, nowMs: T0 });
-    const added = await addFromCard({ ...ctx, source: "idtoken" }, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 });
-    expect(added).toEqual({ ok: true, added: 3, already: 0 });
+    const card = await readAddCard(admin, r.action.id, { db, nowMs: T0 });
+    expect(await addFromCard(admin, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 })).toEqual({ ok: true, added: 3, already: 0 });
   });
 
-  it("is refused while investors that fit is off, and adds nobody from a card made before it was turned off", async () => {
+  it("names a firm with no name by its web address", async () => {
+    await shortlistList();
+    const unnamed = firm("ten_A", "noname.test", "", {});
+    seededInvestor(1, "research", unnamed);
+    const r = await proposeListEntries(ctx, { list: "Shortlist: seed, health", source: { kind: "firms", firms: [unnamed] } }, { db, nowMs: T0 });
+    expect(r.ok && r.kind === "add" && r.sourceName).toBe("People at noname.test");
+  });
+
+  it("is refused while off or without the Raise kit, and a card made before adds nobody", async () => {
     await shortlistList();
     const r = await proposeListEntries(ctx, { list: "Shortlist: seed, health", source: { kind: "firms", firms: [firms.meadow] } }, { db, nowMs: T0 });
     if (!r.ok) throw new Error(r.error);
+    const card = await readAddCard(admin, r.action.id, { db, nowMs: T0 });
+    grant.raiseKit = false;
+    expect(await proposeListEntries(ctx, { list: "Shortlist: seed, health", source: { kind: "firms", firms: [firms.meadow] } }, { db, nowMs: T0 })).toEqual({ ok: false, error: "source_not_found" });
+    expect(await addFromCard(admin, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 })).toEqual({ ok: false, error: "source_not_found" });
+    grant.raiseKit = true;
     vi.stubEnv("RAISE_SHORTLIST_ENABLED", "false");
     expect(await proposeListEntries(ctx, { list: "Shortlist: seed, health", source: { kind: "firms", firms: [firms.meadow] } }, { db, nowMs: T0 })).toEqual({ ok: false, error: "source_not_found" });
-    const card = await readAddCard({ ...ctx, source: "idtoken" }, r.action.id, { db, nowMs: T0 });
-    expect(await addFromCard({ ...ctx, source: "idtoken" }, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 })).toEqual({ ok: false, error: "source_not_found" });
+    expect(await addFromCard(admin, r.action.id, card!.action.rev, { db, nowMs: T0 + 60_000 })).toEqual({ ok: false, error: "source_not_found" });
   });
 
   it("names no firm of another brand's, and takes only firm ids from Vizzy", async () => {
@@ -235,27 +314,63 @@ describe("a shortlist card", () => {
     const bad = await authorListEntries({ ctx, input: { kind: "list_entries", action: "save_draft", list: "Shortlist: seed, health", source: { kind: "firms", firms: ["jo@meadowseed.test"] } }, made: null } as never, { db, nowMs: T0 });
     expect(bad.ok).toBe(false);
   });
+
+  it("reads people firm by firm and stops once past the cap", async () => {
+    const list = await shortlistList();
+    seededInvestor(1, "research", firms.birch);
+    seededInvestor(2, "research", firms.birch);
+    const before = db.collectionCalls("contacts");
+    const r = await resolveFirmPeople(ctx, list, [firms.meadow, firms.birch, firms.harbour], db, 2);
+    expect(r).toEqual({ ok: true, ids: expect.any(Array), capped: true, name: null });
+    expect(r.ok && r.ids).toHaveLength(2);
+    // Meadow's two fill the cap and one of Birch's shows there are more: Harbour's people are never read.
+    expect(db.collectionCalls("contacts") - before).toBe(2);
+  });
 });
 
 describe("a new shortlist list", () => {
-  it("fills in New list with the shortlist's stages, and once saved puts the add card in Review", async () => {
+  it("fills in New list with one stage, and once saved puts the add card in Review and says so", async () => {
     const d = await authorListDraft({ ctx, input: { kind: "list_draft", action: "save_draft", name: "Shortlist: seed, health", holds: "people", addFirms: [firms.meadow, firms.harbour] }, made: null } as never, { db, nowMs: T0 });
     if (!d.ok) throw new Error(JSON.stringify(d));
-    expect(d.summary).toContain("a card to add the people at the firms Vizzy shortlisted waits in Review");
+    expect(d.summary).toContain(SHORTLIST_WORDS.draftNote);
     const draft = await readListDraft(ctx, d.id, { db, nowMs: T0 });
-    expect(draft!.stages!.map((s) => s.label)).toEqual(["Shortlisted", "Contacted", "Talking", "Not now"]);
-    // The admin saves the form.
+    // One stage: progress stays on the board's Stage, never a second place tracking Contacted.
+    expect(draft!.stages!.map((s) => s.label)).toEqual(["Shortlisted"]);
+    expect(SHORTLIST_STAGES).toHaveLength(1);
     const list = await shortlistList();
-    expect(await closeListDraft({ ...ctx, source: "idtoken" }, d.id, list.key, { db, nowMs: T0 })).toBe(true);
+    expect(await closeListDraftWithShortlist(admin, d.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.cardWaiting(3) });
     const items = await listReviewItems(ctx, db);
     expect(items.map((i) => i.title)).toContain("Add 3 people to Shortlist: seed, health at Invited");
   });
 
-  it("keeps no firms while it is off, on a change to a list, or on a company list", async () => {
+  it("keeps only firms that are the brand's, and refuses a list of none", async () => {
+    const mixed = await draftList(ctx, { name: "Shortlist", addFirms: [firms.meadow, firms.theirs, deterministicCompanyId("ten_A", "gone.test")] }, { db, nowMs: T0 });
+    expect(mixed.ok && (mixed.action.proposal as { then?: unknown }).then).toEqual({ firms: [firms.meadow] });
+    expect(await draftList(ctx, { name: "Shortlist", addFirms: [firms.theirs] }, { db, nowMs: T0 })).toEqual({ ok: false, error: "source_not_found" });
+  });
+
+  it("tells the admin plainly when the card can't follow the save", async () => {
+    const d = await draftList(ctx, { name: "Shortlist", addFirms: [firms.quiet] }, { db, nowMs: T0 });
+    if (!d.ok) throw new Error(d.error);
+    // Quiet Fund's one person has left Everyone since.
+    db.seed("contacts", deterministicContactId("ten_A", "di@quietfund.test"), { ...(db.raw("contacts", deterministicContactId("ten_A", "di@quietfund.test")) as object), memberOf: [] });
+    const list = await shortlistList();
+    expect(await closeListDraftWithShortlist(admin, d.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.notAdded });
+    const d2 = await draftList(ctx, { name: "Shortlist", addFirms: [firms.meadow] }, { db, nowMs: T0 });
+    if (!d2.ok) throw new Error(d2.error);
+    grant.raiseKit = false;
+    expect(await closeListDraftWithShortlist(admin, d2.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.off });
+  });
+
+  it("keeps no firms while it is off, without the Raise kit, on a change to a list, or on a company list", async () => {
     vi.stubEnv("RAISE_SHORTLIST_ENABLED", "false");
     const off = await draftList(ctx, { name: "Shortlist", addFirms: [firms.meadow] }, { db, nowMs: T0 });
     expect(off.ok && (off.action.proposal as Record<string, unknown>).then).toBeUndefined();
     vi.stubEnv("RAISE_SHORTLIST_ENABLED", "true");
+    grant.raiseKit = false;
+    const ungranted = await draftList(ctx, { name: "Shortlist", addFirms: [firms.meadow] }, { db, nowMs: T0 });
+    expect(ungranted.ok && (ungranted.action.proposal as Record<string, unknown>).then).toBeUndefined();
+    grant.raiseKit = true;
     const companies = await draftList(ctx, { name: "Funds", holds: "companies", addFirms: [firms.meadow] }, { db, nowMs: T0 });
     expect(companies.ok && (companies.action.proposal as Record<string, unknown>).then).toBeUndefined();
     const list = await shortlistList();
@@ -272,5 +387,6 @@ describe("the words", () => {
     }
     expect(firmsLine(["Meadow Seed Fund", "Harbour Health"], 6)).toBe("People at Meadow Seed Fund, Harbour Health and 4 more firms");
     expect(firmsLine(["Meadow Seed Fund"], 1)).toBe("People at Meadow Seed Fund");
+    expect(SHORTLIST_WORDS.cardWaiting(1)).toBe("A card to add 1 person at the firms Vizzy shortlisted waits in Review.");
   });
 });

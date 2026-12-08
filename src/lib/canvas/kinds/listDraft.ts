@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { draftHref, draftList, ListDraftInputSchema } from "@/lib/lists/drafts";
 import { HOLDS, LIST_REVIEW } from "@/lib/lists/words";
-import { SHORTLIST_DRAFT_NOTE } from "@/lib/raise/shortlist/words";
+import { SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 import { listsCanvasGate } from "./listEntries";
 
@@ -22,11 +22,11 @@ export async function authorListDraft(args: CanvasAuthorArgs, deps: { db?: Fires
   if (refused) return refused;
   const { kind: _k, action: _a, brief: _b, ...input } = parsed.data;
   const r = await draftList(args.ctx, input, { ...deps, made: args.made });
-  if (!r.ok) return { ok: false, status: r.error === "list_not_found" ? 404 : 400, error: r.error };
+  if (!r.ok) return { ok: false, status: r.error === "list_not_found" || r.error === "source_not_found" ? 404 : 400, error: r.error };
   const url = draftHref(r.action.id, r.listId);
   const p = r.action.proposal as { name?: string | null; object?: "person" | "company"; stages?: unknown[] | null; fields?: unknown[] | null; then?: { firms?: unknown[] } } | null;
   // Investors that fit: a shortlist's card to add its firms' people follows the save.
-  const then = p?.then?.firms?.length ? ` ${SHORTLIST_DRAFT_NOTE}` : "";
+  const then = p?.then?.firms?.length ? ` ${SHORTLIST_WORDS.draftNote}` : "";
   const title = r.listId ? LIST_REVIEW.draftChangeTitle : LIST_REVIEW.draftTitle;
   return {
     ok: true,

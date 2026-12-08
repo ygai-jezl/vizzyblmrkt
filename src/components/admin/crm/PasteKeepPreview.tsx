@@ -20,6 +20,7 @@ import {
   existingFieldWords,
 } from "@/lib/crm/paste/words";
 import { Banner, Button, inputClass } from "../connect/ui";
+import { PasteWorking } from "./PasteWorking";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { columnChip, initialChoices, newFieldCounts, noteLines, notAdded, skippedLines, viewSummary, type KeepChoices, type PasteBatchView, type Skipped } from "./pasteApi";
 
@@ -277,6 +278,7 @@ export function PasteKeepPreview({
         </Button>
         <span className="text-xs text-neutral-500">{PASTE_WORDS.waits}</span>
       </div>
+      {adding ? <PasteWorking phase="adding" counts={{ people: view.counts.people, companies: view.counts.companies, fills: keep.fills.values }} /> : null}
     </div>
   );
 }

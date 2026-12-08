@@ -27,9 +27,11 @@ import {
   PASTE_WORDS,
   peopleFieldWords,
   ROW_REASONS,
+  noOneAtFirmWords,
   unnamedColumnWords,
   widerWords,
 } from "@/lib/crm/paste/words";
+import { PASTE_LIMITS } from "@/lib/crm/paste/parse";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
 import { isListsEnabled } from "@/lib/lists/flags";
@@ -263,15 +265,17 @@ export default function PasteAListHelp({
               </P>
               <Steps>
                 <li>
-                  When rows have more cells than the header has names, the sheet says so: &quot;{widerWords(16, 15, [16])}&quot; A column
-                  with values but no name shows as <strong>{unnamedColumnWords(16)}</strong>, with an example, and nothing from it is
-                  added until your sheet names it.
+                  When rows have more cells than the header has names, or a name in the middle is blank, the sheet says so: &quot;
+                  {widerWords(16, 15, [16])}&quot; A column with values but no name shows as <strong>{unnamedColumnWords(16)}</strong>, with
+                  an example, and nothing from it is added until your sheet names it. Columns past {PASTE_LIMITS.columns} aren&apos;t read.
                 </li>
                 <li>
                   A column that goes on a firm, when you already have a People field that means the same, is asked:{" "}
                   <strong>{firmFieldWords("Investments made")}</strong> or{" "}
                   <strong>{peopleFieldWords("Total Number of Investments")}</strong>. The firm is picked unless you choose the People
-                  field, so no second field of the same meaning is made without you seeing the first.
+                  field, so no second field of the same meaning is made without you seeing the first. It is asked only when the list has
+                  people on it. With the People field, each person gets the value on their own row, and a firm with no one on the list
+                  keeps nothing from that column: after Add, &quot;{noOneAtFirmWords(1)}&quot;
                 </li>
                 <li>
                   City, State and Country never fill a People field named for a firm, such as Fund HQ, without asking: a new

@@ -22,10 +22,11 @@ coding agents follow too.
 ## Changed Vizzy? Run its test set
 
 Vizzy, the chat agent in `agents/root_agent`, has Python tests that CI runs in the "Vizzy tests"
-job. Run them yourself too (setup in [agents/root_agent/AGENTS.md](agents/root_agent/AGENTS.md)):
+job. Run them yourself too, from the repo's root (setup in
+[agents/root_agent/AGENTS.md](agents/root_agent/AGENTS.md)):
 
 ```bash
-cd agents/root_agent && ../.venv/bin/python -m pytest tests/ -q
+(cd agents/root_agent && ../.venv/bin/python -m pytest tests/ -q)
 agents/.venv/bin/python -m pytest agents/evals/tests -q
 ```
 

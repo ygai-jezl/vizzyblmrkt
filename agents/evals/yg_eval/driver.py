@@ -14,7 +14,8 @@ How a case runs:
    request, so a "no fixture" answer can be pinned on the tool that met it.
 5. The actual invocations: the person's words without the envelope, the answer without thought
    parts (thinking mode includes them, and ADK's text helper would join them in), and the events
-   between, thoughts taken out too. The case's rubrics are copied on, and a trimmed AppDetails.
+   between, thoughts taken out too. The case's rubrics are copied on, and a trimmed AppDetails. A
+   turn with no step gets an empty one, so the judge still reads the guardrail lines.
 """
 
 from __future__ import annotations
@@ -151,8 +152,14 @@ def build_actual(
     case_rubrics: Optional[Sequence[Any]],
     turn_rubrics: Optional[Sequence[Any]],
     app_details: Any,
+    lead: Optional[str] = None,
 ) -> Tuple[Any, str]:
-    """The actual Invocation of one turn, without thoughts or envelope, and the answer text."""
+    """The actual Invocation of one turn, without thoughts or envelope, and the answer text.
+
+    ADK's judge reads the developer instructions of the agent behind the first step, and only when
+    there is a step. A turn with no tool call (must-not-fire, a secret asked for, a greeting) would
+    be judged with none, so it gets an empty first step by the agent that answered (or `lead`, the
+    agent the turn starts with): no part, so it adds no tool call, only the guardrail lines."""
     from google.adk.evaluation.eval_case import Invocation, InvocationEvent, InvocationEvents
     from google.genai import types
 
@@ -171,6 +178,9 @@ def build_actual(
         content = _thought_free(event.content)
         if content and any(p.function_call or p.function_response or p.text or p.inline_data for p in content.parts):
             steps.append(InvocationEvent(author=event.author, content=content))
+    author = final_event.author if final_event is not None else lead
+    if not steps and author:
+        steps.append(InvocationEvent(author=author, content=types.Content(role="model", parts=[])))
     actual = Invocation(
         invocation_id=invocation_id,
         user_content=types.Content(role="user", parts=[types.Part(text=person_words)]),
@@ -246,7 +256,7 @@ async def run_case(
                     if isinstance(meta, dict) and isinstance(meta.get("vizzy"), dict):
                         out.stamps.append(meta["vizzy"])
                 replies_so_far.extend(replies)
-                actual, answer = build_actual(f"t{index + 1}", words, events, case.case.rubrics, expected.rubrics, app_details)
+                actual, answer = build_actual(f"t{index + 1}", words, events, case.case.rubrics, expected.rubrics, app_details, root_agent.name)
                 out.turns.append(TurnRecord(index, words, turn_mode, answer, calls, list(replies_so_far), actual, rows))
             final = await sessions.get_session(app_name=APP_NAME, user_id=user_id, session_id=session.id)
             out.state = dict(final.state) if final is not None else {}

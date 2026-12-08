@@ -10,7 +10,8 @@ evaluator per case, but it needs pandas to import, so the runner does both by ha
 
 What the judge sees: the person's words without the envelope, the tool calls and replies, the
 answer without thought parts, and a trimmed AppDetails (each agent with only the root's two
-guardrail lines and each tool's name and first line). With no AppDetails ADK's prompt says
+guardrail lines and each tool's name and first line). ADK reads the instructions of the first
+step's agent, so a turn with no tool call carries an empty first step (driver.build_actual). With no AppDetails ADK's prompt says
 "Agent has no tools.", while the same prompt calls a tool that does not exist a flaw, which
 would bias every evidence rubric toward no.
 

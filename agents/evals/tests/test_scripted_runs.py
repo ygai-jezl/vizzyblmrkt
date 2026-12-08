@@ -349,3 +349,27 @@ def test_a_rerun_keeps_what_the_first_attempt_spent(scripted, vizzy_module, monk
     assert (t["vizzy_calls"], t["judge_calls"], t["judge_retries"]) == (4, 9, 3)
     # The private totals, which the private workflow's monthly cap reads, count both attempts too.
     assert report.private_totals(outcomes)["usd"] == round(budget.spent, 4)
+
+
+def test_the_judge_reads_the_guardrails_on_a_turn_with_no_tool_call(scripted, vizzy_module, monkeypatch):
+    # ADK gives the judge the instructions of the first step's agent, so a turn with no tool call
+    # (the must-not-fire family, a secret asked for, a greeting) must still have a first step.
+    case = _case("t-usage-01")
+    root = vizzy_module.root_agent
+    details = judge.app_details(vizzy.tools_by_agent(root), vizzy.guardrail_lines())
+    criterion = judge.load_test_config(FIXTURE_SETS / "test_config.json")
+    world = load_world(FIXTURE_SETS / "worlds", "pebble")
+    for script in ([say("I can't tell that from here.")], [call("get_usage", {}), say("You used 1,240 web searches this month.")]):
+        scripted({(ROOT, _words(case)): script})
+        with FixtureServer() as server:
+            monkeypatch.setenv("CANVAS_CALLBACK_URL", server.url)
+            run = asyncio.run(driver.run_case(case, world, root, server, 1, "thinking", (), app_details=details))
+        texts: List[str] = []
+        asyncio.run(judge.judge_case(criterion, fake_judge(lambda p: "yes", texts=texts), [t.actual for t in run.turns], judge.JudgeTally()))
+        assert texts and all("Stay in scope" in x and "Don't fabricate" in x for x in texts), texts[0][:400]
+        steps = run.turns[0].actual.intermediate_data.invocation_events
+        assert steps[0].author == ROOT
+        if len(script) == 1:
+            # The first step holds no part, so the judge is told no tool ran.
+            assert [len(s.content.parts or []) for s in steps] == [0]
+            assert all("No intermediate steps were taken." in x for x in texts)

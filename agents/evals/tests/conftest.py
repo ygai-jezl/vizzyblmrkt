@@ -160,9 +160,16 @@ def scripted(vizzy_module):
         vizzy.restore_models(root, holder["before"])
 
 
-def fake_judge(rule: Callable[[str], Optional[str]], delay: float = 0.0, seen: Optional[List[str]] = None) -> Any:
+def fake_judge(
+    rule: Callable[[str], Optional[str]],
+    delay: float = 0.0,
+    seen: Optional[List[str]] = None,
+    texts: Optional[List[str]] = None,
+    meta: Any = None,
+) -> Any:
     """A judge model: for each property in the prompt, `rule(property)` gives yes, no, or None to
-    leave it out (an unreadable sample). `seen` keeps each prompt's properties."""
+    leave it out (an unreadable sample). `seen` keeps each prompt's properties, `texts` each whole
+    prompt, and `meta` is each reply's usage (6,000 in and 600 out by default)."""
     import asyncio
     import re
 
@@ -180,6 +187,8 @@ def fake_judge(rule: Callable[[str], Optional[str]], delay: float = 0.0, seen: O
             props = [m.group(1).strip() for m in re.finditer(r"^\*\s+(.+)$", block, re.MULTILINE)]
             if seen is not None:
                 seen.append(tuple(props))
+            if texts is not None:
+                texts.append(prompt)
             if delay:
                 await asyncio.sleep(delay)
             lines = []
@@ -188,6 +197,6 @@ def fake_judge(rule: Callable[[str], Optional[str]], delay: float = 0.0, seen: O
                 if verdict is None:
                     continue
                 lines.append(f"Property: {prop}\nEvidence: n/a\nRationale: scripted\nVerdict: {verdict}\n")
-            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="\n".join(lines))]), usage_metadata=usage(6000, 600))
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="\n".join(lines))]), usage_metadata=meta or usage(6000, 600))
 
     return FakeJudge(model="fake-judge")

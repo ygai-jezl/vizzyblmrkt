@@ -94,6 +94,9 @@ def test_tool_replies_keep_only_allowed_fields_and_people_are_made_up():
         "evaltok.t-1.1.ab12cd34ef56",
         "write to dana@realmail.org",
         "call +44 7700 900123",
+        "call Jane on 07700900123",  # a phone with no separators
+        "her mobile is 5551234567",
+        "office (020)79460958",
         "see linkedin.com/in/someone",
         "https://app.example.com/a?token=x",
     ],
@@ -105,3 +108,22 @@ def test_assert_clean_fails_on_anything_left(left):
 
 def test_made_up_addresses_and_plain_numbers_pass():
     mask.assert_clean({"text": "robin@example.com and sam@shop.test made 1,240 sales on 2026-12-08 for $3,400."})
+
+
+@pytest.mark.parametrize("raw", ["07700900123", "5551234567", "+447700900123", "(020)79460958", "(020) 7946 0958", "555-123-4567"])
+def test_a_phone_number_is_masked_with_or_without_separators(raw):
+    assert mask.mask_text(f"call Jane on {raw} today") == "call Jane on [phone] today"
+
+
+def test_phone_keys_go_wherever_they_are():
+    chat = {"events": [{"author": "vizzybl_marketing_root", "content": {"role": "model", "parts": [{"function_call": {"name": "new_person_propose", "args": {
+        "name": "Pat Doe", "mobile": "07700900123", "tel": "020 7946 0958", "telephone": "x", "phone_number": "x", "whatsapp": "x", "note": "call 5551234567",
+    }}}]}}]}
+    args = mask.mask_export(chat, {})["events"][0]["content"]["parts"][0]["function_call"]["args"]
+    assert set(args) == {"name", "note"} and args["note"] == "call [phone]"
+
+
+def test_long_numbers_that_are_not_phones_stay():
+    # Grouped counts, amounts, ISO dates and ids longer than a phone are not phone numbers.
+    text = "1,240,567,890 views, $1,250,000.00, on 2026-12-08, post 71234567890123456789"
+    assert mask.mask_text(text) == text

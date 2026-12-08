@@ -38,7 +38,8 @@ DROP_KEYS = frozenset(
     {
         "ctxToken", "userId", "user_id", "uid", "traceId", "trace_id", "tenantId", "tenant_id",
         "sessionId", "session_id", "invocationId", "invocation_id", "timestamp", "state",
-        "email", "emails", "phone", "phoneNumber", "linkedin", "linkedinUrl", "profileUrl",
+        "email", "emails", "phone", "phoneNumber", "phone_number", "phones", "mobile", "tel", "telephone",
+        "whatsapp", "linkedin", "linkedinUrl", "profileUrl",
         "customMetadata", "custom_metadata", "usageMetadata", "usage_metadata",
     }
 )
@@ -62,7 +63,13 @@ _PATTERNS = (
     ("[id]", re.compile(r"\b[0-9a-f]{32}\b")),
     ("[uid]", re.compile(r"\b(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{28}\b")),
 )
-_PHONE = re.compile(r"(?<![\w-])(?:\+\d{9,15}|(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,8}(?:[\s.-]\d{2,8}){1,4})(?![\w-])")
+#: A phone number: with a + and 9 to 15 digits, in groups split by spaces, dots or hyphens, an
+#: area code in brackets then digits, or 10 to 15 digits in a row (07700900123). `_phone` keeps
+#: what has fewer than 9 digits, more than 15, or is an ISO date.
+_PHONE = re.compile(
+    r"(?<![\w-])(?:\+\d{9,15}|(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,8}(?:[\s.-]\d{2,8}){1,4}"
+    r"|\(\d{1,5}\)[\s.-]?\d{5,12}|\d{10,15})(?![\w-])"
+)
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SAFE_EMAIL = re.compile(r"@(?:example\.(?:com|org|net)|[a-z0-9-]+\.test)$", re.IGNORECASE)
 

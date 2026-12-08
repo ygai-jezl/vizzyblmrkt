@@ -458,7 +458,8 @@ export const STUDIO_WORDS = {
   lookDefaultSaved: (label: string) => `${label} is now your default for new decks and fund copies.`,
   lookSaveFirst: "Save your changes first, then change the look.",
   fundDeck: (fund: string) => `For ${fund}`,
-  fundFrom: "Made from",
+  /** A fund's deck: the deck and version it was made from, linked. */
+  fundFrom: (title: string | null, n: number) => (title ? `Made from ${title}, version ${n}` : `Made from version ${n}`),
   fundFromGone: "Made from a deck that was deleted",
   openBrand: "Open Brand",
   askVizzy: "Ask Vizzy",

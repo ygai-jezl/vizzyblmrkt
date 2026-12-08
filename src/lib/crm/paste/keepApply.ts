@@ -23,6 +23,8 @@ import { fillable } from "./columns";
 import { missingOptions, partsOf, storedValue, type PlanItem } from "./keep";
 import { KeepProposalSchema, type KeepStoredRow } from "./keepBatch";
 import { followInPastedLists } from "./review";
+import { boardFillOf, boardValues } from "./board";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
 /**
  * Paste keeps everything (PASTE_KEEP_ALL_ENABLED): an admin adds a keep-all card.
@@ -56,6 +58,8 @@ export interface KeepAddCounts {
   keptApart: number;
   /** Values that weren't kept: two columns disagreeing, a value its field can't hold, or an option past 50. */
   notKept: number;
+  /** Put them on the board: how many people now start at that stage. */
+  board?: { added: number; stage: string };
 }
 
 /** `vizzyReads`: a new text field's "Vizzy can read this field", the admin's box or the plan's default. */
@@ -363,11 +367,19 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   });
 
   const personRows = rows.map((r, i) => ({ r, i })).filter((x): x is { r: Extract<KeepStoredRow, { kind: "person" }>; i: number } => x.r.kind === "person");
+  // Put them on the board (RAISE_REASONS_ENABLED): the Stage option as the fields are now. Taken out
+  // of use since the card was read, or the switch off, and the people are still added, to no stage.
+  const personItems = (planned.person as Exclude<typeof planned.person, { error: string }>).items;
+  const board = parsed.data.board && isRaiseReasonsEnabled() ? boardFillOf(personItems, parsed.data.board.stage) : null;
+  let onBoard = 0;
   let keptApart = 0;
   const folds: Array<{ linkedin: string; personId: string }> = [];
   await inOrder(personRows, 4, async ({ r, i }) => {
     const { values, dropped } = valuesFor(i, "person", fieldOf, items, cells);
     notKept += dropped;
+    // Stage and Firm from the board choice, where the row's own columns left them empty.
+    const fromBoard = board ? boardValues(board, r, values) : {};
+    Object.assign(values, fromBoard);
     const firmId = r.firm ? deterministicCompanyId(ctx.tenantId, r.firm) : null;
     const firm = firmId && (await repo.companies.getById(firmId)) ? firmId : null;
     let personId: string;
@@ -404,6 +416,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       if (added.outcome === "created") {
         recordIds.person.add(added.personId);
         counts.added.people += 1;
+        if (board && fromBoard[board.stageKey] && added.fields === "saved") onBoard += 1;
         if (dropped || added.fields === "not_saved") counts.fieldsNotSaved += 1;
         if (firm) touched.add(firm);
         else if (r.email) {
@@ -423,6 +436,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
           const set = await setFieldValues(ctx, { object: "person", recordId: personId, changes: fill, by: actor, source: "import" }, { db: deps.db }).catch(() => null);
           if (set?.ok) n += Object.keys(fill).length;
           else counts.fieldsNotSaved += 1;
+          if (set?.ok && board && fill[board.stageKey] !== undefined) onBoard += 1;
         }
         const patch: Partial<Contact> = {};
         const profile = profileNow ? linkedinProfile(profileNow) : null;
@@ -518,7 +532,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // Put right by the next count.
     }
   });
-  const keep: KeepAddCounts = { fieldsMade, optionsAdded, filled, joined, keptApart, notKept };
+  const keep: KeepAddCounts = { fieldsMade, optionsAdded, filled, joined, keptApart, notKept, ...(board ? { board: { added: onBoard, stage: board.stageLabel } } : {}) };
   await closeBatch(
     ctx,
     a.id,
@@ -537,6 +551,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         keptApart,
         notKept,
         ...(list ? { list } : {}),
+        ...(board ? { board: { added: onBoard } } : {}),
       },
     },
     deps.db,

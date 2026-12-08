@@ -35,7 +35,16 @@ export interface AddAnswer {
   already: { people: number; companies: number };
   fieldsNotSaved: number;
   /** Keep-all: fields made, options added, values filled, people joined or kept apart, values left out. */
-  keep?: { fieldsMade: number; optionsAdded: number; filled: { people: number; companies: number; values: number }; joined: number; keptApart: number; notKept: number };
+  keep?: {
+    fieldsMade: number;
+    optionsAdded: number;
+    filled: { people: number; companies: number; values: number };
+    joined: number;
+    keptApart: number;
+    notKept: number;
+    /** Put them on the board: how many now start at that stage. */
+    board?: { added: number; stage: string };
+  };
   error?: string;
   /** name_taken: the card's columns whose new field names are in use. */
   items?: string[];
@@ -52,9 +61,14 @@ export type KeepChoices = Record<string, KeepChoice>;
 
 const listPath = (id: string) => `/api/admin/audience/paste/${encodeURIComponent(id)}`;
 
-/** Read the pasted rows into one card waiting in Review. */
-export function readList(text: string, source: string, list: { listId: string; stage: string | null } | null = null): Promise<ApiResponse<ReadAnswer>> {
-  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}) }) });
+/** Read the pasted rows into one card waiting in Review, joining a list or the board when picked. */
+export function readList(
+  text: string,
+  source: string,
+  list: { listId: string; stage: string | null } | null = null,
+  board: { stage: string } | null = null,
+): Promise<ApiResponse<ReadAnswer>> {
+  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}), ...(board ? { board } : {}) }) });
 }
 
 /** A waiting list, as Review's link and Vizzy's card open it. */

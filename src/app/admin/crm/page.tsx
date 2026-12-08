@@ -14,6 +14,8 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { isViewId } from "@/lib/types/savedView";
 import { isAgentActionId } from "@/lib/types/agentAction";
 import { canPaste, isPasteKeepAllActive } from "@/lib/crm/paste/flags";
+import { boardChoiceOf, type BoardChoice } from "@/lib/crm/paste/board";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { withInviteStages } from "@/lib/invites/audience";
 import { loadFunnel } from "@/lib/invites/funnel";
@@ -44,12 +46,15 @@ async function tab<T>(label: string, p: Promise<ListResult<T>>): Promise<ListRes
 /**
  * The investor or funding board's tab (RAISE_PIPELINE_ENABLED): Investors, or Funding when the brand
  * has only the funding kit, while its People fields have a Stage set up for the board. Null with no
- * Stage, and when the field list can't be read (logged: People still loads).
+ * Stage, and when the field list can't be read (logged: People still loads). With What investors said
+ * and keep-all paste on (RAISE_REASONS_ENABLED), also the stages Paste a list can put people at.
  */
-async function investorsTab(ctx: TenantContext): Promise<{ tab: string } | null> {
+async function investorsTab(ctx: TenantContext): Promise<{ tab: string; board?: BoardChoice | null } | null> {
   try {
-    const rf = raiseFieldsOf((await readFieldList(ctx, "person")).items);
-    return rf.setUp ? { tab: NOUNS[boardKind(rf.kinds)].tab } : null;
+    const items = (await readFieldList(ctx, "person")).items;
+    const rf = raiseFieldsOf(items);
+    const board = isRaiseReasonsEnabled() && isPasteKeepAllActive() ? boardChoiceOf(items) : null;
+    return rf.setUp ? { tab: NOUNS[boardKind(rf.kinds)].tab, ...(board ? { board } : {}) } : null;
   } catch (err) {
     console.error("[crm] investor board fields failed to load", err);
     return null;

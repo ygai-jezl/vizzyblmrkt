@@ -482,6 +482,8 @@ export interface KeepPersonRow {
   key: string;
   /** The firm on their row, by its domain, or null. */
   firm: string | null;
+  /** The firm's name on their row, with or without a web address (for the board choice's Firm). */
+  firmName?: string | null;
   /** Raw cells by item id. */
   cells: Record<string, string>;
   /** A person already in People this row fills, found by their LinkedIn (set when the card is read). */
@@ -636,11 +638,11 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
         const p = parsed.value;
         const normalized = p.email ? normalizeEmail(p.email) : null;
         const key = normalized || p.phone!.trim();
-        person = { row, kind: "person", email: normalized, phone: p.phone, linkedin: profile?.url ?? null, firstName: p.firstName, lastName: p.lastName, key, firm: domain, cells: {} };
+        person = { row, kind: "person", email: normalized, phone: p.phone, linkedin: profile?.url ?? null, firstName: p.firstName, lastName: p.lastName, key, firm: domain, firmName: name, cells: {} };
       } else if (profile) {
         // Names checked as New person checks them, with no address.
         const clean = (v: string | undefined) => (v ? v.replace(/\s+/g, " ").trim() || null : null);
-        person = { row, kind: "person", email: null, phone: null, linkedin: profile.url, firstName: clean(firstName), lastName: clean(lastName), key: linkedinKey(profile), firm: domain, cells: {} };
+        person = { row, kind: "person", email: null, phone: null, linkedin: profile.url, firstName: clean(firstName), lastName: clean(lastName), key: linkedinKey(profile), firm: domain, firmName: name, cells: {} };
       }
     }
 
@@ -696,6 +698,7 @@ export function joinWithinPaste(rows: KeepRow[]): { rows: KeepRow[]; notes: Arra
       keeper.firstName ??= only.firstName;
       keeper.lastName ??= only.lastName;
       keeper.firm ??= only.firm;
+      keeper.firmName ??= only.firmName;
       for (const [id, v] of Object.entries(only.cells)) if (!(id in keeper.cells)) keeper.cells[id] = v;
       dropped.add(only);
       notes.push({ row: only.row, note: "joined_in_paste" });

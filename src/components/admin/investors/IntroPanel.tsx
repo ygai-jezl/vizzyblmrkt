@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
+import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
@@ -38,6 +39,8 @@ async function post<T>(path: string, body: unknown): Promise<{ ok: boolean; data
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
+  // I sent it changes Stage, Last touch and Deck sent: the page's Fields and timeline read them again.
+  const refresh = usePersonRefresh();
   const [ctx, setCtx] = useState(initial);
   const [deckId, setDeckId] = useState(initial.decks[0]?.id ?? "");
   // A warm intro goes to whoever Route in names, by either channel, whatever the investor's own details.
@@ -95,6 +98,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     if (r.ok) {
       setCtx({ ...ctx, deckSent: r.data.deckSent ?? ctx.deckSent });
       setNote({ tone: "ok", text: W.sent(r.data.stage ?? null) });
+      refresh?.();
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
 
@@ -132,6 +136,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               type="button"
               role="radio"
               aria-checked={channel === c}
+              aria-disabled={!can(c)}
               disabled={!can(c)}
               onClick={() => {
                 setChannel(c);

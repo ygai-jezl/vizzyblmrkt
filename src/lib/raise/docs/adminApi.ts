@@ -164,8 +164,11 @@ export interface DeckView {
    * default for new decks and fund copies (decision 9); null when off.
    */
   look: LookView | null;
-  /** RAISE_REASONS_ENABLED: a fund's deck, with the deck it was made from and whether that deck was deleted since; null when it is none, or off. */
-  fund: { name: string; copyOf: { docId: string; n: number } | null; sourceGone: boolean } | null;
+  /**
+   * RAISE_REASONS_ENABLED: a fund's deck, with the deck and version it was made from, that deck's title
+   * now, and whether it was deleted since; null when it is none, or off.
+   */
+  fund: { name: string; copyOf: { docId: string; n: number } | null; sourceTitle: string | null; sourceGone: boolean } | null;
   canEdit: boolean;
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
   canDraft: boolean;
@@ -265,7 +268,15 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     evidence: menu?.evidence ?? null,
     theme,
     look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookChoices(), defaultKey: defaultLookOf(brand.tenant) } : null,
-    fund: reasonsOn && doc.fund ? { name: doc.fund.name, copyOf: doc.copyOf ?? null, sourceGone: !!doc.copyOf && !!links && !links.has(doc.copyOf.docId) } : null,
+    fund:
+      reasonsOn && doc.fund
+        ? {
+            name: doc.fund.name,
+            copyOf: doc.copyOf ?? null,
+            sourceTitle: (doc.copyOf && links?.get(doc.copyOf.docId)?.title) || null,
+            sourceGone: !!doc.copyOf && !!links && !links.has(doc.copyOf.docId),
+          }
+        : null,
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),

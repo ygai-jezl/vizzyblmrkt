@@ -695,14 +695,15 @@ export type BlogArticleDates = z.infer<typeof BlogArticleDatesSchema>;
 
 /**
  * Why a live article is due, or soon due, a refresh (BLOG_FRESHNESS_ENABLED). `their_new_points`
- * (REFRESH_THEIR_POINTS_ENABLED) is never stored in an article's `reasons`: it is worked out when
- * read from the record's `theirPoints` (theirNewPoints.ts), as a build without it reads `reasons`
+ * (REFRESH_THEIR_POINTS_ENABLED) and `newer_source` (PUBLISHER_REFRESH_ENABLED) are never stored in
+ * an article's `reasons`: they are worked out when read from the record's `theirPoints` and
+ * `newerSource` (theirNewPoints.ts, newerSourceReason.ts), as a build without them reads `reasons`
  * with a strict list and would refuse the whole plan.
  */
-export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind", "their_new_points"] as const;
+export const FRESHNESS_REASONS = ["age", "losing_clicks", "within_reach", "old_figure", "old_source", "dead_link", "new_questions", "no_page_date", "page_behind", "their_new_points", "newer_source"] as const;
 export type FreshnessReasonKind = (typeof FRESHNESS_REASONS)[number];
 /** The reasons worked out when read, never stored on the article. */
-export const DERIVED_FRESHNESS_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<FreshnessReasonKind>(["their_new_points"]);
+export const DERIVED_FRESHNESS_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<FreshnessReasonKind>(["their_new_points", "newer_source"]);
 
 const FreshnessReasonSchema = z.object({ kind: z.enum(FRESHNESS_REASONS), detail: z.string().max(200), hard: z.boolean() });
 

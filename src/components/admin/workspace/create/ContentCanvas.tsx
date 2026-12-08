@@ -142,6 +142,7 @@ export function ContentCanvas({
   theirCoverageOn = false,
   theirPointsOn = false,
   pressOn = false,
+  newerSourceOn = false,
 }: {
   workspaceId: string;
   initial: ContentPlan;
@@ -188,6 +189,8 @@ export function ContentCanvas({
   theirPointsOn?: boolean;
   /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
   pressOn?: boolean;
+  /** Newer sources (PUBLISHER_REFRESH_ENABLED and both grants): the Freshness card shows a newer source the press led to. */
+  newerSourceOn?: boolean;
 }) {
   // React Flow has its own theming; follow the admin theme switch (System = OS).
   const colorMode = useAdminColorMode();
@@ -1157,7 +1160,7 @@ export function ContentCanvas({
             ? { languages: { handle: { ...articleLanguages, view: articleLanguages.view }, canAct: pageLanguages.canAct } }
             : {}),
           ...(datesTimeZone ? { datesTimeZone } : {}),
-          ...(freshnessOn && pagesOn ? { onChecked: markChecked, ...(openHub ? { focusFreshness: true } : {}), ...(theirPointsOn ? { theirPointsReason: true } : {}) } : {}),
+          ...(freshnessOn && pagesOn ? { onChecked: markChecked, ...(openHub ? { focusFreshness: true } : {}), ...(theirPointsOn ? { theirPointsReason: true } : {}), ...(newerSourceOn ? { newerSourceReason: true } : {}) } : {}),
           ...(refreshOn ? { versions: { list: listVersionsOf, restore: restoreVersionOf } } : {}),
           ...(aiDraftOn ? { aiDraft: { read: readAiOriginalOf } } : {}),
           ...(refreshOn && pagesOn ? { refresh: { read: readReviewOf, act: actOnReview } } : {}),

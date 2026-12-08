@@ -3,11 +3,16 @@ import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, type BlogArticleFreshness } from "@/lib/types/contentPlan";
+import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, type BlogArticleFreshness, type FreshnessNewerSource } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import type { Tenant } from "@/lib/types/tenant";
+import { dueArticleLines } from "@/lib/brandContext/pack";
+import { refreshCandidates, refreshLinesFor } from "@/lib/nextUp/pick";
+import { refreshItems } from "@/lib/review/summary";
+import { agentArticlesDue } from "./freshnessAgentApi";
 import { freshnessWatchId, runFreshness, sweepBrand } from "./freshnessWatch";
 import { NEWER_SOURCES } from "./newerSources";
+import { markChecked } from "./refreshAdmin";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 /**
@@ -380,5 +385,116 @@ describe("newer sources in the freshness watch", () => {
     expect((await freshnessOf(db)).newerSource?.raised?.articleId).toBe(id);
     expect(await freshnessOf(db, "plan_b", B, "ws_b")).not.toHaveProperty("newerSource");
     expect((await watchOf(db)).press?.compared).toEqual([`plan_click/${id}`]);
+  });
+});
+
+describe("the newer_source reason in the watch", () => {
+  const DETAIL = `Runners' Weekly reported a 2026 figure from Example Research, newer than your sources: "${FACT}"`;
+  const raised = (at = "2026-11-29T09:00:00.000Z"): FreshnessNewerSource["raised"] => ({
+    articleId: publisherArticleId(RW.id, "0123456789abcdef"),
+    source: { url: RESEARCH, title: "Knee sounds study", publisher: "Example Research", year: 2026, fact: FACT, figure: "62%", kind: "named", via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" } },
+    than: "sources",
+    at,
+  });
+
+  it("makes the article due, and the due list, Review, Next up, Vizzy and the brand pack say why; it is never stored on the article", async () => {
+    const db = await world();
+    const id = seedTheirs(db, A, RW, "0123456789abcdef");
+    const doc = await sweep(db, { pressAnswering: answer(() => [id]), press: pressDeps(sites().fetch) });
+    const f = await freshnessOf(db);
+    expect(f.state).toBe("due");
+    expect(f.reasons.map((r) => r.kind)).not.toContain("newer_source");
+    expect(f.events.at(-1)).toMatchObject({ kind: "due", clockDays: 45 });
+    // The due list carries the reason's words, as it does keeping up with them's.
+    expect(doc.due[0]!.reasons).toEqual([{ kind: "newer_source", detail: DETAIL, hard: true }]);
+    expect(refreshItems(doc.due)[0]).toMatchObject({ title: `Due a refresh: ${QUESTION}`, detail: DETAIL });
+    const [pick] = await refreshCandidates(A, { db });
+    expect(refreshLinesFor(1, pick!)[0]).toMatchObject({ text: `Freshness: ${DETAIL}`, chip: { kind: "you", label: "Your article" } });
+    expect(dueArticleLines("sub_knees", doc.due)[0]!.text).toContain("Runners' Weekly reported a 2026 figure");
+    const vizzy = (await agentArticlesDue(A, { db })).body as { articles: Array<{ reasons: string[] }> };
+    expect(vizzy.articles[0]!.reasons).toEqual([DETAIL]);
+  });
+
+  it("shows only while the switch and both grants are on: off, a raise left on the record is let go, and nothing shows", async () => {
+    const db = await world();
+    seedLive(db, A, "plan_click", { freshness: { state: "due", newerSource: { raised: raised() } } });
+    const off = await sweep(db, { newerSourcesOn: false });
+    const f = await freshnessOf(db);
+    expect(f.state).toBe("fresh");
+    expect(f.newerSource).toEqual({ raised: null });
+    expect(off.due).toEqual([]);
+    // An article this pass doesn't reach keeps its row, with the reason only while it is on.
+    const cut = await world();
+    seedLive(cut, A, "plan_click", { freshness: { state: "due", newerSource: { raised: raised() } } });
+    expect((await sweep(cut, { deadlineMs: Date.now() - 1 })).due[0]!.reasons).toEqual([{ kind: "newer_source", detail: DETAIL, hard: true }]);
+    const cutOff = await world();
+    seedLive(cutOff, A, "plan_click", { freshness: { state: "due", newerSource: { raised: raised() } } });
+    expect((await sweep(cutOff, { deadlineMs: Date.now() - 1, newerSourcesOn: false })).due[0]!.reasons).toEqual([]);
+  });
+
+  it("lets the reason go once the article is updated after it was raised", async () => {
+    const db = await world();
+    seedLive(db, A, "plan_click", { freshness: { newerSource: { raised: raised("2026-11-12T09:00:00.000Z") } } });
+    const plan = (await getContentPlan(A, "ws1", "plan_click", db))!;
+    plan.graph.nodes[0]!.blog!.dates = { published: { at: "2026-11-01", source: "page" }, updated: { at: "2026-11-20", source: "change" } };
+    db.seed("workspaces/ws1/content_plans", "plan_click", plan as never);
+    await sweep(db);
+    const f = await freshnessOf(db);
+    expect(f.newerSource).toEqual({ raised: null });
+    expect(f.state).toBe("fresh");
+  });
+
+  it("lets the reason go on a check, and raises the same pair never again", async () => {
+    vi.stubEnv("BLOG_REFRESH_ENABLED", "true");
+    const db = await world();
+    const id = seedTheirs(db, A, RW, "0123456789abcdef");
+    await sweep(db, { pressAnswering: answer(() => [id]), press: pressDeps(sites().fetch) });
+    expect((await freshnessOf(db)).state).toBe("due");
+    const later = new Date(NOW.getTime() + 86_400_000);
+    const admin = { ...A, source: "idtoken", role: "admin" } as TenantContext;
+    expect((await markChecked(admin, { workspaceId: "ws1", planId: "plan_click", nodeId: "hub" }, { db, now: () => later })).ok).toBe(true);
+    expect((await freshnessOf(db)).newerSource).toEqual({ raised: null });
+    const again = sites();
+    await sweep(db, { pressAnswering: answer(() => [id]), press: pressDeps(again.fetch) }, new Date(later.getTime() + 86_400_000));
+    const f = await freshnessOf(db);
+    expect(f.state).toBe("fresh");
+    expect(f.newerSource).toEqual({ raised: null });
+    expect(again.fetch).not.toHaveBeenCalled();
+  });
+
+  it("an applied refresh during the look wins: what was raised and the due it made stay gone", async () => {
+    const db = await world();
+    seedLive(db, A, "plan_click", { freshness: { state: "due", newerSource: { raised: raised() }, events: [{ at: "2026-11-29T09:00:00.000Z", kind: "due", clockDays: 45 }] } });
+    const applyMeanwhile = async () => {
+      const plan = (await getContentPlan(A, "ws1", "plan_click", db))!;
+      const hub = plan.graph.nodes[0]!;
+      hub.blog!.dates = { published: { at: "2026-11-01", source: "page" }, updated: { at: NOW.toISOString(), source: "change" } };
+      hub.blog!.freshness = { ...hub.blog!.freshness!, newerSource: { raised: null }, events: [...hub.blog!.freshness!.events, { at: NOW.toISOString(), kind: "updated", clockDays: 45 }] };
+      db.seed("workspaces/ws1/content_plans", "plan_click", plan as never);
+      return new Map<string, number>();
+    };
+    const doc = await sweep(db, { openQuestions: applyMeanwhile });
+    const f = await freshnessOf(db);
+    expect(f.newerSource).toEqual({ raised: null });
+    expect(f.state).toBe("fresh");
+    expect(doc.due).toEqual([]);
+  });
+
+  it("a rollback build reads the due list with the new reason in it, and the record without its field", async () => {
+    const db = await world();
+    const id = seedTheirs(db, A, RW, "0123456789abcdef");
+    await sweep(db, { pressAnswering: answer(() => [id]), press: pressDeps(sites().fetch) });
+    // What a build without this does with the record: its schema strips the field, and the reasons stored hold no derived one.
+    const f = await freshnessOf(db);
+    const older = BlogArticleFreshnessSchema.omit({ newerSource: true }).parse(f);
+    expect(older).not.toHaveProperty("newerSource");
+    expect(older.reasons.map((r) => r.kind)).not.toContain("newer_source");
+    // The watch doc is read as stored (no schema): readers that are on dev today use each reason's words alone.
+    const watch = await watchOf(db);
+    expect(watch.due[0]!.reasons.map((r) => r.kind)).toEqual(["newer_source"]);
+    expect(refreshItems(watch.due)[0]!.detail).toContain("Runners' Weekly");
+    // A later sweep with it off (or a build without it) leaves the watch doc's `press` as it was.
+    await sweep(db, { newerSourcesOn: false }, new Date(NOW.getTime() + 86_400_000));
+    expect((await watchOf(db)).press).toEqual(watch.press);
   });
 });

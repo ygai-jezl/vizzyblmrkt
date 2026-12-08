@@ -47,4 +47,19 @@ describe("the Freshness card", () => {
     expect(html({ live, freshness: fresh({ state: "fresh", reasons: [] }), onChecked: check })).not.toContain("Checked, nothing to change");
     expect(html({ live, freshness: fresh() })).not.toContain("Checked, nothing to change");
   });
+
+  it("shows a newer source the press led to only while newer sources are on for the brand", () => {
+    const newerSource = {
+      raised: {
+        articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef",
+        source: { url: "https://research.example.org/knees-2026", title: "Knee sounds study", publisher: "Example Research", year: 2026, fact: "Of them, 62% reported no pain.", figure: "62%", kind: "named" as const, via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" } },
+        than: "sources" as const,
+        at: "2026-11-24T06:00:00.000Z",
+      },
+    };
+    const said = "Runners&#x27; Weekly reported a 2026 figure from Example Research, newer than your sources";
+    expect(html({ live, freshness: fresh({ newerSource }), onChecked: check, newerSource: true })).toContain(said);
+    expect(html({ live, freshness: fresh({ newerSource }), onChecked: check })).not.toContain("newer than your sources");
+    expect(html({ live, freshness: fresh({ newerSource }), onChecked: check, theirPoints: true })).not.toContain("newer than your sources");
+  });
 });

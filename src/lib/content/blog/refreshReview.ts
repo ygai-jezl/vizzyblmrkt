@@ -4,6 +4,7 @@ import type { AiUsage, generateTextWithDeadline } from "@/lib/agents/gemini";
 import { isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { coveredIn, inTime } from "@/lib/competitors/points";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { subjectCoverage } from "@/lib/brandMap/recount";
 import { readBrandMap } from "@/lib/brandMap/store";
@@ -105,6 +106,8 @@ export interface ReviewDeps {
   coveredIn?: typeof coveredIn;
   /** Whether the brand has competitor articles (tests). */
   canUseTheirs?: (ctx: TenantContext) => Promise<boolean>;
+  /** Whether the brand has publisher articles, for newer sources (PUBLISHER_REFRESH_ENABLED; tests). */
+  canUsePress?: (ctx: TenantContext) => Promise<boolean>;
   /** The propose step's model call (tests). */
   generate?: typeof generateTextWithDeadline;
   /** Steps in place of the built-in ones (tests). */
@@ -189,7 +192,7 @@ export async function startReview(
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,
     arm: f?.arm ?? null,
-    reasons: freshnessReasons(f, await theirPointsOnFor(ctx, deps)).map((r) => r.detail).slice(0, 8),
+    reasons: freshnessReasons(f, { theirs: await theirPointsOnFor(ctx, deps), press: await pressRefreshOnFor(ctx, deps) }).map((r) => r.detail).slice(0, 8),
     dueAt: f?.dueAt ?? null,
     waitedDays: f && f.state === "due" ? Math.max(0, Math.floor((now.getTime() - Date.parse(f.dueAt)) / 86_400_000)) : null,
     ...(args.question ? { question: { id: args.question.id, text: args.question.text.slice(0, 300) } } : {}),
@@ -494,6 +497,12 @@ export async function defaultPageSearches(ctx: TenantContext, liveUrl: string, d
 async function theirPointsOnFor(ctx: TenantContext, deps: ReviewDeps): Promise<boolean> {
   if (!isRefreshTheirPointsEnabled()) return false;
   return (deps.canUseTheirs ?? ((c) => brandCanUse(c, "competitor_articles", deps.loadTenant)))(ctx).catch(() => false);
+}
+
+/** Newer sources for this brand: the switch and the publisher_articles grant (a review already has article_refresh). */
+async function pressRefreshOnFor(ctx: TenantContext, deps: ReviewDeps): Promise<boolean> {
+  if (!isPublisherRefreshEnabled()) return false;
+  return (deps.canUsePress ?? ((c) => brandCanUse(c, "publisher_articles", deps.loadTenant)))(ctx).catch(() => false);
 }
 
 /**

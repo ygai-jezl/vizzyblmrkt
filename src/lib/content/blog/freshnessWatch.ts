@@ -18,7 +18,7 @@ import { forTenant } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
-import type { BlogArticleFreshness, FreshnessClock, FreshnessReason } from "@/lib/types/contentPlan";
+import { DERIVED_FRESHNESS_REASONS, type BlogArticleFreshness, type FreshnessClock, type FreshnessReason } from "@/lib/types/contentPlan";
 import type { FreshnessDueItem, FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { Tenant } from "@/lib/types/tenant";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
@@ -30,7 +30,7 @@ import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
 import { lookAtPress, type NewerSourcesDeps } from "./newerSources";
-import { newerSourceNow, settledNewerSource, withNewer } from "./newerSourceReason";
+import { newerSourceNow, newerSourceReason, settledNewerSource, withNewer } from "./newerSourceReason";
 import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { freshnessReasons, settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
@@ -317,8 +317,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const keep = (a: LiveArticle, f: BlogArticleFreshness) => {
     counts[f.state] += 1;
     byClock[String(f.clockDays) as "20" | "30" | "45"] += 1;
-    // Its reasons as read, with a competitor's new points while they are on (the row carries the reason's words).
-    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state, reasons: freshnessReasons(f, theirOn) }));
+    // Its reasons as read, with a competitor's new points and a newer source while they are on (the row carries the reason's words).
+    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state, reasons: freshnessReasons(f, { theirs: theirOn, press: newerOn }) }));
   };
 
   for (const a of articles) {
@@ -387,6 +387,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     // A newer source the press led to (PUBLISHER_REFRESH_ENABLED): kept on its record the same way, let
     // go once the article is updated after it was raised. Off, a record keeps its field with nothing raised.
     const newerSource = newerOn ? newerSourceNow(stored?.newerSource, a.hub.blog?.dates?.updated?.at ?? null) : settledNewerSource(stored?.newerSource);
+    const newer = newerOn ? newerSourceReason(newerSource) : null;
+    if (newer) signals.push(newer);
 
     let dates = a.hub.blog!.dates!;
     // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day.
@@ -438,8 +440,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
         };
-        // Keeping up with them: a check, a review or an applied refresh meanwhile (a new event, or a check)
-        // let go of what was raised, and its record wins, so a raise this pass read is never written back.
+        // Keeping up with them and newer sources: a check, a review or an applied refresh meanwhile (a new event,
+        // or a check) let go of what was raised, and its record wins, so a raise this pass read is never written back.
         // The state is worked out again from it, so neither is the due it made.
         const lastEvent = (f: BlogArticleFreshness | undefined) => f?.events.at(-1)?.at ?? null;
         const changedMeanwhile = Boolean(current && (checkedMeanwhile || lastEvent(current) !== lastEvent(stored)));
@@ -450,13 +452,14 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
         const theirsNow = theirOn ? current.theirPoints : settledTheirPoints(current.theirPoints);
         const newerNow = newerOn ? current.newerSource : settledNewerSource(current.newerSource);
         const raisedNow = theirOn ? theirNewPointsReason(theirsNow) : null;
+        const newerRaisedNow = newerOn ? newerSourceReason(newerNow) : null;
         const again = articleFreshness(
           {
             publishedAt: node.blog?.dates?.published?.at ?? null,
             updatedAt: node.blog?.dates?.updated?.at ?? null,
             checkedAt: current.checkedAt,
             clockDays: clock.clockDays,
-            signals: [...signals.filter((r) => r.kind !== "their_new_points"), ...(raisedNow ? [raisedNow] : [])],
+            signals: [...signals.filter((r) => !DERIVED_FRESHNESS_REASONS.has(r.kind)), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : [])],
           },
           now,
         );

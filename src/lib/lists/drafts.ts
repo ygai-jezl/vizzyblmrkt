@@ -11,6 +11,10 @@ import { FIELD_TYPES, type FieldType, type RecordField, type RecordFieldObject }
 import { LIST_LIMITS, newListFieldId, newStageId, type ListDefinition, type ListStage } from "@/lib/types/list";
 import { STAGE_ROLES, type StageRole } from "./stages";
 import { readableList } from "./definitions";
+import { isRaiseShortlistEnabled } from "@/lib/raise/shortlist/flags";
+import { SHORTLIST_STAGES } from "@/lib/raise/shortlist/words";
+import { proposeListEntries } from "./proposals";
+import { COMPANY_ID, FIRMS_MAX } from "./sources";
 
 /**
  * Vizzy's list drafts (LISTS_VIZZY_ENABLED, piece E): asked to set up a list, or to change one,
@@ -20,6 +24,10 @@ import { readableList } from "./definitions";
  * - A draft holds the team's own words for the list (its name, what it is for, its stages and
  *   fields) and nobody in it: never a person, an address or a value.
  * - It is kept 7 days; its details are cleared when it closes (saved, dismissed or expired).
+ * - Investors that fit (RAISE_SHORTLIST_ENABLED): a new People list can carry the firms Vizzy
+ *   shortlisted (`addFirms`, their ids, never a person). Once an admin saves it, one card to add the
+ *   people at those firms waits in Review, as propose_list_entries makes it; nobody is added until
+ *   an admin adds them.
  * - A change to a list names the list (target `list`); a new list names the brand.
  */
 
@@ -43,6 +51,8 @@ export const ListDraftInputSchema = z
       .array(z.object({ name: z.string().min(1).max(200), type: z.string().max(40), options: z.array(z.string().max(200)).max(50).optional(), currency: z.string().max(3).optional() }).strict())
       .max(LIST_LIMITS.liveFields)
       .optional(),
+    /** Investors that fit: the firms whose people a card offers to add once the new list is saved. */
+    addFirms: z.array(z.string().regex(COMPANY_ID)).min(1).max(FIRMS_MAX).optional(),
   })
   .strict();
 export type ListDraftInput = z.infer<typeof ListDraftInputSchema>;
@@ -114,7 +124,9 @@ export async function draftList(ctx: TenantContext, raw: ListDraftInput, deps: {
     if (!list || list.archivedAt) return { ok: false, error: "list_not_found" };
   } else if (!clean(raw.name, LIST_LIMITS.nameChars)) return { ok: false, error: "needs_name" };
   const object: RecordFieldObject = list?.object ?? (raw.holds === "companies" || raw.holds === "company" ? "company" : "person");
-  const { stages, fields, warnings } = shape(raw, object, nowIso);
+  // Firms ride only on a new People list, with investors that fit on: a shortlist starts at Shortlisted.
+  const firms = !list && object === "person" && raw.addFirms?.length && isRaiseShortlistEnabled() ? [...new Set(raw.addFirms)] : null;
+  const { stages, fields, warnings } = shape(firms && !raw.stages?.length ? { ...raw, stages: SHORTLIST_STAGES.map((st) => ({ ...st })) } : raw, object, nowIso);
   const proposal = {
     listId: list?.key ?? null,
     name: clean(raw.name, LIST_LIMITS.nameChars) || null,
@@ -122,6 +134,7 @@ export async function draftList(ctx: TenantContext, raw: ListDraftInput, deps: {
     description: clean(raw.purpose, LIST_LIMITS.descriptionChars) || null,
     stages,
     fields,
+    ...(firms ? { then: { firms } } : {}),
   };
   if (!fitsAgentAction(proposal, null)) return { ok: false, error: "too_large" };
   // A one off: each request its own key, so a dismissed draft never blocks asking again.
@@ -185,13 +198,24 @@ export async function readListDraft(ctx: TenantContext, id: string, deps: { db?:
   };
 }
 
-/** Close a draft once its form is saved: acted, keeping only the list's id, its details cleared. */
+const ThenSchema = z.object({ then: z.object({ firms: z.array(z.string().regex(COMPANY_ID)).min(1).max(FIRMS_MAX) }) });
+
+/**
+ * Close a draft once its form is saved: acted, keeping only the list's id, its details cleared. A
+ * draft that carried firms (investors that fit) then puts one card in Review to add the people at
+ * those firms to the new list, while that is still on: nobody is added until an admin adds them.
+ */
 export async function closeListDraft(ctx: TenantContext, id: string, listId: string, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<boolean> {
   if (!isAgentActionId(id) || !ctx.userId) return false;
   const a = await getAgentAction(ctx, id, { db: deps.db });
   if (!a || a.action !== LIST_DRAFT_ACTION || a.state !== "proposed") return false;
+  // Read before the details are cleared.
+  const then = ThenSchema.safeParse(a.proposal);
   const at = new Date(deps.nowMs ?? Date.now()).toISOString();
   const r = await transitionAgentAction(ctx, a.id, { to: "acted", by: { type: "member", id: ctx.userId }, at, expectRev: a.rev, result: { listId }, clearDetails: true }, { db: deps.db });
+  if (r.ok && then.success && isRaiseShortlistEnabled()) {
+    await proposeListEntries(ctx, { list: listId, source: { kind: "firms", firms: then.data.then.firms } }, { db: deps.db, nowMs: deps.nowMs }).catch(() => null);
+  }
   return r.ok;
 }
 

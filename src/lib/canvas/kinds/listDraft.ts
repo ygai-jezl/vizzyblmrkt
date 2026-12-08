@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { draftHref, draftList, ListDraftInputSchema } from "@/lib/lists/drafts";
 import { HOLDS, LIST_REVIEW } from "@/lib/lists/words";
+import { SHORTLIST_DRAFT_NOTE } from "@/lib/raise/shortlist/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 import { listsCanvasGate } from "./listEntries";
 
@@ -23,7 +24,9 @@ export async function authorListDraft(args: CanvasAuthorArgs, deps: { db?: Fires
   const r = await draftList(args.ctx, input, { ...deps, made: args.made });
   if (!r.ok) return { ok: false, status: r.error === "list_not_found" ? 404 : 400, error: r.error };
   const url = draftHref(r.action.id, r.listId);
-  const p = r.action.proposal as { name?: string | null; object?: "person" | "company"; stages?: unknown[] | null; fields?: unknown[] | null } | null;
+  const p = r.action.proposal as { name?: string | null; object?: "person" | "company"; stages?: unknown[] | null; fields?: unknown[] | null; then?: { firms?: unknown[] } } | null;
+  // Investors that fit: a shortlist's card to add its firms' people follows the save.
+  const then = p?.then?.firms?.length ? ` ${SHORTLIST_DRAFT_NOTE}` : "";
   const title = r.listId ? LIST_REVIEW.draftChangeTitle : LIST_REVIEW.draftTitle;
   return {
     ok: true,
@@ -33,7 +36,7 @@ export async function authorListDraft(args: CanvasAuthorArgs, deps: { db?: Fires
     summary:
       r.outcome === "open"
         ? "That form is already filled in and waiting. Nothing is made until an admin opens it and saves it."
-        : "Filled in the form. Nothing is made or changed until an admin opens it and saves it. It is kept for 7 days.",
+        : `Filled in the form. Nothing is made or changed until an admin opens it and saves it. It is kept for 7 days.${then}`,
     warnings: r.warnings,
     card: {
       kind: "list_draft",
@@ -46,7 +49,7 @@ export async function authorListDraft(args: CanvasAuthorArgs, deps: { db?: Fires
         { label: "fields", value: p?.fields?.length ?? 0 },
       ],
       warnings: r.warnings.length,
-      note: "Nothing is made until you save it.",
+      note: then ? `Nothing is made until you save it.${then}` : "Nothing is made until you save it.",
       cta: LIST_REVIEW.draftAction,
     },
     saved: r.outcome === "open" ? "none" : "created",

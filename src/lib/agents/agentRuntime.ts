@@ -117,6 +117,11 @@ export function contextEnvelope(
      */
     raiseReasons?: string | null;
     /**
+     * Investors that fit for this brand (RAISE_SHORTLIST_ENABLED and its Raise kit grant): "1", or ""
+     * so a chat that had it loses it. Raise Ops shortlists the board's firms only on "1".
+     */
+    raiseShortlist?: string | null;
+    /**
      * The brand profile's rev (ONBOARDING_ENABLED): digits only, so it stays brace-free. Vizzy
      * reads the profile again when it changes (callbacks/business_profile.py); "" = no profile.
      */
@@ -144,6 +149,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseDocId === "string" && /^[A-Za-z0-9_-]{0,64}$/.test(extras.raiseDocId)) payload.raiseDocId = extras.raiseDocId;
   // "1" or "" only: "" clears it agent-side.
   if (typeof extras?.raiseReasons === "string" && /^1?$/.test(extras.raiseReasons)) payload.raiseReasons = extras.raiseReasons;
+  if (typeof extras?.raiseShortlist === "string" && /^1?$/.test(extras.raiseShortlist)) payload.raiseShortlist = extras.raiseShortlist;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;
   // Operator content language for the root agent. Omitted for English so the

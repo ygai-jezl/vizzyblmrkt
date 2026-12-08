@@ -27,8 +27,10 @@ from .tools.raise_tools import (
     fund_read,
     investor_fields_propose,
     investor_fields_read,
+    investor_fit_read,
     revise_raise_doc,
     revise_raise_update,
+    shortlist_propose,
 )
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import note_model_call, stamp_model_response
@@ -42,7 +44,7 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund or a deck's look."
+        "fund, a deck's look, or which investors on the board fit the brand (a shortlist)."
     ),
     instruction=build_raise_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
@@ -69,5 +71,9 @@ raise_ops_agent = LlmAgent(
         investor_fields_read,
         investor_fields_propose,
         fund_read,
+        # Investors that fit (RAISE_SHORTLIST_ENABLED): the board's firms and a shortlist list, firms
+        # only. Both answer "not switched on" unless the app sends raiseShortlist "1" (raise_tools.py).
+        investor_fit_read,
+        shortlist_propose,
     ],
 )

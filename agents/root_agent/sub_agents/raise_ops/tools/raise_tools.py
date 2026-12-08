@@ -11,9 +11,10 @@ from typing import Optional
 from google.adk.tools import ToolContext
 
 from . import raise_client as client
+from . import shortlist_client as _shortlist_client
 from ...lifecycle_ops.tools import company_fields_client as _companies_client
 from ...lifecycle_ops.tools import people_fields_client as _fields_client
-from ..instruction_builder import reasons_on
+from ..instruction_builder import reasons_on, shortlist_on
 
 
 def _state(tool_context: ToolContext) -> dict:
@@ -369,3 +370,57 @@ def fund_read(company: str, tool_context: ToolContext) -> dict:
     if not reasons_on(state):
         return dict(_REASONS_OFF)
     return _companies_client.read_company(state, company)
+
+
+# ----- Investors that fit: the board's firms and a shortlist (RAISE_SHORTLIST_ENABLED) -------------
+# Firms only, never a person. Both answer "not switched on" unless the app sends `raiseShortlist` "1"
+# for the brand (the switch on and the Raise kit granted).
+
+_SHORTLIST_OFF = {"status": "unavailable", "message": "Investors that fit isn't switched on for this brand yet."}
+
+
+def investor_fit_read(tool_context: ToolContext, where: Optional[list[dict]] = None, limit: int = 0) -> dict:
+    """Read the firms of the people on the brand's Investors board, to shortlist the ones that fit.
+
+    Returns `brand` (its name, `category` and `statement` from the brand map, null when not saved),
+    `round` (the round its investor decks are for, null when unknown), `fields` (the firm fields you
+    can read, with ids and options) and `firms`: each with `companyId`, `name`, `domain`, `people`
+    (everyone linked to it), `board` (how many of its people are at each kind of stage: `toContact`,
+    `inPlay`, `won`, `passed`) and `values` (its value of each field by the field's name, in words,
+    null when unset, and only true or false for a text field). Never a person's name or address.
+    `complete` is false when the board was bigger than one read: narrow it with `where`.
+
+    Args:
+        where: Optional conditions on the firm fields, every one must hold, each
+            {"field": <field id>, and one test}: "is" an option (or a list of them) for select or
+            status, "has" options a multi select holds all of, "any" options it holds one of,
+            "min"/"max" for a number, currency or date, "set" true or false for any field.
+        limit: At most this many firms (up to 100). Leave 0 for the default.
+    """
+    state = _state(tool_context)
+    if not shortlist_on(state):
+        return dict(_SHORTLIST_OFF)
+    return _shortlist_client.read_fit(state, where, limit)
+
+
+def shortlist_propose(firm_ids: list[str], list_name: str, tool_context: ToolContext, stage: str = "", purpose: str = "") -> dict:
+    """Propose a shortlist: one card in Review to add the people at these firms to a People list.
+
+    Only after the founder says yes to a shortlist. Name firms by their ids from investor_fit_read,
+    never a person. When no list has that name yet, it fills in New list (stages Shortlisted,
+    Contacted, Talking, Not now) for an admin to save; once saved, the card to add the people at
+    those firms waits in Review. Nobody is added until an admin adds them.
+
+    Args:
+        firm_ids: The shortlisted firms' `companyId`s (co_...), best first, up to 50.
+        list_name: The list's name, such as "Shortlist: seed, health software", or an existing list's.
+        stage: The list's stage they join at; leave empty for its first stage.
+        purpose: One sentence on what the list is for, used only when it fills in New list.
+
+    Returns:
+        A status dict to relay, with a card the chat shows. `newList` true when it filled in New list.
+    """
+    state = _state(tool_context)
+    if not shortlist_on(state):
+        return dict(_SHORTLIST_OFF)
+    return _shortlist_client.propose(state, firm_ids, list_name, stage, purpose)

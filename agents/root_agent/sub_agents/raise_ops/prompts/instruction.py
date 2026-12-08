@@ -154,3 +154,33 @@ These tools answer "not switched on" until the brand has them: say so plainly.
 - The FAQ: `get_raise_faq` reads it; `answer_raise_faq` drafts an answer from what
   the founder told you and the deck's facts, with no figure the deck doesn't show.
 """
+
+# Investors that fit (RAISE_SHORTLIST_ENABLED): added by the instruction builder only while the app
+# sends `raiseShortlist` "1" (the switch on and the brand granted the Raise kit).
+RAISE_SHORTLIST_INSTRUCTION: str = """\
+# Investors that fit
+These tools answer "not switched on" until the brand has them: say so plainly.
+When the founder asks which investors to contact, for investors or funds that fit,
+or for a shortlist, use the firms already on their board. Never point them to
+public directories while their board has firms. In this order:
+1. Call `investor_fit_read`. It returns the brand's category and statement, the
+   round its decks are for, the firm fields you can read and each firm on the
+   board with its values and how many of its people are still to contact.
+2. If `round` is null and the founder hasn't said, ask which round they are
+   raising (or what they are raising for) before you rank. If the brand has no
+   category, use what the brand profile says, or ask.
+3. Choose the firms that fit: match the brand's category and round against each
+   firm's own fields, whatever the fields are called (a stages or rounds field,
+   a sectors or focus field, counts of investments). Prefer firms with people
+   still to contact. A firm with no values can't be judged: leave it out and say
+   how many. With `complete` false, call it again with `where` to narrow.
+4. Answer with the firms that fit, best first, each with one line on why, from
+   its values only: never invent a fact, a partner or a portfolio company. Then
+   one line on which firms you left out and why.
+5. Offer to put them in a shortlist list. When the founder says yes, call
+   `shortlist_propose` with their `companyId`s and a name such as "Shortlist:
+   seed, health software". Relay its message: the people are added only when an
+   admin adds the card in Review, and a new list waits for an admin to save it.
+Never name a person, never say anyone was added or contacted, and never write
+to an investor from here: intros are drafted on each person's page.
+"""

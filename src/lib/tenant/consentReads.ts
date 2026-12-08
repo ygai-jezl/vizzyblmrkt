@@ -16,6 +16,9 @@ import type { EmailSuppression } from "@/lib/types/emailSuppression";
 /** People read per round trip. */
 export const CONSENT_READ_BATCH = 100;
 
+const CONTACTS = "contacts";
+const OPT_OUTS = "email_suppressions";
+
 export interface ConsentDocsAsk {
   /** Their person record's `ct_` id; null when the address makes none. */
   personId: string | null;
@@ -46,15 +49,16 @@ export async function readConsentDocs(ctx: TenantContext, asks: readonly Consent
   for (let i = 0; i < asks.length; i += CONSENT_READ_BATCH) {
     const chunk = asks.slice(i, i + CONSENT_READ_BATCH);
     const refs = new Map<string, DocRefLike>();
-    const want = (collection: string, id: string | null | undefined) => {
-      if (!id) return;
-      const key = `${collection}/${id}`;
-      if (!refs.has(key)) refs.set(key, store.collection(collection).doc(id));
+    const person = (id: string | null | undefined) => {
+      if (id && !refs.has(`${CONTACTS}/${id}`)) refs.set(`${CONTACTS}/${id}`, store.collection(CONTACTS).doc(id));
+    };
+    const optOut = (id: string | null | undefined) => {
+      if (id && !refs.has(`${OPT_OUTS}/${id}`)) refs.set(`${OPT_OUTS}/${id}`, store.collection(OPT_OUTS).doc(id));
     };
     for (const a of chunk) {
-      want("contacts", a.personId);
-      want("email_suppressions", a.optOutId);
-      want("email_suppressions", a.topicOptOutId);
+      person(a.personId);
+      optOut(a.optOutId);
+      optOut(a.topicOptOutId);
     }
     const snaps = await readMany(store, [...refs.values()]);
     // Keyed by id, never by position: person ids (`ct_`) and opt-out ids (`sup_`, `supc_`) never meet.

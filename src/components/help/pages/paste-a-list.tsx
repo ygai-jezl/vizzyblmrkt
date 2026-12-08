@@ -270,6 +270,10 @@ export default function PasteAListHelp({
         </li>
       </Steps>
       <P>
+        A long list can take a minute or so to read and to add. While it works, the box shows a moving bar, what it is reading
+        or adding and the seconds so far, and after 20 seconds that it is still going. Keep it open until it says what it added.
+      </P>
+      <P>
         Until you press Add, the list waits as one card in <Open href="/help/review-and-approvals#what">Review</Open>, under
         Pasted lists, for any admin to open. {PASTE_WORDS.waits} The card keeps only the rows it will add; the rows left out
         are kept nowhere.

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TimelineEntry } from "@/lib/audience/personTimelineView";
-import { EntryBody } from "./PersonTimeline";
+import { dotClass, EntryBody } from "./PersonTimeline";
 
 // A timeline entry's words (ADR-0032): a voice chat's AI summary, which the server sends to admins
 // only, shows above their Read the conversation. Made-up words.
@@ -29,5 +29,13 @@ describe("a timeline entry", () => {
     expect(out).toContain("Voice chat on the Spring sale sign-up page");
     expect(out).not.toContain("Read the conversation");
     expect(out).not.toContain("herbs");
+  });
+});
+
+describe("a timeline entry's dot", () => {
+  it("is red for a consent entry that withdrew or stopped email, green for an agreement", () => {
+    expect(dotClass({ kind: "consent", stopped: true })).toBe("bg-red-500");
+    expect(dotClass({ kind: "consent" })).toBe("bg-green-500");
+    expect(dotClass({ kind: "field", stopped: true })).toBe("bg-blue-500");
   });
 });

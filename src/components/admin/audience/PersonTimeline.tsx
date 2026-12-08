@@ -28,6 +28,11 @@ const DOT: Record<TimelineEntry["kind"], string> = {
   voice_chat: "bg-violet-500",
 };
 
+/** An entry's dot: by its kind, and red for a consent entry that withdrew or stopped email. */
+export function dotClass(entry: Pick<TimelineEntry, "kind" | "stopped">): string {
+  return entry.kind === "consent" && entry.stopped ? "bg-red-500" : DOT[entry.kind];
+}
+
 /**
  * One entry's words: what happened, its detail, and for an admin a voice chat's Read the
  * conversation. A voice chat's detail is AI's summary, which the server sends to admins only
@@ -90,7 +95,7 @@ export function PersonTimeline({ personId, canEdit }: { personId: string; canEdi
               <span className="text-xs text-neutral-500" title={dayTime(e.at)}>
                 {day(e.at)}
               </span>
-              <span aria-hidden className={`mt-1.5 h-2 w-2 rounded-full ${DOT[e.kind]}`} />
+              <span aria-hidden className={`mt-1.5 h-2 w-2 rounded-full ${dotClass(e)}`} />
               <EntryBody entry={e} canEdit={canEdit} onRead={setReading} />
             </li>
           ))}

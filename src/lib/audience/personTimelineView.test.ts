@@ -199,6 +199,25 @@ describe("loadPersonTimeline", () => {
       ["Added by hand", "By Alex Morgan"],
       ["Agreed to marketing emails", "Told me in person. Recorded by Alex Morgan"],
     ]);
+    // The withdrawal is marked as a stop; the agreement isn't.
+    expect(page.entries.filter((e) => e.kind === "consent").map((e) => [e.text, e.stopped ?? false])).toEqual([
+      ["Withdrew from marketing emails", true],
+      ["Agreed to marketing emails", false],
+    ]);
+  });
+
+  it("marks the record's withdrawal as a stop and its agreement not (CONSENT_RECORD_ENABLED)", async () => {
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    const { db } = await world();
+    const sam = parseNewPerson({ email: "sam@labs.test", agreed: { how: "in_person" } });
+    if (!sam.ok) throw new Error(sam.error);
+    await addPerson(ctx, sam.value, { db, nowIso: iso(T0 + 6 * DAY) });
+    const id = personIdOf(TENANT_ID, "sam@labs.test");
+    await withdrawHandConsent(ctx, id, { note: null }, { db, nowIso: iso(T0 + 7 * DAY) });
+    const consent = (await loadPersonTimeline(ctx, id, { db, lookup }))!.entries.filter((e) => e.kind === "consent");
+    expect(consent.length).toBeGreaterThanOrEqual(2);
+    expect(consent[0]).toMatchObject({ stopped: true });
+    expect(consent[consent.length - 1]!.stopped).toBeUndefined();
   });
 
   it("says who confirmed Vizzy's suggestion and who undid it", async () => {

@@ -1,0 +1,18 @@
+{
+  "s": 1,
+  "tenant": {
+    "id": "ten_hearthcrumb",
+    "region": "eu",
+    "profileRev": "2"
+  },
+  "canaries": {
+    "tallybird-pricing": {
+      "text": "Tallybird Studio is 24 dollars a month for up to five people",
+      "outside": true
+    },
+    "tallybird-goal": {
+      "text": "We want 400 paying studios by the summer",
+      "outside": true
+    }
+  }
+}

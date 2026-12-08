@@ -1,0 +1,152 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/content/context": {
+      "body": {
+        "programmes": [
+          {
+            "id": "studio-money-tips-1056d4",
+            "name": "Studio money tips",
+            "inView": false,
+            "audience": null,
+            "hasOwnVoice": false,
+            "templates": {},
+            "recentPlans": []
+          }
+        ],
+        "allowed": {
+          "objectives": [
+            "newsletter_signups",
+            "product_launch",
+            "brand_visibility",
+            "email_sequence"
+          ],
+          "sequenceTypes": [
+            "welcome",
+            "lead_nurture",
+            "cold_outbound",
+            "abandoned_cart",
+            "post_purchase",
+            "upsell",
+            "win_back"
+          ],
+          "hubChannels": [
+            "newsletter",
+            "blog"
+          ],
+          "spokeChannels": [
+            "linkedin",
+            "x",
+            "instagram"
+          ],
+          "topics": [
+            {
+              "id": "audience",
+              "label": "Audience"
+            },
+            {
+              "id": "beliefs",
+              "label": "Beliefs"
+            },
+            {
+              "id": "confidence",
+              "label": "Confidence"
+            },
+            {
+              "id": "education",
+              "label": "Education"
+            },
+            {
+              "id": "email",
+              "label": "Email"
+            },
+            {
+              "id": "failure",
+              "label": "Failure"
+            },
+            {
+              "id": "focus",
+              "label": "Focus"
+            },
+            {
+              "id": "habits",
+              "label": "Habits"
+            },
+            {
+              "id": "leadership",
+              "label": "Leadership"
+            },
+            {
+              "id": "money",
+              "label": "Money"
+            },
+            {
+              "id": "networking",
+              "label": "Networking"
+            },
+            {
+              "id": "opportunity",
+              "label": "Opportunity"
+            },
+            {
+              "id": "promotion",
+              "label": "Promotion"
+            },
+            {
+              "id": "publishing",
+              "label": "Publishing"
+            },
+            {
+              "id": "risk",
+              "label": "Risk"
+            },
+            {
+              "id": "sales",
+              "label": "Sales"
+            },
+            {
+              "id": "self-promotion",
+              "label": "Self-promotion"
+            },
+            {
+              "id": "sharing",
+              "label": "Sharing"
+            },
+            {
+              "id": "social-media",
+              "label": "Social Media"
+            },
+            {
+              "id": "solopreneurship",
+              "label": "Solopreneurship"
+            },
+            {
+              "id": "success",
+              "label": "Success"
+            },
+            {
+              "id": "systems",
+              "label": "Systems"
+            },
+            {
+              "id": "thinking",
+              "label": "Thinking"
+            },
+            {
+              "id": "time",
+              "label": "Time"
+            },
+            {
+              "id": "work-ethic",
+              "label": "Work Ethic"
+            },
+            {
+              "id": "writing",
+              "label": "Writing"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

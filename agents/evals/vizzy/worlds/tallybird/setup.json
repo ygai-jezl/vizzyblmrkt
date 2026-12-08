@@ -1,0 +1,517 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/help?page=connected-accounts": {
+      "body": {
+        "page": "connected-accounts",
+        "title": "Connected accounts",
+        "url": "http://localhost:3002/help/connected-accounts",
+        "markdown": "# Connected accounts\n\nConnect LinkedIn or X so your scheduled posts publish on time. Connect GitHub or GitLab only if your code is in a private repo.\n\nAbout 5 minutes \u00b7 Admins \u00b7 Once per brand\n\nOnly admins connect or disconnect accounts. Everyone else on your team sees what's connected, and asks an admin when something needs connecting.\n\nThese accounts are under **Accounts** in Settings \u203a Connections. To bring in numbers from Cloudflare, Google Search Console or Google Analytics instead, see [Connected data](http://localhost:3002/help/connected-data.md).\n\nBefore you start\n\n- The LinkedIn or X account you post from\n- For a LinkedIn Company Page: you're an admin of that Page on LinkedIn\n- For GitHub: you can install apps on the account or organisation that owns the code, or know who can\n\nThis unlocks\n\n- Scheduled posts that publish themselves\n- Knowledge and **Learn from repo** from a private repo\n\n> **Important:** Connect before you schedule. YouGrow won't schedule a LinkedIn or X post until its account is connected.\n\n## Connect LinkedIn or X\n\n1. Open [Settings \u203a Connections](http://localhost:3002/admin/account/connections).\n2. Find the account you post from: **LinkedIn** for your own profile, **LinkedIn Pages** for a Company Page, or **X (Twitter)**.\n3. Press **Connect**. A new window opens.\n4. Sign in and allow access. When the window says it's connected, close it.\n\nWith a Page connected, each LinkedIn post has a **Post as** list. Choose your profile or the Page there when you schedule.\n\n## Connect GitHub or GitLab\n\nYouGrow reads code for a programme's [knowledge](http://localhost:3002/help/programmes-and-knowledge.md) and for [Learn from repo](http://localhost:3002/help/connect-your-product.md). A public repo needs nothing here. A private one needs a connection. Access is read only: YouGrow never changes your code.\n\n1. Open [Settings \u203a Connections](http://localhost:3002/admin/account/connections).\n2. Next to **GitHub**, press **Install on GitHub (read-only)**.\n3. GitHub asks you to authorise YouGrow. This only checks who you are.\n4. Already installed on your account or organisation? Under **Which GitHub account?**, press **Use this** next to it. You're done. Otherwise press **Install on another account**. Installs where you can see only some of the repositories aren't listed, and the card says how many it left out.\n5. On GitHub, choose the account or organisation that owns your code.\n6. Under **Repository access**, choose **Only select repositories** and pick your repos.\n7. Press **Install**, then close the window when it says it's connected.\n\nUsing GitLab? Press **Connect** next to **GitLab** and allow access. It's read only too. YouGrow renews GitLab's access by itself. A GitLab connection made before YouGrow started renewing it needs reconnecting once: press **Reconnect** next to it. The repos you chose stay chosen.\n\nIn an organisation you don't own, GitHub shows **Request** instead of Install, and YouGrow says Request sent. Once an owner approves it, press **Install on GitHub (read-only)** again and pick the organisation under **Which GitHub account?**. To change which repos YouGrow can read, use **Add or remove repositories on GitHub**, which opens that install's own settings page. More detail is in [Connecting your code](http://localhost:3002/developers/connect-your-code.md).\n\nYouGrow reads only the repos an install had when you connected it. A repo added to it later is held back, in every brand connected to that install, until an admin of the brand who can see every repo on it presses **Connect again** next to GitHub. If that admin adds the repo on GitHub themselves, YouGrow asks them when GitHub sends them back: a card named **Add repositories to** the brand they have open lists the new repos. Check the brand, then press **Add to** it, or **Not now**. A repo removed on GitHub is gone from YouGrow at once.\n\nThe YouGrow app also asks GitHub for three more reads: pull requests, checks and commit statuses. They are read only, and only Work's delivery line uses them, to show where a task's pull request is ([Delivery](http://localhost:3002/help/work.md)). Knowledge and Learn from repo keep working without them.\n\n1. When the app first asks, GitHub asks an owner of each account or organisation it's installed on to accept. Until one does, the GitHub row says \"Waiting for a GitHub owner of acme to accept read access to pull requests, checks and commit statuses. Knowledge keeps working.\"\n2. An admin presses **Review on GitHub** on that row. It opens the install's page on GitHub, where an owner reviews the new permissions and accepts them.\n3. Once accepted, the row says \"Work's delivery line reads pull requests, checks and commit statuses on GitHub, read only.\" Work reads them within a day, or at once when someone presses Check now on a task.\n\nIf the YouGrow app itself doesn't ask for them yet, the row says \"This copy's GitHub App doesn't ask for pull request reads yet. Its owner adds them on GitHub.\" Whoever runs your copy of YouGrow adds them to its GitHub App.\n\n## Check it worked\n\n- Each account you connected says **Connected as** and your account name. GitHub and GitLab also show **Read-only**.\n- On [Home](http://localhost:3002/admin), \"Connect LinkedIn or X\" is ticked, and \"Connect GitHub\" too if you connected it.\n\n## Disconnect an account\n\nDisconnect removes the connection from YouGrow. For GitLab, X and an older GitHub connection it also cancels YouGrow's access on that service. It never removes the YouGrow app from GitHub, because other brands may use the same installation. You can uninstall it on GitHub, but that stops it for every brand that uses it. For LinkedIn, you can remove YouGrow in your LinkedIn settings, but that stops it for every brand connected with the same LinkedIn account.\n\n## If you see this\n\n| If you see | What to do |\n| --- | --- |\n| \"Not set up on this YouGrow yet.\" | Whoever runs your YouGrow hasn't added this service's app keys yet. Ask them to. |\n| \"Only admins can connect or disconnect accounts.\" | You're a member of this brand, so you see what's connected but can't change it. Ask an admin. |\n| \"Only admins can connect accounts. Ask an admin on your team.\" | You pressed Connect as a member. An admin on your brand connects it from the same page. |\n| \"Ask an admin to connect it for private repos.\" | Reading a private repo needs GitHub or GitLab connected, and only an admin can connect it. A public repo needs nothing. |\n| \"Connect LinkedIn to publish this post\" | A post was due before LinkedIn was connected. Ask an admin to connect it, then pick a new time on the post and press Reschedule. |\n| \"Connect your LinkedIn page to publish this post\" | A YouGrow admin who is also an admin of the Page on LinkedIn connects LinkedIn Pages. Then reschedule the post. |\n| \"Connect X to publish this post\" | Ask an admin to connect X (Twitter), then pick a new time on the post and press Reschedule. |\n| \"Request sent\" | Your GitHub organisation's owners must approve the app. Once one does, press Install on GitHub (read-only) again and pick the organisation. |\n| \"That choice expired.\" | The list of accounts lasts ten minutes. Press Install on GitHub (read-only) again. |\n| \"That GitHub account wasn't one of the choices.\" | Start again from Settings \u203a Connections and pick from the list. |\n| \"You can see only some of the repositories on that install\" | Ask whoever manages the app on GitHub for access to all its repositories, or install it on another account. |\n| \"Your GitHub repositories were updated. To let this brand read the ones you added, confirm below.\" | You added repositories on GitHub and can see every repository on that install. The card below names the brand you have open and lists what it would add. Press Add to add them to that brand, or Not now to leave them held back. |\n| \"Other brands connected to this GitHub account keep their own list.\" | Adding repositories on that card changes only the brand it names. Another brand on the same install adds them from its own Settings \u203a Connections. |\n| \"Your GitHub repositories were updated. Any you added are held back\" | Someone changed the YouGrow app's repositories on GitHub, and YouGrow couldn't confirm they can see every repository on that install, or they're a member. An admin who can see them all presses Connect again next to GitHub. |\n| \"Repositories added after it was connected wait until an admin who can see all of its repositories connects again.\" | Learn from repo lists only the repositories the install had when it was connected, and says how many it holds back. An admin who can see every repository on the install presses Connect again and picks the account on the Which GitHub account? card. |\n| \"Connect GitHub again so YouGrow keeps a list of the repositories this brand may read.\" | GitHub was connected before YouGrow kept that list. Until an admin presses Connect again, Learn from repo lists none of its repositories. |\n| \"This brand isn't connected to that GitHub account.\" | Someone changed the YouGrow app's repositories on GitHub, and the brand you have open doesn't use that install. Ask an admin of the brand to connect it, or open the brand that uses it. |\n| \"This older connection can also write to your repos.\" | An admin presses Switch now to move to the read-only YouGrow app. |\n| \"Waiting for a GitHub owner of acme to accept read access to pull requests, checks and commit statuses. Knowledge keeps working.\" | An owner of that GitHub account or organisation accepts the new read permissions on GitHub. An admin presses Review on GitHub on the GitHub row to open the page. |\n| \"Waiting for a GitHub owner to accept read access to pull requests, checks and commit statuses. Knowledge keeps working.\" | An owner of that GitHub account or organisation accepts the new read permissions on GitHub. An admin presses Review on GitHub on the GitHub row to open the page. |\n| \"This copy's GitHub App doesn't ask for pull request reads yet. Its owner adds them on GitHub.\" | Whoever runs your copy of YouGrow adds Pull requests, Checks and Commit statuses, each Read-only, to its GitHub App on GitHub. |\n| \"This connection needs reconnecting.\" | The service no longer accepts YouGrow's access, or an older GitLab connection needs renewing. An admin presses Reconnect next to it. Chosen repos stay chosen. |\n| \"Ask an admin to reconnect it.\" | A connection needs reconnecting and you're a member, so you can't do it yourself. An admin presses Reconnect in Settings \u203a Connections. |\n\nNext: [Connected data](http://localhost:3002/help/connected-data.md)\n"
+      }
+    },
+    "GET /api/agent/help?page=email-sending": {
+      "body": {
+        "page": "email-sending",
+        "title": "Email sending",
+        "url": "http://localhost:3002/help/email-sending",
+        "markdown": "# Set up email sending\n\nSend every email from your own domain, with the footer details the law asks for.\n\nAbout 10 minutes, plus DNS time \u00b7 Admins \u00b7 Once per brand\n\nBefore you start\n\n- Your brand in YouGrow\n- Access to your domain's DNS settings\n\nThis unlocks\n\n- Sign-up, waitlist and invite emails from your own address\n- Journeys that send to real people\n\n> **Important:** Do this first. Until a domain is verified, your emails go out from the platform's shared default address, and no journey can go live.\n\n## Verify your sending domain\n\n1. Open [Settings \u203a Sending](http://localhost:3002/admin/account).\n2. Under **Your domains**, type the domain you'll send from and press **Add domain**. A subdomain such as mail.yourbrand.com keeps email separate from your website.\n3. Copy each DNS record it shows into your DNS provider. Each one has a copy button. Add every record in the list, even if the domain already says Verified: it can say that before the last records are in.\n4. Press **Verify**. If a record isn't valid yet, DNS hasn't updated: wait a while and press it again.\n\n## Add your sender details\n\nThese are under **Default email sender** on the same page. Every idea and journey uses them unless you change them there.\n\n1. Enter a **Sender name**, such as your brand or your team.\n2. Choose your **From address**: the part before the @, and your verified domain.\n3. Add a **Reply-to address** if replies should go somewhere else.\n4. Add your **Privacy Policy URL**. Every email footer links to it.\n5. Add your **Postal address**. Marketing emails are held without one.\n6. Press **Save sender**.\n\n## Unsubscribes and consent\n\nEvery unsubscribe, spam report and confirmation is also kept on the person's [consent record](http://localhost:3002/help/your-audience.md), with when and how, as proof. An unsubscribe from an inbox's own button is kept as one-click. Who gets each email doesn't change yet: sends check the same things as before.\n\n## Check it worked\n\n- Your domain shows a tick against every DNS record.\n- The From address picker lists your domain.\n- On [Home](http://localhost:3002/admin), \"Verify your sending domain\" and \"Add your sender details\" are ticked.\n\n## If you see this\n\n| If you see | What to do |\n| --- | --- |\n| \"Verify a domain first\" | The From address picker needs a verified domain. Finish the first set of steps. |\n| \"That doesn't look like a valid domain (e.g. mail.yourbrand.com).\" | Type the domain only, with no https:// and no slash. |\n| \"Enter a valid Privacy Policy URL (https://\u2026)\" | Use the full address of your privacy policy, starting https://. |\n| \"Live sending needs a From address on a verified sending domain.\" | A journey tried to go live first. Finish this page, then switch the journey to live again. |\n| \"Live verification needs an email provider (MANDRILL_API_KEY) configured.\" | Whoever runs your YouGrow needs to add an email provider key. If you run it yourself, see the setup guide in the repository. |\n\nNext: [Your brand](http://localhost:3002/help/your-brand.md)\n"
+      }
+    },
+    "GET /api/agent/help?page=get-set-up": {
+      "body": {
+        "page": "get-set-up",
+        "title": "Get set up",
+        "url": "http://localhost:3002/help",
+        "markdown": "# Get set up\n\nFive stages. Home shows where you are and your next action.\n\n## First, your brand\n\nEverything in YouGrow belongs to a brand. Make one from the brand switcher at the top of the sidebar with **Add Brand**, or [here](http://localhost:3002/admin/brands/new). You need its name, your website (such as yourbrand.com) and a **Data region**. The region is where its data lives, and it can't be changed later.\n\n## Tell Vizzy about your business\n\nThe first time an admin opens Home for a new brand, YouGrow opens a welcome page. Choose **Answer 4 quick questions**, or **Skip for now** to go straight to Home. It shows once per brand. Members don't see it, and a brand that already has something in it never gets it.\n\nThe questions ask who you are, what you run, where it is today and what you want from YouGrow first. Each answer saves as soon as you pick it, so closing the page keeps what you picked. Press 1, 2 or 3 to pick from the keyboard, **Skip** to leave a question blank, or **Back** to change the one before.\n\nAfter the fourth, **That's all four** lists your answers. Choose **See your next action** to go to Home.\n\nChange your answers any time in [Settings \u203a General](http://localhost:3002/admin/account/settings), under **About your business**. Each one saves as soon as you pick it, and a question you skipped reads **Not picked** until you answer it. Only admins see it.\n\nVizzy reads your answers and the facts you kept in every chat, so its answers fit your business. When a member chats with Vizzy, it reads the four answers only.\n\nWhen you tell Vizzy something new about the business in a later chat, such as a deadline, a channel or a goal, it reads it back and asks before it adds it. It then waits at the top of **What Vizzy learned**, marked \"From a chat, 25 Nov. Waiting for you\", and in Review. **Keep** adds it, with the chat under Conversations, and **Remove** drops it. Vizzy uses it only once an admin keeps it, and one nobody decides goes after 30 days.\n\n| If you see | What to do |\n| --- | --- |\n| \"About your business holds 40 facts. Remove one to keep this.\" | Remove a fact you no longer need under What Vizzy learned, then press Keep again. |\n| \"Someone already kept or removed that one. Refresh the page to see it.\" | Another admin decided it a moment ago. Refresh Settings to see where it went. |\n\nHome's **Your next action** starts with the stage that fits your answers: the waitlist first for an idea, content first when you want an audience, and your product first for an app that wants customers. A shop or a service never starts with connecting an app. With no answers, it starts at the first stage not done.\n\n## Your next action\n\nOnce you've told Vizzy about your business, it writes **Your next action** on Home for you: 1 to 3 steps that fit your business and where it is, each with a line on why, in your own words. Only admins see it, because it's written from About your business. Members see the steps list.\n\nA step's button opens the page that does it, or asks Vizzy in the chat below. Some steps ask one quick question: your answer waits in **About your business** for you to keep, and Vizzy plans with it once you do. A goal you named shows how far you've got, and counts as done once you get there. What you've done moves to the top of the card as a green note, marked Done today on the day you did it.\n\n**Dismiss** takes a step off the card. Add a reason if you like: Vizzy reads it, and won't suggest that step again for 30 days. **Show another** asks Vizzy for a different card.\n\nVizzy writes a new card when something changes, such as your first idea, your first sign-ups or a fact you kept, and once every step on the card is done or dismissed. It never writes one on every visit, and Home never waits for it. Removing a fact or deleting a conversation clears the card and everything it said, and Vizzy writes a new one; a step you dismissed still stays off it. When Vizzy can't write one, Home lists the steps of the stage that fits your answers instead, and tries again later.\n\n| If you see | What to do |\n| --- | --- |\n| \"Saved. Keep it in About your business so Vizzy plans with it.\" | Open Settings \u203a General, under About your business, and press Keep on it. |\n| \"Noted on the card, but not saved to About your business. Keep or remove the ones waiting there first.\" | Keep or remove what waits under About your business in Settings \u203a General. Your answer is on the card. |\n| \"Noted on the card, but About your business is full. Remove a fact there first.\" | Remove a fact you no longer need under About your business in Settings \u203a General. |\n| \"Noted on the card, but not saved to About your business.\" | Your answer is on the card. Tell Vizzy in the chat if you want it in About your business. |\n| \"You've asked for a lot of new cards today. Try again tomorrow.\" | Vizzy writes up to 20 cards a brand a day. The card you have stays until tomorrow. |\n| \"That's a lot of new cards at once. Try again in a minute.\" | Wait a minute, then press Show another again. |\n| \"Vizzy couldn't write another card just now. Try again in a minute.\" | The card you have still works. Press Show another again in a minute. |\n| \"This card changed. Refresh the page to see the new one.\" | Vizzy wrote a new card, for example in another tab. Refresh Home to see it. |\n\n## What the sidebar shows\n\nWhen you tell Vizzy about your business on the welcome, the sidebar starts with the sections that fit it. Home, Review, Ideas, Brand and Settings always show. The rest wait under **Coming up**, each with a line on when it comes in.\n\n**Open early** shows one now, and it stays. A section also shows by itself once it has something of yours in it, or once you open its page another way, and nothing that shows is ever hidden again. \u2318K (Ctrl K on Windows) finds every section, shown or not.\n\nIf you skip the welcome, or answer only in Settings, you see every section as before. Changing an answer later only ever adds sections.\n\n## 1. Get ready\n\nAbout 30 minutes plus DNS time, once per brand. Do this before anything goes out.\n\n- [Verify your sending domain](http://localhost:3002/help/email-sending.md)\n- [Add your sender details](http://localhost:3002/help/email-sending.md): From address, privacy policy link and postal address\n- [Add your logo](http://localhost:3002/help/your-brand.md) and [set your brand voice](http://localhost:3002/help/your-brand.md)\n- [Style your emails](http://localhost:3002/help/email-style.md)\n\n## 2. Idea\n\nTest an idea with a waitlist before you build it.\n\n- [Create an idea](http://localhost:3002/help/launch-and-waitlist.md)\n- [Turn on the welcome email](http://localhost:3002/help/launch-and-waitlist.md)\n- [Share your waitlist page](http://localhost:3002/help/launch-and-waitlist.md)\n\n## 3. Grow audience\n\nWrite content that brings people to your waitlist.\n\n- [Start a content programme](http://localhost:3002/help/programmes-and-knowledge.md) and [add your website to its knowledge](http://localhost:3002/help/programmes-and-knowledge.md)\n- [Save your brand map](http://localhost:3002/help/brand-map.md), if you'll write blog articles\n- [Connect LinkedIn or X](http://localhost:3002/help/connected-accounts.md), then [schedule your first post](http://localhost:3002/help/write-and-schedule.md)\n- [Send a newsletter to your waitlist](http://localhost:3002/help/write-and-schedule.md)\n\n## 4. Launch product\n\nConnect your app so YouGrow knows what each person does in it. Part of this is for your developer.\n\n- [Try a sandbox](http://localhost:3002/help/connect-your-product.md) to see the whole flow first (optional)\n- [Connect your product](http://localhost:3002/help/connect-your-product.md) and [learn it from your repo](http://localhost:3002/help/connect-your-product.md)\n- [Hand the rest to your developer](http://localhost:3002/help/connect-your-product.md), and wait for your first sign-up\n- [Invite your waitlist](http://localhost:3002/help/invite-your-waitlist.md)\n\n## 5. Onboard & retain\n\nEmail each person about what they have and haven't done yet.\n\n- [Build an onboarding journey](http://localhost:3002/help/onboarding-journeys.md)\n- [Test it on real people](http://localhost:3002/help/onboarding-journeys.md)\n- [Switch it to live](http://localhost:3002/help/onboarding-journeys.md)\n\n## Where the order matters\n\n> **Important:** **Domain first.** Until it's verified, your emails come from a shared default address and no journey can go live.\n\n> **Important:** **Welcome email before you share your page.** Then everyone gets it from the start. Publish it later and YouGrow asks whether the people already on the list should get it too.\n\n> **Important:** **Journey before sign-ups flow.** A journey only takes people who signed up in the last 3 days, unless you widen that in its Settings.\n\n> **Important:** **Accounts before posts.** YouGrow won't schedule a LinkedIn or X post until its account is connected.\n\n## Getting help\n\n### Ask Vizzy\n\nVizzy is the assistant inside YouGrow. Ask it \"What should I set up first?\" and it reads where you are. It drafts things for you, and nothing goes live until you publish it.\n\n### Something not working?\n\nStart with [Why isn't this working?](http://localhost:3002/help/troubleshooting.md)\n\n### For developers\n\nConnecting your app is in the [developer docs](http://localhost:3002/developers.md). They also work as instructions for a coding agent.\n\nNext: [Plan and usage](http://localhost:3002/help/plan-and-usage.md)\n"
+      }
+    },
+    "GET /api/agent/help?page=launch-and-waitlist": {
+      "body": {
+        "page": "launch-and-waitlist",
+        "title": "Idea and waitlist",
+        "url": "http://localhost:3002/help/launch-and-waitlist",
+        "markdown": "# Idea and waitlist\n\nCreate a waitlist, greet everyone who joins, then share it.\n\nAbout 15 minutes \u00b7 Admins \u00b7 Once per idea\n\nBefore you start\n\n- Your brand in YouGrow\n- [Email sending](http://localhost:3002/help/email-sending.md) set up, so emails come from your own address\n\nThis unlocks\n\n- A hosted waitlist page, and a widget for your own site\n- A welcome email for everyone who joins\n- Inviting your waitlist into your product later\n\n> **Important:** Turn on the welcome email before you share your page, so everyone gets it from the start. If people are already on the list when you first publish it, YouGrow asks whether they should get it too.\n\n## Create an idea\n\n1. Open [Ideas](http://localhost:3002/admin/launches) and press **New idea**.\n2. Type an **Idea name**. It's the headline on your waitlist page.\n3. Admins can also write a **Hypothesis (optional)**: what you expect to happen, and for whom. You can change it on the Overview later.\n4. Leave **URL slug** blank to make one from the name. Your page lives at /waitlist/ plus the slug, and the slug can't be changed later.\n5. Choose the **Required contact detail**. EMAIL suits most ideas.\n6. Set **Spots skipped per referral**: how far someone moves up for each friend who joins.\n7. Tick **Require email verification (double opt-in)** if people should confirm their email first.\n8. Press **Create idea**. Your idea opens on its Overview, with an **Idea checklist**.\n\nOnly **verified** signups get the welcome email, broadcasts (one-off emails from the Emails tab) and invites. With double opt-in on, people are verified once they confirm their email. With it off, everyone is verified as soon as they join.\n\nIn a broadcast or a welcome journey email, press **Edit mode** above the **Body** to write it the way it will look, with headings, bold, lists and links. Press **Done** to put it back in the email, then save the email as usual.\n\n## Test it as an idea\n\nEach idea is tested with its own waitlist. Its Overview starts with the Idea card, so your team can see what you expect and how it went.\n\n1. Open your idea. The **Idea** card is at the top of the Overview.\n2. Under **Status**, pick **Exploring**, **Testing**, **Validated**, **Launched**, **Parked** or **Killed**. It saves straight away, with your name and the date, for example \"Set to Testing by you on 18 Nov.\"\n3. Write the **Hypothesis** (up to 500 characters) and, as you learn, the **Outcome** (up to 2,000). Press **Save**.\n\nOnly admins change the Idea card. Everyone on your team can read it. An idea made before statuses came in has none until someone picks one.\n\nParked or Killed leaves the waitlist open: people can still join, and its emails still go out. The card asks what to do. Press **Keep it open**, or **Also close the waitlist**, which does what **Archive idea** on the Settings tab does: nobody new can join, its emails pause, scheduled emails go back to drafts, and it moves to Archived.\n\nFor a newsletter or sign up list that isn't an idea, tick **Just a list** on the card. The card becomes one line, the idea shows no status, and it's left out of comparisons and of [In more than one idea](http://localhost:3002/help/your-audience.md). Press **Make it an idea** to undo it.\n\n## Turn on the welcome email\n\nEvery new idea starts with a draft welcome journey. Nothing sends until you publish it.\n\n1. Open your idea, then the **Emails** tab.\n2. Next to **Welcome & nurture**, press **Set it up**.\n3. On the **Content** tab, press **Content pool**. Write the email's **Subject** and body.\n4. On the **Canvas** tab, press **Email**. Under **Sends from**, choose the content you wrote.\n5. Connect **Trigger** to the email, and the email to **End**. Delete the old line from Trigger straight to End.\n6. Press **Save draft**, then **Publish**, and confirm.\n7. If people are already on the list, YouGrow asks whether they should get it too. Choose **Send to them too** or **Only people who join from now**.\n\nIf Publish is refused, the editor lists what to fix above its tabs. Rather have Vizzy write it? Ask Vizzy (\u2318J) for welcome emails for this idea. Vizzy saves a draft for you to check here, and it shows in Review. It never publishes.\n\n## Pick the winning email\n\nWhen an email in the welcome journey runs an A/B test, you decide which version wins.\n\n1. Open your idea, then the **Analytics** tab.\n2. Under **Emails**, open the email sequence. Each email with a test lists its versions with their opens and clicks.\n3. Once a version has 50 sends, press **Promote** next to it, and confirm.\n\nFrom then on, everyone who reaches that email gets the winner, in whichever journey editor this idea is built. People who already had the email keep the version they got. The email shows **A/B promoted**, with **winner** next to the version you picked.\n\nTo test that email again, turn **A/B test this email** off and on in the new journey editor, then publish: the new test runs and the earlier pick stops applying. Until you publish, the Analytics tab shows the earlier pick. In the original editor, press **Start a new test**. Ask Vizzy how the emails did, and it says which version of each test won and when it was picked.\n\n## Share your waitlist\n\n1. Open your idea, then the **Page & widget** tab.\n2. To share the hosted page, choose **Hosted** and press **Copy link**. Post it anywhere.\n3. To put the form on your own site, choose **Full**, **Mini** or **Docked**. Press **Copy** next to **Embed snippet** and paste it into your page.\n4. Embedded it? On the idea's **Settings** tab, paste that page's full address into **Waitlist URL**, so referral links point to your site. Press **Save changes**.\n5. Back on **Page & widget**, open **Social**. Write a **Share message**, pick the share buttons people see after joining, and press **Save**.\n\nYour referral reward is **Spots skipped per referral**, under **Gamification** on the Settings tab. Keep it above 0 so people move up when friends join.\n\n## Use your own sign-up form\n\nRather keep your own box than embed ours? On **Page & widget**, choose **Your own form**: your server adds each email with the idea's site key, and YouGrow sends the confirmation. For a newsletter, use a waitlist just for it, and tick Just a list on its Idea card. See [Newsletter from your own site](http://localhost:3002/help/newsletter-from-your-site.md).\n\n| How they got in | What they get |\n| --- | --- |\n| YouGrow's page or widget | The idea's journey and its broadcasts. The weekly newsletter once they reach its weekly step. |\n| Your own form, with a site key | The same: the idea's journey, its broadcasts, and the weekly newsletter once they reach its weekly step. |\n| Your app, through the API (users.update) | Onboarding journeys only. Never broadcasts or the weekly newsletter. |\n\n## Compare ideas side by side\n\n1. Open [Ideas](http://localhost:3002/admin/launches). Each idea shows its status. Pick a status at the top, such as **Testing**, to show only those.\n2. Tick 2 to 4 ideas, then press **Compare side by side**.\n3. Each idea gets a column: its status, hypothesis and outcome, then **Waitlisted**, **Verified**, **Invited**, **Signed up** and **Activated**. Each bar is against that idea's own waitlist, and the line under it is the share of the step before.\n\nIdeas marked Just a list have no box. Press **All ideas** to go back.\n\n## Hand it off to your product\n\nOnce an idea is built, say which product it became, so the two stay linked.\n\n1. On the Idea card, set the status to **Launched**.\n2. Under **Hand off to a product**, pick the product. The one your latest invite wave went to is picked first. Products come from [Connect your product](http://localhost:3002/help/connect-your-product.md), and test ones say Sandbox.\n3. Press **Hand off**. The card says which product, when and who, for example \"Handed off to Lumen app on 4 Nov by you.\"\n\nTo change it, pick another product while the status is Launched and press **Hand off** again. Each change is kept. The line stays if the status moves on later.\n\n## Read voice chats with AI\n\nThe voice chat after someone joins asks why they joined and moves them up the list. AI can also read each chat for you: a short summary in their own words, which of your topics came up, and values for their fields that someone on your team confirms.\n\n1. Open your idea, then the **Settings** tab. Under **AI Conversation**, tick **Enable post-signup AI voice conversation** if it isn't on.\n2. Tick **Read voice chats with AI** and press **Save changes**.\n\nFrom then on the chat tells people, before they start, that your brand keeps what they say and that AI reads it to sum up the chat. Within a few minutes of each chat, its summary and topics show on the person's page for admins, as the conversation does. Members see that a chat happened and on which idea.\n\nAI reads only chats saved under that line, so chats from before you ticked the box, or after you untick it, are never read. Each brand reads up to 200 chats a day. A chat that waits longer, or that AI couldn't read after 3 tries, has **Sum up this chat** on the person's page for an admin. It needs **Voice chat insights** in your plan: see [Plan and usage](http://localhost:3002/help/plan-and-usage.md).\n\nOnce AI has summed up 10 chats on an idea, its Overview shows **What people said**: up to 8 themes several people raised, in AI's words, each with how many people. A person counts once a theme. AI builds them from the summaries only, never from what people said, and builds them again after every 10 new summaries. Only chats summed up since What people said was turned on count toward the first 10, and until then the card says how many more it waits for. Everyone on your team sees the themes and counts. An admin presses a theme to see who is in it, newest first, each with a link to their page, and **Show all** for the rest.\n\nWhen someone is erased they leave every theme, and a theme left with nobody goes. Their export lists the themes they are in. Deleting the idea deletes its themes.\n\n## Check it worked\n\n- On the Overview, the checklist ticks \"Publish your waitlist\", \"Turn on the welcome email\" and \"Offer a referral reward\".\n- The **Emails** tab shows **Welcome & nurture** as **Live**.\n- Join from your own hosted page. The welcome email arrives (confirm your email first if double opt-in is on).\n- **Total signups** and **Verified** on the Overview go up.\n\n## If you see this\n\n| If you see | What to do |\n| --- | --- |\n| \"Idea name is required.\" | Type an Idea name, then press Create idea again. |\n| \"use lowercase letters, numbers and hyphens\" | The URL slug can only use lowercase letters, numbers and hyphens. Or leave it blank. |\n| \"This idea's emails come from a shared default address until you verify your sending domain.\" | Verify your domain in [Email sending](http://localhost:3002/help/email-sending.md). Until then, your welcome and invite emails don't come from you. |\n| \"Add at least one email.\" | The welcome journey has no email yet. Add one on the Canvas tab, or ask Vizzy to draft it. |\n| \"Fix the issues listed before publishing.\" | Open the list above the tabs, fix each item, then press Publish again. |\n| \"Couldn't load who is in this theme. Try again in a minute.\" | Press the theme again in a minute. Only admins can open a theme. |\n| \"Another version already won this test. Reload the page to see it.\" | Someone picked the winner of this email after you opened the page. Reload it to see which version won. |\n| \"Until then, your emails come from a shared default address.\" | Your sending domain isn't verified yet. See [Email sending](http://localhost:3002/help/email-sending.md). |\n| \"Your idea is made. Add the hypothesis on its Overview.\" | The idea was created, but its hypothesis didn't save. Press Open its Overview and write it on the Idea card. |\n| \"The status is saved, but the waitlist didn't close. Try again, or use Archive idea on the Settings tab.\" | The new status is kept. Press Also close the waitlist again, or archive it from the Settings tab. |\n| \"Set the status to Launched first, then hand it off.\" | Pick Launched under Status first, then press Hand off. |\n| \"That product isn't connected any more. Pick another one.\" | That product was disconnected. Pick another one, or connect it again. |\n\nNext: [Newsletter from your own site](http://localhost:3002/help/newsletter-from-your-site.md)\n"
+      }
+    },
+    "GET /api/agent/setup": {
+      "body": {
+        "allDone": false,
+        "currentStage": {
+          "key": "ready",
+          "label": "Get ready",
+          "position": 1,
+          "of": 5
+        },
+        "nextStep": {
+          "label": "Verify your sending domain",
+          "appLink": "/admin/account",
+          "howTo": "http://localhost:3002/help/email-sending#domain",
+          "warning": null
+        },
+        "nextAction": {
+          "stage": {
+            "key": "retain",
+            "label": "Onboard & retain",
+            "position": 5,
+            "of": 5
+          },
+          "step": {
+            "label": "Publish it in test mode",
+            "appLink": "/admin/lifecycle/lcj_yp3a5d2z2qxvnv3sobrw",
+            "howTo": "http://localhost:3002/help/onboarding-journeys#test",
+            "warning": null
+          }
+        },
+        "stages": [
+          {
+            "key": "ready",
+            "label": "Get ready",
+            "status": "current",
+            "steps": [
+              {
+                "label": "Verify your sending domain",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/account",
+                "howTo": "http://localhost:3002/help/email-sending#domain",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Add your sender details",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/account",
+                "howTo": "http://localhost:3002/help/email-sending#sender",
+                "needsFirst": [
+                  "Verify your sending domain"
+                ],
+                "warning": null
+              },
+              {
+                "label": "Add your logo",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/brand-kit/logos",
+                "howTo": "http://localhost:3002/help/your-brand#logo",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Set your brand voice",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/brand-kit/voice",
+                "howTo": "http://localhost:3002/help/your-brand#voice",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Style your emails",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/brand-kit/email-style",
+                "howTo": "http://localhost:3002/help/email-style",
+                "needsFirst": [],
+                "warning": null
+              }
+            ]
+          },
+          {
+            "key": "launch",
+            "label": "Idea",
+            "status": "next",
+            "steps": [
+              {
+                "label": "Create an idea",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/launches/new",
+                "howTo": "http://localhost:3002/help/launch-and-waitlist#create",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Turn on the welcome email",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/launches/recurring-invoices/journey",
+                "howTo": "http://localhost:3002/help/launch-and-waitlist#welcome",
+                "needsFirst": [],
+                "warning": "Turn it on before you share your page, so everyone gets it from the start."
+              },
+              {
+                "label": "Get your first 10 signups",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/launches/recurring-invoices/widget",
+                "howTo": "http://localhost:3002/help/launch-and-waitlist#share",
+                "needsFirst": [],
+                "warning": null
+              }
+            ]
+          },
+          {
+            "key": "grow",
+            "label": "Grow audience",
+            "status": "next",
+            "steps": [
+              {
+                "label": "Start a content programme",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/workspace",
+                "howTo": "http://localhost:3002/help/programmes-and-knowledge#start",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Add your website to its knowledge",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/workspace/studio-money-tips-1056d4/curate/grounding",
+                "howTo": "http://localhost:3002/help/programmes-and-knowledge#knowledge",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Save your brand map",
+                "done": false,
+                "optional": true,
+                "appLink": "/admin/brand-kit/map",
+                "howTo": "http://localhost:3002/help/brand-map",
+                "needsFirst": [],
+                "warning": "Blog articles use your brand map only once it's saved."
+              },
+              {
+                "label": "Connect LinkedIn or X",
+                "done": false,
+                "optional": true,
+                "appLink": "/admin/account/connections",
+                "howTo": "http://localhost:3002/help/connected-accounts#social",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Schedule your first post",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/workspace/studio-money-tips-1056d4/distribute",
+                "howTo": "http://localhost:3002/help/write-and-schedule#schedule",
+                "needsFirst": [
+                  "Connect LinkedIn or X"
+                ],
+                "warning": "Connect the account first: YouGrow can't post without it."
+              },
+              {
+                "label": "Send a newsletter to your waitlist",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/workspace/studio-money-tips-1056d4/weekly",
+                "howTo": "http://localhost:3002/help/write-and-schedule#newsletter",
+                "needsFirst": [],
+                "warning": null
+              }
+            ]
+          },
+          {
+            "key": "product",
+            "label": "Launch product",
+            "status": "done",
+            "steps": [
+              {
+                "label": "Connect your product",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/products",
+                "howTo": "http://localhost:3002/help/connect-your-product#connect",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Connect GitHub",
+                "done": false,
+                "optional": true,
+                "appLink": "/admin/account/connections",
+                "howTo": "http://localhost:3002/help/connected-accounts#github",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Learn it from your repo",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/products/pcn_ybcoy74eaxkhwkyutxng?tab=learn",
+                "howTo": "http://localhost:3002/help/connect-your-product#learn",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Receive your first event",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/products/pcn_ybcoy74eaxkhwkyutxng",
+                "howTo": "http://localhost:3002/help/connect-your-product#developer",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Invite your waitlist",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/launches/recurring-invoices/invites",
+                "howTo": "http://localhost:3002/help/invite-your-waitlist",
+                "needsFirst": [],
+                "warning": null
+              }
+            ]
+          },
+          {
+            "key": "retain",
+            "label": "Onboard & retain",
+            "status": "next",
+            "steps": [
+              {
+                "label": "Build an onboarding journey",
+                "done": true,
+                "optional": false,
+                "appLink": "/admin/lifecycle",
+                "howTo": "http://localhost:3002/help/onboarding-journeys#build",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Publish it in test mode",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/lifecycle/lcj_yp3a5d2z2qxvnv3sobrw",
+                "howTo": "http://localhost:3002/help/onboarding-journeys#test",
+                "needsFirst": [],
+                "warning": null
+              },
+              {
+                "label": "Switch it to live",
+                "done": false,
+                "optional": false,
+                "appLink": "/admin/lifecycle/lcj_yp3a5d2z2qxvnv3sobrw",
+                "howTo": "http://localhost:3002/help/onboarding-journeys#live",
+                "needsFirst": [
+                  "Publish it in test mode",
+                  "Verify your sending domain",
+                  "Add your sender details"
+                ],
+                "warning": null
+              }
+            ]
+          }
+        ],
+        "helpPages": [
+          {
+            "page": "get-set-up",
+            "title": "Get set up",
+            "summary": "The five setup stages in order, what each one unlocks, and where the order matters.",
+            "url": "http://localhost:3002/help"
+          },
+          {
+            "page": "plan-and-usage",
+            "title": "Plan and usage",
+            "summary": "See your plan, the brands on it and what is counted, and what happens at a limit.",
+            "url": "http://localhost:3002/help/plan-and-usage"
+          },
+          {
+            "page": "organisation-brands",
+            "title": "Brands in your organisation",
+            "summary": "Bring a brand you run into your organisation, or move one out to an organisation of its own, on the same plan.",
+            "url": "http://localhost:3002/help/organisation-brands"
+          },
+          {
+            "page": "work",
+            "title": "Work",
+            "summary": "One list of everything the business has to do, at every stage and across your brands, and a log of what got done each day.",
+            "url": "http://localhost:3002/help/work"
+          },
+          {
+            "page": "work-keys",
+            "title": "Work keys",
+            "summary": "Let Claude Code, Cursor or a script read your Work tasks and write back with a Work key: make one, connect it, approve its plans and revoke it.",
+            "url": "http://localhost:3002/help/work-keys"
+          },
+          {
+            "page": "email-sending",
+            "title": "Email sending",
+            "summary": "Verify the domain you send from, then add your From address, privacy policy link and postal address.",
+            "url": "http://localhost:3002/help/email-sending"
+          },
+          {
+            "page": "your-brand",
+            "title": "Your brand",
+            "summary": "Add your logo, colours and fonts, and write your brand voice so everything Vizzy writes sounds like you.",
+            "url": "http://localhost:3002/help/your-brand"
+          },
+          {
+            "page": "languages",
+            "title": "Languages",
+            "summary": "Choose the language YouGrow writes everything in for your brand, and the languages your waitlists are offered in.",
+            "url": "http://localhost:3002/help/languages"
+          },
+          {
+            "page": "email-style",
+            "title": "Email style",
+            "summary": "Give every email your logo, colours and fonts.",
+            "url": "http://localhost:3002/help/email-style"
+          },
+          {
+            "page": "launch-and-waitlist",
+            "title": "Idea and waitlist",
+            "summary": "Create an idea, turn on the welcome email, then share your waitlist page.",
+            "url": "http://localhost:3002/help/launch-and-waitlist"
+          },
+          {
+            "page": "newsletter-from-your-site",
+            "title": "Newsletter from your own site",
+            "summary": "Keep your own sign-up box: your server adds each email to a waitlist just for the newsletter with a site key, and YouGrow confirms it and sends the newsletter.",
+            "url": "http://localhost:3002/help/newsletter-from-your-site"
+          },
+          {
+            "page": "programmes-and-knowledge",
+            "title": "Programmes and knowledge",
+            "summary": "Start a content programme and give it your website and documents to write from.",
+            "url": "http://localhost:3002/help/programmes-and-knowledge"
+          },
+          {
+            "page": "brand-map",
+            "title": "Brand map",
+            "summary": "Set the names and subjects every blog article is written from.",
+            "url": "http://localhost:3002/help/brand-map"
+          },
+          {
+            "page": "write-and-schedule",
+            "title": "Write and schedule",
+            "summary": "Write posts, articles and newsletters with Vizzy, then schedule and send them.",
+            "url": "http://localhost:3002/help/write-and-schedule"
+          },
+          {
+            "page": "what-yougrow-learned",
+            "title": "What YouGrow learned",
+            "summary": "See the look each image style learned from your votes, how each new look is checked, and how to undo, pause or forget it.",
+            "url": "http://localhost:3002/help/what-yougrow-learned"
+          },
+          {
+            "page": "weekly-retro",
+            "title": "The weekly retro",
+            "summary": "For the people who run a copy of YouGrow: what the weekly retro reads, the tasks it suggests in Review, how it follows them up, and who sees it.",
+            "url": "http://localhost:3002/help/weekly-retro"
+          },
+          {
+            "page": "raise-kit",
+            "title": "Raise kit",
+            "summary": "Draft a deck for investors or a pack for lenders from what YouGrow knows, rehearse its talk track, present it and save it as a PDF.",
+            "url": "http://localhost:3002/help/raise-kit"
+          },
+          {
+            "page": "investor-updates",
+            "title": "Investor updates",
+            "summary": "Give investors a private link after you meet, and send the people who join a monthly update from your real numbers.",
+            "url": "http://localhost:3002/help/investor-updates"
+          },
+          {
+            "page": "investor-intros",
+            "title": "Investor intros and what they said",
+            "summary": "Make a deck for each fund, draft intros you send yourself, record what investors said, and fix your deck when three pass for one reason.",
+            "url": "http://localhost:3002/help/investor-intros"
+          },
+          {
+            "page": "search",
+            "title": "Search",
+            "summary": "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.",
+            "url": "http://localhost:3002/help/search"
+          },
+          {
+            "page": "connected-accounts",
+            "title": "Connected accounts",
+            "summary": "Connect LinkedIn or X to post, and GitHub or GitLab to read a private repo.",
+            "url": "http://localhost:3002/help/connected-accounts"
+          },
+          {
+            "page": "connected-data",
+            "title": "Connected data",
+            "summary": "Connect Google Search Console, Google Analytics 4 or Cloudflare, choose who can read each, and read the numbers live.",
+            "url": "http://localhost:3002/help/connected-data"
+          },
+          {
+            "page": "shared-connections",
+            "title": "Shared connections",
+            "summary": "Connect Search Console, Google Analytics 4 or Cloudflare once for your organisation and give each brand its own site, property or zone.",
+            "url": "http://localhost:3002/help/shared-connections"
+          },
+          {
+            "page": "your-audience",
+            "title": "People",
+            "summary": "Everyone from your ideas' waitlists, your own site and your products in one list, one page per person, your own fields on people and companies, and erasing or exporting them everywhere.",
+            "url": "http://localhost:3002/help/your-audience"
+          },
+          {
+            "page": "investors-and-funding",
+            "title": "Investors and funding",
+            "summary": "Set up investor or lender fields in one press, work a board by stage, log why each one passed and get follow-ups in Review.",
+            "url": "http://localhost:3002/help/investors-and-funding"
+          },
+          {
+            "page": "paste-a-list",
+            "title": "Paste a list",
+            "summary": "Paste rows from a sheet to add people and companies with one approval, and where to find a list to start from.",
+            "url": "http://localhost:3002/help/paste-a-list"
+          },
+          {
+            "page": "lists-and-boards",
+            "title": "Lists and boards",
+            "summary": "Keep people or companies in a process with their own stages and fields, as a table or a board, and add them from People, a view or a paste.",
+            "url": "http://localhost:3002/help/lists-and-boards"
+          },
+          {
+            "page": "connect-your-product",
+            "title": "Connect your product",
+            "summary": "Connect your app, learn its onboarding steps from its code, and hand the rest to your developer.",
+            "url": "http://localhost:3002/help/connect-your-product"
+          },
+          {
+            "page": "invite-your-waitlist",
+            "title": "Invite your waitlist",
+            "summary": "Bring the people on your waitlist into your product, in waves.",
+            "url": "http://localhost:3002/help/invite-your-waitlist"
+          },
+          {
+            "page": "onboarding-journeys",
+            "title": "Onboarding journeys",
+            "summary": "Build an onboarding journey, test it on real people, then switch it to live.",
+            "url": "http://localhost:3002/help/onboarding-journeys"
+          },
+          {
+            "page": "review-and-approvals",
+            "title": "Review and approvals",
+            "summary": "Check what Vizzy drafted and approve AI lines before they send.",
+            "url": "http://localhost:3002/help/review-and-approvals"
+          },
+          {
+            "page": "people",
+            "title": "One person's view",
+            "summary": "See one product user's steps, emails and journeys in one place.",
+            "url": "http://localhost:3002/help/people"
+          },
+          {
+            "page": "history-and-restore",
+            "title": "History and restore",
+            "summary": "See every change to your fields, journeys and product catalogs, put an older version back as a new one, or download one.",
+            "url": "http://localhost:3002/help/history-and-restore"
+          },
+          {
+            "page": "troubleshooting",
+            "title": "Why isn't this working?",
+            "summary": "Common symptoms, what causes them and how to fix them.",
+            "url": "http://localhost:3002/help/troubleshooting"
+          }
+        ]
+      }
+    }
+  }
+}

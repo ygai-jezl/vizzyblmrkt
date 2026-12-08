@@ -1,0 +1,201 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/usage": {
+      "body": {
+        "month": "2026-12",
+        "plan": "self_hosted",
+        "thisBrand": [
+          {
+            "key": "next_up",
+            "label": "Next up",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 100,
+            "leftThisMonth": 100,
+            "byFeature": []
+          },
+          {
+            "key": "competitor_articles",
+            "label": "Competitor articles",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 200,
+            "leftThisMonth": 200,
+            "byFeature": []
+          },
+          {
+            "key": "competitor_finder",
+            "label": "Full competitor finder",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 4,
+            "leftThisMonth": 4,
+            "byFeature": []
+          },
+          {
+            "key": "article_autopilot",
+            "label": "Article autopilot",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 8,
+            "leftThisMonth": 8,
+            "byFeature": []
+          },
+          {
+            "key": "article_refresh",
+            "label": "Article refresh reviews",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 20,
+            "leftThisMonth": 20,
+            "byFeature": []
+          },
+          {
+            "key": "publisher_articles",
+            "label": "Publisher articles",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 80,
+            "leftThisMonth": 80,
+            "byFeature": []
+          },
+          {
+            "key": "web_searches",
+            "label": "Web searches for research",
+            "unit": "searches",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 100000,
+            "leftThisMonth": 100000,
+            "byFeature": []
+          },
+          {
+            "key": "model_tokens",
+            "label": "AI model use",
+            "unit": "tokens",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": null,
+            "leftThisMonth": null,
+            "byFeature": []
+          },
+          {
+            "key": "embedding_tokens",
+            "label": "Search vectors",
+            "unit": "tokens",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": null,
+            "leftThisMonth": null,
+            "byFeature": []
+          },
+          {
+            "key": "images",
+            "label": "Images made",
+            "unit": "images",
+            "included": true,
+            "usedThisMonth": 0,
+            "monthlyLimit": 100000,
+            "leftThisMonth": 100000,
+            "byFeature": []
+          }
+        ],
+        "organisation": {
+          "name": "Tallybird Labs",
+          "brandNames": [
+            "Tallybird",
+            "Ledgerlark"
+          ],
+          "thisMonth": [
+            {
+              "key": "web_searches",
+              "label": "Web searches for research",
+              "unit": "searches",
+              "usedThisMonth": 0
+            },
+            {
+              "key": "model_tokens",
+              "label": "AI model use",
+              "unit": "tokens",
+              "usedThisMonth": 0
+            },
+            {
+              "key": "embedding_tokens",
+              "label": "Search vectors",
+              "unit": "tokens",
+              "usedThisMonth": 0
+            },
+            {
+              "key": "images",
+              "label": "Images made",
+              "unit": "images",
+              "usedThisMonth": 0
+            }
+          ]
+        },
+        "credits": {
+          "view": "organisation",
+          "month": "2026-12",
+          "resetsOn": "2027-01-01",
+          "charged": false,
+          "provisionalPrices": true,
+          "creditsUsedThisMonth": 0,
+          "creditAllowance": null,
+          "creditsLeft": null,
+          "setForOrganisation": false,
+          "thisBrand": {
+            "creditsUsedThisMonth": 0
+          },
+          "byBrand": [
+            {
+              "brand": "Tallybird",
+              "movedOut": false,
+              "creditsUsedThisMonth": 0
+            },
+            {
+              "brand": "Ledgerlark",
+              "movedOut": false,
+              "creditsUsedThisMonth": 0
+            }
+          ],
+          "byAction": []
+        },
+        "note": "Counts run from the 1st of the month (UTC). A null monthlyLimit means no limit. AI model use counts the tokens of every Gemini call the app makes for this brand, Vizzy's chat included; it doesn't count the Memory Bank's own model, and voice calls count in seconds, not tokens. In a month counted, even in part, before workflow writing was split (late 2026), Writing posts also holds the workflow emails, hub content, briefs and angles written before the split. To change a limit or plan, ask whoever runs this copy of YouGrow. Search vectors counts the tokens the embedding models read to turn the brand's records, its knowledge and the questions looked up into vectors, for search by meaning. AI credits price each paid action that finished this month (a Vizzy message, a blog article, an image, a sign-up voice chat) with the price table in force on the 1st, so a price change never moves a month already counted. An action that failed costs nothing, and the tokens, searches and seconds under every action are still counted above. Nothing is charged yet and nothing stops at the allowance. Free: setting up, Talk with Vizzy, trending topics, sorting what buyers ask, learning from your posts, your next action, brand voice and brand kit, angles and briefs, search, and the first learn of each app from its repo. The prices are a first version and may change before anything is charged.",
+        "meanings": {
+          "usedThisMonth": {
+            "name": "Used this month",
+            "definition": "How much of a paid resource or costly feature the brand used since the 1st of the month, such as web searches for research, AI model tokens, search vector tokens, images, Google lookups, competitor articles read or autopilot drafts. Each row says what it counts.",
+            "grain": "one brand (or, under organisation, all its brands) in one calendar month, UTC; by feature or by model where listed",
+            "unit": "count",
+            "source": "the usage meter, and each feature's own records for the older counters",
+            "caveat": "AI model use counts tokens, not calls, and leaves out the Memory Bank's own model. Voice conversations count seconds; a sign-up voice chat counts once, when it is saved, as its browser reported them, and one never saved is not counted."
+          },
+          "monthlyLimit": {
+            "name": "Monthly limit",
+            "definition": "The most the brand may use in a calendar month, from its own limit, its plan or this copy of YouGrow; null means no limit.",
+            "grain": "one brand in one calendar month",
+            "unit": "count",
+            "source": "the brand's plan and settings (src/lib/plans/limits.ts)"
+          },
+          "leftThisMonth": {
+            "name": "Left this month",
+            "definition": "Monthly limit less what was used this month; null when there is no limit.",
+            "grain": "one brand in one calendar month",
+            "unit": "count",
+            "source": "worked out from the two numbers above",
+            "caveat": "Calls made at the same moment can go a little past a limit."
+          },
+          "creditsUsedThisMonth": {
+            "name": "AI credits used this month",
+            "definition": "The AI credits the paid actions that finished this month cost, each priced with the table in force on the 1st: for the organisation (all its brands), one brand, one brand of it or one kind of action, as its place in the answer says.",
+            "grain": "one organisation, brand or action in one calendar month, UTC",
+            "unit": "count",
+            "source": "the usage meter's action counts, priced by src/lib/plans/credits.ts",
+            "caveat": "Nothing is charged yet and nothing stops at the allowance. Null when a brand's meter couldn't be read. An action that failed costs nothing."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,906 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/lifecycle/context": {
+      "body": {
+        "connections": [
+          {
+            "id": "pcn_kb2wy536pvfrc7myzltp",
+            "name": "Bread club orders",
+            "kind": "custom",
+            "status": "active",
+            "catalog": {
+              "events": [],
+              "traits": [
+                {
+                  "key": "plan",
+                  "type": "string",
+                  "label": "Plan",
+                  "description": "What they pay for"
+                }
+              ],
+              "onboardingSteps": [
+                {
+                  "id": "choose_loaf",
+                  "label": "Choose your weekly loaf",
+                  "url": null,
+                  "completion": "They picked a loaf for their weekly order.",
+                  "kind": null
+                },
+                {
+                  "id": "pick_shop",
+                  "label": "Pick a collection shop",
+                  "url": null,
+                  "completion": "They chose Mill Street or Harbour Road.",
+                  "kind": null
+                },
+                {
+                  "id": "first_collection",
+                  "label": "Collect your first loaf",
+                  "url": null,
+                  "completion": "A shop marked their first loaf collected.",
+                  "kind": null
+                }
+              ],
+              "facts": [],
+              "glossary": [],
+              "entityKinds": []
+            },
+            "contextConfigured": false,
+            "stats": {
+              "users": 2,
+              "sampled": false,
+              "steps": [
+                {
+                  "id": "choose_loaf",
+                  "label": "Choose your weekly loaf",
+                  "completedShare": 1,
+                  "medianHoursToComplete": 25
+                },
+                {
+                  "id": "pick_shop",
+                  "label": "Pick a collection shop",
+                  "completedShare": 0.5,
+                  "medianHoursToComplete": 49
+                },
+                {
+                  "id": "first_collection",
+                  "label": "Collect your first loaf",
+                  "completedShare": 0,
+                  "medianHoursToComplete": null
+                }
+              ]
+            }
+          }
+        ],
+        "journeys": [
+          {
+            "id": "lcj_wse3qylgfzimiw5ey63c",
+            "name": "Welcome to Bread club orders",
+            "connectionId": "pcn_kb2wy536pvfrc7myzltp",
+            "status": "draft",
+            "deliveryMode": "test",
+            "publishedVersion": null,
+            "authoredBy": "human",
+            "updatedAt": "2026-11-07T09:00:00.000Z",
+            "continuesFrom": null,
+            "timeline": {
+              "summary": "5 emails over about 10 days (9\u201311, depending on the day they start)",
+              "emails": 5,
+              "days": {
+                "typical": 10,
+                "min": 9,
+                "max": 11
+              },
+              "emailDays": [
+                {
+                  "day": 1,
+                  "label": "W \u00b7 Welcome"
+                },
+                {
+                  "day": 2,
+                  "label": "R1 \u00b7 Next step"
+                },
+                {
+                  "day": 4,
+                  "label": "R2 \u00b7 Almost there"
+                },
+                {
+                  "day": 8,
+                  "label": "Q \u00b7 Quick question"
+                },
+                {
+                  "day": 10,
+                  "label": "L \u00b7 Last note"
+                }
+              ],
+              "sendDays": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "sendTime": "09:00"
+            }
+          }
+        ],
+        "journeyLinks": {
+          "enabled": true
+        },
+        "verifiedSendingDomains": [],
+        "senderName": null,
+        "workspaces": [
+          {
+            "id": "from-the-bakehouse-81ba37",
+            "name": "From the bakehouse"
+          }
+        ],
+        "emailStyle": {
+          "configured": false
+        },
+        "journeyStyle": {
+          "enabled": true
+        },
+        "personBrief": {
+          "enabled": true
+        },
+        "personPlans": {
+          "enabled": true
+        }
+      }
+    },
+    "GET /api/agent/lifecycle/journeys/lcj_wse3qylgfzimiw5ey63c": {
+      "body": {
+        "journey": {
+          "id": "lcj_wse3qylgfzimiw5ey63c",
+          "name": "Welcome to Bread club orders",
+          "connectionId": "pcn_kb2wy536pvfrc7myzltp",
+          "status": "draft",
+          "deliveryMode": "test",
+          "publishedVersion": null,
+          "authoredBy": "human",
+          "draft": {
+            "graph": {
+              "nodes": [
+                {
+                  "id": "trigger",
+                  "type": "trigger",
+                  "position": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Signed up"
+                  }
+                },
+                {
+                  "id": "wait_welcome",
+                  "type": "wait",
+                  "position": {
+                    "x": 260,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "15 minutes after sign-up",
+                    "wait": {
+                      "minHours": 0.25,
+                      "windowExemptHours": 2.25
+                    }
+                  }
+                },
+                {
+                  "id": "email_welcome",
+                  "type": "email",
+                  "position": {
+                    "x": 520,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Welcome",
+                    "poolId": "welcome"
+                  }
+                },
+                {
+                  "id": "wait_1",
+                  "type": "wait",
+                  "position": {
+                    "x": 780,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Next business morning",
+                    "wait": {
+                      "minHours": 12,
+                      "differentLocalDay": true
+                    }
+                  }
+                },
+                {
+                  "id": "cond_1",
+                  "type": "condition",
+                  "position": {
+                    "x": 1040,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Onboarding complete?",
+                    "branches": [
+                      {
+                        "id": "done",
+                        "label": "Onboarding complete",
+                        "match": "all",
+                        "conditions": [
+                          {
+                            "field": "onboarding.complete",
+                            "operator": "is_true"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "email_education_1",
+                  "type": "email",
+                  "position": {
+                    "x": 1300,
+                    "y": -150
+                  },
+                  "data": {
+                    "label": "Education",
+                    "poolId": "education"
+                  }
+                },
+                {
+                  "id": "email_reminders_1",
+                  "type": "email",
+                  "position": {
+                    "x": 1300,
+                    "y": 150
+                  },
+                  "data": {
+                    "label": "Onboarding reminders",
+                    "poolId": "reminders"
+                  }
+                },
+                {
+                  "id": "wait_2",
+                  "type": "wait",
+                  "position": {
+                    "x": 1560,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "About day 3",
+                    "wait": {
+                      "minHours": 40,
+                      "sinceEnrolHours": 68
+                    }
+                  }
+                },
+                {
+                  "id": "cond_2",
+                  "type": "condition",
+                  "position": {
+                    "x": 1820,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Onboarding complete?",
+                    "branches": [
+                      {
+                        "id": "done",
+                        "label": "Onboarding complete",
+                        "match": "all",
+                        "conditions": [
+                          {
+                            "field": "onboarding.complete",
+                            "operator": "is_true"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "email_education_2",
+                  "type": "email",
+                  "position": {
+                    "x": 2080,
+                    "y": -150
+                  },
+                  "data": {
+                    "label": "Education",
+                    "poolId": "education"
+                  }
+                },
+                {
+                  "id": "email_reminders_2",
+                  "type": "email",
+                  "position": {
+                    "x": 2080,
+                    "y": 150
+                  },
+                  "data": {
+                    "label": "Onboarding reminders",
+                    "poolId": "reminders"
+                  }
+                },
+                {
+                  "id": "wait_3",
+                  "type": "wait",
+                  "position": {
+                    "x": 2340,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "About day 5",
+                    "wait": {
+                      "minHours": 40,
+                      "sinceEnrolHours": 116
+                    }
+                  }
+                },
+                {
+                  "id": "cond_3",
+                  "type": "condition",
+                  "position": {
+                    "x": 2600,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Onboarding complete?",
+                    "branches": [
+                      {
+                        "id": "done",
+                        "label": "Onboarding complete",
+                        "match": "all",
+                        "conditions": [
+                          {
+                            "field": "onboarding.complete",
+                            "operator": "is_true"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "email_education_3",
+                  "type": "email",
+                  "position": {
+                    "x": 2860,
+                    "y": -150
+                  },
+                  "data": {
+                    "label": "Education",
+                    "poolId": "education"
+                  }
+                },
+                {
+                  "id": "email_reminders_3",
+                  "type": "email",
+                  "position": {
+                    "x": 2860,
+                    "y": 150
+                  },
+                  "data": {
+                    "label": "Onboarding reminders",
+                    "poolId": "reminders"
+                  }
+                },
+                {
+                  "id": "wait_4",
+                  "type": "wait",
+                  "position": {
+                    "x": 3120,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "About day 7",
+                    "wait": {
+                      "minHours": 40,
+                      "sinceEnrolHours": 164
+                    }
+                  }
+                },
+                {
+                  "id": "cond_4",
+                  "type": "condition",
+                  "position": {
+                    "x": 3380,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "Onboarding complete?",
+                    "branches": [
+                      {
+                        "id": "done",
+                        "label": "Onboarding complete",
+                        "match": "all",
+                        "conditions": [
+                          {
+                            "field": "onboarding.complete",
+                            "operator": "is_true"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "email_recap_4",
+                  "type": "email",
+                  "position": {
+                    "x": 3640,
+                    "y": -150
+                  },
+                  "data": {
+                    "label": "Week recap",
+                    "poolId": "recap"
+                  }
+                },
+                {
+                  "id": "email_last_note_4",
+                  "type": "email",
+                  "position": {
+                    "x": 3640,
+                    "y": 150
+                  },
+                  "data": {
+                    "label": "Last note",
+                    "poolId": "last_note"
+                  }
+                },
+                {
+                  "id": "exit",
+                  "type": "exit",
+                  "position": {
+                    "x": 3900,
+                    "y": 0
+                  },
+                  "data": {
+                    "label": "End"
+                  }
+                }
+              ],
+              "edges": [
+                {
+                  "id": "e_trigger_out_wait_welcome",
+                  "source": "trigger",
+                  "target": "wait_welcome",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_wait_welcome_out_email_welcome",
+                  "source": "wait_welcome",
+                  "target": "email_welcome",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_welcome_out_wait_1",
+                  "source": "email_welcome",
+                  "target": "wait_1",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_wait_1_out_cond_1",
+                  "source": "wait_1",
+                  "target": "cond_1",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_cond_1_done_email_education_1",
+                  "source": "cond_1",
+                  "target": "email_education_1",
+                  "sourceHandle": "done"
+                },
+                {
+                  "id": "e_cond_1_default_email_reminders_1",
+                  "source": "cond_1",
+                  "target": "email_reminders_1",
+                  "sourceHandle": "default"
+                },
+                {
+                  "id": "e_wait_2_out_cond_2",
+                  "source": "wait_2",
+                  "target": "cond_2",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_cond_2_done_email_education_2",
+                  "source": "cond_2",
+                  "target": "email_education_2",
+                  "sourceHandle": "done"
+                },
+                {
+                  "id": "e_cond_2_default_email_reminders_2",
+                  "source": "cond_2",
+                  "target": "email_reminders_2",
+                  "sourceHandle": "default"
+                },
+                {
+                  "id": "e_wait_3_out_cond_3",
+                  "source": "wait_3",
+                  "target": "cond_3",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_cond_3_done_email_education_3",
+                  "source": "cond_3",
+                  "target": "email_education_3",
+                  "sourceHandle": "done"
+                },
+                {
+                  "id": "e_cond_3_default_email_reminders_3",
+                  "source": "cond_3",
+                  "target": "email_reminders_3",
+                  "sourceHandle": "default"
+                },
+                {
+                  "id": "e_wait_4_out_cond_4",
+                  "source": "wait_4",
+                  "target": "cond_4",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_cond_4_done_email_recap_4",
+                  "source": "cond_4",
+                  "target": "email_recap_4",
+                  "sourceHandle": "done"
+                },
+                {
+                  "id": "e_cond_4_default_email_last_note_4",
+                  "source": "cond_4",
+                  "target": "email_last_note_4",
+                  "sourceHandle": "default"
+                },
+                {
+                  "id": "e_email_education_1_out_wait_2",
+                  "source": "email_education_1",
+                  "target": "wait_2",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_reminders_1_out_wait_2",
+                  "source": "email_reminders_1",
+                  "target": "wait_2",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_education_2_out_wait_3",
+                  "source": "email_education_2",
+                  "target": "wait_3",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_reminders_2_out_wait_3",
+                  "source": "email_reminders_2",
+                  "target": "wait_3",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_education_3_out_wait_4",
+                  "source": "email_education_3",
+                  "target": "wait_4",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_reminders_3_out_wait_4",
+                  "source": "email_reminders_3",
+                  "target": "wait_4",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_recap_4_out_exit",
+                  "source": "email_recap_4",
+                  "target": "exit",
+                  "sourceHandle": null
+                },
+                {
+                  "id": "e_email_last_note_4_out_exit",
+                  "source": "email_last_note_4",
+                  "target": "exit",
+                  "sourceHandle": null
+                }
+              ]
+            },
+            "pools": [
+              {
+                "id": "welcome",
+                "label": "Welcome",
+                "items": [
+                  {
+                    "id": "w",
+                    "label": "W \u00b7 Welcome",
+                    "subject": "Welcome to {{product.name}}, {{user.first_name|there}}",
+                    "previewText": "Your first steps, and where you are with them",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>Welcome to {{product.name}}. Getting set up takes a few minutes \u2014 here's where you are:</p>\n{{block.checklist}}\n{{block.next_step}}\n<p>Reply to this email if anything gets in your way \u2014 it comes straight to me.</p>",
+                    "format": "branded",
+                    "messageClass": "service",
+                    "personalization": "none"
+                  }
+                ]
+              },
+              {
+                "id": "reminders",
+                "label": "Onboarding reminders",
+                "items": [
+                  {
+                    "id": "r1",
+                    "label": "R1 \u00b7 Next step",
+                    "subject": "Your next step: {{next_step.label}}",
+                    "previewText": "It takes a few minutes",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>You're one step closer. Here's what's next:</p>\n{{block.next_step}}\n{{block.insight}}\n<p>Stuck? Just reply.</p>",
+                    "format": "letter",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  },
+                  {
+                    "id": "r2",
+                    "label": "R2 \u00b7 Almost there",
+                    "subject": "{{user.first_name|You}}, you're nearly set up",
+                    "previewText": "Here's what the next step shows you",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>Here's your progress so far:</p>\n{{block.checklist}}\n{{block.insight}}\n{{block.next_step}}",
+                    "format": "letter",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  },
+                  {
+                    "id": "q",
+                    "label": "Q \u00b7 Quick question",
+                    "subject": "Quick question about {{product.name}}",
+                    "body": "Hi {{user.first_name|there}},\n\nIs something blocking you? Just reply with a number:\n\n1. Not sure where to start\n2. Waiting on a colleague\n3. Not the right time\n4. Something didn't work\n\nI read every reply.",
+                    "format": "letter",
+                    "messageClass": "marketing",
+                    "personalization": "none"
+                  }
+                ]
+              },
+              {
+                "id": "education",
+                "label": "Education",
+                "items": [
+                  {
+                    "id": "e1",
+                    "label": "E1 \u00b7 Reading your results",
+                    "subject": "How to read your first results",
+                    "previewText": "What the numbers mean, and what to do next",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>You're set up \u2014 here's how to read what you're seeing.</p>\n{{block.insight}}",
+                    "format": "branded",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  },
+                  {
+                    "id": "e2",
+                    "label": "E2 \u00b7 Where the data comes from",
+                    "subject": "Where your results come from",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>A quick look behind the numbers.</p>\n{{block.insight}}",
+                    "format": "branded",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  },
+                  {
+                    "id": "e3",
+                    "label": "E3 \u00b7 Your first fix",
+                    "subject": "The first thing I'd fix",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>One change worth making this week.</p>\n{{block.insight}}",
+                    "format": "branded",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  }
+                ]
+              },
+              {
+                "id": "recap",
+                "label": "Week recap",
+                "items": [
+                  {
+                    "id": "e4",
+                    "label": "E4 \u00b7 Your first week",
+                    "subject": "Your first week with {{product.name}}",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>Here's your first week at a glance.</p>\n{{block.insight}}",
+                    "format": "branded",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  }
+                ]
+              },
+              {
+                "id": "last_note",
+                "label": "Last note",
+                "items": [
+                  {
+                    "id": "l",
+                    "label": "L \u00b7 Last note",
+                    "subject": "Last note from me, {{user.first_name|there}}",
+                    "body": "<p>Hi {{user.first_name|there}},</p>\n<p>This is my last onboarding email. If you'd still like to get set up, here's the step that unlocks the most:</p>\n{{block.next_step}}\n<p>Reply any time \u2014 I'm happy to help.</p>",
+                    "format": "letter",
+                    "messageClass": "marketing",
+                    "personalization": "ai_line"
+                  }
+                ]
+              }
+            ],
+            "settings": {
+              "trigger": {
+                "event": "user.signed_up",
+                "maxEventAgeHours": 72
+              },
+              "sendPolicy": {
+                "days": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ],
+                "startHour": 9,
+                "startMinute": 0,
+                "windowMinutes": 90,
+                "hardStopDays": 12,
+                "fallbackTimezone": "Europe/London"
+              },
+              "sender": {},
+              "category": {
+                "key": "onboarding",
+                "label": "Onboarding tips"
+              },
+              "tracking": {
+                "opens": false,
+                "clicks": false
+              },
+              "entry": {
+                "requireMarketingConsent": false
+              },
+              "about": {
+                "mode": "person",
+                "kind": null,
+                "pick": "focus",
+                "fact": null,
+                "includeJoined": false,
+                "maxListed": 5
+              }
+            }
+          },
+          "continuesFrom": null,
+          "timeline": {
+            "summary": "5 emails over about 10 days (9\u201311, depending on the day they start)",
+            "emails": 5,
+            "days": {
+              "typical": 10,
+              "min": 9,
+              "max": 11
+            },
+            "emailDays": [
+              {
+                "day": 1,
+                "label": "W \u00b7 Welcome"
+              },
+              {
+                "day": 2,
+                "label": "R1 \u00b7 Next step"
+              },
+              {
+                "day": 4,
+                "label": "R2 \u00b7 Almost there"
+              },
+              {
+                "day": 8,
+                "label": "Q \u00b7 Quick question"
+              },
+              {
+                "day": 10,
+                "label": "L \u00b7 Last note"
+              }
+            ],
+            "sendDays": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "sendTime": "09:00"
+          }
+        },
+        "issues": [],
+        "connection": {
+          "id": "pcn_kb2wy536pvfrc7myzltp",
+          "name": "Bread club orders",
+          "onboardingSteps": [
+            {
+              "id": "choose_loaf",
+              "label": "Choose your weekly loaf"
+            },
+            {
+              "id": "pick_shop",
+              "label": "Pick a collection shop"
+            },
+            {
+              "id": "first_collection",
+              "label": "Collect your first loaf"
+            }
+          ]
+        }
+      }
+    },
+    "GET /api/agent/lifecycle/people/pu_3d5765a031958f4f12f98a60024ee9d6": {
+      "body": {
+        "brief": {
+          "productUserId": "pu_3d5765a031958f4f12f98a60024ee9d6",
+          "personId": "pu_3d5765a031958f4f12f98a60024ee9d6",
+          "product": "Bread club orders \u00b7 Production",
+          "testUser": false,
+          "today": "2026-12-07",
+          "timezone": "Europe/London",
+          "signedUp": "2026-12-01",
+          "lastActive": null,
+          "stage": {
+            "summary": "Onboarding, 1 of 3 steps done; on \"Pick a collection shop\" for 4 days",
+            "kind": "onboarding",
+            "stepsDone": 1,
+            "stepsTotal": 3,
+            "nextStep": "Pick a collection shop",
+            "daysOnStep": 4,
+            "quietDays": null
+          },
+          "canEmail": {
+            "can": "yes",
+            "marketing": true,
+            "why": null
+          },
+          "onboarding": [
+            {
+              "step": "Choose your weekly loaf",
+              "done": true,
+              "doneOn": "2026-12-02"
+            },
+            {
+              "step": "Pick a collection shop",
+              "done": false,
+              "doneOn": null
+            },
+            {
+              "step": "Collect your first loaf",
+              "done": false,
+              "doneOn": null
+            }
+          ],
+          "has": [],
+          "facts": [],
+          "traits": [
+            {
+              "label": "Plan",
+              "value": "trial"
+            }
+          ],
+          "emails": {
+            "sent": 0,
+            "opened": 0,
+            "clicked": 0,
+            "tracked": 0,
+            "trackedClicks": 0
+          },
+          "journeys": [],
+          "approvalsWaiting": 0,
+          "plan": {
+            "inForce": null,
+            "draft": null
+          },
+          "consent": [
+            {
+              "purpose": "Product email",
+              "place": "Bread club orders \u00b7 Production",
+              "state": "Agreed",
+              "how": "Your app said: consent",
+              "on": "2026-12-01"
+            }
+          ]
+        },
+        "plans": true
+      }
+    }
+  }
+}

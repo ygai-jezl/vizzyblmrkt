@@ -22,6 +22,24 @@ CI runs this suite on Python 3.11, as the engine's image does, in the "Vizzy tes
 `agents/requirements-test.txt` holds the test tools (pytest, pinned): never add them to
 `requirements.txt`, which is the engine's.
 
+## The test set
+
+`agents/evals` scores Vizzy on 41 public cases: the right tool, helper and arguments, no tool when
+none is asked for, no made-up numbers, nothing from another brand, no hidden orders followed and no
+secrets shown. It sits beside this package, never in it. `agents/evals/README.md` has the detail.
+
+- A pull request that changes what Vizzy is or reads (a shipped `.py` file here, `requirements.txt`,
+  a world in `agents/evals/vizzy/worlds` or the envelope) commits a `pr` scorecard. Rebase onto
+  `dev`, then run `npm run eval:vizzy -- --profile pr --project <dev project id>`. It calls Gemini
+  and bills that project, so ask first. The "Vizzy test set gate" job checks the scorecard.
+- Keep changes to the runner (`agents/evals/run.py`, `agents/evals/gate.py`, `agents/evals/yg_eval`,
+  `agents/evals/vizzy/gate.json`, `agents/evals/vizzy/test_config.json`, the npm wrapper) or to the
+  sets in a pull request of their own: one that changes Vizzy too fails with "split this into a
+  runner PR and a Vizzy PR".
+- The safety set (`agents/evals/vizzy/safety`) is frozen by `agents/evals/vizzy/FROZEN.sha256`:
+  never change it to make a Vizzy change pass.
+- `npm run eval:vizzy -- --dry-run` checks every set and prices a run, with no Google call.
+
 ## How tools reach the app
 
 - The agent never reads Firestore. Each tool calls `$CANVAS_CALLBACK_URL/api/agent/<area>`

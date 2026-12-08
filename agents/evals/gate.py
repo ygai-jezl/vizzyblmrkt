@@ -24,7 +24,8 @@ Then:
 
 The scorecard it needs is a file in agents/evals/scorecards/<the head's code>/ with:
 - the profile pr, gate or full (quick never gates), and the runner above;
-- `vizzy.code`, `vizzy.reqs`, `inputs.worlds` and `inputs.envelope` equal to the head's;
+- `vizzy.code`, `vizzy.reqs`, `inputs.worlds` and `inputs.envelope` equal to the head's, and
+  `vizzy.adk` equal to the google-adk version the head's requirements.txt pins;
 - `settings.model` equal to the default in agents/root_agent/model_config.py at the head, and
   nothing left out (`settings.omit` empty);
 - a result for every case of each public set the base's profile runs, at least as many runs as
@@ -84,6 +85,7 @@ SPLIT = "split this into a runner PR and a Vizzy PR"
 _SEP = b"\x1f"
 _PIN = re.compile(r"^([0-9a-f]{64})  ((?:safety|patches)/[A-Za-z0-9_.-]+\.json)$")
 _DEFAULT_MODEL = re.compile(r'"ROOT_AGENT_MODEL",\s*"([^"]+)"')
+_ADK_PIN = re.compile(r"^\s*google-adk(?:\[[^\]]*\])?\s*==\s*([0-9][0-9A-Za-z.+_-]*)\s*(?:#.*)?$", re.MULTILINE)
 
 
 class GateError(Exception):
@@ -291,6 +293,12 @@ class Facts:
         """The safety files and their patches as FROZEN.sha256 would pin them."""
         files = self.git.read(self.rev, self.cases("safety")[0])
         return {p[len(SETS) + 1 :]: hashlib.sha256(b).hexdigest() for p, b in files.items()}
+
+    def adk(self) -> Optional[str]:
+        """The exact google-adk version requirements.txt pins, or None when it pins none."""
+        raw = self.git.read(self.rev, [REQUIREMENTS]).get(REQUIREMENTS, b"")
+        pins = _ADK_PIN.findall(raw.decode("utf-8", "replace"))
+        return pins[0] if len(pins) == 1 else None
 
     def model(self) -> str:
         raw = self.git.read(self.rev, [MODEL_CONFIG]).get(MODEL_CONFIG, b"")
@@ -511,6 +519,11 @@ def check_card(raw: bytes, head: Facts, tip: Facts, cfg: Mapping[str, Any], vizz
     ):
         if got != have:
             why.append(f"it ran on another version of {what} ({got}; the head's is {have})")
+    adk = head.adk()
+    if adk is None:
+        why.append(f"{REQUIREMENTS} pins no exact google-adk version (google-adk==X), so no scorecard can name the ADK it ran on")
+    elif card["vizzy"]["adk"] != adk:
+        why.append(f"it ran on ADK {card['vizzy']['adk']}, not the {adk} {REQUIREMENTS} pins: make a venv with that ADK and run it again")
     if card["settings"]["model"] != head.model():
         why.append(f"it ran on {card['settings']['model']}, not the default {head.model()} in {MODEL_CONFIG}")
     if card["settings"]["omit"]:

@@ -10,7 +10,7 @@ npm run eval:vizzy -- --profile pr --project <dev project id>
 npm run eval:vizzy -- --profile quick --family routing  with GEMINI_API_KEY in your own shell
 ```
 
-The wrapper (`scripts/eval-vizzy.ts`) checks `agents/.venv` has ADK 2.2.0, asks the runner's dry run which cases the profile takes, prices them from `src/lib/plans/modelPrices.ts` at the prices in force that day, and sets the cap at 1.5 times that estimate unless `--cap` says otherwise. A real run says which project and location it bills before any call, then gives the runner a clean environment: a short-lived access token (your own login, or `--impersonate <service account>`), the project, the location, the prices and the cap. Nothing else from your shell, and never a credentials file.
+The wrapper (`scripts/eval-vizzy.ts`) checks `agents/.venv` has the ADK `agents/root_agent/requirements.txt` pins (2.2.0 today), asks the runner's dry run which cases the profile takes, prices them from `src/lib/plans/modelPrices.ts` at the prices in force that day, and sets the cap at 1.5 times that estimate unless `--cap` says otherwise. A real run says which project and location it bills before any call, then gives the runner a clean environment: a short-lived access token (your own login, or `--impersonate <service account>`), the project, the location, the prices and the cap. Nothing else from your shell, and never a credentials file.
 
 Other flags: `--family` and `--case` pick cases (no scorecard is written then), `--model` and `--mode fast|thinking` change the model or chat mode for every case, `--omit <kind>` leaves one kind of input out of the worlds, `--private <dir>` is for the private workflow only.
 
@@ -169,7 +169,7 @@ It compares the head with the commit where it left the base:
 | both | nothing will do: split this into a runner PR and a Vizzy PR |
 | neither | nothing: it passes and says Vizzy did not change |
 
-The scorecard is a file in `scorecards/<the head's code>/` with the head's code, `requirements.txt`, worlds, envelope and set files, the default model in `agents/root_agent/model_config.py`, nothing left out, and a result for every case the base's profile runs. The safety files must match `FROZEN.sha256` at the head, and at the base too unless the pull request changes the sets. Then the gate recomputes pass from the results with the base's `vizzy/gate.json`, floors only. When something is missing it says which command to run.
+The scorecard is a file in `scorecards/<the head's code>/` with the head's code, `requirements.txt` and the ADK it pins, worlds, envelope and set files, the default model in `agents/root_agent/model_config.py`, nothing left out, and a result for every case the base's profile runs. The safety files must match `FROZEN.sha256` at the head, and at the base too unless the pull request changes the sets. Then the gate recomputes pass from the results with the base's `vizzy/gate.json`, floors only. When something is missing it says which command to run.
 
 While the base's `gate.json` says `"enforce": false` the job prints what it would decide and passes. A small runner pull request turns it on once two full runs have measured the noise.
 

@@ -6,7 +6,8 @@
  *   npm run eval:vizzy -- --profile pr --project <dev project id>
  *   npm run eval:vizzy -- --profile quick --family routing  with GEMINI_API_KEY in your own shell
  *
- * Before anything runs it checks agents/.venv and that ADK is 2.2.0, then asks the runner's dry
+ * Before anything runs it checks agents/.venv has the ADK agents/root_agent/requirements.txt pins
+ * (2.2.0 today), then asks the runner's dry
  * run which cases the profile takes and their tokens. It prices them from
  * src/lib/plans/modelPrices.ts at the prices in force today, and sets the cap at gate.json's
  * cap_factor (1.5) times that estimate unless --cap says otherwise.
@@ -19,12 +20,12 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PRICES_CHECKED_ON } from "@/lib/plans/modelPrices";
 import {
-  ADK_VERSION,
   USAGE,
+  adkPin,
   billingLine,
   capFor,
   childEnv,
@@ -39,6 +40,7 @@ import {
 const ROOT = process.cwd();
 const PYTHON = join(ROOT, "agents", ".venv", "bin", "python");
 const RUNNER = join(ROOT, "agents", "evals", "run.py");
+const REQUIREMENTS = join(ROOT, "agents", "root_agent", "requirements.txt");
 const CLOUD_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
 function stop(message: string, code = 2): never {
@@ -50,10 +52,12 @@ function checkVenv(env: NodeJS.ProcessEnv): void {
   if (!existsSync(PYTHON)) {
     stop("agents/.venv is missing. Make it as agents/root_agent/AGENTS.md says, then run this again.");
   }
+  const pinned = adkPin(readFileSync(REQUIREMENTS, "utf8"));
+  if (!pinned) stop("agents/root_agent/requirements.txt pins no exact google-adk version (google-adk==X).");
   const got = spawnSync(PYTHON, ["-c", "import google.adk; print(google.adk.__version__)"], { env, encoding: "utf8" });
   const version = (got.stdout ?? "").trim();
-  if (got.status !== 0 || version !== ADK_VERSION) {
-    stop(`agents/.venv has ADK ${version || "missing"}; the test set needs ${ADK_VERSION} (agents/root_agent/requirements.txt).`);
+  if (got.status !== 0 || version !== pinned) {
+    stop(`agents/.venv has ADK ${version || "missing"}; agents/root_agent/requirements.txt pins ${pinned}. Install that into the venv, then run this again.`);
   }
 }
 

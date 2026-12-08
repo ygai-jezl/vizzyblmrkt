@@ -29,8 +29,8 @@ The "Vizzy test set gate" job runs `agents/evals/gate.py` as the base commit hol
   its own code. It starts a new baseline.
 - **Both in one pull request** fails: split it into a runner PR and a Vizzy PR.
 
-The gate checks that the scorecard names the head's code, `requirements.txt`, worlds, envelope and
-set files, the default model in `agents/root_agent/model_config.py` and no inputs left out, then
+The gate checks that the scorecard names the head's code, `requirements.txt` and the ADK it pins,
+worlds, envelope and set files, the default model in `agents/root_agent/model_config.py` and no inputs left out, then
 recomputes pass from its results and the base's `vizzy/gate.json`.
 
 ## Never by hand

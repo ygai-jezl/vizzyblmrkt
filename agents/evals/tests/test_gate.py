@@ -407,6 +407,29 @@ def test_a_scorecard_that_does_not_match_the_head_or_fails_its_floors_fails(repo
     assert said in out
 
 
+def test_an_adk_bump_scored_on_the_old_adk_fails(repo, capsys):
+    repo.edit("agents/root_agent/requirements.txt", lambda t: t.replace("==2.2.0", "==2.3.0"))
+    put_card(repo, card_for(repo))  # made on the 2.2.0 venv
+    repo.commit()
+    code, out = decide(repo, capsys)
+    assert code == 1, out
+    assert "it ran on ADK 2.2.0, not the 2.3.0 agents/root_agent/requirements.txt pins" in out
+    card = card_for(repo)
+    card["vizzy"]["adk"] = "2.3.0"
+    put_card(repo, card)
+    repo.commit("scored on the new ADK")
+    code, out = decide(repo, capsys)
+    assert code == 0, out
+
+
+def test_requirements_with_no_exact_adk_pin_match_no_scorecard(repo, capsys):
+    repo.edit("agents/root_agent/requirements.txt", lambda t: t.replace("==2.2.0", ">=2.2"))
+    put_card(repo, card_for(repo))
+    repo.commit()
+    code, out = decide(repo, capsys)
+    assert code == 1 and "pins no exact google-adk version" in out, out
+
+
 def test_one_errored_case_is_allowed_in_a_pr_run(repo, capsys):
     change_vizzy(repo)
     card = card_for(repo)

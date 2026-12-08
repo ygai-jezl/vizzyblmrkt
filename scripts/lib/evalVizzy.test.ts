@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pricesFor } from "@/lib/plans/modelPrices";
-import { billingLine, capFor, childEnv, estimateUsd, parseEvalArgs, priceTable, runnerFlags, type DryRun } from "./evalVizzy";
+import { adkPin, billingLine, capFor, childEnv, estimateUsd, parseEvalArgs, priceTable, runnerFlags, type DryRun } from "./evalVizzy";
 
 // The wrapper's pure parts: its flags, the price of a run from the one price table, the cap, and
 // the clean environment the runner gets. The last test runs the runner's own dry run on the
@@ -31,6 +31,16 @@ describe("eval:vizzy flags", () => {
     const got = parseEvalArgs(argv);
     expect(got.ok).toBe(false);
     if (!got.ok) expect(got.error).toContain(message);
+  });
+});
+
+describe("eval:vizzy ADK", () => {
+  it("reads the ADK version from Vizzy's own requirements.txt, so a pull request that bumps it is run on the new one", () => {
+    expect(adkPin("# a comment\ngoogle-adk[a2a]==2.2.0\n")).toBe("2.2.0");
+    expect(adkPin("google-adk==2.3.1  # pinned\nother==1\n")).toBe("2.3.1");
+    expect(adkPin("google-adk[a2a]>=2.2\n")).toBeNull();
+    expect(adkPin("google-adk==2.2.0\ngoogle-adk==2.3.0\n")).toBeNull();
+    expect(adkPin("")).toBeNull();
   });
 });
 

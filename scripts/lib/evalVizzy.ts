@@ -10,7 +10,18 @@
 
 import { pricesFor, type TokenPrices } from "@/lib/plans/modelPrices";
 
-export const ADK_VERSION = "2.2.0";
+/** An exact google-adk pin in a requirements file, extras allowed, a comment after it allowed. */
+const ADK_PIN = /^\s*google-adk(?:\[[^\]]*\])?\s*==\s*([0-9][0-9A-Za-z.+_-]*)\s*(?:#.*)?$/gm;
+
+/**
+ * The ADK version agents/root_agent/requirements.txt pins, or null when it pins none (or more than
+ * one). The wrapper runs only on that ADK, and the gate checks a scorecard's `vizzy.adk` against the
+ * same pin, so a pull request that bumps ADK is scored on the ADK it ships.
+ */
+export function adkPin(requirements: string): string | null {
+  const pins = [...requirements.matchAll(ADK_PIN)].map((m) => m[1]!);
+  return pins.length === 1 ? pins[0]! : null;
+}
 export const PROFILES = ["quick", "pr", "gate", "full"] as const;
 export const MODES = ["fast", "thinking"] as const;
 export const OMIT_KINDS = ["profile", "notes", "learned", "pack", "knowledge", "search"] as const;

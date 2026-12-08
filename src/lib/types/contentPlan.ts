@@ -747,6 +747,31 @@ export const FreshnessTheirPointsSchema = z.object({
     .default(null),
 });
 export type FreshnessTheirPoints = z.infer<typeof FreshnessTheirPointsSchema>;
+
+/**
+ * A newer source the press led to (PUBLISHER_REFRESH_ENABLED), on a live article's freshness record:
+ * a checked original (PressSourceSchema: the publication's own research, or the page it names, read
+ * with the figure found on it) that a publisher article answering the article's question reported,
+ * with a later year than any of the article's own sources give (or, when none of them gives one, than
+ * the year it was last updated), and the publisher article that led to it. Cleared when the article
+ * is checked or updated. Which publisher articles were compared with it lives on the brand's
+ * freshness watch doc. A new field, so a build without it strips it and reads the rest of the record
+ * as it always did.
+ */
+export const FreshnessNewerSourceSchema = z.object({
+  raised: z
+    .object({
+      /** The publisher article that led to it. */
+      articleId: z.string().max(120),
+      source: PressSourceSchema,
+      /** What it is newer than: the article's own sources, or (none of them dated) the article itself. */
+      than: z.enum(["sources", "article"]).default("sources"),
+      at: z.string().max(40),
+    })
+    .nullable()
+    .default(null),
+});
+export type FreshnessNewerSource = z.infer<typeof FreshnessNewerSourceSchema>;
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -782,6 +807,8 @@ export const BlogArticleFreshnessSchema = z.object({
     .default([]),
   /** What a competitor published since that it doesn't cover (REFRESH_THEIR_POINTS_ENABLED). Absent: none looked at. */
   theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
+  /** A newer source the press led to (PUBLISHER_REFRESH_ENABLED). Absent: none looked at. */
+  newerSource: FreshnessNewerSourceSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;

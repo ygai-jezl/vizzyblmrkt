@@ -1,7 +1,7 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
-import { isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { SUGGESTION_MESSAGES, SUGGESTION_NOTES } from "@/lib/audience/suggestionWords";
 import { TIMELINE_EMPTY } from "@/lib/audience/timelineWords";
 import { FIELD_MESSAGES, VIZZY_READS_HINT } from "@/components/admin/audience/fieldsApi";
@@ -19,6 +19,7 @@ import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { FIRM_WORDS } from "@/lib/audience/firmWords";
 import { CONSENT_WORDS } from "@/lib/consent/words";
 
 /**
@@ -37,7 +38,8 @@ import { CONSENT_WORDS } from "@/lib/consent/words";
  * many at once points to Paste a list while RAISE_PASTE_ENABLED is on (`paste`). The Lists tab and a
  * person's place in lists show while LISTS_ENABLED is on (`lists`, piece E). Consent in one place,
  * the card that reads the record, its Proof and Withdraw for anyone, shows while
- * CONSENT_RECORD_ENABLED is on (`consentRecord`, piece F).
+ * CONSENT_RECORD_ENABLED is on (`consentRecord`, piece F). A person's firm on their page, and each
+ * company's people linking to their pages, show while PERSON_FIRM_PANEL_ENABLED is on (`personFirm`).
  */
 export default function YourAudienceHelp({
   people = isPeopleNameEnabled(),
@@ -57,6 +59,7 @@ export default function YourAudienceHelp({
   lists = isListsEnabled(),
   pasteKeepAll = isKeepAllEnabled(),
   consentRecord = isConsentRecordEnabled(),
+  personFirm = isPersonFirmPanelEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const w = ideaWord(ideaWords);
@@ -371,6 +374,13 @@ export default function YourAudienceHelp({
             while one is waiting.
           </li>
         ) : null}
+        {fields && personFirm ? (
+          <li>
+            <strong>Firm</strong> and its name, for someone linked to a company: its{" "}
+            <Open href="/help/your-audience#company-fields">company fields</Open>, which an admin edits right there, the names of
+            others at the firm, each linking to their page, and <strong>{FIRM_WORDS.open}</strong> to see it in Companies.
+          </li>
+        ) : null}
       </UL>
 
       {consentRecord ? (
@@ -548,6 +558,9 @@ export default function YourAudienceHelp({
             Pick <strong>Companies</strong> in Data model to add fields to companies, the same way. Open a company from the{" "}
             <strong>Companies</strong> tab in <Open href="/admin/crm">{area}</Open> to see and edit them under{" "}
             <strong>Company fields</strong>. A company&apos;s values go when its last person is erased.
+            {personFirm ? (
+              <> Each person&apos;s page shows their company&apos;s fields too, and in Companies each of its people links to their page.</>
+            ) : null}
           </P>
         </>
       ) : null}

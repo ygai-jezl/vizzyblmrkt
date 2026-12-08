@@ -13,6 +13,16 @@ export function isPersonId(id: string): boolean {
   return /^[A-Za-z0-9_-]{1,128}$/.test(id);
 }
 
+/** Whether a string can be our id for a company, by the same rule as a person's: anything else is no company. */
+export function isCompanyId(id: string): boolean {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(id);
+}
+
+/** One company, open on People's Companies tab (PERSON_FIRM_PANEL_ENABLED reads ?company=). */
+export function companyHref(companyId: string): string {
+  return `/admin/crm?tab=companies&company=${encodeURIComponent(companyId)}`;
+}
+
 /** Our id of the person in view on /admin/crm/people/{id}, when it's one the chat's context can carry. */
 export function personInView(pathname: string): string | null {
   const m = /^\/admin\/crm\/people\/([A-Za-z0-9_-]{1,128})(?:\/|$)/.exec(pathname);

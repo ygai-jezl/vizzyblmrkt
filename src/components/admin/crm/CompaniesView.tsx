@@ -20,6 +20,8 @@ export function CompaniesView({
   reload = false,
   canRemove = false,
   lists = false,
+  initialCompany = null,
+  personLinks = false,
 }: {
   isAdmin: boolean;
   initialRows: Company[];
@@ -32,11 +34,15 @@ export function CompaniesView({
   canRemove?: boolean;
   /** Lists are on (LISTS_ENABLED): In lists on a company. */
   lists?: boolean;
+  /** PERSON_FIRM_PANEL_ENABLED: the company a person's page sent here (?company=) opens at once. */
+  initialCompany?: string | null;
+  /** PERSON_FIRM_PANEL_ENABLED: a company's people link to their pages. */
+  personLinks?: boolean;
 }) {
   const [rows, setRows] = useState<Company[]>(initialRows);
   const [cursor, setCursor] = useState<string | null>(initialCursor);
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialCompany);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async (opts: { reset: boolean; q: string; cursor: string | null }) => {
@@ -138,8 +144,17 @@ export function CompaniesView({
           fields={fields}
           canRemove={canRemove}
           lists={lists}
+          personLinks={personLinks}
           onRemoved={(id) => setRows((prev) => prev.filter((c) => c.id !== id))}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setSelected(null);
+            // Closing the company a link opened drops it from the address, so a reload doesn't open it again.
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("company")) {
+              url.searchParams.delete("company");
+              window.history.replaceState(null, "", url);
+            }
+          }}
         />
       ) : null}
     </div>

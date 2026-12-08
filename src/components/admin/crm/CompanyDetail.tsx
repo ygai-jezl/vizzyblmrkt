@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { Contact } from "@/lib/types/contact";
+import { isPersonId, personHref } from "@/lib/audience/paths";
+import { FIRM_WORDS } from "@/lib/audience/firmWords";
 import type { Company } from "@/lib/types/company";
 import { Modal } from "@/components/admin/email/Modal";
 import { COMPANY_REMOVE, companyPastedLine } from "@/lib/crm/paste/words";
@@ -14,6 +17,28 @@ import { removeCompany, removeError } from "./pasteApi";
 interface DetailResponse {
   company: Company;
   contacts: Contact[];
+}
+
+/** What the panel says when a company can't be shown. House style: src/lib/content/writingRules.ts. */
+export const COMPANY_DETAIL_WORDS = {
+  gone: "This company isn't here any more. It was removed, or the link is old.",
+  error: "Couldn't load this company. Close it and try again.",
+} as const;
+
+/**
+ * The company detail route's answer: the company only from a good answer that holds one. A 404 (a
+ * stale or wrong ?company= link, or another brand's id) is gone, never data, so the panel says so
+ * rather than loading for ever.
+ */
+export function detailOutcome(status: number, body: unknown): { kind: "ok"; data: DetailResponse } | { kind: "gone" } | { kind: "error" } {
+  if (status === 404) return { kind: "gone" };
+  const b = body as Partial<DetailResponse> | null;
+  return status >= 200 && status < 300 && b && typeof b === "object" && b.company && Array.isArray(b.contacts) ? { kind: "ok", data: b as DetailResponse } : { kind: "error" };
+}
+
+async function readDetail(companyId: string) {
+  const res = await fetch(`/api/admin/crm/companies/${encodeURIComponent(companyId)}`);
+  return detailOutcome(res.status, await res.json().catch(() => null));
 }
 
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
@@ -38,6 +63,7 @@ export function CompanyDetail({
   canRemove = false,
   onRemoved,
   lists = false,
+  personLinks = false,
 }: {
   companyId: string;
   isAdmin: boolean;
@@ -50,26 +76,35 @@ export function CompanyDetail({
   onRemoved?: (id: string) => void;
   /** Lists are on (LISTS_ENABLED): In lists, under its fields. */
   lists?: boolean;
+  /** PERSON_FIRM_PANEL_ENABLED: each of its people links to their page. */
+  personLinks?: boolean;
 }) {
   const [data, setData] = useState<DetailResponse | null>(null);
+  const [problem, setProblem] = useState<"gone" | "error" | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeFailed, setRemoveFailed] = useState<string | null>(null);
 
+  const show = (r: Awaited<ReturnType<typeof readDetail>>) => {
+    if (r.kind === "ok") {
+      setData(r.data);
+      setProblem(null);
+    } else setProblem(r.kind);
+  };
   const reload = () =>
-    fetch(`/api/admin/crm/companies/${companyId}`)
-      .then((r) => r.json())
-      .then((d: DetailResponse) => setData(d))
-      .catch(() => {});
+    readDetail(companyId)
+      .then(show)
+      .catch(() => setProblem("error"));
 
   useEffect(() => {
     let live = true;
-    fetch(`/api/admin/crm/companies/${companyId}`)
-      .then((r) => r.json())
-      .then((d: DetailResponse) => {
-        if (live) setData(d);
+    readDetail(companyId)
+      .then((r) => {
+        if (live) show(r);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setProblem("error");
+      });
     return () => {
       live = false;
     };
@@ -103,7 +138,9 @@ export function CompanyDetail({
 
   return (
     <Modal open onClose={onClose} title={company?.name ?? company?.domain ?? "Company"} wide>
-      {!data || !company ? (
+      {problem && !data ? (
+        <Banner tone={problem === "gone" ? "info" : "err"}>{COMPANY_DETAIL_WORDS[problem]}</Banner>
+      ) : !data || !company ? (
         <p className="text-sm text-neutral-500">Loading…</p>
       ) : (
         <div className="space-y-4">
@@ -168,7 +205,13 @@ export function CompanyDetail({
               {data.contacts.map((c) => (
                 <li key={c.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                   <span className="flex-1 truncate font-medium">
-                    {[c.firstName, c.lastName].filter(Boolean).join(" ") || "—"}
+                    {personLinks && isPersonId(c.id) ? (
+                      <Link href={personHref(c.id)} className="underline underline-offset-2">
+                        {[c.firstName, c.lastName].filter(Boolean).join(" ") || c.email || c.linkedin || FIRM_WORDS.unnamed}
+                      </Link>
+                    ) : (
+                      [c.firstName, c.lastName].filter(Boolean).join(" ") || "—"
+                    )}
                   </span>
                   <span className="flex-1 truncate text-neutral-500">{c.email ?? "—"}</span>
                 </li>

@@ -725,6 +725,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # The firm on a person's page: their firm's fields, edited in place like their own, who else is
+  # at the firm, and a link to it in Companies, where each person links back to their page (needs
+  # AUDIENCE_FIELDS_ENABLED). Off: the page is as before.
+  - variable: PERSON_FIRM_PANEL_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Voice chat insights (ADR-0032): AI sums up each sign-up voice chat saved under the widget's
   # notice, for a launch that ticked Read voice chats with AI, and suggests fields from it while
   # AUDIENCE_VIZZY_FIELDS_ENABLED is on. Shown on the person page (needs AUDIENCE_FIELDS_ENABLED or

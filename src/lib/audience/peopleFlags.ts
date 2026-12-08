@@ -106,6 +106,16 @@ export function isVizzyCompanyTextEnabled(): boolean {
 }
 
 /**
+ * The firm on a person's page (PERSON_FIRM_PANEL_ENABLED, needs the fields): for someone linked to a
+ * company, its fields in use, which admins edit in place and members read, who else is at the firm
+ * (names only, each linking to their page), and Open the firm in Companies, where each person links
+ * back to their page. Off: the page and Companies are as before.
+ */
+export function isPersonFirmPanelEnabled(): boolean {
+  return isFieldsEnabled() && process.env.PERSON_FIRM_PANEL_ENABLED === "true";
+}
+
+/**
  * Whether Vizzy is told which person is open: while it can read their situation (the lifecycle
  * person brief) or their fields (AUDIENCE_VIZZY_FIELDS_ENABLED). The admin layout passes it to the
  * shell and the chat route checks it again, so the id never leaves the app otherwise.

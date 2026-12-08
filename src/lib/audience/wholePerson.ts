@@ -1,6 +1,7 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { AddedVia, PersonProductLink } from "@/lib/types/contact";
+import type { Company } from "@/lib/types/company";
 import { getContactEmailHistory, type ContactEmailHistoryEntry } from "@/lib/crm/emailHistory";
 import { inviteDocId } from "@/lib/invites/ids";
 import type { InviteStage } from "@/lib/invites/inviteStage";
@@ -88,6 +89,26 @@ export interface WholePerson {
    * the state and a Proof. Absent while it is off, and the card shows today's view.
    */
   consent?: ConsentCard;
+  /**
+   * Their firm (PERSON_FIRM_PANEL_ENABLED, with fields on): the company they are linked to, its
+   * values for the brand's company fields in use, and who else is there (names only, at most
+   * FIRM_OTHERS_SHOWN, and how many more). Absent while it is off or they have no firm.
+   */
+  firm?: WholePersonFirm;
+}
+
+/** How many other people at the firm the page names; the rest are a count. */
+export const FIRM_OTHERS_SHOWN = 10;
+
+export interface WholePersonFirm {
+  id: string;
+  /** The firm's name, else its web address. */
+  name: string;
+  domain: string | null;
+  values: FieldValues;
+  others: Array<{ id: string; name: string }>;
+  /** Others at the firm beyond the ones named. */
+  more: number;
 }
 
 function inviteStageOf(inv: { invited: boolean; signedUp: boolean; activated: boolean } | null): InviteStage | null {
@@ -106,8 +127,9 @@ export async function loadWholePerson(
   /**
    * `insights`: AI's reading of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032); off leaves it out.
    * `consent`: the consent record's card (CONSENT_RECORD_ENABLED).
+   * `firm`: their firm, with `fields` (PERSON_FIRM_PANEL_ENABLED).
    */
-  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup; insights?: boolean; nowMs?: number; consent?: boolean } = {},
+  opts: { fields?: boolean; groups?: boolean; lookup?: UserLookup; insights?: boolean; nowMs?: number; consent?: boolean; firm?: boolean } = {},
 ): Promise<WholePerson | null> {
   const repo = forTenant(ctx, db);
   const contact = await repo.contacts.getById(personId);
@@ -136,6 +158,7 @@ export async function loadWholePerson(
   const users =
     opts.fields || opts.groups ? await Promise.all((contact.products ?? []).map((p) => repo.productUsers.getById(p.productUserId).catch(() => null))) : [];
   let fields: WholePerson["fields"] = null;
+  let firm: WholePersonFirm | undefined;
   if (opts.fields) {
     const [list, signups, company] = await Promise.all([
       readFieldList(ctx, "person", db),
@@ -159,6 +182,7 @@ export async function loadWholePerson(
       readOnly: extra.values,
       voiceChats: extra.voiceChats,
     };
+    if (opts.firm && company) firm = await firmOf(ctx, company, contact.id, db);
   }
   let added: WholePerson["added"] = null;
   if (contact.addedBy) {
@@ -245,5 +269,39 @@ export async function loadWholePerson(
     fields,
     added,
     ...(consent ? { consent } : {}),
+    ...(firm ? { firm } : {}),
+  };
+}
+
+/**
+ * A person's firm: its values for the company fields in use (archived ones left out, as a person's
+ * are) and the other people linked to it, newest first, by the contacts' company index. Names
+ * only, never an address or a phone. Someone with no name on their record isn't named: they are
+ * counted with the rest.
+ */
+async function firmOf(ctx: TenantContext, company: Company, personId: string, db?: FirestoreLike): Promise<WholePersonFirm> {
+  const repo = forTenant(ctx, db);
+  const page = FIRM_OTHERS_SHOWN + 2;
+  const [list, rows] = await Promise.all([
+    readFieldList(ctx, "company", db),
+    repo.contacts.find({ where: [["companyId", "==", company.id]], orderBy: [["createdAt", "desc"]], limit: page }).catch(() => []),
+  ]);
+  const live = new Set(list.items.filter((f) => !f.archivedAt).map((f) => f.key));
+  const elsewhere = rows.filter((c) => c.id !== personId);
+  const others = elsewhere
+    .flatMap((c) => {
+      const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+      return name ? [{ id: c.id, name }] : [];
+    })
+    .slice(0, FIRM_OTHERS_SHOWN);
+  // A full page means there may be more: count everyone linked to the firm, less this person.
+  const everyoneElse = rows.length < page ? elsewhere.length : await repo.contacts.count([["companyId", "==", company.id]]).then((n) => Math.max(0, n - 1)).catch(() => elsewhere.length);
+  return {
+    id: company.id,
+    name: company.name?.trim() || company.domain,
+    domain: company.domain || null,
+    values: Object.fromEntries(Object.entries(company.fields ?? {}).filter(([key]) => live.has(key))),
+    others,
+    more: Math.max(0, everyoneElse - others.length),
   };
 }

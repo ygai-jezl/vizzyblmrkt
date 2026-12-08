@@ -163,15 +163,17 @@ export function parseSheet(text: string, opts: { wide?: boolean } = {}): { ok: t
   // Wide: a row with cells past the last name keeps them, under blank names (Column N on the card).
   let wider: Sheet["wider"];
   if (opts.wide) {
-    const names = header.length;
-    let cells = names;
+    const width = header.length;
+    // The names written (a blank one in the middle isn't a name), against the widest row.
+    const names = header.filter((h) => h !== "").length;
+    let cells = width;
     for (let i = 1; i < all.length; i += 1) {
       const r = all[i]!;
       let last = r.length;
       while (last > 0 && r[last - 1] === "") last -= 1;
       if (last > cells) cells = last;
     }
-    if (cells > names) {
+    if (cells > width) {
       wider = { names, cells };
       while (header.length < Math.min(cells, PASTE_LIMITS.columns)) header.push("");
     }

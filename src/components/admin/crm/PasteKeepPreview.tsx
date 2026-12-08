@@ -176,6 +176,7 @@ export function PasteKeepPreview({
                               <input type="radio" name={`ask-${i.id}`} checked={c.use === "existing"} disabled={busy} onChange={() => set(i.id, { use: "existing" })} />
                               {peopleFieldWords(i.fieldLabel ?? "")}
                             </label>
+                            {c.use === "existing" ? <span className="block text-xs text-neutral-500">{PASTE_COLUMN_WORDS.peopleNote}</span> : null}
                             {c.use === "new" ? name : null}
                             {refused}
                             {i.why ? <span className="block text-xs text-neutral-500">{i.why}</span> : null}

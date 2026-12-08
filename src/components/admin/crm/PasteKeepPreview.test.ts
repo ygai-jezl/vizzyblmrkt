@@ -203,6 +203,9 @@ describe("PasteKeepPreview, Vizzy reads on a new text field", () => {
     expect(initialChoices(view.keep).c0?.use).toBe("new");
     expect(newFieldCounts(view.keep, initialChoices(view.keep))).toEqual({ person: 0, company: 1 });
     expect(newFieldCounts(view.keep, { c0: { use: "existing", label: "Investments made" } })).toEqual({ person: 0, company: 0 });
+    // The People radio reaches the route as use "existing"; the firm, as the card started.
+    expect(choicesToSend(view.keep, { c0: { use: "existing", label: "Investments made" } }).c0).toEqual({ use: "existing" });
+    expect(choicesToSend(view.keep, initialChoices(view.keep)).c0).toEqual({ use: "new" });
   });
 
   it("without the column check, shows none of it", () => {

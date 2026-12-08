@@ -1,3 +1,5 @@
+import { PASTE_LIMITS } from "./parse";
+
 /**
  * Paste a list (RAISE_PASTE_ENABLED): every word the sheet, the routes, Review, the timeline and
  * Vizzy's tool say, in one place, so the help page can quote them. Pure and client safe.
@@ -310,22 +312,27 @@ export const PASTE_COLUMN_WORDS = {
   checkTitle: "Check the columns",
   leftUntilNamed: "Left out until your sheet names it",
   peopleQuestion: "You have this on People",
+  peopleNote: "Each person gets the value on their own row. A firm with no one on the list keeps nothing from this column.",
 } as const;
 
 /** A column with values but no name in the header: "Column 16 (no name)". */
 export const unnamedColumnWords = (column: number) => `Column ${column} (no name)`;
 
-/** "Column 16" or "Columns 15 and 16", for the warning. */
-function columnsList(columns: readonly number[]): string {
-  if (columns.length === 1) return `Column ${columns[0]}`;
-  return `Columns ${columns.slice(0, -1).join(", ")} and ${columns[columns.length - 1]}`;
+/** "Column 16 is", "Columns 15 and 16 are", or past 3, "4 columns with no name are". */
+function columnsLeft(columns: readonly number[]): string {
+  if (columns.length === 1) return `Column ${columns[0]} is left out until you name it.`;
+  if (columns.length <= 3) return `Columns ${columns.slice(0, -1).join(", ")} and ${columns[columns.length - 1]} are left out until you name them.`;
+  return `${columns.length} columns with no name are left out until you name them.`;
 }
 
-/** The warning when rows have more cells than the header has names (a name missing shifts the rest). */
+/**
+ * The note when a column has no name: rows with more cells than the header has names, or a blank
+ * name in the middle (a name missing shifts the rest). Past 40 columns, those aren't read.
+ */
 export function widerWords(cells: number, names: number, unnamed: readonly number[]): string {
   const lead = `Your rows have ${cells} cells, but the header has ${names} ${names === 1 ? "name" : "names"}. If an example sits under the wrong name, a name is missing in your sheet: add it and paste again.`;
-  if (!unnamed.length) return lead;
-  return `${lead} ${columnsList(unnamed)} ${unnamed.length === 1 ? "is left out until you name it" : "are left out until you name them"}.`;
+  const past = cells > PASTE_LIMITS.columns ? ` Columns past ${PASTE_LIMITS.columns} aren't read.` : "";
+  return unnamed.length ? `${lead} ${columnsLeft(unnamed)}${past}` : `${lead}${past}`;
 }
 
 /** A firm's column that a People field means: the firm's choice. */
@@ -333,6 +340,9 @@ export const firmFieldWords = (label: string) => `On the firm, as ${label}`;
 
 /** A firm's column that a People field means: the People choice, filled on each person at the firm. */
 export const peopleFieldWords = (label: string) => `In your People field ${label}, on each person at the firm`;
+
+/** After Add, of the values left out: a People field was chosen, and these firms had no one on the list. */
+export const noOneAtFirmWords = (n: number) => `${n === 1 ? "1 of them was" : `${n} of them were`} from firms with no one on the list, so a People field had no one to hold it.`;
 /** "Create Headquarters" */
 export const createNewWords = (label: string) => `Create ${label}`;
 /** "Companies fields 12 of 100, this adds 4" */
@@ -362,7 +372,7 @@ export function keepAddWords(fields: number, people: number, companies: number, 
   return `Add ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
 }
 /** After a keep-all add: fields made, values filled, people joined. */
-export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number; board?: { added: number; stage: string } }): string[] {
+export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number; noOneAtFirm?: number; board?: { added: number; stage: string } }): string[] {
   return [
     k.board?.added ? boardAddedLine(k.board.added, k.board.stage) : null,
     k.fieldsMade ? `Made ${plural(k.fieldsMade, "field", "fields")}, as one change in Settings › History.` : null,
@@ -373,6 +383,7 @@ export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; fi
       ? `Kept ${plural(k.keptApart, "LinkedIn only person", "LinkedIn only people")} apart from the person with their email, as consent is recorded on them. Their LinkedIn stays on their own record.`
       : null,
     k.notKept ? `Left out ${plural(k.notKept, "value", "values")}: two columns disagreed, a value didn't fit its field, or a field had 50 options.` : null,
+    k.noOneAtFirm ? noOneAtFirmWords(k.noOneAtFirm) : null,
   ].filter((l): l is string => !!l);
 }
 
@@ -407,6 +418,9 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   widerWords(16, 15, []),
   firmFieldWords("Investments made"),
   peopleFieldWords("Total Number of Investments"),
+  noOneAtFirmWords(1),
+  noOneAtFirmWords(3),
+  widerWords(61, 1, [2, 3, 4, 5]),
   budgetWords("company", 12, 100, 4),
   manyNewWords(7),
   fillsWords({ people: 2, companies: 47, values: 312 })!,

@@ -257,18 +257,29 @@ function defaultObject(it: PlanItem): RecordFieldObject {
   return it.fieldObject && it.fieldObject !== it.object && (it.defaultUse ?? "new") === "existing" ? it.fieldObject : it.object;
 }
 
-/** The values a row would fill on a record that has some: cells whose field it has no value for. */
-function fillCount(cells: Record<string, string>, items: readonly PlanItem[], held: Record<string, unknown> | undefined, object: RecordFieldObject): number {
+/**
+ * The values a row would fill on a record that has some: cells whose field it has no value for, on
+ * the side each item writes by default (`n`), and on the other side of a firm's column asked against
+ * a People field (`other`), so a person already here who would gain that People field stays on the card.
+ */
+function fillCount(cells: Record<string, string>, items: readonly PlanItem[], held: Record<string, unknown> | undefined, object: RecordFieldObject): { n: number; other: number } {
   let n = 0;
+  let other = 0;
   for (const [id, raw] of Object.entries(cells)) {
     if (!raw.trim()) continue;
     const it = items.find((i) => i.id === id);
-    if (!it || defaultObject(it) !== object) continue;
+    if (!it) continue;
+    const cross = !!it.fieldObject && it.fieldObject !== it.object;
+    if (defaultObject(it) !== object) {
+      // The other side of the question: the People field, filled only where it is empty.
+      if (cross && it.fieldObject === object && it.fieldKey && held?.[it.fieldKey] === undefined) other += 1;
+      continue;
+    }
     // The field the brand has is on the other list: by default this is a new field here.
-    const key = it.kind === "new" || (it.fieldObject && it.fieldObject !== object) ? null : it.fieldKey;
+    const key = it.kind === "new" || (cross && it.fieldObject !== object) ? null : it.fieldKey;
     if (!key || held?.[key] === undefined) n += 1;
   }
-  return n;
+  return { n, other };
 }
 
 /** The fields a row's own cells fill, by key (an existing field's; a new field has no key yet). */
@@ -394,7 +405,8 @@ export async function readKeep(
     const fold = r.kind === "person" && r.fold === true;
     let keep = true;
     if (held) {
-      let n = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields, r.kind);
+      const count = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields, r.kind);
+      let n = count.n;
       if (r.kind === "person") {
         const c = held as Contact;
         if (r.linkedin && !c.linkedin) n += 1;
@@ -403,7 +415,7 @@ export async function readKeep(
         if (r.lastName && !c.lastName) n += 1;
         if (board) n += Object.keys(boardValues(board, r, columnKeys(r.cells, plan.items), c.fields as Record<string, unknown> | undefined)).length;
       }
-      if (n === 0 && !fold) {
+      if (n === 0 && count.other === 0 && !fold) {
         keep = false;
         if (r.kind === "person") already.people += 1;
         else already.companies += 1;

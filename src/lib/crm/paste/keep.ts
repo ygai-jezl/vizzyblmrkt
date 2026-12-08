@@ -322,6 +322,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
   // Whether the rows carry a person (an address, a phone, a name or a LinkedIn profile).
   let peopleOnRows = false;
   const taken = { person: new Set<string>(), company: new Set<string>() };
+  // New firm fields to check against People once every column is planned (the column check).
+  const crossCandidates: Array<{ at: number; candidate: { label: string; type: FieldType; values: string[] }; label: string }> = [];
 
   // The standard columns first, as before: a field of the same name wins only for Business, Shop and Store.
   header.forEach((h, i) => {
@@ -360,7 +362,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
   // City, State and Country: one Location on People, when two or more are there.
   const places = header.map((h, i) => (dest[i]!.kind === "left" ? placePart(h) : null));
   const placeCols = places.flatMap((p, i) => (p === null ? [] : [i]));
-  const placeItem = placeCols.length >= 2 ? addItem(placeCols.map((i) => header[i]!), "person", "Location", "text", [], placeCols.flatMap((i) => columnValues(sheet, i)), countFilled(placeCols)) : -1;
+  const placeItem =
+    placeCols.length >= 2 ? addItem(placeCols.map((i) => header[i]!), "person", "Location", "text", [], placeCols.flatMap((i) => columnValues(sheet, i)), countFilled(placeCols), true) : -1;
   if (placeItem >= 0) {
     placeCols.forEach((i) => {
       dest[i] = { kind: "item", item: placeItem, part: places[i]! };
@@ -377,6 +380,18 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
     const idx = addItem([h], object, newFieldLabel(h, object), type, options, values, countFilled([i]));
     dest[i] = { kind: "item", item: idx };
   });
+
+  // With the check on and people on the rows: a new firm field that a People field already means is
+  // asked, the firm first. Only after every person column has its field, so a person column of the
+  // same name keeps it and no twin is made.
+  for (const { at, candidate, label } of crossCandidates) {
+    const it = items[at]!;
+    if (it.kind !== "new" || it.object !== "company") continue;
+    const people = peopleMatch(candidate, label);
+    if (!people) continue;
+    taken.person.add(people.field!.key);
+    items[at] = { ...it, kind: "ask", fieldKey: people.field!.key, fieldLabel: people.field!.label, fieldObject: "person", ...whyOf(people), ticked: true, defaultUse: "new" };
+  }
 
   header.forEach((h, i) => {
     const d = dest[i]!;
@@ -403,7 +418,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
     linkedin,
     isHeader: known && !header.some(looksLikeData),
     ...(unnamed.length ? { unnamed } : {}),
-    ...(check && sheet.wider ? { wider: sheet.wider } : {}),
+    // The note: the names written against the most cells a row has, whenever a column has no name.
+    ...(check && (sheet.wider || unnamed.length) ? { wider: { names: header.filter((h) => h.trim()).length, cells: Math.max(sheet.wider?.cells ?? 0, header.length) } } : {}),
   };
 
   function countFilled(cols: number[]): number {
@@ -411,7 +427,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
   }
 
   /** Check a column against the brand's fields and the paste's own new ones; join a twin, or add an item. */
-  function addItem(headers: string[], object: RecordFieldObject, label: string, type: FieldType, options: string[], values: string[], filled: number): number {
+  function addItem(headers: string[], object: RecordFieldObject, label: string, type: FieldType, options: string[], values: string[], filled: number, place = false): number {
     const list = comparableFields(lists[object], object);
     const candidate = { label: headers.length > 1 ? label : headers[0]!, type, values: type === "select" || type === "multi_select" ? values.flatMap(partsOf) : values };
     const join = (i: number): number => {
@@ -451,7 +467,7 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
       example: exampleOf(values),
     };
     const mostlyEmpty = rows > 0 && filled / rows < 0.1;
-    const why = (x: typeof m) => ({ reason: x.reason, ...(x.overlap ? { overlap: x.overlap } : {}), ...(x.word ? { word: x.word } : {}) });
+    const why = whyOf;
     // A field the brand has that can't hold most of the values is never the default.
     const fits = m.field ? fitsField(values, m.field) : false;
     if (m.field && !fits) {
@@ -466,9 +482,9 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
         return items.length - 1;
       }
     }
-    // With the check on, a People field named for a firm (Fund HQ) is never filled by a column that
-    // doesn't name one (a person's City, State and Country) without asking: a new field by default.
-    const firmNamed = check && object === "person" && !!m.field && FIRM_WORDS.test(m.field.label) && !headers.some((h) => FIRM_WORDS.test(h));
+    // With the check on, a People field named for a firm (Fund HQ) is never filled by a person's
+    // place (City, State and Country as one Location) without asking: a new Location by default.
+    const firmNamed = check && place && object === "person" && !!m.field && FIRM_WORDS.test(m.field.label) && !headers.some((h) => FIRM_WORDS.test(h));
     let item: PlanItem;
     if ((m.kind === "same" || m.kind === "meaning") && fits && !firmNamed) {
       taken[object].add(m.field!.key);
@@ -480,18 +496,16 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
       const suggested = sameNameField(label, [m.field!]) ? `${label} (${m.field!.type === type ? "new" : FIELD_TYPE_LABEL[type]})` : label;
       item = { ...base, label: uniqueName(suggested, object), kind: "ask", fieldKey: m.field!.key, fieldLabel: m.field!.label, ...why(m), ticked: true, defaultUse: fits && !firmNamed ? "existing" : "new" };
     } else {
-      // With the check on, a firm's column that a People field already means is asked, the firm
-      // first: no twin is made on Companies without the admin seeing the People field.
-      const people = check && object === "company" ? peopleMatch(candidate, label) : null;
-      if (people) {
-        taken.person.add(people.field!.key);
-        item = { ...base, label: uniqueName(label, object), kind: "ask", fieldKey: people.field!.key, fieldLabel: people.field!.label, fieldObject: "person", ...why(people), ticked: true, defaultUse: "new" };
-      } else {
-        item = { ...base, label: uniqueName(label, object), kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
-      }
+      item = { ...base, label: uniqueName(label, object), kind: "new", fieldKey: null, fieldLabel: null, reason: null, ticked: !mostlyEmpty };
+      // A new firm field is checked against People at the end, when people are on the rows.
+      if (check && object === "company" && peopleOnRows) crossCandidates.push({ at: items.length, candidate, label });
     }
     items.push(item);
     return items.length - 1;
+  }
+
+  function whyOf(x: { reason: MatchReason | null; overlap?: { matched: number; of: number }; word?: string }) {
+    return { reason: x.reason, ...(x.overlap ? { overlap: x.overlap } : {}), ...(x.word ? { word: x.word } : {}) };
   }
 
   /** A People field a firm's column means, by the same check (never the board's own fields), or null. */

@@ -489,16 +489,25 @@ describe("the consent check (piece F2)", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const w = await world();
     expect(await w.run()).toBe("sent");
-    expect(info.mock.calls.map((c) => String(c[0]))).toEqual(['[consent-shadow] {"path":"waitlist_journey","way":"check_skips","why":"never_agreed","n":1}']);
+    expect(info.mock.calls.map((c) => String(c[0]))).toEqual([`[consent-shadow] {"tenant":"${TENANT_ID}","path":"waitlist_journey","way":"check_skips","why":"never_agreed","n":1}`]);
     info.mockRestore();
+  });
+
+  it("check: a confirmed sign-up with nothing on the record is written again from the sign-up, or waits", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    const never = await world();
+    await withRecord(never, []);
+    expect(await never.run()).toBe("sent");
+    // No person record to write it on: it waits for one, never stopped for it.
+    const waiting = await world();
+    expect(await waiting.run()).toBe("held");
+    expect(await waiting.enrolment()).toMatchObject({ status: "active" });
+    expect((await waiting.enrolment()).log.at(-1)).toMatchObject({ event: "consent_missing" });
+    expect(waiting.sent).toHaveLength(0);
   });
 
   it("check: the record decides, and the stop keeps why", async () => {
     on("CONSENT_CHECK_ENABLED");
-    const never = await world();
-    expect(await never.run()).toBe("exited");
-    expect((await never.enrolment()).stopReason).toBe("consent: never_agreed");
-    expect(never.sent).toHaveLength(0);
 
     const agreed = await world();
     await withRecord(agreed, ["grant"]);

@@ -8,7 +8,7 @@ import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
 import { sendMetadata } from "@/lib/email/sends";
 import { isSuppressed } from "@/lib/email/suppression";
-import { consentGate, type ShadowTally } from "@/lib/email/consentGate";
+import { signupGate, type ShadowTally } from "@/lib/email/consentGate";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -221,13 +221,16 @@ export async function processRaiseUpdateJob(
   const signup = await repos.signups.getById(signupId);
   if (!signup?.email || signup.status !== "verified_active") return "done";
   const to = signup.email;
-  const consent = await consentGate(
+  const consent = await signupGate(
     ctx,
     "investor_update",
-    { email: to, purpose: "marketing_email", scope: `idea:${job.campaignId}` },
+    { ...signup, email: to },
+    () => repos.campaigns.getById(job.campaignId),
     async () => !signup.unsubscribedAt && !(await isSuppressed(ctx, to, db)),
     { db, tally: deps.consentTally },
   );
+  // A confirmed sign-up the record says nothing about waits and is tried again.
+  if (!consent.ok && consent.hold) return "hold";
   if (!consent.ok) {
     // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the job keeps why.
     if (consent.by === "record") await repos.emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });

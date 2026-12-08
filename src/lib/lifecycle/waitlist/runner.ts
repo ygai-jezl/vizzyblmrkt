@@ -17,7 +17,7 @@ import {
 } from "@/lib/types/lifecycle";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { isSuppressed } from "@/lib/email/suppression";
-import { consentGate, ShadowTally } from "@/lib/email/consentGate";
+import { noShadow, ShadowTally, signupGate } from "@/lib/email/consentGate";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -169,8 +169,11 @@ export async function processWaitlistEnrolment(
   try {
     return await processWaitlistWith(ctx, enrolmentId, deps, { ...opts, cache });
   } finally {
-    await cache.counts.flush();
-    cache.consent.flush();
+    try {
+      await cache.counts.flush();
+    } finally {
+      cache.consent.flush();
+    }
   }
 }
 
@@ -218,13 +221,17 @@ async function processWaitlistWith(
     // Unverified and unsubscribed people leave before any hold, as on the original engine.
     if (signup.status !== "verified_active" || !signup.email) return await stop("not_verified");
     const to = signup.email;
-    const consent = await consentGate(
+    const consent = await signupGate(
       ctx,
       "waitlist_journey",
-      { email: to, purpose: "marketing_email", scope: `idea:${campaign.id}` },
+      { ...signup, email: to },
+      async () => campaign,
       async () => !(await isSuppressed(ctx, to, deps.db)),
-      { db: deps.db, tally: cache.consent },
+      // A rehearsal mails the operator's inbox, never the person: shadow neither reads nor counts it.
+      { db: deps.db, tally: cache.consent, ...(leased.rehearsal ? noShadow() : {}) },
     );
+    // A confirmed sign-up the record says nothing about waits and is tried again, never stopped for it.
+    if (!consent.ok && consent.hold) return await run.hold(nowMs + HOLD_MS, "consent_missing");
     // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
     if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
     // One engine per person: someone the original engine emails never gets these
@@ -490,9 +497,12 @@ export async function drainWaitlistTenant(
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker));
-  // The run's counts, in one write for the brand (learning loops step 5).
-  await cache.counts.flush();
-  cache.consent.flush();
+  // The run's counts, in one write for the brand (learning loops step 5), and the shadow's whatever happens to them.
+  try {
+    await cache.counts.flush();
+  } finally {
+    cache.consent.flush();
+  }
   return { due: due.length, outcomes, deferred };
 }
 

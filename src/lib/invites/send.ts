@@ -8,7 +8,7 @@ import { sendMetadata } from "@/lib/email/sends";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin, journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
-import { consentGate, type ShadowTally } from "@/lib/email/consentGate";
+import { signupGate, type ShadowTally } from "@/lib/email/consentGate";
 import { recordEmailEvent } from "@/lib/email/events";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { offboardSignup } from "@/lib/waitlist/offboard";
@@ -79,14 +79,17 @@ export async function processInviteJob(
   if (!signup.email) return skip("no_email");
   if (signup.status !== "verified_active") return skip("left_waitlist");
   const to = signup.email;
-  const consent = await consentGate(
+  const consent = await signupGate(
     ctx,
     "invite",
-    { email: to, purpose: "marketing_email", scope: `idea:${invite.campaignId}` },
+    { ...signup, email: to },
+    () => repos.campaigns.getById(invite.campaignId),
     async () => !(await isSuppressed(ctx, to, db)),
     { db, tally: consentTally },
   );
-  // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the invite keeps why.
+  // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the invite keeps why. A
+  // confirmed sign-up the record says nothing about waits and is tried again, never skipped for it.
+  if (!consent.ok && consent.hold) return "hold";
   if (!consent.ok) return skip(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
   const campaign = await repos.campaigns.getById(invite.campaignId);
   if (!campaign) throw new Error("campaign_not_found");

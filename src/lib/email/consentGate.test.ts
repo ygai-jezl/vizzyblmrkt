@@ -63,13 +63,14 @@ describe("consentGate", () => {
     tally.flush();
     const lines = info.mock.calls.map((c: unknown[]) => String(c[0]));
     expect(lines).toEqual([
-      `${SHADOW_PREFIX} {"path":"legacy_journey","way":"check_skips","why":"never_agreed","n":3}`,
-      `${SHADOW_PREFIX} {"path":"invite","way":"check_sends","why":"none","n":1}`,
+      `${SHADOW_PREFIX} {"tenant":"ten_A","path":"legacy_journey","way":"check_skips","why":"never_agreed","n":3}`,
+      `${SHADOW_PREFIX} {"tenant":"ten_A","path":"invite","way":"check_sends","why":"none","n":1}`,
     ]);
+    // The brand's id, as the owner asked; never an address, a person id or a token.
     for (const line of lines) {
       expect(line).not.toContain("example.com");
       expect(line).not.toContain(ADA_ID);
-      expect(line).not.toContain("ten_A");
+      expect(line).not.toContain("ct_");
     }
     // Flushed: the tally starts again empty.
     expect(tally.counts()).toEqual([]);
@@ -105,5 +106,18 @@ describe("consentGate", () => {
     expect(db.getAllCalls).toEqual([2]);
     // Shadow says nothing while the check is on.
     expect(info).not.toHaveBeenCalled();
+  });
+
+  it("keeps today's no beside the record's yes when asked (offboarding), in check and in what shadow counts", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_CHECK_SHADOW_ENABLED", "true");
+    const db = await world(true);
+    const tx = { email: ADA, purpose: "transactional" as const };
+    // Today says no (unsubscribed with the style on), the record's transactional yes keeps it: no disagreement.
+    await consentGate(ctx, "offboarding", tx, () => false, { db, keepToday: "unsubscribed" });
+    expect(info).not.toHaveBeenCalled();
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
+    expect(await consentGate(ctx, "offboarding", tx, () => false, { db, keepToday: "unsubscribed" })).toMatchObject({ ok: false, by: "record", why: "unsubscribed" });
+    expect(await consentGate(ctx, "offboarding", tx, () => true, { db, keepToday: "unsubscribed" })).toMatchObject({ ok: true });
   });
 });

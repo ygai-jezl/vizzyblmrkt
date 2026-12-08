@@ -118,7 +118,7 @@ describe("the legacy journey step", () => {
     await processEmailJobs(ctx, 25, db);
     expect(send).toHaveBeenCalledTimes(1);
     expect(db.raw("email_jobs", job)).toMatchObject({ status: "done" });
-    expect(shadowLines()).toEqual([`${SHADOW_PREFIX} {"path":"legacy_journey","way":"check_skips","why":"never_agreed","n":1}`]);
+    expect(shadowLines()).toEqual([`${SHADOW_PREFIX} {"tenant":"ten_A","path":"legacy_journey","way":"check_skips","why":"never_agreed","n":1}`]);
     expect(shadowLines().join("")).not.toContain("example.com");
     // Agreeing records: no disagreement, nothing logged.
     info.mockClear();
@@ -129,13 +129,23 @@ describe("the legacy journey step", () => {
     expect(shadowLines()).toEqual([]);
   });
 
-  it("check: the record decides, and a skip is kept with why instead of deleting the job", async () => {
+  it("check: a confirmed sign-up the record says nothing about is written again from the sign-up, or waits; never ended", async () => {
     mode("check");
     const never = world();
     await processEmailJobs(ctx, 25, never.db);
-    expect(send).not.toHaveBeenCalled();
-    expect(never.db.raw("email_jobs", job)).toMatchObject({ status: "done", endedReason: "consent", consentSkip: "never_agreed" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(never.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded")).toHaveLength(1);
+    // No person record to write it on yet: the step waits, its dedupe key kept, and goes once the record has it.
+    const waiting = world();
+    waiting.db.cols.get("contacts")?.clear();
+    await processEmailJobs(ctx, 25, waiting.db);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(waiting.db.raw("email_jobs", job)).toMatchObject({ status: "pending", attempts: 0 });
+    expect(waiting.db.raw("email_jobs", job)?.endedReason).toBeUndefined();
+  });
 
+  it("check: the record decides, and a skip is kept with why instead of deleting the job", async () => {
+    mode("check");
     const agreed = world();
     await agreed.ada.grant("idea:camp1");
     await processEmailJobs(ctx, 25, agreed.db);
@@ -191,15 +201,19 @@ describe("the offboarding email", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("check: transactional, so an unsubscribe doesn't stop it, whatever the style switch says", async () => {
+  it("check: keeps today's unsubscribe check, which the style switch turns on, as it is", async () => {
     mode("check");
+    const off = world();
+    await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, off.db);
+    await processEmailJobs(ctx, 25, off.db);
+    expect(send).toHaveBeenCalledTimes(1);
     vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
     vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "true");
-    const { db, maya } = world();
-    await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, db);
-    await maya.stop("brand");
-    await processEmailJobs(ctx, 25, db);
+    const on = world();
+    await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, on.db);
+    await processEmailJobs(ctx, 25, on.db);
     expect(send).toHaveBeenCalledTimes(1);
+    expect(on.db.raw("email_jobs", "offboard:s1")).toMatchObject({ status: "done", consentSkip: "unsubscribed" });
   });
 
   it("check: a bounced or complaining address gets none, with the style switch off too, and the job keeps why", async () => {
@@ -239,16 +253,18 @@ describe("an invite", () => {
     const { db } = await queued();
     await processEmailJobs(ctx, 25, db);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(shadowLines()).toEqual([`${SHADOW_PREFIX} {"path":"invite","way":"check_skips","why":"never_agreed","n":1}`]);
+    expect(shadowLines()).toEqual([`${SHADOW_PREFIX} {"tenant":"ten_A","path":"invite","way":"check_skips","why":"never_agreed","n":1}`]);
   });
 
   it("check: skipped with the record's reason, and sent once they agreed", async () => {
     mode("check");
-    const never = await queued();
-    await processEmailJobs(ctx, 25, never.db);
+    const stopped = await queued();
+    await stopped.s1.grant("idea:beta");
+    await stopped.s1.stop("brand");
+    await processEmailJobs(ctx, 25, stopped.db);
     expect(send).not.toHaveBeenCalled();
-    expect(never.db.raw("invites", never.inviteId)).toMatchObject({ status: "skipped", skipReason: "consent: never_agreed", invited: false });
-    expect(never.db.raw("signups", "s1")).toMatchObject({ status: "verified_active" });
+    expect(stopped.db.raw("invites", stopped.inviteId)).toMatchObject({ status: "skipped", skipReason: "consent: unsubscribed", invited: false });
+    expect(stopped.db.raw("signups", "s1")).toMatchObject({ status: "verified_active" });
 
     const agreed = await queued();
     await agreed.s1.grant("idea:beta");

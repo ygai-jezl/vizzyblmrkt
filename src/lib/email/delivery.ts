@@ -17,7 +17,7 @@ import {
   broadcastFooterValues,
 } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
-import { consentGate, ShadowTally } from "@/lib/email/consentGate";
+import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/consentGate";
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
@@ -303,9 +303,13 @@ export async function processEmailJobs(
       failed += 1;
     }
   }
-  await loops.counts.flush();
-  await credits.flush(ctx, { db });
-  consentTally.flush();
+  // The shadow's counts go out whatever happens to the others' writes.
+  try {
+    await loops.counts.flush();
+    await credits.flush(ctx, { db });
+  } finally {
+    consentTally.flush();
+  }
   return { processed, done, failed };
 }
 
@@ -575,25 +579,25 @@ async function processLifecycleJob(
   if (!signup || signup.status !== "offboarded" || !signup.verified || !signup.email) {
     return "done";
   }
+  const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
+  if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
+
   // With the offboarding email styled (EMAIL_STYLE_TRANSACTIONAL_ENABLED), an unsubscribed,
   // bounced or complaining address gets none, as journey emails skip it. Off: sent as today.
+  // With the consent check on, today's check stays as it is, and a bounce or a spam report stops it
+  // whatever the style switch says; the job keeps why. Asked only when an email would go.
   const address = signup.email;
   const consent = await consentGate(
     ctx,
     "offboarding",
     { email: address, purpose: "transactional" },
     async () => !(isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, address, db))),
-    { db, tally: consentTally },
+    { db, tally: consentTally, keepToday: "unsubscribed" },
   );
   if (!consent.ok) {
-    // With the check on (CONSENT_CHECK_ENABLED) it is transactional: only a spam report or a hard
-    // bounce stops it, whatever the style switch says, and the job keeps why.
     if (consent.by === "record") await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
     return "done";
   }
-
-  const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
-  if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
 
   const offb = campaign.offboardingEmail;
   const mergeCtx = { signup, campaign };
@@ -702,15 +706,20 @@ async function processJourneyStepJob(
   // any suppressed address (the footer's Unsubscribe writes to this store). Drop
   // (free the dedupe key) rather than tombstone, matching the guards above.
   const to = signup.email;
-  const consent = await consentGate(
+  const consent = await signupGate(
     ctx,
     "legacy_journey",
-    { email: to, purpose: "marketing_email", scope: `idea:${journey.campaignId}` },
+    { ...signup, email: to },
+    () => forTenant(ctx, db).campaigns.getById(journey.campaignId),
     async () => !(await isSuppressed(ctx, to, db)),
-    { db, tally: consentTally },
+    // Shadow counts only steps that send: a condition or an exit is asked as today.
+    { db, tally: consentTally, ...(node.type === "email" ? {} : noShadow()) },
   );
   if (!consent.ok) {
     if (consent.by === "today") return "drop";
+    // A confirmed sign-up the record says nothing about: written again from the sign-up, and if
+    // it still says nothing, tried again later. Never ended for a lost write.
+    if (consent.hold) return "hold";
     // The consent record said no (CONSENT_CHECK_ENABLED): the person leaves the journey here and the
     // job keeps why, instead of being deleted without a trace.
     await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });

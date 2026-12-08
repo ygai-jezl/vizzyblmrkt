@@ -3,13 +3,16 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { consentCheckMode, type ConsentCheckMode } from "@/lib/consent/flags";
 import type { ConsentWhy } from "@/lib/ontology/consent";
 import { decideWith, readConsentInputs, type ConsentInputs, type MayEmail, type MayEmailAsk } from "./consentCheck";
+import { regrantFromSignup } from "@/lib/consent/record";
+import type { Campaign } from "@/lib/types/campaign";
+import type { Signup } from "@/lib/types/signup";
 
 /**
  * How each send asks the consent record, as the switches say (piece F2):
  * - off: the send's own check, exactly as today; the record isn't read.
  * - shadow (CONSENT_CHECK_SHADOW_ENABLED): the send's own check decides, and the record is asked
- *   beside it. Only disagreements are logged, as counts by path and why, under one stable prefix,
- *   never an address or an id. A failed read never touches the send.
+ *   beside it. Only disagreements are logged, as counts by brand, path and why, under one stable
+ *   prefix, never an address, a person id or a token. A failed read never touches the send.
  * - check (CONSENT_CHECK_ENABLED): the record decides, and the caller records each skip with why.
  * Both need CONSENT_RECORD_ENABLED; without it they behave as off.
  */
@@ -31,6 +34,8 @@ export type SendPath =
 export const SHADOW_PREFIX = "[consent-shadow]";
 
 interface ShadowRow {
+  /** The brand, by its id (the owner asked for it): never an address, a person id or a token. */
+  tenant: string;
   path: SendPath;
   /** check_skips: today sends and the record wouldn't; check_sends: the other way round. */
   way: "check_skips" | "check_sends";
@@ -39,16 +44,16 @@ interface ShadowRow {
   n: number;
 }
 
-/** A run's disagreements, counted, then logged once per path, way and why. Holds no address or id. */
+/** A run's disagreements, counted, then logged once per brand, path, way and why. Holds no address or person id. */
 export class ShadowTally {
   private readonly rows = new Map<string, ShadowRow>();
 
-  note(path: SendPath, todayOk: boolean, record: Pick<MayEmail, "ok" | "why">): void {
+  note(tenant: string, path: SendPath, todayOk: boolean, record: Pick<MayEmail, "ok" | "why">): void {
     if (todayOk === record.ok) return;
     const way = record.ok ? "check_sends" : "check_skips";
     const why = record.ok ? "none" : (record.why ?? "never_agreed");
-    const key = `${path}|${way}|${why}`;
-    const row = this.rows.get(key) ?? { path, way, why, n: 0 };
+    const key = `${tenant}|${path}|${way}|${why}`;
+    const row = this.rows.get(key) ?? { tenant, path, way, why, n: 0 };
     row.n += 1;
     this.rows.set(key, row);
   }
@@ -58,9 +63,13 @@ export class ShadowTally {
     return [...this.rows.values()].map((r) => ({ ...r }));
   }
 
-  /** One line per path, way and why, then empty. */
+  /** One line per brand, path, way and why, then empty. Never throws: a run's other work can't lose it, nor it theirs. */
   flush(): void {
-    for (const row of this.rows.values()) console.info(`${SHADOW_PREFIX} ${JSON.stringify(row)}`);
+    try {
+      for (const row of this.rows.values()) console.info(`${SHADOW_PREFIX} ${JSON.stringify(row)}`);
+    } catch {
+      // Logging failed: nothing to do but move on.
+    }
     this.rows.clear();
   }
 }
@@ -84,6 +93,16 @@ export interface GateDeps {
   inputs?: ConsentInputs | null;
   /** The mode, when the caller read it already. */
   mode?: ConsentCheckMode;
+  /**
+   * The check keeps today's answer as well (offboarding keeps its unsubscribe check): a no from today
+   * is a no with this reason, in check and in what shadow counts.
+   */
+  keepToday?: ConsentWhy;
+}
+
+/** For a step that sends nothing (a condition, an exit, a rehearsal to the operator): shadow neither reads nor counts it. */
+export function noShadow(): { mode?: ConsentCheckMode } {
+  return consentCheckMode() === "shadow" ? { mode: "off" } : {};
 }
 
 async function recordAnswer(ctx: TenantContext, ask: MayEmailAsk, deps: GateDeps): Promise<{ answer: MayEmail; inputs: ConsentInputs | null }> {
@@ -108,16 +127,18 @@ export async function consentGate(
   const mode = deps.mode ?? consentCheckMode();
   if (mode === "check") {
     const { answer, inputs } = await recordAnswer(ctx, ask, deps);
+    if (answer.ok && deps.keepToday && !(await today())) return { ok: false, by: "record", why: deps.keepToday, proof: null, inputs };
     return { ok: answer.ok, by: "record", why: answer.why, proof: answer.proof, inputs };
   }
   const ok = await today();
   if (mode === "off") return { ok, by: "today", why: null, proof: null, inputs: null };
   try {
     const { answer, inputs } = await recordAnswer(ctx, ask, deps);
-    if (deps.tally) deps.tally.note(path, ok, answer);
+    const checked = answer.ok && deps.keepToday && !ok ? { ok: false, why: deps.keepToday } : answer;
+    if (deps.tally) deps.tally.note(ctx.tenantId, path, ok, checked);
     else {
       const once = new ShadowTally();
-      once.note(path, ok, answer);
+      once.note(ctx.tenantId, path, ok, checked);
       once.flush();
     }
     return { ok, by: "today", why: null, proof: null, inputs };
@@ -127,4 +148,28 @@ export async function consentGate(
     console.warn(`[consent] shadow read failed path=${path} error=${err instanceof Error ? err.name : "unknown"}`);
     return { ok, by: "today", why: null, proof: null, inputs: null };
   }
+}
+
+/**
+ * A sign-up's marketing email for its idea, asked as consentGate asks it. With the check on, a
+ * confirmed sign-up whose idea the record says nothing about (never agreed, or not confirmed while
+ * the person record lags) is never ended for it: the agreement is written again from the sign-up and
+ * the record asked again, and if it still says nothing the send holds (`hold`) to try later, instead
+ * of ending a journey for good over a lost write.
+ */
+export async function signupGate(
+  ctx: TenantContext,
+  path: SendPath,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
+  campaign: () => Promise<Pick<Campaign, "id" | "usesSignupVerification" | "linkOnly"> | null>,
+  today: () => boolean | Promise<boolean>,
+  deps: GateDeps = {},
+): Promise<GateAnswer & { hold: boolean }> {
+  const ask: MayEmailAsk = { email: signup.email, purpose: "marketing_email", scope: `idea:${signup.campaignId}` };
+  const first = await consentGate(ctx, path, ask, today, deps);
+  const missing = (a: GateAnswer) => a.by === "record" && !a.ok && (a.why === "never_agreed" || a.why === "not_confirmed");
+  if (!missing(first) || signup.status !== "verified_active") return { ...first, hold: false };
+  await regrantFromSignup(ctx, signup, await campaign().catch(() => null), { db: deps.db });
+  const again = await consentGate(ctx, path, ask, today, { ...deps, inputs: undefined, mode: "check" });
+  return { ...again, hold: missing(again) };
 }

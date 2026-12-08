@@ -1,10 +1,11 @@
 import { recordConsent, type RecordConsentResult } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { isConsentScope, isConsentStopKind, type ConsentChange, type ConsentRefs, type ConsentSource, type ConsentStopKind } from "@/lib/ontology/consent";
+import { CONSENT_BASES, isConsentScope, isConsentStopKind, type ConsentBasisKind, type ConsentChange, type ConsentRefs, type ConsentSource, type ConsentStopKind } from "@/lib/ontology/consent";
 import { personIdForAddress, personIdForProductUser, personIdForSignup } from "@/lib/ontology/personRef";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { Signup } from "@/lib/types/signup";
+import type { Campaign } from "@/lib/types/campaign";
 import { isConsentRecordEnabled } from "./flags";
 import { grantInMailchimp } from "./mailchimpStop";
 import type { ProductConsentChange } from "./product";
@@ -76,6 +77,39 @@ export async function consentOnSignup(
 }
 
 /**
+ * A confirmed sign-up whose idea has no agreement on the record (its write was lost, or came before
+ * their person record, or the backfill hasn't run): the agreement written again from the sign-up, at
+ * the time it was made and keyed as the first grant, so a retry writes it once (F2's
+ * hold-and-retry). True when the record now holds it. Never throws.
+ */
+export async function regrantFromSignup(
+  ctx: TenantContext,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
+  campaign: Pick<Campaign, "usesSignupVerification" | "linkOnly"> | null,
+  deps: Deps = {},
+): Promise<boolean> {
+  if (!isConsentRecordEnabled() || signup.status !== "verified_active" || !signup.email || !campaign) return false;
+  const personId = personIdForSignup(ctx.tenantId, signup);
+  const scope = `idea:${signup.campaignId}`;
+  if (!personId || !isConsentScope(scope)) return false;
+  const confirmed = campaign.linkOnly === true || campaign.usesSignupVerification === true;
+  const source: keyof typeof SIGNUP_HOW = !confirmed ? "sign_up_form" : signup.joinedVia === "site" ? "site_confirm" : "confirm_link";
+  const madeMs = Date.parse(signup.createdAt);
+  const at = new Date(Number.isFinite(madeMs) ? madeMs : Date.now()).toISOString();
+  try {
+    const r = await recordConsent(
+      ctx,
+      { personId, purpose: "marketing_email", scope, state: "granted", basis: "consent", how: SIGNUP_HOW[source], source, at, refs: { signupId: signup.id }, keyPart: `${source}:${signup.id}` },
+      { db: deps.db, nowIso: deps.nowIso, recordOnDuplicate: true },
+    );
+    return r.outcome === "recorded" ? r.onRecord : r.outcome === "duplicate" ? r.onRecord : false;
+  } catch (err) {
+    console.warn(`[consent] regrant not recorded tenant=${ctx.tenantId}: ${err instanceof Error ? err.name : "error"}`);
+    return false;
+  }
+}
+
+/**
  * A stop for an address: an unsubscribe from everything or a spam report (`brand`), or a
  * product's one-click for one category (`topic:<category>`). The person is the address's, as the
  * brand-wide opt-out is. A webhook passes the event's own time and a key from the event (`keyPart`:
@@ -101,6 +135,22 @@ export async function consentOnStop(
     { personId, stop, how, source, at: deps.nowIso ?? new Date().toISOString(), refs: clean, ...(keyPart ? { keyPart } : {}), ...(deps.productUserId ? { productUserId: deps.productUserId } : {}) },
     deps,
   );
+}
+
+/**
+ * A product's live basis let a marketing class email go while the record had no agreement for the
+ * product and no stop named it (F2's productLive): the agreement is kept on the record, best effort,
+ * as the product's word. Never for a sandbox or a basis of none. Never throws.
+ */
+export async function recordLiveProductGrant(
+  ctx: TenantContext,
+  connection: Pick<ProductConnection, "id" | "kind" | "status">,
+  user: ProductUser,
+  basis: string,
+  deps: Deps = {},
+): Promise<void> {
+  if (!isConsentRecordEnabled() || basis === "none" || !(CONSENT_BASES as readonly string[]).includes(basis)) return;
+  await consentAfterProductWrites(ctx, connection, [{ user, consentChange: { state: "granted", basis: basis as ConsentBasisKind, how: "your_app" } }], deps);
 }
 
 /** Each product user write that changed their basis or `subscribed`: a grant or withdrawal for that product. */

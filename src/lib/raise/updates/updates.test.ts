@@ -290,15 +290,21 @@ describe("sending", () => {
     const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
     const jobs = db.dump("email_jobs").map((j) => ({ ...j, id: j.dedupeKey })) as unknown as EmailJob[];
     const jobOf = (id: string) => jobs.find((j) => j.payload.signupId === id)!;
-    // Ann confirmed the list; Bo never agreed on the record.
-    const ann = personIdForAddress("ten_acme", "su_ann@example.com")!;
-    db.seed("contacts", ann, { tenantId: "ten_acme", contactKey: "su_ann@example.com", email: "su_ann@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
-    await recordConsent(ACME, { personId: ann, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    // Ann confirmed the list; Bo confirmed it, then unsubscribed from everything.
+    const person = (who: string) => {
+      const id = personIdForAddress("ten_acme", `${who}@example.com`)!;
+      db.seed("contacts", id, { tenantId: "ten_acme", contactKey: `${who}@example.com`, email: `${who}@example.com`, campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+      return id;
+    };
+    const ann = person("su_ann");
+    const bo = person("su_bo");
+    for (const id of [ann, bo]) await recordConsent(ACME, { personId: id, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    await recordConsent(ACME, { personId: bo, stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-11-03T00:00:00.000Z" }, { db });
     expect(await processRaiseUpdateJob(ACME, jobOf("su_ann"), db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
     expect(await processRaiseUpdateJob(ACME, jobOf("su_bo"), db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "never_agreed" });
+    expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "unsubscribed" });
   });
 
   it("sends a test only to the signed-in admin", async () => {

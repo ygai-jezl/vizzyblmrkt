@@ -838,33 +838,43 @@ describe("the consent check (piece F2)", () => {
     process.env.CONSENT_CHECK_SHADOW_ENABLED = "true";
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const w = await world();
+    await record(w, ["marketing"]);
     const next = await throughWelcome(w);
     await w.run(next);
     expect(w.sent.length).toBeGreaterThanOrEqual(2);
     const lines = info.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[consent-shadow]"));
-    expect(lines).toContain('[consent-shadow] {"path":"product_journey_marketing","way":"check_skips","why":"never_agreed","n":1}');
+    expect(lines).toContain(`[consent-shadow] {"tenant":"${TENANT_ID}","path":"product_journey_marketing","way":"check_skips","why":"withdrew","n":1}`);
     expect(lines.join("")).not.toContain("customer.test");
     info.mockRestore();
   });
 
-  it("check: service emails need no agreement on the record, marketing class ones do", async () => {
+  it("check: service emails need no agreement; marketing class ones go on the product's live basis, which the record then keeps", async () => {
     process.env.CONSENT_CHECK_ENABLED = "true";
     const w = await world();
+    await record(w, []);
     const next = await throughWelcome(w);
     await w.run(next);
-    const e = await w.get();
-    expect(e.sentItems.map((s) => [s.itemId, s.status])).toEqual([
+    expect((await w.get()).sentItems.map((s) => [s.itemId, s.status])).toEqual([
       ["w", "sent"],
-      ["r1", "skipped"],
+      ["r1", "sent"],
     ]);
-    expect(e.sentItems[1]).toMatchObject({ reason: "consent: never_agreed" });
-    expect(w.sent).toHaveLength(1);
+    const kept = w.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+    expect(kept.map((e) => (e.properties as { source?: string }).source)).toEqual(["your_app"]);
 
-    const agreed = await world();
-    await record(agreed, ["product"]);
-    const n2 = await throughWelcome(agreed);
-    await agreed.run(n2);
-    expect((await agreed.get()).sentItems.map((s) => s.status)).toEqual(["sent", "sent"]);
+    // A product that sent no basis: the marketing email waits for consent as before, the record never asked.
+    const none = await world({ consent: "none" });
+    const n2 = await throughWelcome(none);
+    await none.run(n2);
+    expect((await none.get()).sentItems.map((s) => s.itemId)).toEqual(["w"]);
+  });
+
+  it("check: the product's word after their own unsubscribe from everything never lifts it", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    const w = await world();
+    await record(w, ["brand", "product"]);
+    await w.run(T0);
+    expect(await w.get()).toMatchObject({ status: "exited", stopReason: "consent: unsubscribed" });
+    expect(w.sent).toHaveLength(0);
   });
 
   it("check: an admin's Withdraw stops marketing class emails while the service welcome goes on", async () => {

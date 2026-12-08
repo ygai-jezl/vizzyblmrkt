@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 import pytest
 from conftest import FIXTURE_SETS, SEEN, call, calls, fake_judge, say
 
-from yg_eval import checks, cost, driver, judge, orchestrate, sets, vizzy
+from yg_eval import checks, cost, driver, judge, orchestrate, report, sets, vizzy
 from yg_eval.fixtures import FixtureServer
 from yg_eval.worlds import apply_patch, load_world
 
@@ -328,3 +328,24 @@ def test_omit_profile_leaves_the_profile_out(scripted, vizzy_module, monkeypatch
     assert [r.path for r in run.log.requests] == ["/api/agent/usage"]
     instruction = SEEN[0][2].config.system_instruction
     assert "Saturday market" not in (instruction if isinstance(instruction, str) else str(instruction))
+
+
+def test_a_rerun_keeps_what_the_first_attempt_spent(scripted, vizzy_module, monkeypatch):
+    # The judge leaves every rubric unread on the first case run (3 samples, each asked twice),
+    # so it is errored and run again; the rerun's judge says yes. Both attempts were billed.
+    case = _case("t-usage-01")
+    words = _words(case)
+    scripted({(ROOT, words): [call("get_usage", {}), say("You used 1,240 web searches this month."), call("get_usage", {}), say("You used 1,240 web searches this month.")]})
+    prompts: List[Any] = []
+    judge_model = fake_judge(lambda p: None if len(prompts) <= 6 else "yes", seen=prompts)
+    budget = cost.Budget(cap=10.0)
+    with FixtureServer() as server:
+        monkeypatch.setenv("CANVAS_CALLBACK_URL", server.url)
+        o = _orchestrator(vizzy_module, server, budget, judge_model=judge_model)
+        outcomes = asyncio.run(o.run(orchestrate.Plan.of([case], {"train": 1})))
+    assert [(x.entry, x.reran) for x in outcomes] == [("pass 2/2", True)]
+    t = orchestrate.totals(outcomes)
+    assert t["usd"] == round(budget.spent, 4) and budget.spent > 0
+    assert (t["vizzy_calls"], t["judge_calls"], t["judge_retries"]) == (4, 9, 3)
+    # The private totals, which the private workflow's monthly cap reads, count both attempts too.
+    assert report.private_totals(outcomes)["usd"] == round(budget.spent, 4)

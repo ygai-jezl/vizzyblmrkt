@@ -4,7 +4,8 @@
 - In a judged profile, each case run gets a new evaluator (judge.py).
 - A case run that errors (a model error after ADK's retries, a timeout, a judge with no verdict)
   is kept apart from a failed one and run once more on its own after the rest. If it errors
-  again it stays `errored`, never a pass.
+  again it stays `errored`, never a pass. The rerun keeps the attempt it replaced (`earlier`),
+  so the totals count what both attempts spent, as the cap did.
 - Before a case run starts its estimate is set aside; one that would pass the cap is not started,
   and the run stops there and says so.
 - Prod has no retries, so each retried model call is counted (`cost.calls.retried`).
@@ -69,6 +70,11 @@ class Outcome:
     usd: float = 0.0
     error: Optional[str] = None
     reran: bool = False
+    earlier: List["Outcome"] = field(default_factory=list)
+
+    def attempts(self) -> List["Outcome"]:
+        """This case run and every attempt it replaced: what it spent in all."""
+        return [self, *self.earlier]
 
     @property
     def entry(self) -> str:
@@ -191,6 +197,7 @@ class Orchestrator:
             again = await self._held(o.case, o.run, one)
             if again is not None:
                 again.reran = True
+                again.earlier = o.attempts()
                 outcomes[i] = again
         return outcomes
 
@@ -219,13 +226,18 @@ def results_by_kind(outcomes: Sequence[Outcome], kinds: Sequence[str]) -> Dict[s
     return out
 
 
+def spent(outcomes: Sequence[Outcome]) -> List[Outcome]:
+    """Every attempt of every case run: a rerun's earlier attempt was billed too."""
+    return [a for o in outcomes for a in o.attempts()]
+
+
 def totals(outcomes: Sequence[Outcome]) -> Dict[str, Any]:
     vizzy = cost.Tokens()
     calls_judge = 0
     judge_tokens = {"input": 0, "cached": 0, "output": 0}
     usd = 0.0
     judge_retries = 0
-    for o in outcomes:
+    for o in spent(outcomes):
         if o.case_run is not None:
             vizzy.add(o.case_run.tokens)
         calls_judge += o.tally.calls

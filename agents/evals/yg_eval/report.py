@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
-from .orchestrate import Outcome
+from .orchestrate import Outcome, spent
 from .paths import PUBLIC_KINDS
 
 
@@ -27,7 +27,7 @@ def _row(o: Outcome) -> Dict[str, Any]:
         "result": o.entry,
         "reran": o.reran,
         "error": o.error,
-        "usd": round(o.usd, 5),
+        "usd": round(sum(a.usd for a in o.attempts()), 5),
         "checks": o.checks,
     }
     if o.verdict is not None:
@@ -82,5 +82,5 @@ def private_totals(outcomes: Sequence[Outcome]) -> Dict[str, Any]:
         train.setdefault(o.case.eval_id, []).append(o.entry)
     if train:
         out["private_train"] = train
-    out["usd"] = round(sum(o.usd for o in outcomes), 4)
+    out["usd"] = round(sum(o.usd for o in spent(outcomes)), 4)
     return out

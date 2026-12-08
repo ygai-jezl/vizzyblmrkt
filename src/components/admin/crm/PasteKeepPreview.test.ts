@@ -134,6 +134,14 @@ describe("PasteKeepPreview", () => {
   it("the box says every column is kept when the switch is on", () => {
     expect(html(createElement(PasteListSheet, { open: true, onClose: noop, keepAll: true }))).toContain(PASTE_KEEP_WORDS.lead);
   });
+
+  it("shows it is working while Add runs: a status line in the card's words and the clock", () => {
+    const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: true, adding: true, onAdd: noop, onDismiss: noop }));
+    expect(out).toContain('role="status"');
+    expect(out).toContain("Adding 1 person and 1 firm");
+    expect(out).toContain("0 s");
+    expect(html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }))).not.toContain('role="status"');
+  });
 });
 
 describe("PasteKeepPreview after a refused name", () => {

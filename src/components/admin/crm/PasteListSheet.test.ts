@@ -84,6 +84,16 @@ describe("PastePreview", () => {
     const out = html(createElement(PastePreview, { view: VIEW, skipped: [], warning: "You're near your plan's people.", busy: true, adding: true, onAdd: noop, onDismiss: noop }));
     expect(out).toContain(PASTE_WORDS.adding);
     expect(out).toContain("You're near your plan's people.");
+    // The working panel: what it adds, in the card's words, as a polite status, and the clock.
+    expect(out).toContain('role="status"');
+    expect(out).toContain('aria-live="polite"');
+    expect(out).toContain("Adding 1 person and 1 company");
+    expect(out).toContain("0 s");
+  });
+
+  it("shows no working panel until Add is pressed", () => {
+    const out = html(createElement(PastePreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).not.toContain('role="status"');
   });
 
   it("keeps to house style: no dashes as punctuation and no AI tells", () => {

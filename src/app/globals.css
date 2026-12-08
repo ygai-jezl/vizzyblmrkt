@@ -217,10 +217,23 @@ body {
     opacity: 0;
   }
 }
+/* Paste a list: a bar that keeps moving while a long list is read or added. */
+.yg-slide {
+  animation: yg-slide 1.4s ease-in-out infinite;
+}
+@keyframes yg-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .yg-talk,
   .yg-breathe,
-  .yg-caret::after {
+  .yg-caret::after,
+  .yg-slide {
     animation: none;
   }
 }

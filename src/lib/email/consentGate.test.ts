@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { recordConsent, type TenantContext } from "@/lib/tenant";
 import { personIdForAddress } from "@/lib/ontology/personRef";
-import { consentGate, SHADOW_PREFIX, ShadowTally } from "./consentGate";
+import { consentGate, noShadow, SHADOW_PREFIX, ShadowTally } from "./consentGate";
 
 /**
  * consentGate (piece F2): off reads nothing, shadow keeps today's answer and counts only the
@@ -106,6 +106,17 @@ describe("consentGate", () => {
     expect(db.getAllCalls).toEqual([2]);
     // Shadow says nothing while the check is on.
     expect(info).not.toHaveBeenCalled();
+  });
+
+  it("shadow neither reads nor counts a step that sends nothing (noShadow), and the check still asks", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_CHECK_SHADOW_ENABLED", "true");
+    const db = await world(false);
+    expect(await consentGate(ctx, "legacy_journey", ask, () => true, { db, ...noShadow() })).toMatchObject({ ok: true, by: "today" });
+    expect(db.getAllCalls).toEqual([]);
+    expect(info).not.toHaveBeenCalled();
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
+    expect(noShadow()).toEqual({});
   });
 
   it("keeps today's no beside the record's yes when asked (offboarding), in check and in what shadow counts", async () => {

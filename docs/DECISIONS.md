@@ -798,7 +798,9 @@ privacy and latency sign off.
   it is dropped, every turn counts under `none` and `u.no_stamp`, and nothing breaks.
 - The `[ctx:]` and `[mode:]` strip applies to the root's first model call of a turn only, and
   sub-agents get no thinking setting, so most calls count as `default`. That fix is its own pull
-  request and will show as a new `code` and `vz`.
+  request and will show as a new `code` and `vz`. Fixed on 7 December 2026 (#351): the prefix
+  comes off every user message on every call of all 5 agents, and the mode holds on every root
+  call. Sub-agents still get no thinking setting.
 - The `vw:` document is one per brand week, not sharded: a very busy brand can lose counts to write
   contention. Writes never throw, so the chat is unaffected.
 - Untracked local .py files make a local `code` differ from the engine's; the engine's log line is
@@ -4391,7 +4393,8 @@ questions, or Skip) and moved Home's next action card to PR B. ADR-0016 is piece
     profile's rev, then 1 for an admin's view or 0 for a member's, so a change of role misses the
     cache) in the `[ctx:]` envelope, and only while `ONBOARDING_ENABLED` is on: the envelope
     parser stops at the first `}]`, and ADK re-sends past envelopes, so the profile itself can't
-    ride there. A third root before-model callback
+    ride there. Since 7 December 2026 the parser reads one JSON object and the prefix comes off
+    past messages too; the profile stays out of the envelope for older engines. A third root before-model callback
     (`agents/root_agent/callbacks/business_profile.py`) fetches `GET
     /api/agent/business-profile?view=chat` when the rev changes and appends a fenced
     `<yg_business_profile>` block of at most 2,400 characters with `append_instructions` (ADK builds
@@ -4460,7 +4463,8 @@ Gaps and follow-ups:
   learned from it (a call left open isn't learned from at all): no screen leads back to an
   unconfirmed call's review. Its words are in About your business.
 - Existing, not new: the `page` and `personId` instruction blocks lag one model call, because ADK
-  builds the instruction before the envelope callback runs.
+  builds the instruction before the envelope callback runs. Fixed on 7 December 2026: the envelope
+  is now read in a before agent callback (`agents/root_agent/callbacks/context_envelope.py`).
 
 ---
 

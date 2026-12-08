@@ -59,8 +59,18 @@ describe("Vizzy's version stamp wiring", () => {
 
   it("runs note_model_call last on the root, after the mode is applied", () => {
     const before = beforeCallbacks(llmAgentArgs(code(ROOT)));
-    expect(before.slice(0, 3)).toEqual(["apply_context_envelope", "apply_chat_mode", "apply_business_profile"]);
+    expect(before.slice(0, 3)).toEqual(["strip_context_envelope", "apply_chat_mode", "apply_business_profile"]);
     expect(before[before.length - 1]).toBe("note_model_call");
+  });
+
+  // callbacks/context_envelope.py: this turn's envelope is read before the instruction is built, and
+  // the app's prefix (with its token) comes off every message first, on every agent a turn can reach.
+  it.each([ROOT, ...subAgentFiles()].map((p) => [p.slice(VIZZY.length + 1), p]))("%s reads the envelope first and strips it first", (_name, path) => {
+    const text = code(path);
+    expect(text).toMatch(/^from \.+callbacks\.context_envelope import apply_context_envelope, strip_context_envelope$/m);
+    const args = llmAgentArgs(text);
+    expect(args).toMatch(/^ {4}before_agent_callback=apply_context_envelope,$/m);
+    expect(beforeCallbacks(args)[0]).toBe("strip_context_envelope");
   });
 
   it("sets the stamp up in agent.py once root_agent is built", () => {

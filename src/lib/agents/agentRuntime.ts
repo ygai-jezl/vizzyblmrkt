@@ -79,9 +79,9 @@ export function reasoningEngineUrl(
  *
  * `extras` can carry a signed canvas capability token (`ctxToken`), the active
  * `campaignId` (Campaign Ops authors that launch's journey) and the lifecycle
- * page's `connectionId` / `journeyId` (Lifecycle Ops edits that journey). All
- * MUST be brace-free strings — the agent-side envelope parser regex is
- * non-greedy and a nested `}` would truncate the JSON (see context_envelope.py).
+ * page's `connectionId` / `journeyId` (Lifecycle Ops edits that journey). Keep
+ * them brace-free: older engines parsed the envelope with a non-greedy regex
+ * that a nested `}]` cut short (context_envelope.py now reads it as JSON).
  * The Python callback writes every key into session state generically, so no
  * agent-side change is needed to surface them.
  */

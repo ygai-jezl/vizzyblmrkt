@@ -1,7 +1,7 @@
 """Dynamic instruction for the Lifecycle Ops sub-agent.
 
 Prepends the operator language directive (the shared session `locale`, set by the
-root agent's `[ctx:]` envelope callback) onto the static instruction, notes the
+`[ctx:]` envelope's before agent callback) onto the static instruction, notes the
 journey page the operator is chatting from, if any, and adds the Email style rule
 when the brand has a style saved (`emailStyleConfigured`, written by every
 get_lifecycle_context read). Where journey styles are on (`journeyStyleEnabled`,

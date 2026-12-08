@@ -1,7 +1,7 @@
 """Dynamic instruction for the Content Ops sub-agent.
 
 Prepends the operator language directive (the shared session `locale`, set by the
-root agent's `[ctx:]` envelope callback) and notes the programme / plan on screen. Appends what
+`[ctx:]` envelope's before agent callback) and notes the programme / plan on screen. Appends what
 the brand told Vizzy about its business when the root has it cached (context/business_profile.py).
 Pure / ADK-free — ReadonlyContext stays under TYPE_CHECKING — so it's unit-testable
 without ADK.

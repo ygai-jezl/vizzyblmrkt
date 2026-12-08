@@ -73,7 +73,8 @@ const Body = z.object({
   // there's no deck in view any more.
   raiseDocId: z.string().max(64).regex(/^[A-Za-z0-9_-]*$/).nullish(),
   // The admin page in view, as its breadcrumb. Brace- and bracket-free because it
-  // rides inside the `[ctx:{...}]` envelope, which the agent parses non-greedily.
+  // rides inside the `[ctx:{...}]` envelope, which older engines parsed with a non-greedy regex
+  // that a `}]` cut short (context_envelope.py now reads it as JSON).
   page: z.string().max(160).regex(/^[^{}[\]\\"]*$/).nullish(),
 });
 

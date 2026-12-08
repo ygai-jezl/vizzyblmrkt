@@ -34,7 +34,7 @@ describe("canvas capability token", () => {
     expect(res.claims.exp).toBeGreaterThan(res.claims.iat);
   });
 
-  it("produces a BRACE-FREE token (survives the [ctx:{...}] envelope regex)", () => {
+  it("produces a BRACE-FREE token (survives the [ctx:{...}] envelope, older parsers included)", () => {
     const token = signCanvasContext(ctx);
     expect(token).not.toContain("{");
     expect(token).not.toContain("}");

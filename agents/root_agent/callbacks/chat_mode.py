@@ -1,8 +1,10 @@
 """Apply chat mode (fast vs thinking) to the model request.
 
-Reads a `[mode:fast]` or `[mode:thinking]` directive from the start of the user
-message, sets `thinking_config` accordingly, and strips the directive before the
-model sees it.
+The app puts a `[mode:fast]` or `[mode:thinking]` directive straight after the
+`[ctx:]` envelope at the start of the message. `strip_context_envelope`
+(callbacks/context_envelope.py) takes both off before this runs, so this reads the
+mode from the message that started the turn and sets `thinking_config` on every
+model call of the turn, not only the first.
 
 - fast      -> thinking_budget=0   (disable thinking)
 - thinking  -> thinking_budget=-1  (dynamic / unlimited budget) + include thoughts
@@ -15,10 +17,10 @@ is unit-testable without ADK / genai installed.
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Literal, Optional, Tuple
 
 from ..agent_logging.logger import logger
+from .context_envelope import MODE_RE, turn_prefix
 
 if TYPE_CHECKING:
     from google.adk.agents.callback_context import CallbackContext
@@ -27,7 +29,7 @@ if TYPE_CHECKING:
 
 ChatMode = Literal["fast", "thinking"]
 
-_MODE_RE = re.compile(r"^\s*\[mode:(fast|thinking)\]\s*", re.IGNORECASE)
+_MODE_RE = MODE_RE
 
 
 def _strip_mode_directive(text: str) -> Tuple[str, Optional[str]]:
@@ -43,29 +45,10 @@ async def apply_chat_mode(
     callback_context: "CallbackContext",
     llm_request: "LlmRequest",
 ) -> "Optional[LlmResponse]":
-    """Parse `[mode:X]` from the latest user message and configure thinking_config."""
+    """Set thinking_config from this turn's `[mode:X]`, on every model call of the turn."""
     from google.genai import types as genai_types  # deferred: keeps helper importable
 
-    contents = getattr(llm_request, "contents", None) or []
-    if not contents:
-        return None
-
-    mode: Optional[str] = None
-    for content in reversed(contents):
-        if getattr(content, "role", None) != "user":
-            continue
-        parts = getattr(content, "parts", None) or []
-        for part in parts:
-            text = getattr(part, "text", None)
-            if not text:
-                continue
-            cleaned, found = _strip_mode_directive(text)
-            if found:
-                part.text = cleaned  # mutate in place — Gemini won't see the directive
-                mode = found
-            break  # only inspect the first text part of the latest user msg
-        break
-
+    _, mode = turn_prefix(callback_context)
     if mode is None:
         return None
 

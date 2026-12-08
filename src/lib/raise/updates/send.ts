@@ -228,7 +228,11 @@ export async function processRaiseUpdateJob(
     async () => !signup.unsubscribedAt && !(await isSuppressed(ctx, to, db)),
     { db, tally: deps.consentTally },
   );
-  if (!consent.ok) return "done";
+  if (!consent.ok) {
+    // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the job keeps why.
+    if (consent.by === "record") await repos.emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "done";
+  }
   const campaign = await repos.campaigns.getById(job.campaignId);
   if (!campaign || signup.campaignId !== campaign.id) return "done";
 

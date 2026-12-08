@@ -225,7 +225,8 @@ async function processWaitlistWith(
       async () => !(await isSuppressed(ctx, to, deps.db)),
       { db: deps.db, tally: cache.consent },
     );
-    if (!consent.ok) return await stop("unsubscribed");
+    // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
+    if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
     // One engine per person: someone the original engine emails never gets these
     // (a shadow rehearsal only ever mails the operator's inbox).
     if (!leased.rehearsal && signup.journeyEngine === "legacy") return await stop("on_original_engine");

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CONSENT_WHY } from "@/lib/ontology/consent";
 
 /**
  * Email delivery job — the unit of work drained by the delivery worker
@@ -43,8 +44,11 @@ export type EmailJobStatus = z.infer<typeof EmailJobStatus>;
 export const HeldReason = z.enum(["journey_paused", "journey_draft", "launch_archived"]);
 export type HeldReason = z.infer<typeof HeldReason>;
 
-/** Why a waitlist journey step ended without sending (the person left the journey). */
-export const EndedReason = z.enum(["hold_expired", "step_removed", "other_engine"]);
+/**
+ * Why a waitlist journey step ended without sending (the person left the journey). `consent`: the
+ * consent record said no (CONSENT_CHECK_ENABLED), with why in `consentSkip`.
+ */
+export const EndedReason = z.enum(["hold_expired", "step_removed", "other_engine", "consent"]);
 export type EndedReason = z.infer<typeof EndedReason>;
 
 export const EmailJobSchema = z.object({
@@ -78,6 +82,11 @@ export const EmailJobSchema = z.object({
   heldAt: z.string().nullable().optional(),
   /** Set when a step ended without sending because the person left the journey. */
   endedReason: EndedReason.nullable().optional(),
+  /**
+   * The consent record's reason when it skipped this email (CONSENT_CHECK_ENABLED): a journey step,
+   * an investor update or an offboarding email. Never an address.
+   */
+  consentSkip: z.enum(CONSENT_WHY).nullable().optional(),
   /** Job-type-specific payload (broadcastId, or journeyId+nodeId+signupId). */
   payload: z.record(z.string(), z.unknown()),
   lastError: z.string().nullable().optional(),

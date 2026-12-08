@@ -86,7 +86,8 @@ export async function processInviteJob(
     async () => !(await isSuppressed(ctx, to, db)),
     { db, tally: consentTally },
   );
-  if (!consent.ok) return skip("unsubscribed");
+  // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the invite keeps why.
+  if (!consent.ok) return skip(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
   const campaign = await repos.campaigns.getById(invite.campaignId);
   if (!campaign) throw new Error("campaign_not_found");
   if (campaign.archivedAt) return skip("launch_archived");

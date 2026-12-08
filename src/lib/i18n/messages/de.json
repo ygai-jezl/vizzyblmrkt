@@ -24,6 +24,7 @@
   "siteConfirm.lead": "Drück auf den Button, um {name} zu erhalten.",
   "siteConfirm.button": "Abo bestätigen",
   "siteConfirm.backAgain": "Du hattest dich abgemeldet. Wenn du bestätigst, bekommst du wieder alle E-Mails von {brand}.",
+  "siteConfirm.backAgainOne": "Du hattest dich abgemeldet. Wenn du bestätigst, bekommst du {name} wieder. Andere E-Mails von {brand} bleiben aus.",
   "siteConfirm.doneTitle": "Du bist angemeldet",
   "siteConfirm.doneLead": "Danke für die Bestätigung. {name} kommt bald in dein Postfach.",
   "siteConfirm.invalidTitle": "Dieser Link funktioniert nicht",

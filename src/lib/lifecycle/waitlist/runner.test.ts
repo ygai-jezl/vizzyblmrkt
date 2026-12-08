@@ -15,7 +15,8 @@ import { enrolWaitlistSignup, releaseHeldWaitlistEnrolments } from "./enrol";
 import { waitlistEnrolmentId } from "./ids";
 import { drainWaitlistTenant, processWaitlistEnrolment } from "./runner";
 import { CAMPAIGN_ID, publishWaitlist, seedLaunch, seedSignup, system, T0, TENANT_ID, welcomeDraft } from "./testing/fixtures";
-import { personIdForSignup } from "@/lib/ontology/personRef";
+import { personIdForAddress, personIdForSignup } from "@/lib/ontology/personRef";
+import { recordConsent } from "@/lib/tenant";
 import { metadataBytes, METADATA_LIMIT_BYTES } from "@/lib/email/mandrillWebhook";
 
 /**
@@ -463,5 +464,49 @@ describe("the person on a waitlist journey's send (ONTOLOGY_PERSON_IDS_ENABLED)"
     await w.run();
     expect(w.db.dump("email_sends")[0]).not.toHaveProperty("personId");
     expect(w.db.dump("email_events")[0]).not.toHaveProperty("personId");
+  });
+});
+
+describe("the consent check (piece F2)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const on = (s: string) => {
+    for (const x of RECORD) vi.stubEnv(x, "true");
+    vi.stubEnv(s, "true");
+  };
+  async function withRecord(w: Awaited<ReturnType<typeof world>>, changes: Array<"grant" | "stop">) {
+    const email = "ada@example.test";
+    const personId = personIdForAddress(TENANT_ID, email)!;
+    w.db.seed("contacts", personId, { tenantId: TENANT_ID, contactKey: email, email, campaigns: [], createdAt: iso(T0) });
+    for (const [i, c] of changes.entries()) {
+      const at = iso(T0 - DAY + i * HOUR);
+      if (c === "grant") await recordConsent(system, { personId, purpose: "marketing_email", scope: `idea:${CAMPAIGN_ID}`, state: "granted", basis: "consent", how: "signed_up", source: "sign_up_form", at }, { db: w.db });
+      else await recordConsent(system, { personId, stop: "brand", how: "unsubscribed", source: "one_click", at }, { db: w.db });
+    }
+  }
+
+  it("shadow: the welcome goes as today, and only the disagreement is counted", async () => {
+    on("CONSENT_CHECK_SHADOW_ENABLED");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const w = await world();
+    expect(await w.run()).toBe("sent");
+    expect(info.mock.calls.map((c) => String(c[0]))).toEqual(['[consent-shadow] {"path":"waitlist_journey","way":"check_skips","why":"never_agreed","n":1}']);
+    info.mockRestore();
+  });
+
+  it("check: the record decides, and the stop keeps why", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    const never = await world();
+    expect(await never.run()).toBe("exited");
+    expect((await never.enrolment()).stopReason).toBe("consent: never_agreed");
+    expect(never.sent).toHaveLength(0);
+
+    const agreed = await world();
+    await withRecord(agreed, ["grant"]);
+    expect(await agreed.run()).toBe("sent");
+
+    const stopped = await world();
+    await withRecord(stopped, ["grant", "stop"]);
+    expect(await stopped.run()).toBe("exited");
+    expect((await stopped.enrolment()).stopReason).toBe("consent: unsubscribed");
   });
 });

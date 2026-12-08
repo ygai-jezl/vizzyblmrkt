@@ -138,49 +138,54 @@ export async function POST(
       campaign.linkOnly
         ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
         : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
-    // The confirmation is transactional (F2): the consent record is asked about the address's own
-    // block (a spam report, a hard bounce) only. Today it is sent whatever the address's state.
-    await consentGate(ctx, "hosted_confirm", { email: result.signup.email, purpose: "transactional" }, () => true);
+    // The confirmation is transactional (F2): with the consent check on, only a spam report or a
+    // hard bounce on the address stops it, and the sign-up keeps why. The answer is the same as for
+    // anyone, so it never says an address is blocked. Off: sent whatever the address's state.
+    const consent = await consentGate(ctx, "hosted_confirm", { email: result.signup.email, purpose: "transactional" }, () => true);
+    const blocked = !consent.ok;
+    if (blocked) await forTenant(ctx).signups.update(result.signup.id, { confirmationSkip: consent.why ?? "never_agreed" }).catch(() => {});
     let emailSent = false;
-    try {
-      const email = {
-        to: result.signup.email,
-        // Name the product in copy, not the (possibly CTA-style) <h1> headline.
-        waitlistName: resolveProductName(campaign),
-        firstName: result.signup.firstName,
-        verifyUrl,
-        locale: visitorLocale,
-        // A link only list confirms a subscription, never a place on a waitlist.
-        ...(campaign.linkOnly ? { kind: "newsletter" as const } : {}),
-      };
-      // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header, button colour
-      // and card. A styled render that throws sends today's plain email instead: a throw here
-      // would otherwise cost the visitor their signup (the 503 below).
-      let message = verificationEmail(email);
+    if (!blocked) {
       try {
-        const style = resolveTransactionalEmailStyle(tenant);
-        if (style) message = verificationEmail({ ...email, style });
+        const email = {
+          to: result.signup.email,
+          // Name the product in copy, not the (possibly CTA-style) <h1> headline.
+          waitlistName: resolveProductName(campaign),
+          firstName: result.signup.firstName,
+          verifyUrl,
+          locale: visitorLocale,
+          // A link only list confirms a subscription, never a place on a waitlist.
+          ...(campaign.linkOnly ? { kind: "newsletter" as const } : {}),
+        };
+        // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header, button colour
+        // and card. A styled render that throws sends today's plain email instead: a throw here
+        // would otherwise cost the visitor their signup (the 503 below).
+        let message = verificationEmail(email);
+        try {
+          const style = resolveTransactionalEmailStyle(tenant);
+          if (style) message = verificationEmail({ ...email, style });
+        } catch (err) {
+          console.warn(`styled verification email failed for ${campaign.id}, sending it plain:`, err);
+        }
+        // Send from the tenant/campaign custom domain when configured + verified.
+        const sender = resolveSender(tenant, campaign);
+        const r = await sendEmail({
+          ...message,
+          fromEmail: sender.fromEmail,
+          fromName: sender.fromName,
+          replyTo: sender.replyTo,
+          ...transactionalTag(ctx.tenantId),
+        });
+        emailSent = r.sent;
       } catch (err) {
-        console.warn(`styled verification email failed for ${campaign.id}, sending it plain:`, err);
+        console.warn(`verification email failed for ${campaign.id}:`, err);
       }
-      // Send from the tenant/campaign custom domain when configured + verified.
-      const sender = resolveSender(tenant, campaign);
-      const r = await sendEmail({
-        ...message,
-        fromEmail: sender.fromEmail,
-        fromName: sender.fromName,
-        replyTo: sender.replyTo,
-        ...transactionalTag(ctx.tenantId),
-      });
-      emailSent = r.sent;
-    } catch (err) {
-      console.warn(`verification email failed for ${campaign.id}:`, err);
     }
     // If a verification-required campaign couldn't actually send the email in a
     // real environment (no/broken provider), don't strand the user as a stuck
     // unverified signup: remove it and fail loudly so a retry can try again.
     // The emulator log-provider path (dev/tests) is intentionally allowed.
-    if (!emailSent && !process.env.FIRESTORE_EMULATOR_HOST) {
+    if (!emailSent && !blocked && !process.env.FIRESTORE_EMULATOR_HOST) {
       try {
         await forTenant(ctx).signups.delete(result.signup.id);
       } catch {

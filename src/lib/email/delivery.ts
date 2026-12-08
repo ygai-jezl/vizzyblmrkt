@@ -571,7 +571,12 @@ async function processLifecycleJob(
     async () => !(isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, address, db))),
     { db, tally: consentTally },
   );
-  if (!consent.ok) return "done";
+  if (!consent.ok) {
+    // With the check on (CONSENT_CHECK_ENABLED) it is transactional: only a spam report or a hard
+    // bounce stops it, whatever the style switch says, and the job keeps why.
+    if (consent.by === "record") await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "done";
+  }
 
   const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
   if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
@@ -690,7 +695,13 @@ async function processJourneyStepJob(
     async () => !(await isSuppressed(ctx, to, db)),
     { db, tally: consentTally },
   );
-  if (!consent.ok) return "drop";
+  if (!consent.ok) {
+    if (consent.by === "today") return "drop";
+    // The consent record said no (CONSENT_CHECK_ENABLED): the person leaves the journey here and the
+    // job keeps why, instead of being deleted without a trace.
+    await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "ended:consent";
+  }
 
   // One engine per person (engine move): someone the lifecycle engine now emails
   // leaves this journey rather than getting both engines' emails.

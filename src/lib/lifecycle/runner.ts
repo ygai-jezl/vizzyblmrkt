@@ -305,7 +305,8 @@ async function processWith(
         async () => !(await isSuppressedFor(ctx, email, settings.category.key, deps.db)),
         { db: deps.db, tally: cache.consent },
       );
-      if (!consent.ok) return await stop("unsubscribed");
+      // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
+      if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
       consentInputs = consent.inputs ?? undefined;
     }
     // A journey that started when a date passed stops once that date has moved on (they came
@@ -531,13 +532,15 @@ async function deliver(
   // A marketing class email asks the record too (F2): an admin's Withdraw stops it, while the
   // product's service emails keep going. The product's own answer, just checked, still has the final say.
   if (item.messageClass === "marketing") {
-    await consentGate(
+    const consent = await consentGate(
       ctx,
       "product_journey_marketing",
       { email: user.email, purpose: "product_email", scope: `product:${connection.id}`, marketingClass: true, topic: settings.category.key, productAllows: true },
       () => true,
       { db: deps.db, tally: s.cache.consent, inputs: s.consentInputs ?? undefined },
     );
+    // Skipped, never held: the journey goes on to its service emails, as a missing basis does.
+    if (!consent.ok) return { kind: "skipped", reason: `consent: ${consent.why ?? "never_agreed"}` };
   }
 
   // Who actually receives it, by delivery mode.

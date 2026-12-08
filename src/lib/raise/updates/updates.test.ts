@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { suppressionDocId } from "@/lib/email/suppression";
+import { recordConsent } from "@/lib/tenant";
+import { personIdForAddress } from "@/lib/ontology/personRef";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
@@ -278,6 +280,25 @@ describe("sending", () => {
     db.seed("signups", "su_bo", { ...db.raw("signups", "su_bo"), unsubscribedAt: "2026-11-27T00:00:00.000Z" });
     expect(await processRaiseUpdateJob(ACME, bo, db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("with the consent check on, the record decides each update, and a skipped job keeps why", async () => {
+    const listId = await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
+    const jobs = db.dump("email_jobs").map((j) => ({ ...j, id: j.dedupeKey })) as unknown as EmailJob[];
+    const jobOf = (id: string) => jobs.find((j) => j.payload.signupId === id)!;
+    // Ann confirmed the list; Bo never agreed on the record.
+    const ann = personIdForAddress("ten_acme", "su_ann@example.com")!;
+    db.seed("contacts", ann, { tenantId: "ten_acme", contactKey: "su_ann@example.com", email: "su_ann@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+    await recordConsent(ACME, { personId: ann, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    expect(await processRaiseUpdateJob(ACME, jobOf("su_ann"), db, { send })).toBe("done");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await processRaiseUpdateJob(ACME, jobOf("su_bo"), db, { send })).toBe("done");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "never_agreed" });
   });
 
   it("sends a test only to the signed-in admin", async () => {

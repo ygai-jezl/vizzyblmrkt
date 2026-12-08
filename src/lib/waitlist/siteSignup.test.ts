@@ -309,6 +309,50 @@ describe("confirming a site sign-up", () => {
     }
   });
 
+  it("with the consent check on, confirming again keeps the unsubscribe row and turns on this list only, as the page says", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      const sam = deterministicContactId("ten_A", "sam@example.com");
+      w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+      await w.add({ email: "sam@example.com" });
+      await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW });
+      // The unsubscribe, a day later: its row (the safety net) and its stop on the record.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW + DAY);
+      await suppressEmail(ctx, { email: "sam@example.com", reason: "unsubscribe", source: "footer" }, w.db);
+      vi.useRealTimers();
+      await consentOnStop(ctx, "sam@example.com", "brand", "unsubscribed", "one_click", null, { db: w.db, nowIso: new Date(NOW + DAY).toISOString() });
+      expect(await w.add({ email: "sam@example.com" }, NOW + 2 * DAY)).toEqual({ ok: true, reply: { status: "confirmation_sent" } });
+      const fresh = tokenFrom(w.sent[1]!);
+      expect(await peekSiteConfirm(ctx, "news", fresh, w.db)).toEqual({ state: "ready", backAgain: true, only: true, locale: "en" });
+      expect(await confirmSiteSignup(ctx, "news", fresh, { db: w.db, nowMs: NOW + 2 * DAY })).toMatchObject({ outcome: "confirmed", backAgain: true });
+      // The row stays: the record's newer agreement for this list is what lets its emails go.
+      expect(await forTenant(ctx, w.db).emailSuppressions.find({})).toHaveLength(1);
+      const { entries, stops } = readRecord(w.db.raw("contacts", sam)?.consents);
+      expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:news" })).toMatchObject({ ok: true });
+      expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: false, why: "unsubscribed" });
+      // Back on: the page says done, and the site's next call says already confirmed, sending nothing.
+      expect(await peekSiteConfirm(ctx, "news", fresh, w.db)).toEqual({ state: "done", locale: "en" });
+      expect(await w.add({ email: "sam@example.com" }, NOW + 4 * DAY)).toEqual({ ok: true, reply: { status: "already_confirmed" } });
+      expect(w.sent).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("with the consent check on, an address that bounced is never sent a confirmation", async () => {
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      const w = await world();
+      await suppressEmail(ctx, { email: "sam@example.com", reason: "hard_bounce", source: "mandrill-hard_bounce" }, w.db);
+      expect(await w.add({ email: "sam@example.com" })).toEqual({ ok: true, reply: { status: "not_sent", reason: "blocked" } });
+      expect(w.sent).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("with the consent record off, confirming writes no consent event", async () => {
     const w = await world();
     await w.add({ email: "sam@example.com" });

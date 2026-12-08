@@ -30,8 +30,15 @@ const made = { unstamped: "loops_off" } as never;
 
 beforeEach(() => {
   for (const [k, v] of Object.entries(ON)) vi.stubEnv(k, v);
+  // The clock sits just after T0, so cards and suggestions made at T0 are still open when Review
+  // reads them at the real time. Without it the tests broke a week after T0, when they expired.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(T0 + 10 * 60_000));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 let k = 0;
 const id = () => `lst_${String((k += 1)).padStart(12, "0")}`;

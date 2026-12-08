@@ -7,6 +7,134 @@
         "note": "No decks yet. Offer to draft one with draft_raise_doc: an investor deck, or a lender pack for a loan."
       }
     },
+    "GET /api/agent/raise/docs?evidence=investor_pre_seed": {
+      "body": {
+        "outline": "investor_pre_seed",
+        "kindLabel": "Investor deck, pre-seed",
+        "ready": [
+          {
+            "key": "demand",
+            "label": "Sign-ups",
+            "section": "traction",
+            "priority": "expected",
+            "state": "held",
+            "says": "Sign-ups to your launches: 6, 12 weeks to 7 Dec"
+          }
+        ],
+        "toAdd": [],
+        "alsoHeld": [],
+        "note": "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted."
+      }
+    },
+    "GET /api/agent/raise/docs?evidence=investor_seed": {
+      "body": {
+        "outline": "investor_seed",
+        "kindLabel": "Investor deck, seed",
+        "ready": [
+          {
+            "key": "demand",
+            "label": "Sign-ups",
+            "section": "traction",
+            "priority": "helps",
+            "state": "held",
+            "says": "Sign-ups to your launches: 6, 12 weeks to 7 Dec"
+          }
+        ],
+        "toAdd": [
+          {
+            "key": "recurring_revenue",
+            "label": "Monthly recurring revenue",
+            "section": "traction",
+            "priority": "expected",
+            "state": "not_connected",
+            "says": "Connect Stripe to show monthly recurring revenue.",
+            "link": "/admin/account/connections/stripe",
+            "typeAs": "mrr"
+          },
+          {
+            "key": "retention",
+            "label": "Still using it after 3 months",
+            "section": "traction",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "",
+            "typeAs": "retainedShare"
+          },
+          {
+            "key": "burn_runway",
+            "label": "Burn and runway",
+            "section": "ask",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "",
+            "typeAs": "netBurn"
+          }
+        ],
+        "alsoHeld": [],
+        "note": "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted."
+      }
+    },
+    "GET /api/agent/raise/docs?evidence=lender_loan": {
+      "body": {
+        "outline": "lender_loan",
+        "kindLabel": "Lender pack",
+        "ready": [],
+        "toAdd": [
+          {
+            "key": "monthly_revenue",
+            "label": "Sales by month",
+            "section": "sales",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "Lenders want 12 months of sales. Type them or paste them from your till or accounts.",
+            "typeAs": "monthlyRevenue",
+            "byMonth": true
+          },
+          {
+            "key": "profit",
+            "label": "Profit, last 12 months",
+            "section": "repayment",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "",
+            "typeAs": "netProfit12m"
+          },
+          {
+            "key": "debts",
+            "label": "Loan repayments each month",
+            "section": "repayment",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "",
+            "typeAs": "debtRepayments"
+          },
+          {
+            "key": "forecast",
+            "label": "Cash flow forecast, next 12 months",
+            "section": "repayment",
+            "priority": "expected",
+            "state": "type_only",
+            "says": "",
+            "typeAs": "cashFlowForecast",
+            "byMonth": true
+          }
+        ],
+        "alsoHeld": [
+          "Sign-ups to your launches: 6, 12 weeks to 7 Dec"
+        ],
+        "words": [
+          {
+            "label": "When you started trading",
+            "says": "Add it to the cover after the draft."
+          },
+          {
+            "label": "Your own money going in",
+            "says": "Add it to the use of funds slide after the draft."
+          }
+        ],
+        "note": "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted."
+      }
+    },
     "GET /api/agent/raise/faq": {
       "body": {
         "questions": [

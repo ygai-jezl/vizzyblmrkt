@@ -442,6 +442,79 @@
         }
       }
     },
+    "GET /api/agent/results/posts?channel=linkedin&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 1,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
     "GET /api/agent/results/posts?channel=linkedin&days=90": {
       "body": {
         "period": "last 90 days",
@@ -579,6 +652,71 @@
     "GET /api/agent/results/posts?channel=x&days=30": {
       "body": {
         "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=7": {
+      "body": {
+        "period": "last 7 days",
         "totals": [
           {
             "channel": "x",

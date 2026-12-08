@@ -321,6 +321,59 @@
         }
       }
     },
+    "GET /api/agent/results/posts?channel=linkedin&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
     "GET /api/agent/results/posts?channel=linkedin&days=90": {
       "body": {
         "period": "last 90 days",
@@ -377,6 +430,59 @@
     "GET /api/agent/results/posts?channel=x&days=30": {
       "body": {
         "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=7": {
+      "body": {
+        "period": "last 7 days",
         "totals": [
           {
             "channel": "x",

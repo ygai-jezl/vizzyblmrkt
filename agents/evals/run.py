@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -93,6 +94,18 @@ def _estimate_tokens(picked: Sequence[sets.Case], profile: config.Profile, gate:
     return out
 
 
+def _load_private(args: argparse.Namespace) -> Optional[Dict[str, Any]]:
+    """The private sets, or None when one does not load. Never the error itself: pydantic's and
+    the lint's messages quote case ids, values and rubric text, and the wrapper prints a failed
+    dry run's output into the private workflow's log. Warnings are held back for the same reason."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return _load(args, paths.PRIVATE_KINDS, Path(args.private))
+    except Exception:  # noqa: BLE001  any failure, said without its words
+        return None
+
+
 def dry_run(args: argparse.Namespace) -> int:
     sets_dir = Path(args.sets)
     got = _load(args, paths.PUBLIC_KINDS, sets_dir)
@@ -100,7 +113,10 @@ def dry_run(args: argparse.Namespace) -> int:
     picked: List[sets.Case] = list(got["picked"])
     private_count = 0
     if args.private:
-        private = _load(args, paths.PRIVATE_KINDS, Path(args.private))
+        private = _load_private(args)
+        if private is None:
+            _say("eval:vizzy: a private set does not load; its detail stays in the private checkout.")
+            return EXIT_USAGE
         private_count = sum(profile.runs.get(c.kind, 0) for c in private["picked"])
         picked_all = picked + list(private["picked"])
     else:

@@ -124,6 +124,38 @@ def test_the_private_sets_show_only_totals(tmp_path, capsys):
     assert "h-sealed" not in json.dumps(totals)
 
 
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda d: d["eval_cases"][0].update({"sealed_note": "SEALED RUBRIC CANARY"}),  # pydantic prints the value
+        lambda d: d["eval_cases"][0]["session_input"]["state"].update({"brand": "SEALED RUBRIC CANARY"}),  # the lint names the case
+        lambda d: d.update({"eval_cases": "SEALED RUBRIC CANARY"}),
+    ],
+)
+def test_a_private_set_that_does_not_load_says_so_without_its_words(tmp_path, capsys, spoil):
+    # The wrapper prints this dry run's output when it fails, into the private workflow's log.
+    folder = _private(tmp_path)
+    path = folder / "holdout" / "sealed.evalset.json"
+    data = json.loads(path.read_text())
+    spoil(data)
+    path.write_text(json.dumps(data))
+    for extra in ([], ["--json"]):
+        code = run_py.main(["--profile", "gate", "--dry-run", *extra, "--sets", str(FIXTURE_SETS), "--private", str(folder)])
+        out, err = capsys.readouterr()
+        assert code == 2
+        assert "a private set does not load" in out
+        for secret in ("SEALED", "h-sealed", "sealed.evalset", "holdout", "s-secret"):
+            assert secret not in out + err, (secret, out + err)
+    # The public sets still say what is wrong with them, by name.
+    public = tmp_path / "public"
+    shutil.copytree(FIXTURE_SETS, public)
+    bad = json.loads((public / "train" / "basics.evalset.json").read_text())
+    bad["eval_cases"][0]["extra"] = 1
+    (public / "train" / "basics.evalset.json").write_text(json.dumps(bad))
+    assert run_py.main(["--profile", "pr", "--dry-run", "--sets", str(public)]) == 2
+    assert "basics.evalset.json" in capsys.readouterr().out
+
+
 def test_the_private_child_drops_its_own_output(tmp_path):
     folder = _private(tmp_path)
     # With no credentials the child stops early; whatever it printed never reaches the parent.

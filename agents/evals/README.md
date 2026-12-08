@@ -12,7 +12,7 @@ npm run eval:vizzy -- --profile quick --family routing  with GEMINI_API_KEY in y
 
 The wrapper (`scripts/eval-vizzy.ts`) checks `agents/.venv` has the ADK `agents/root_agent/requirements.txt` pins (2.2.0 today), asks the runner's dry run which cases the profile takes, prices them from `src/lib/plans/modelPrices.ts` at the prices in force that day, and sets the cap at 1.5 times that estimate unless `--cap` says otherwise. A real run says which project and location it bills before any call, then gives the runner a clean environment: a short-lived access token (your own login, or `--impersonate <service account>`), the project, the location, the prices and the cap. Nothing else from your shell, and never a credentials file.
 
-Other flags: `--family` and `--case` pick cases (no scorecard is written then), `--model` and `--mode fast|thinking` change the model or chat mode for every case, `--omit <kind>` leaves one kind of input out of the worlds, `--private <dir>` is for the private workflow only.
+Other flags: `--family` and `--case` pick cases (no scorecard is written then), `--model` and `--mode fast|thinking` change the model or chat mode for every case, `--omit <kind>` leaves one kind of input out of the worlds, `--private <dir>` is for the private workflow only: its sets are counted, never named, and one that does not load says only that, so no case's words reach a log.
 
 The dry run lists every public case with the runs the profile gives it (0 for a set it skips), then the estimate for the profile's runs.
 

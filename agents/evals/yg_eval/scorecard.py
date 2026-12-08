@@ -53,6 +53,10 @@ class ScorecardError(ValueError):
     pass
 
 
+# Every pattern is matched with fullmatch: `$` alone also matches before a trailing newline, so
+# "code\n" would pass as a result and then count as no result at all.
+
+
 def _keys(obj: Any, want: Sequence[str], where: str) -> None:
     if not isinstance(obj, dict) or set(obj) != set(want):
         got = sorted(obj) if isinstance(obj, dict) else type(obj).__name__
@@ -69,49 +73,49 @@ def validate(card: Any) -> None:
     _keys(card, ("s", "runner", "vizzy", "inputs", "settings", "profile", "at", "sets", "packs", "cost"), "the scorecard")
     if card["s"] != SCHEMA:
         raise ScorecardError("s is 1")
-    if not HEX6.match(str(card["runner"])):
+    if not isinstance(card["runner"], str) or not HEX6.fullmatch(card["runner"]):
         raise ScorecardError("runner is 6 hex")
     v = card["vizzy"]
     _keys(v, ("code", "core", "vz", "reqs", "adk"), "vizzy")
     for k in ("code", "core", "vz", "reqs"):
-        if not isinstance(v[k], str) or not HEX6.match(v[k]):
+        if not isinstance(v[k], str) or not HEX6.fullmatch(v[k]):
             raise ScorecardError(f"vizzy.{k} is 6 hex")
-    if not isinstance(v["adk"], str) or not _ADK.match(v["adk"]):
+    if not isinstance(v["adk"], str) or not _ADK.fullmatch(v["adk"]):
         raise ScorecardError("vizzy.adk is a version")
     _keys(card["inputs"], ("worlds", "envelope"), "inputs")
     for k in ("worlds", "envelope"):
-        if not isinstance(card["inputs"][k], str) or not HEX12.match(card["inputs"][k]):
+        if not isinstance(card["inputs"][k], str) or not HEX12.fullmatch(card["inputs"][k]):
             raise ScorecardError(f"inputs.{k} is 12 hex")
     s = card["settings"]
     _keys(s, ("model", "mode", "location", "judge", "omit"), "settings")
-    if not isinstance(s["model"], str) or not _MODEL.match(s["model"]):
+    if not isinstance(s["model"], str) or not _MODEL.fullmatch(s["model"]):
         raise ScorecardError("settings.model is a model id")
     if s["mode"] not in ("fast", "thinking"):
         raise ScorecardError("settings.mode is fast or thinking")
-    if not isinstance(s["location"], str) or not re.match(r"^[a-z0-9-]{1,40}$", s["location"]):
+    if not isinstance(s["location"], str) or not re.fullmatch(r"[a-z0-9-]{1,40}", s["location"]):
         raise ScorecardError("settings.location is a location")
-    if s["judge"] is not None and (not isinstance(s["judge"], str) or not _MODEL.match(s["judge"])):
+    if s["judge"] is not None and (not isinstance(s["judge"], str) or not _MODEL.fullmatch(s["judge"])):
         raise ScorecardError("settings.judge is a model id or null")
     if not isinstance(s["omit"], list) or any(k not in OMIT_KINDS for k in s["omit"]):
         raise ScorecardError(f"settings.omit lists kinds of {', '.join(OMIT_KINDS)}")
     if card["profile"] not in PROFILES:
         raise ScorecardError(f"profile is one of {', '.join(PROFILES)}")
-    if not isinstance(card["at"], str) or not _AT.match(card["at"]):
+    if not isinstance(card["at"], str) or not _AT.fullmatch(card["at"]):
         raise ScorecardError("at is a UTC time like 2026-12-09T10:00:00Z")
     sets = card["sets"]
     if not isinstance(sets, dict) or not sets or set(sets) - set(PUBLIC_KINDS):
         raise ScorecardError(f"sets holds public kinds only ({', '.join(PUBLIC_KINDS)})")
     for kind, block in sets.items():
         _keys(block, ("hash", "cases", "errored"), f"sets.{kind}")
-        if not isinstance(block["hash"], str) or not HEX12.match(block["hash"]):
+        if not isinstance(block["hash"], str) or not HEX12.fullmatch(block["hash"]):
             raise ScorecardError(f"sets.{kind}.hash is 12 hex")
         _count(block["errored"], f"sets.{kind}.errored")
         if not isinstance(block["cases"], dict):
             raise ScorecardError(f"sets.{kind}.cases is an object")
         for case_id, runs in block["cases"].items():
-            if not _CASE_ID.match(case_id):
+            if not _CASE_ID.fullmatch(case_id):
                 raise ScorecardError(f"sets.{kind}: {case_id!r} is not a case id")
-            if not isinstance(runs, list) or not runs or not all(isinstance(r, str) and RESULT.match(r) for r in runs):
+            if not isinstance(runs, list) or not runs or not all(isinstance(r, str) and RESULT.fullmatch(r) for r in runs):
                 raise ScorecardError(f"sets.{kind}.cases.{case_id} lists a result per run")
     _keys(card["packs"], ("stable", "moved"), "packs")
     for k in ("stable", "moved"):

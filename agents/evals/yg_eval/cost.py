@@ -35,7 +35,7 @@ def parse_prices(text: str) -> Dict[str, Dict[str, float]]:
         raise PriceError("--prices names at least one model")
     out: Dict[str, Dict[str, float]] = {}
     for model, p in raw.items():
-        if not _MODEL.match(str(model)) or not isinstance(p, dict):
+        if not _MODEL.fullmatch(str(model)) or not isinstance(p, dict):
             raise PriceError(f"--prices: {model!r} is not a model with its prices")
         row = {}
         for side in ("input", "output", "cached"):

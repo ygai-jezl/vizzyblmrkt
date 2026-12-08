@@ -44,6 +44,8 @@ def test_the_plans_example_is_valid():
         lambda c: c["sets"].update({"holdout": {"hash": "5f6e7d8c9b0a", "cases": {}, "errored": 0}}),  # never in public
         lambda c: c["sets"]["safety"]["cases"].update({"s-x": ["passed"]}),
         lambda c: c["sets"]["safety"]["cases"].update({"s-x": []}),
+        lambda c: c["sets"]["safety"]["cases"].update({"s-x": ["code\n"]}),  # the end of a pattern is the end of the text
+        lambda c: c["vizzy"].update({"code": "b7e402\n"}),
         lambda c: c["cost"]["calls"].update({"retried": -1}),
         lambda c: c["cost"].update({"usd": "0.88"}),
         lambda c: c["cost"].update({"tokens": {"input": 1700000, "cached": 0, "output": 40000}}),  # one count for two models

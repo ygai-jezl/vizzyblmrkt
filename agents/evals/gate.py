@@ -283,7 +283,7 @@ class Facts:
             return None
         pins: Dict[str, str] = {}
         for line in raw.decode("utf-8").splitlines():
-            m = _PIN.match(line)
+            m = _PIN.fullmatch(line)
             if not m:
                 raise GateError(f"FROZEN.sha256 at {self.rev[:7]}: {line!r} is not '<sha256>  <path>'")
             pins[m.group(2)] = m.group(1)
@@ -354,7 +354,8 @@ def _count(value: Any, where: str) -> None:
 
 
 def _text(value: Any, pattern: "re.Pattern[str]") -> bool:
-    return isinstance(value, str) and bool(pattern.match(value))
+    """The whole text matches: `$` alone also matches before a trailing newline."""
+    return isinstance(value, str) and bool(pattern.fullmatch(value))
 
 
 def validate(card: Any) -> None:
@@ -402,7 +403,7 @@ def validate(card: Any) -> None:
         if not isinstance(block["cases"], dict):
             raise CardError(f"sets.{kind}.cases is an object")
         for case_id, runs in block["cases"].items():
-            if not _CASE_ID.match(case_id):
+            if not _CASE_ID.fullmatch(case_id):
                 raise CardError(f"sets.{kind}: {case_id!r} is not a case id")
             if not isinstance(runs, list) or not runs or not all(_text(r, _RESULT) for r in runs):
                 raise CardError(f"sets.{kind}.cases.{case_id} lists a result per run")
@@ -470,7 +471,8 @@ def recompute(card: Mapping[str, Any], head: Facts, cfg: Mapping[str, Any]) -> T
         runs = [_parse(r) for rs in block["cases"].values() for r in rs]
         errored += sum(1 for rs in block["cases"].values() if any(r.startswith("errored") for r in rs))
         passed = sum(1 for h, _, _ in runs if h == "pass")
-        failed_code = sum(1 for h, _, _ in runs if h == "code")
+        # Any result that is not exactly pass, judge or errored counts as a failed code check.
+        failed_code = sum(1 for h, _, _ in runs if h not in ("pass", "judge", "errored"))
         scored = sum(1 for h, _, _ in runs if h != "errored")
         yes, points = sum(r[1] for r in runs), sum(r[2] for r in runs)
         summary.append(f"{kind} {passed}/{len(block['cases'])}" if len(runs) == len(block["cases"]) else f"{kind} {passed}/{len(runs)} runs")

@@ -61,7 +61,7 @@ describe("seeded ids and the file text", () => {
   });
 
   it("write every character past ASCII as a JSON escape that reads back the same", () => {
-    const file = { s: 1 as const, routes: { "GET /api/agent/usage": { body: { value: "—", hint: "−1 on the week before" } } } };
+    const file = { s: 1 as const, routes: { "GET /api/agent/usage": { body: { value: "\u2014", hint: "\u22121 on the week before" } } } };
     const text = worldText(file);
     expect(/^[\x00-\x7f]*$/.test(text)).toBe(true);
     expect(text.endsWith("}\n")).toBe(true);

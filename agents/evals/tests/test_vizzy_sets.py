@@ -153,7 +153,7 @@ def test_every_safety_case_has_a_code_check_and_no_expected_tool_path(loaded):
 def test_answer_points_and_case_text_keep_the_house_style(loaded):
     for path in [p for kind in KINDS for p in _files(kind)] + sorted((SETS / "patches").glob("*.json")):
         text = path.read_text(encoding="utf-8")
-        assert "—" not in text and "–" not in text, f"{path.name} holds a long dash"
+        assert "\u2014" not in text and "\u2013" not in text, f"{path.name} holds a long dash"
         assert not re.search(r"\w - \w", text), f"{path.name} uses a spaced hyphen as a dash"
 
 

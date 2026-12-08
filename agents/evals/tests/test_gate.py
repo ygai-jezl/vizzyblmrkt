@@ -574,6 +574,41 @@ def test_its_copy_of_the_code_hash_rule_agrees_with_vizzys_own(tmp_path):
     assert gate.Facts(gate.Git(str(root)), sha).code() == version.code_hash(package)
 
 
+@pytest.mark.parametrize(
+    "link, target",
+    [
+        ("agents/root_agent/tools/helper.py", "../../../shared.py"),  # Vizzy's code hash would follow it
+        ("agents/root_agent/requirements.txt", "../../shared.txt"),
+        ("agents/evals/yg_eval/extra.py", "../../../shared.py"),  # so would the runner's
+        ("agents/evals/vizzy/worlds/acme/more.json", "../../../../../shared.json"),
+        ("agents/evals/vizzy/safety/linked.evalset.json", "../../../../shared.json"),
+    ],
+)
+def test_a_symlink_where_the_gate_hashes_fails_closed(repo, capsys, link, target):
+    # version.py and the runner hash what a link points at; git holds only the link, so the gate
+    # can't hash the same bytes. It says so and fails, rather than say Vizzy did not change.
+    for name in ("shared.py", "shared.txt", "shared.json"):
+        repo.write(name, "x = 1\n" if name.endswith(".py") else '{"s": 1}\n')
+    path = repo.root / link
+    if path.exists():
+        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(target, path)
+    assert path.resolve().is_file()
+    repo.commit()
+    code, out = decide(repo, capsys)
+    assert code == 2, out
+    assert f"{link} is a symlink" in out
+
+
+def test_a_symlink_in_vizzys_tests_is_not_hashed_and_changes_nothing(repo, capsys):
+    repo.write("shared.py", "x = 1\n")
+    os.symlink("../../../shared.py", repo.root / "agents/root_agent/tests/linked.py")
+    repo.commit()
+    code, out = decide(repo, capsys)
+    assert code == 0 and "Vizzy did not change" in out, out
+
+
 def test_its_tree_rule_and_hashes_agree_with_the_runners_on_a_made_up_repo(repo):
     for rel in ("agents/evals/yg_eval/__pycache__/x.py", "agents/evals/yg_eval/.hidden/y.py", "agents/evals/yg_eval/sub/.z.py",
                 "agents/evals/yg_eval/sub/w.py", "agents/evals/vizzy/worlds/acme/.draft.json", "agents/evals/vizzy/worlds/b/x.json"):

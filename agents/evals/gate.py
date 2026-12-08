@@ -15,6 +15,10 @@ What the pull request changes is its head against the commit where it left the b
   lists the same; a test checks it);
 - the sets: train, safety, their patches and FROZEN.sha256.
 
+A symlink in any of those (Vizzy's package but its tests/, the runner's files, agents/evals/vizzy)
+fails closed: Vizzy's code hash and the runner's hashes read what it points at, and git holds only
+the link, so the gate can't hash the same bytes.
+
 Then:
 - Vizzy changed and the runner and sets did not: it needs a scorecard made with the BASE's runner;
 - the runner or the sets changed and Vizzy did not: it needs one made with the HEAD's runner on
@@ -105,6 +109,7 @@ class Git:
     def __init__(self, repo: str) -> None:
         self.repo = repo
         self._trees: Dict[str, Dict[str, str]] = {}
+        self._links: Dict[str, List[str]] = {}
         self._blobs: Dict[str, bytes] = {}
 
     def _run(self, args: Sequence[str], data: Optional[bytes] = None) -> bytes:
@@ -133,15 +138,25 @@ class Git:
         """Every regular file at the commit, path to blob id."""
         if rev not in self._trees:
             files: Dict[str, str] = {}
+            links: List[str] = []
             for entry in self._run(["ls-tree", "-r", "-z", "--full-tree", rev]).split(b"\0"):
                 if not entry:
                     continue
                 meta, _, path = entry.partition(b"\t")
                 mode, kind, blob = meta.split(b" ")
+                name = path.decode("utf-8", "surrogateescape")
                 if kind == b"blob" and mode in (b"100644", b"100755"):
-                    files[path.decode("utf-8", "surrogateescape")] = blob.decode()
+                    files[name] = blob.decode()
+                elif kind == b"blob" and mode == b"120000":
+                    links.append(name)
             self._trees[rev] = files
+            self._links[rev] = sorted(links)
         return self._trees[rev]
+
+    def links(self, rev: str) -> List[str]:
+        """Every symlink at the commit, by path."""
+        self.tree(rev)
+        return self._links[rev]
 
     def read(self, rev: str, paths: Iterable[str]) -> Dict[str, bytes]:
         """The files of these paths that the commit holds, in one `git cat-file --batch`."""
@@ -202,6 +217,18 @@ class Facts:
         self.rev = rev
         self.tree = git.tree(rev)
         self._memo: Dict[str, Any] = {}
+        self._no_links(git.links(rev))
+
+    def _no_links(self, links: Sequence[str]) -> None:
+        """Vizzy's code hash and the runner's hashes read what a symlink points at; git holds only
+        the link, so the gate can't hash the same bytes. A link where they hash fails closed."""
+        for link in links:
+            if link.startswith(PACKAGE + "/"):
+                hashed = not link[len(PACKAGE) + 1 :].startswith("tests/")
+            else:
+                hashed = link in RUNNER_FILES or link.startswith(tuple(d + "/" for d in RUNNER_DIRS)) or link.startswith(SETS + "/")
+            if hashed:
+                raise GateError(f"{link} is a symlink at {self.rev[:7]}: the gate hashes the bytes git holds and can't follow it, so commit the file itself")
 
     def _under(self, folder: str) -> List[Tuple[str, str]]:
         prefix = folder + "/"

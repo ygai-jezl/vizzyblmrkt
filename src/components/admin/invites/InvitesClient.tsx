@@ -258,6 +258,7 @@ export function InvitesClient({
           among={REACH_AMONG.wave}
           reach={reachFor.reach}
           confirm={REACH_WORDS.inviteButton(reachFor.reach.get)}
+          note="Each one leaves the waitlist as their invite is sent. This can't be undone."
           busy={busy === "send"}
           onCancel={() => setReachFor(null)}
           onConfirm={() => {

@@ -14,6 +14,7 @@ export function SendReachDialog({
   among,
   reach,
   confirm,
+  note,
   busy = false,
   onCancel,
   onConfirm,
@@ -22,6 +23,8 @@ export function SendReachDialog({
   among: string;
   reach: SendReach;
   confirm: string;
+  /** What else to know before sending, such as that it can't be undone. */
+  note?: string;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -45,6 +48,7 @@ export function SendReachDialog({
         ) : null}
         {reach.get === 0 && !reach.atLeast ? <p className="text-neutral-500">{REACH_WORDS.nobody}</p> : null}
         {reach.atLeast ? <p className="text-xs text-neutral-500">{REACH_WORDS.atLeastNote}</p> : null}
+        {note ? <p>{note}</p> : null}
         <p className="text-xs text-neutral-500">{REACH_WORDS.footnote}</p>
       </div>
       <div className="flex justify-end gap-2">

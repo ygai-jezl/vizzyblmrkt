@@ -373,44 +373,52 @@ interface Candidate {
   url: string;
 }
 
+/** What checking the press's figures gave: each source with the article that led to it, what was left out and why, and the pages read. */
+export interface CheckedPress {
+  /** In the order kept: the nearest article's figures first, each figure once. */
+  sources: Array<{ source: PressSource; from: PressArticle }>;
+  leftOut: PressLeftOut[];
+  /** Pages a publication names that were read, against the limit given (MAX_PRESS_FETCHES). */
+  fetched: number;
+}
+
 /**
- * What the press says on a question (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
- * articles). NO_PRESS for a brand without the feature, an empty question, brand search's family off
- * (no publisher article is kept anywhere to find), or when no article answers it; null while off, or
- * when the articles, the index or the competitors' list couldn't be read, so a caller keeps what it
- * had rather than guess.
+ * The publisher articles whose figures may be used: none from a publisher whose site is a watched
+ * competitor's, each of those left out with why (`competitor_publisher`). Pure.
  */
-export async function pressOn(ctx: TenantContext, question: string, deps: PressDeps = {}): Promise<PressOutcome> {
-  if (!isPublisherSourcesEnabled()) return null;
-  if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "publisher_articles")))(ctx).catch(() => false))) return NO_PRESS;
-  const text = one(question).slice(0, 2000);
-  if (!text) return NO_PRESS;
-  // Publisher articles are kept in brand search only with its family on: off, there are none to find,
-  // which is no press, not a failure (so Vizzy's read lists nothing missing).
-  if (!isSearchFamilyIndexEnabled()) return NO_PRESS;
-  const found = await pressArticlesAnswering(ctx, text, deps);
-  if (!found) return null;
-  if (!found.length) return NO_PRESS;
-  const competitors = await (deps.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
-  if (!competitors) return null;
-  const now = (deps.now ?? (() => new Date()))();
+export function usablePress(found: readonly PressArticle[], competitors: readonly WatchedCompetitorSite[]): { usable: PressArticle[]; leftOut: PressLeftOut[] } {
   const rival = new Map(competitors.map((c) => [c.site, c.name]));
   const leftOut: PressLeftOut[] = [];
-
-  // A publisher that is also a competitor's site: nothing from its articles is used.
   const usable = found.filter((f) => {
     const site = f.publisher.site || siteOf(f.article.url);
     const name = rival.get(site);
     if (name) leftOut.push({ figure: "", via: f.publisher.name.slice(0, 120), url: f.article.url.slice(0, 2000), domain: hostOf(f.article.url) || site, reason: "competitor_publisher", name: name.slice(0, 120) });
     return !name;
   });
+  return { usable, leftOut };
+}
 
-  const points = await groupByMeaning(
-    ctx,
-    usable.flatMap((f) => f.article.points.map((p) => ({ text: p, by: f.publisher.name }))),
-    deps,
-  ).catch(() => []);
-  const pages = usable.map((f) => ({ title: one(f.article.title).slice(0, 300), publisher: f.publisher.name.slice(0, 120), publishedAt: f.article.publishedAt, url: f.article.url.slice(0, 2000) }));
+/**
+ * Steps 3 and 4 for the usable articles given (usablePress): their figures as sources, always the
+ * original, with what was left out and why. A figure with neither the publication's own research nor
+ * a page it names is no source. A competitor's page or a platform's is never read or kept; a page
+ * named is read once (its robots.txt allowing it), `fetches` pages at most, and kept only when
+ * sentenceWith finds the figure on it; two or more years old, an address a brief can't hold, more
+ * than MAX_PRESS_PER_PAGE from one page, or past `sources` in all, never. What the press says on a
+ * question (pressOn) and the freshness watch's newer sources both check figures here. Never throws
+ * for a page that can't be read.
+ */
+export async function checkPressSources(
+  usable: readonly PressArticle[],
+  competitors: readonly WatchedCompetitorSite[],
+  now: Date,
+  deps: PressDeps = {},
+  limits: { fetches?: number; sources?: number } = {},
+): Promise<CheckedPress> {
+  const maxFetches = limits.fetches ?? MAX_PRESS_FETCHES;
+  const maxSources = limits.sources ?? MAX_PRESS_SOURCES;
+  const rival = new Map(competitors.map((c) => [c.site, c.name]));
+  const leftOut: PressLeftOut[] = [];
 
   // Each figure once, the nearest article's first; a figure with neither its own research nor a page named is no source.
   const candidates: Candidate[] = [];
@@ -438,9 +446,9 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     return Boolean(name) || platform;
   };
 
-  // The pages named, read once each, MAX_PRESS_FETCHES at most; the rest are left out as not checked.
+  // The pages named, read once each, `fetches` at most; the rest are left out as not checked.
   const allowed = candidates.filter((c) => !refused(c, c.url));
-  const toRead = [...new Set(allowed.filter((c) => c.kind === "named" && c.url.startsWith("https://")).map((c) => c.url))].slice(0, MAX_PRESS_FETCHES);
+  const toRead = [...new Set(allowed.filter((c) => c.kind === "named" && c.url.startsWith("https://")).map((c) => c.url))].slice(0, Math.max(0, maxFetches));
   const robotsAt = new Map<string, Promise<Robots>>();
   const robots = (origin: string) => {
     if (!robotsAt.has(origin)) robotsAt.set(origin, robotsFor(origin, deps));
@@ -453,12 +461,12 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     batch.forEach((url, j) => reads.set(url, got[j]!));
   }
 
-  const sources: PressSource[] = [];
+  const sources: CheckedPress["sources"] = [];
   const perPage = new Map<string, number>();
   const oldYear = now.getUTCFullYear() - OLD_SOURCE_YEARS;
   for (const c of allowed) {
     // Enough already: said, never checked.
-    if (sources.length >= MAX_PRESS_SOURCES) {
+    if (sources.length >= maxSources) {
       left(c, "enough");
       continue;
     }
@@ -526,15 +534,54 @@ export async function pressOn(ctx: TenantContext, question: string, deps: PressD
     }
     // A sentence holding two of its figures ("4.4% vs. 4.8%, and 2.8% vs. 3.5%") is cited once: the
     // one already kept holds this figure too, so nothing is left out.
-    if (sources.some((s) => s.url === source.url && s.fact === source.fact)) continue;
+    if (sources.some((s) => s.source.url === source.url && s.source.fact === source.fact)) continue;
     const used = perPage.get(source.url) ?? 0;
     if (used >= MAX_PRESS_PER_PAGE) {
       left(c, "page_full");
       continue;
     }
     perPage.set(source.url, used + 1);
-    sources.push(source);
+    sources.push({ source, from: c.from });
   }
+  return { sources, leftOut, fetched: toRead.length };
+}
+
+/**
+ * What the press says on a question (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
+ * articles). NO_PRESS for a brand without the feature, an empty question, brand search's family off
+ * (no publisher article is kept anywhere to find), or when no article answers it; null while off, or
+ * when the articles, the index or the competitors' list couldn't be read, so a caller keeps what it
+ * had rather than guess.
+ */
+export async function pressOn(ctx: TenantContext, question: string, deps: PressDeps = {}): Promise<PressOutcome> {
+  if (!isPublisherSourcesEnabled()) return null;
+  if (!(await (deps.canUse ?? ((c) => brandCanUse(c, "publisher_articles")))(ctx).catch(() => false))) return NO_PRESS;
+  const text = one(question).slice(0, 2000);
+  if (!text) return NO_PRESS;
+  // Publisher articles are kept in brand search only with its family on: off, there are none to find,
+  // which is no press, not a failure (so Vizzy's read lists nothing missing).
+  if (!isSearchFamilyIndexEnabled()) return NO_PRESS;
+  const found = await pressArticlesAnswering(ctx, text, deps);
+  if (!found) return null;
+  if (!found.length) return NO_PRESS;
+  const competitors = await (deps.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
+  if (!competitors) return null;
+  const now = (deps.now ?? (() => new Date()))();
+
+  // A publisher that is also a competitor's site: nothing from its articles is used.
+  const { usable, leftOut } = usablePress(found, competitors);
+
+  const points = await groupByMeaning(
+    ctx,
+    usable.flatMap((f) => f.article.points.map((p) => ({ text: p, by: f.publisher.name }))),
+    deps,
+  ).catch(() => []);
+  const pages = usable.map((f) => ({ title: one(f.article.title).slice(0, 300), publisher: f.publisher.name.slice(0, 120), publishedAt: f.article.publishedAt, url: f.article.url.slice(0, 2000) }));
+
+  // Their figures as sources, always the original, with what was left out and why.
+  const checked = await checkPressSources(usable, competitors, now, deps);
+  leftOut.push(...checked.leftOut);
+  const sources = checked.sources.map((s) => s.source);
 
   const press = BlogPressSchema.safeParse({
     points: points.slice(0, 12).map((p) => ({ text: p.text.slice(0, 160), by: p.by.slice(0, 5).map((b) => b.slice(0, 120)) })),

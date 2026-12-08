@@ -73,7 +73,8 @@ describe("POST /api/unsubscribe", () => {
     const token = signUnsubscribeToken({ tenantId: "ten_a", campaignId: "c1", signupId: "s1", email: "jo@acme.test" });
     const res = await POST(oneClick(token));
     expect(await res.json()).toEqual({ ok: true, scope: "all" });
-    expect(applyUnsubscribe).toHaveBeenCalledWith(expect.objectContaining({ signupId: "s1" }), "footer");
+    // The opt-out row's source stays "footer"; the consent record (CONSENT_RECORD_ENABLED) is told it was a one-click.
+    expect(applyUnsubscribe).toHaveBeenCalledWith(expect.objectContaining({ signupId: "s1" }), "footer", { oneClick: true });
     expect(applyLifecycleUnsubscribe).not.toHaveBeenCalled();
   });
 

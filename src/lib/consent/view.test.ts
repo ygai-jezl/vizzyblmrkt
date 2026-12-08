@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { applyToRecord, type ConsentEntry, type ConsentItem, type ConsentRecord, type ConsentStop } from "@/lib/ontology/consent";
+import { consentCard, consentChangeWords, consentProof, type ConsentNames } from "./view";
+import { CONSENT_WORDS, consentFootnote, howText, WHY_LABEL, whereText } from "./words";
+
+/** The mockup's two people, made up: Priya on an idea and a product, and Tom at a bakery with no product. */
+
+const NAMES: ConsentNames = {
+  brand: "Acme",
+  ideas: new Map([
+    ["audits", "Agency audits"],
+    ["bake", "Friday bake list"],
+  ]),
+  products: new Map([["pc_app", "Acme app"]]),
+  unnamedIdea: "An idea",
+};
+
+function entry(over: Partial<ConsentEntry>): ConsentEntry {
+  return {
+    purpose: "marketing_email",
+    scope: "idea:audits",
+    state: "granted",
+    basis: "consent",
+    how: "confirmed_by_email",
+    source: "confirm_link",
+    at: "2026-09-03T10:00:00.000Z",
+    firstAt: null,
+    agreedAt: null,
+    textVersion: null,
+    eventId: "ev_1",
+    refs: null,
+    recordedBy: null,
+    note: null,
+    ...over,
+  };
+}
+const unsubscribed: ConsentStop = { stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-10-20T08:00:00.000Z", eventId: "ev_2", refs: null, recordedBy: null, note: null };
+
+function recordOf(...items: ConsentItem[]): ConsentRecord {
+  return items.reduce<ConsentRecord>((r, i) => applyToRecord(r, i).record, {});
+}
+
+const priya = recordOf(
+  entry({}),
+  unsubscribed,
+  entry({ at: "2026-11-02T10:14:00.000Z", how: "confirmed_on_site", source: "site_confirm", eventId: "ev_3" }),
+  entry({ purpose: "product_email", scope: "product:pc_app", how: "your_app", source: "your_app", at: "2026-11-12T09:00:00.000Z", eventId: "ev_4" }),
+);
+
+describe("the Consent card", () => {
+  it("lists each place with how, when, the state and a proof, then all of the brand and transactional", () => {
+    const card = consentCard({ record: priya, names: NAMES, launches: [{ campaignId: "audits", status: "verified_active" }], products: ["pc_app"] });
+    expect(card.rows.map((r) => [r.purpose, r.place, r.state, r.proof])).toEqual([
+      ["Marketing email", "Agency audits", "Agreed", true],
+      ["Marketing email", "All of Acme", "Not yet", false],
+      // The product's grant came after their unsubscribe from everything, so it stands.
+      ["Product email", "Acme app", "Agreed", true],
+      ["Transactional", "Everywhere", "Always", false],
+    ]);
+    expect(card.rows[0]).toMatchObject({ how: "Signed up on your site, then confirmed", at: "2026-11-02T10:14:00.000Z", firstAt: "2026-09-03T10:00:00.000Z", tone: "green" });
+    expect(card.rows[1]).toMatchObject({ how: "Never asked", tone: "neutral" });
+    expect(card.footnote).toBe(consentFootnote("Acme"));
+    expect(card.stops).toEqual([{ text: "Unsubscribed from everything", detail: "one click in their inbox", at: "2026-10-20T08:00:00.000Z" }]);
+  });
+
+  it("lists an unsubscribe as it happened, keeps each place's own agreement, and shows someone waiting as Not confirmed", () => {
+    const record = recordOf(entry({ scope: "idea:audits" }), unsubscribed);
+    const card = consentCard({ record, names: NAMES, launches: [{ campaignId: "audits", status: "verified_active" }, { campaignId: "bake", status: "unverified" }], products: [] });
+    expect(card.rows.find((r) => r.place === "Agency audits")).toMatchObject({ state: "Agreed", at: "2026-09-03T10:00:00.000Z" });
+    expect(card.stops.map((st) => st.text)).toEqual(["Unsubscribed from everything"]);
+    expect(card.rows.find((r) => r.place === "Friday bake list")).toMatchObject({ state: "Not confirmed", how: CONSENT_WORDS.notConfirmedHow, proof: false });
+  });
+
+  it("a bakery customer: no product row, the newsletter agreed, offers not yet", () => {
+    const tom = recordOf(entry({ scope: "idea:bake", how: "confirmed_on_site", source: "site_confirm", textVersion: "3" }));
+    const card = consentCard({ record: tom, names: { ...NAMES, brand: "Loaf Lane" }, launches: [{ campaignId: "bake", status: "verified_active" }], products: [] });
+    expect(card.rows.map((r) => `${r.purpose}: ${r.place}: ${r.state}`)).toEqual([
+      "Marketing email: Friday bake list: Agreed",
+      "Marketing email: All of Loaf Lane: Not yet",
+      "Transactional: Everywhere: Always",
+    ]);
+  });
+
+  it("names a product that said nothing, what the product says no to, and a product's one-click as a stop", () => {
+    const appNo = entry({ purpose: "product_email", scope: "product:pc_other", state: "withdrawn", basis: null, how: "unsubscribed_in_app", source: "your_app", eventId: "ev_no" });
+    const record = recordOf(entry({}), appNo, { ...unsubscribed, stop: "topic:onboarding", how: "unsubscribed_topic", eventId: "ev_t" });
+    const card = consentCard({ record, names: NAMES, launches: [], products: ["pc_app"] });
+    expect(card.rows.find((r) => r.place === "Acme app")).toMatchObject({ how: CONSENT_WORDS.appSaidNothing, state: "Not yet", tone: "neutral" });
+    expect(card.rows.find((r) => r.key === "product_email|product:pc_other")).toMatchObject({ state: "Your app says no", how: "Unsubscribed in your app", tone: "red" });
+    expect(card.stops.map((st) => st.text)).toEqual(["Unsubscribed from onboarding emails"]);
+  });
+});
+
+describe("the Consent card in F1: what was recorded, never a promise about sends", () => {
+  it("shows each place's own last change, and the stops as history beneath, never a cross effect", () => {
+    const withdraw: ConsentStop = { stop: "marketing", how: "withdrawn", source: "hand", at: "2026-11-21T10:00:00.000Z", eventId: "ev_w", refs: null, recordedBy: "u_admin", note: null };
+    const record = recordOf(entry({}), entry({ scope: "brand", how: "in_person", source: "hand", at: "2026-11-20T10:00:00.000Z", eventId: "ev_b" }), unsubscribed, withdraw);
+    const card = consentCard({ record, names: NAMES, launches: [{ campaignId: "audits", status: "verified_active" }], products: [] });
+    // The idea's own agreement stands as recorded: sends to it follow today's checks, not the record.
+    expect(card.rows.find((r) => r.place === "Agency audits")).toMatchObject({ state: "Agreed", tone: "green" });
+    // The team's Withdraw is a change on all of the brand: that row says so.
+    expect(card.rows.find((r) => r.place === "All of Acme")).toMatchObject({ state: "Withdrawn", tone: "red" });
+    expect(card.stops.map((s) => s.text)).toEqual(["Withdrawn from all marketing email", "Unsubscribed from everything"]);
+    expect(card).not.toHaveProperty("reach");
+  });
+});
+
+describe("the Proof", () => {
+  const history: ConsentItem[] = [
+    entry({ at: "2026-11-02T10:14:00.000Z", how: "confirmed_on_site", source: "site_confirm", eventId: "ev_3" }),
+    unsubscribed,
+    entry({ eventId: "ev_1", textVersion: "1" }),
+  ];
+
+  it("says who, when, how, where and the history, newest first, with agreeing again", () => {
+    const proof = consentProof({ key: "marketing_email|idea:audits", record: priya, history, names: NAMES, who: "priya@example.com", people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: false })!;
+    expect(proof).toMatchObject({
+      title: "Marketing email · Agency audits",
+      state: "Agreed",
+      since: "2026-11-02T10:14:00.000Z",
+      who: "priya@example.com",
+      how: "Signed up on your site, then confirmed",
+      where: "A form on your site, then the Confirm page",
+      words: null,
+      withdraw: false,
+    });
+    expect(proof.history.map((h) => h.text)).toEqual([
+      "Agreed again, confirmed on your site",
+      "Unsubscribed from everything, one click in their inbox",
+      "Agreed, confirmed by email (version 1)",
+    ]);
+  });
+
+  it("keeps the place's own agreement with the unsubscribe in its history, and offers Withdraw only where B did", () => {
+    const record = recordOf(entry({}), unsubscribed);
+    const stopped = consentProof({ key: "marketing_email|idea:audits", record, history: [unsubscribed, entry({})], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: false })!;
+    expect(stopped).toMatchObject({ state: "Agreed", since: "2026-09-03T10:00:00.000Z", how: "Joined, then confirmed by email", who: CONSENT_WORDS.noAddress, withdraw: false });
+    expect(stopped.history.map((h) => h.text)).toEqual(["Unsubscribed from everything, one click in their inbox", "Agreed, confirmed by email"]);
+    const hand = consentProof({ key: "marketing_email|brand", record, history: [], names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: true, elsewhere: true })!;
+    expect(hand).toMatchObject({ withdraw: true, elsewhere: true });
+    const product = consentProof({ key: "product_email|product:pc_app", record: priya, history, names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: true, elsewhere: false })!;
+    expect(product.withdraw).toBe(false);
+    expect(consentProof({ key: "transactional|brand", record: priya, history, names: NAMES, who: null, people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: false })).toBeNull();
+  });
+
+  it("names who on the team recorded it, with their note", () => {
+    const hand = entry({ scope: "brand", how: "in_person", source: "hand", recordedBy: "u_admin", note: "At the stand", eventId: "ev_h" });
+    const proof = consentProof({ key: "marketing_email|brand", record: recordOf(hand), history: [hand], names: NAMES, who: "sam@example.com", people: { u_admin: "Maya Patel" }, awaitingConfirm: false, handAgreed: false, elsewhere: false })!;
+    expect(proof).toMatchObject({ how: "Recorded by your team: Told me in person", by: "Maya Patel", note: "At the stand", where: "Recorded on their page" });
+  });
+});
+
+describe("each change on the timeline", () => {
+  it("says what happened and how", () => {
+    expect(consentChangeWords(entry({}), NAMES)).toEqual({ text: "Agreed to Agency audits emails", detail: "confirmed by email", tone: "green" });
+    expect(consentChangeWords(unsubscribed, NAMES)).toEqual({ text: "Unsubscribed from everything", detail: "one click in their inbox", tone: "red" });
+    expect(consentChangeWords({ ...unsubscribed, how: "reported_spam", source: "spam_report" }, NAMES).text).toBe("Marked an email as spam");
+    expect(consentChangeWords({ ...unsubscribed, stop: "marketing", how: "withdrawn", source: "hand" }, NAMES)).toMatchObject({ text: "Withdrawn from all marketing email", detail: "recorded by your team" });
+    expect(consentChangeWords({ ...unsubscribed, stop: "topic:onboarding" }, NAMES).text).toBe("Unsubscribed from onboarding emails");
+    expect(consentChangeWords(entry({ scope: "brand", source: "before_f" }), NAMES)).toEqual({ text: "Agreed to all your marketing email", detail: "from before this record began", tone: "green" });
+    expect(consentChangeWords(entry({ purpose: "product_email", scope: "product:pc_app", state: "withdrawn", how: "unsubscribed_in_app", source: "your_app" }), NAMES).text).toBe("No longer agreed to Acme app emails");
+  });
+});
+
+describe("the words", () => {
+  it("promise nothing a send doesn't do yet", () => {
+    for (const line of Object.values(CONSENT_WORDS)) expect(line, line).not.toMatch(/stops (their|your) marketing/i);
+  });
+
+  it("keep house style", () => {
+    const all = [
+      ...Object.values(CONSENT_WORDS),
+      ...Object.values(WHY_LABEL),
+      consentFootnote("Acme"),
+      ...["signed_up", "confirmed_by_email", "confirmed_on_site", "your_app", "unsubscribed_in_app", "no_basis", "withdrawn", "unsubscribed", "unsubscribed_topic", "reported_spam", "in_person", "zzz"].map((h) => howText(h, "soft_opt_in")),
+      ...(["sign_up_form", "confirm_link", "site_confirm", "your_app", "hand", "unsubscribe_link", "one_click", "spam_report", "mailchimp", "before_f"] as const).map((s) => whereText(s, "Acme app")),
+    ];
+    for (const line of all) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});

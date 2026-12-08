@@ -1,4 +1,4 @@
-import { forTenant, moveListEntries, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
+import { forTenant, moveListEntries, moveProductConsents, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
 import { personIdOf, personKeyOf, syncPersonSafe } from "@/lib/audience/personSync";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -139,6 +139,7 @@ export async function processPersonRepointJob(
   const user0 = await repo.productUsers.getById(productUserId);
   if (!user0 || user0.status !== "active") return settleMoves("dropped");
   const connection = await repo.productConnections.getById(user0.connectionId);
+  const productConnectionId = user0.connectionId;
   /** Their person now, or null when they're gone or no longer a person (a revoked product). */
   const currentTarget = async (): Promise<ContactPersonId | null> => {
     const user = await repo.productUsers.getById(productUserId);
@@ -192,6 +193,8 @@ export async function processPersonRepointJob(
       try {
         // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+        // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
+        await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
         if (!(await moveFieldValuesFrom(from, to, at))) left.add(from);
       } catch (err) {
         left.add(from);

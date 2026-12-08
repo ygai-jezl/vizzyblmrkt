@@ -14,6 +14,7 @@ import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 
@@ -38,7 +39,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -55,6 +56,8 @@ export interface HelpBodyProps {
   fieldFilters?: boolean;
   /** Admins can add someone by hand (isAddPersonEnabled()). */
   addPerson?: boolean;
+  /** Consent in one place: the record, its Proof and Withdraw for anyone (isConsentRecordEnabled()). */
+  consentRecord?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */
@@ -264,6 +267,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Give investors a private link after you meet, and send the people who join a monthly update from your real numbers.",
     "raise_updates",
   ),
+  page(
+    "investor-intros",
+    "Investor intros and what they said",
+    "grow",
+    "Make a deck for each fund, draft intros you send yourself, record what investors said, and fix your deck when three pass for one reason.",
+    "raise_reasons",
+  ),
   page("search", "Search", "grow", "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.", "search"),
   page("connected-accounts", "Connected accounts", "grow", "Connect LinkedIn or X to post, and GitHub or GitLab to read a private repo."),
   page(
@@ -346,6 +356,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "raise_pipeline") return isRaisePipelineEnabled();
   if (p.onlyWhen === "raise_kit") return isRaiseKitEnabled();
   if (p.onlyWhen === "raise_updates") return isRaiseUpdatesEnabled();
+  if (p.onlyWhen === "raise_reasons") return isRaiseReasonsEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   return true;

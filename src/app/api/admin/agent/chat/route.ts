@@ -32,6 +32,7 @@ import { isPersonInContextEnabled } from "@/lib/audience/peopleFlags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { profileRevFor } from "@/lib/onboarding/profileRev";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,7 +73,8 @@ const Body = z.object({
   // there's no deck in view any more.
   raiseDocId: z.string().max(64).regex(/^[A-Za-z0-9_-]*$/).nullish(),
   // The admin page in view, as its breadcrumb. Brace- and bracket-free because it
-  // rides inside the `[ctx:{...}]` envelope, which the agent parses non-greedily.
+  // rides inside the `[ctx:{...}]` envelope, which older engines parsed with a non-greedy regex
+  // that a `}]` cut short (context_envelope.py now reads it as JSON).
   page: z.string().max(160).regex(/^[^{}[\]\\"]*$/).nullish(),
 });
 
@@ -116,8 +118,10 @@ export async function POST(req: Request) {
   // (admin or not) ride in the envelope, from the same read; Vizzy fetches the profile when either
   // changes. Off, the envelope is as before.
   const profileRev = isOnboardingEnabled() ? profileRevFor(tenant?.businessProfile, ctx.role) : undefined;
+  // What investors said (RAISE_REASONS_ENABLED): Raise Ops reads pasted replies only on "1".
+  const raiseReasons = await raiseReasonsForVizzy(ctx);
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev }) + message;
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons }) + message;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

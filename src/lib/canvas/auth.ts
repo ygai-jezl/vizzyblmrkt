@@ -12,8 +12,8 @@ import type { TenantContext } from "@/lib/tenant";
  * Signed + verified entirely in-app with a server-only HMAC key, so the token is
  * unforgeable and the agent can't widen beyond the human's session. It is
  * deliberately BRACE-FREE (`<base64url-claims>.<base64url-hmac>`) because it
- * rides inside the `[ctx:{...}]` message envelope, whose parser regex is
- * non-greedy and would truncate at a nested `}` (see context_envelope.py).
+ * rides inside the `[ctx:{...}]` message envelope, which older engines parsed
+ * with a non-greedy regex that a nested `}]` cut short (see context_envelope.py).
  */
 
 export interface CanvasContextClaims {

@@ -13,6 +13,8 @@ interface DetailResponse {
   contact: Contact;
   company: Company | null;
   emails: ContactEmailHistoryEntry[];
+  /** The consent record is on (CONSENT_RECORD_ENABLED): the old consent status isn't shown. */
+  consentRecord?: boolean;
 }
 
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
@@ -65,7 +67,7 @@ export function ContactDetail({ contactId, isAdmin }: { contactId: string; isAdm
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Field label="Email" value={contact.email} />
         <Field label="Phone" value={contact.phone} />
-        <Field label="Consent" value={contact.consentStatus} />
+        {data.consentRecord ? null : <Field label="Consent" value={contact.consentStatus} />}
         <Field label="Campaigns" value={String(contact.campaignIds.length)} />
         <Field label="Total referrals" value={String(contact.totalReferred)} />
         <Field label="UTM source" value={contact.utm?.source ?? null} />

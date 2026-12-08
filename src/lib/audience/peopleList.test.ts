@@ -294,3 +294,18 @@ describe("field and group filters", () => {
     expect(parseGroupTag("group:pcn_1:org.acme:team-1")).toEqual({ connectionId: "pcn_1", entityId: "org.acme:team-1" });
   });
 });
+
+describe("Can email while the consent record is on (CONSENT_RECORD_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SWITCHES = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+
+  it("keeps reading today's reach until F2's check: rows carry no answer from the record", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(ctx, (parseNewPerson({ email: "kim@labs.test", agreed: { how: "in_person" } }) as { ok: true; value: Parameters<typeof addPerson>[1] }).value, { db });
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    const on = await listPeople(ctx, { tag: "all", canEmail: false, q: "", cursor: null }, db);
+    expect(on.people[0]).toMatchObject({ reach: "yes" });
+    expect(on.people[0]).not.toHaveProperty("consent");
+  });
+});

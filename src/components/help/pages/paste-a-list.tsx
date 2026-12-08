@@ -1,4 +1,5 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
+import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled, isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
@@ -59,6 +60,7 @@ export default function PasteAListHelp({
   lists = isListsEnabled(),
   pasteKeepAll = isPasteKeepAllActive(),
   vizzyCompanies = isVizzyCompanyFieldsEnabled(),
+  consentRecord = isConsentRecordEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -152,6 +154,13 @@ export default function PasteAListHelp({
         For example, Fernhill Plants, a plant shop raising a loan, pastes six local lenders. Four rows have an email, so they
         become four people. Two have only the lender&apos;s web address, so they become two companies.
       </P>
+
+      {consentRecord ? (
+        <P>
+          Everyone pasted comes in at Not yet. To record that one of them agreed, open their page and press{" "}
+          <strong>Record that they agreed</strong> under <Open href="/help/your-audience#consent">Consent</Open>.
+        </P>
+      ) : null}
 
       <H2 id="columns">Which columns are read</H2>
       <P>

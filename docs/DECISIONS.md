@@ -4,6 +4,124 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0043 · Consent in one place: one record per person, purpose and place, every change kept as proof (2026-12-07)
+
+Context: piece F of the CRM build plan, approved on 7 Dec 2026 with the owner's answers to
+decisions 3, 5, 7 and 9. Consent sat in 8 places per person (a sign-up's status, B's hand entry
+and its events, derived person fields, each product user's consent and `subscribed`, the opt-out
+rows, Mailchimp and email events), proof existed only for people added by hand, and each send
+checked something different. This is F1, the record: one writer, every source, the screens and
+the backfill. Sends don't read it yet; F2 does, behind its own switches, and F3 adds the words
+people agree to and their versions. One switch, `CONSENT_RECORD_ENABLED` (server, off; needs the
+one People list and the person ids). One field exemption, `contacts.consents` (approved by the
+owner); no new collection, composite index, service, secret, dependency or rule change.
+
+### Decided
+
+1. **The record lives on the person, as `contacts.consents`**, a map keyed by purpose and place:
+   `marketing_email|idea:<id>` (one idea's or newsletter's emails), `marketing_email|brand` (all of
+   the brand's marketing) and `product_email|product:<connectionId>` (a product's journeys).
+   Transactional email is always on and has no row. Each entry holds its state, basis, how, source,
+   when, the first grant's time, the words version (F3) and the id of the event that proves it. At
+   most 200 keys: past that the oldest withdrawn idea entries live in the event history only.
+2. **Stops sit beside the entries.** `stop|brand` (their own Unsubscribe from everything, or a spam
+   report) stops marketing and product email; `stop|marketing|brand` (an admin's Withdraw,
+   decision 5) stops marketing email and a product journey's marketing class emails, while its
+   service emails keep going; `stop|topic:<category>` (a product's one-click) stops that category.
+3. **Every change is a `consent.recorded` event**, the proof: the place, basis, source (sign-up form,
+   confirm link, site confirm, your app, by hand, unsubscribe link, one-click, spam report,
+   Mailchimp, from before F), the words version and ids in refs (the sign-up, the connection, the
+   email sent). Never an address, an IP address or a browser (decision 4). B's rows still parse and
+   read as all of the brand's marketing, added by hand.
+4. **Nothing is deleted when someone changes their mind.** A new event is added, and the record keeps
+   the newest change per key, so an older change (the backfill's original times) never undoes a
+   newer one.
+5. **A stop blocks the purposes it names for every entry granted before it** (decision 3): confirming
+   again after an unsubscribe is a grant for that place, newer than the stop, so only the place
+   confirmed is on again. `decide(entries, stops, ask)` in `src/lib/ontology/consent.ts` is the rule
+   F2's `mayEmail` will ask, in order: a sign-in code always goes, a spam report or bounce on the
+   address blocks the rest, transactional goes, a stop blocks, a topic stop blocks, a granted entry
+   for the place (or all of the brand's marketing, for an idea) says yes, with the product's own
+   basis having the final say, and otherwise no, with why.
+6. **One writer**, `recordConsent` in `src/lib/tenant/consent.ts`: one transaction in the brand's
+   regional database reads the person and the event's key, appends the event and updates the entry
+   or stop. Nothing is written for someone with no person record (after an erase, a late webhook or
+   an old unsubscribe link): an event no record holds is one that erase and export never reach, and
+   the opt-out row already holds the stop. The backfill puts earlier changes on a record once the
+   sync has made one.
+7. **Every source writes through it while the switch is on**, after the person record is made or
+   updated, and a failure never fails the person's own action: a sign-up on an idea that needs no
+   confirming, the confirmation link, the site's Confirm page, the unsubscribe page and the inbox's
+   one-click (recorded as one-click, no longer as the footer), Mandrill spam reports and its own
+   unsubscribes, Mailchimp unsubscribes and abuse reports, a product's basis or `subscribed` change,
+   and an admin's Record and Withdraw. `liftUnsubscribe` keeps deleting the brand-wide row while
+   sends read it; the record keeps the stop.
+8. **Admins record that anyone agreed** (decision 10), to all of the brand's marketing email, with
+   how and a note; for someone added by hand, B's own entry and their reach change in the same
+   commit, so People and every sync agree. Until F2's check is on, nothing that says whether someone
+   can be emailed, or promises a send's effect, reads the record: **Withdraw stays where B offered it**
+   (someone added by hand), with B's effect and words (a launch or product of theirs still stands),
+   and keeps `stop|marketing|brand` on the record as history; decision 5's effect on every marketing
+   email comes with F2. Members read the card and its Proof. Vizzy never records or withdraws: its
+   canvas token is never a session, and a test checks that no agent route reaches the writer.
+9. **The screens show the record as history.** The person page's Consent card lists a row per
+   purpose and place with the last change recorded for it (how, when, a Proof; an admin's Withdraw is
+   a change on all of the brand) and the stops beneath, as they happened; it never answers whether
+   someone can be emailed, which stays today's reach on the page and in People until F2. The Proof
+   sheet says who, when, how, where, the words and version when known, and the history from the
+   timeline's own query, filtered in code. The timeline shows every consent change, unsubscribes and
+   spam reports included. `consentStatus` is still written but no longer shown.
+10. **Erase removes the record and its events with the person; the hashed opt-out row stays** so they
+    are never emailed again (decision 8). The person's export carries the record and every event. A
+    product's changes (its basis, a one-click on one of its categories) are filed under its product
+    user: erasing that user takes the product's entry and stops off their person with the events,
+    and when the user moves to another person (a new address, a pu: person joining one) the repoint
+    job moves the entry and stops with the events.
+11. **The backfill** (`scripts/consent-backfill.ts`, dry run by default) writes one event per signal
+    known from before, with source `before_f` and the original time, keyed so a second run writes
+    nothing twice; a signal for someone with no record yet waits for a later run. B's hand entries
+    are proved by B's own events: nothing new is written for them. It runs after the switch is on and
+    never copies or outranks the live record: per brand it stops at the first live change (or
+    `--before`), skips hand entries already on the record, never takes a live change's proof at the
+    same moment, dates a product's grant when the user first came, and keeps a grant from before off
+    the record (as proof only) when an opt-out that still holds today, or a live stop, came first.
+12. **No per brand gate:** no AI and no paid call.
+
+### Turned down
+
+- A collection of its own: the record is small and read with the person; its proof is the event
+  history.
+- Keeping an IP address or browser with the proof: the ICO doesn't ask for them, and it is more
+  personal data.
+- Lifting a stop for every place when one is confirmed again (today's site behaviour): decision 3.
+
+### Gaps we accept
+
+- Until F2, sends read their own checks, not the record.
+- A category whose name no record key can hold is kept on its opt-out row alone.
+
+### Before the prod flip (outside the code)
+
+The `contacts.consents` exemption deployed on each project (asked first). The dev sync turns the
+switch on; the backfill's dry run, then `--apply`, on dev, a click through,
+then the same on prod after the owner agrees, then the private prod flip. Vizzy's brief reads the
+record in the app, so no Vizzy redeploy is needed.
+
+### Rollback
+
+Turning the switch off stops every write and puts every screen back to today's derived view; the
+events and the record stay, harmless, and export and erase still cover them. Reverting the pull
+request: older code ignores `contacts.consents` and reads the new events as B's consent rows.
+
+Where: `src/lib/ontology/consent.ts` (the model and `decide`); `src/lib/tenant/consent.ts` (the
+writer); `src/lib/consent/` (flags, sources, product changes, backfill, words, view and reads);
+`src/lib/audience/consentActions.ts`; the routes under
+`src/app/api/admin/audience/everyone/[personId]/consent/`; `ConsentRecordCard.tsx`;
+`scripts/consent-backfill.ts`; help `/help/your-audience#person`, `/help/people`,
+`/help/email-sending`, `/help/paste-a-list` and `/help/lists-and-boards`.
+
+---
+
 ## ADR-0042 · The weekly retro: once a week the copy reads itself, writes one entry for the people who run it, and suggests up to 3 tasks (learning loops step 6) (2026-12-04)
 
 Context: the autopilot loop had no "feed back" step. Work (ADR-0020) records how the team reads
@@ -798,7 +916,9 @@ privacy and latency sign off.
   it is dropped, every turn counts under `none` and `u.no_stamp`, and nothing breaks.
 - The `[ctx:]` and `[mode:]` strip applies to the root's first model call of a turn only, and
   sub-agents get no thinking setting, so most calls count as `default`. That fix is its own pull
-  request and will show as a new `code` and `vz`.
+  request and will show as a new `code` and `vz`. Fixed on 7 December 2026 (#351): the prefix
+  comes off every user message on every call of all 5 agents, and the mode holds on every root
+  call. Sub-agents still get no thinking setting.
 - The `vw:` document is one per brand week, not sharded: a very busy brand can lose counts to write
   contention. Writes never throw, so the chat is unaffected.
 - Untracked local .py files make a local `code` differ from the engine's; the engine's log line is
@@ -4391,7 +4511,8 @@ questions, or Skip) and moved Home's next action card to PR B. ADR-0016 is piece
     profile's rev, then 1 for an admin's view or 0 for a member's, so a change of role misses the
     cache) in the `[ctx:]` envelope, and only while `ONBOARDING_ENABLED` is on: the envelope
     parser stops at the first `}]`, and ADK re-sends past envelopes, so the profile itself can't
-    ride there. A third root before-model callback
+    ride there. Since 7 December 2026 the parser reads one JSON object and the prefix comes off
+    past messages too; the profile stays out of the envelope for older engines. A third root before-model callback
     (`agents/root_agent/callbacks/business_profile.py`) fetches `GET
     /api/agent/business-profile?view=chat` when the rev changes and appends a fenced
     `<yg_business_profile>` block of at most 2,400 characters with `append_instructions` (ADK builds
@@ -4460,7 +4581,8 @@ Gaps and follow-ups:
   learned from it (a call left open isn't learned from at all): no screen leads back to an
   unconfirmed call's review. Its words are in About your business.
 - Existing, not new: the `page` and `personId` instruction blocks lag one model call, because ADK
-  builds the instruction before the envelope callback runs.
+  builds the instruction before the envelope callback runs. Fixed on 7 December 2026: the envelope
+  is now read in a before agent callback (`agents/root_agent/callbacks/context_envelope.py`).
 
 ---
 
@@ -6203,7 +6325,9 @@ Owner decisions (build plan decisions 27 to 31, and the answers of 2026-11-20):
     anyone not added by hand 409 `consent_elsewhere`, another brand's person 404. Recording
     agreement again is the same PATCH as the first time. The person page's Consent card has
     **Withdraw** for admins (members see the state), the list says "Withdrawn", the timeline
-    shows it, and export and erase cover the entry and its event. Consent from a launch or a
+    shows it, and export and erase cover the entry and its event (the person's export and erase
+    reach `contacts.consent` and every consent.recorded row; the registry's `consent_record` said
+    planned until ADR-0043 built it with those paths). Consent from a launch or a
     product is untouched: that stays piece F's, and for someone who also joined a launch or uses
     a product the confirm says that agreement still stands (`withdrawElsewhere`).
   - **The plan's people:** the form reads piece A's `checkAllowance` and says when under 1% of

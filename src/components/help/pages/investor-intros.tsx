@@ -1,0 +1,151 @@
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
+
+/**
+ * /help/investor-intros, shown only while RAISE_REASONS_ENABLED is on. Every label and message is
+ * quoted from src/lib/raise/said/words.ts and the deck studio's words, so the page says what the
+ * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
+ */
+export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays() }: HelpBodyProps = {}) {
+  return (
+    <article>
+      <H1>Investor intros and what they said</H1>
+      <Lead>
+        Make a version of your deck for each fund, draft a short intro you send yourself by email or LinkedIn, and record what
+        each investor said. When three funds pass for the same reason on one version of your deck, Review offers the fix.
+      </Lead>
+      <Meta items={["A few minutes per investor", "Admins draft and record, the team reads", "While you raise"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>
+              The <Open href="/help/raise-kit">Raise kit</Open> with at least one investor deck
+            </li>
+            <li>
+              The Investors board, set up with <Open href="/help/investors-and-funding">Set up for raising</Open>. Pressing it
+              again adds Deck sent.
+            </li>
+            <li>An email address or a LinkedIn profile on each investor</li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>A deck for each fund, linked to the deck it came from</li>
+            <li>Intros you send from your own mailbox, so replies come to you</li>
+            <li>Stage, Last touch and Deck sent kept up to date, and a list of the questions investors ask</li>
+          </>
+        }
+      />
+
+      <H2 id="intro">Draft an intro</H2>
+      <Steps>
+        <li>Open an investor from the Investors board. The {INTRO_WORDS.title} panel is under their name.</li>
+        <li>
+          Pick a <strong>{INTRO_WORDS.deck}</strong>. Decks made for their fund are listed first. With none yet, choose{" "}
+          <strong>{INTRO_WORDS.makeForFund}</strong>, then ask Vizzy to tune it to what the fund invests in.
+        </li>
+        <li>
+          Under <strong>{INTRO_WORDS.sendBy}</strong>, pick {INTRO_WORDS.email} or {INTRO_WORDS.linkedin}. Someone with only a
+          LinkedIn profile is never emailed.
+        </li>
+        <li>
+          Choose <strong>{INTRO_WORDS.draft}</strong>. Change any words you like.
+        </li>
+        <li>
+          By email, choose <strong>{INTRO_WORDS.gmail}</strong>, <strong>{INTRO_WORDS.mailApp}</strong> or{" "}
+          <strong>{INTRO_WORDS.copy}</strong>. On LinkedIn, choose <strong>{INTRO_WORDS.copyMessage}</strong>, then{" "}
+          <strong>{INTRO_WORDS.openProfile}</strong> and paste it into a connection note.
+        </li>
+        <li>
+          After you send it, choose <strong>{INTRO_WORDS.sentIt}</strong>.
+        </li>
+      </Steps>
+      <P>{INTRO_WORDS.never}</P>
+      <UL>
+        <li>Vizzy writes only from your deck&apos;s own numbers and the fund&apos;s own records. A draft that adds a figure of its own is replaced by a short plain one.</li>
+        <li>
+          When Route in names someone, the draft asks them for the intro instead, by email or LinkedIn, even when the investor has
+          only one of those. Put in the introducer&apos;s own address or find their profile yourself; no privacy line is added.
+        </li>
+        <li>
+          <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list. Ask your lawyer about its wording.
+        </li>
+        <li>LinkedIn allows 300 characters in a note with a connection request; the count shows how many you have used.</li>
+      </UL>
+
+      <H2 id="sent">I sent it</H2>
+      <P>
+        One press moves their Stage to Contacted when they were at Research or had none (a later stage never moves back), sets Last
+        touch to today, and fills Deck sent with the deck, its version and its look. That version of the deck is kept for good, so
+        Deck sent always opens what they saw.
+      </P>
+
+      <H2 id="replies">What they said</H2>
+      <P>
+        Paste their reply or your notes into Ask Vizzy, for example &quot;Jo from Meadow replied: we like the team but the space
+        feels crowded&quot;. Vizzy proposes their Stage, a Pass reason and Last touch on their page, and you confirm. Only what you
+        confirm is saved to their record. What you paste stays in your chat history, like anything you type there
+        {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}. Vizzy then offers
+        to add the questions they asked to your FAQ, without who asked.
+      </P>
+
+      <H2 id="faq">{FAQ_WORDS.title}</H2>
+      <P>
+        On Content, Raise kit, under your decks. {FAQ_WORDS.line} A question asked again counts up. Write an answer, or ask Vizzy to
+        draft one; Vizzy&apos;s show <strong>{FAQ_WORDS.byVizzy}</strong> until you change them.
+      </P>
+
+      <H2 id="three-alike">Three alike</H2>
+      <P>
+        When three funds pass for the same reason on the same version of your main deck, or on fund copies made from that version,
+        Review shows a card under <strong>{THREE_ALIKE_WORDS.section}</strong> with <strong>{THREE_ALIKE_WORDS.fixLabel}</strong>.
+        Choose <strong>{THREE_ALIKE_WORDS.make(3)}</strong> and Vizzy saves the next version of the main deck as a draft, or{" "}
+        <strong>{THREE_ALIKE_WORDS.notNow}</strong>. Fund copies you already sent stay as they were; for the next funds, make a fresh copy with{" "}
+        <strong>{INTRO_WORDS.makeForFund}</strong> on their Intro. &quot;No reason given&quot; never counts, and only reasons a deck can answer raise one. A deck gets at most one card a
+        week, and a card goes after 14 days.
+      </P>
+
+      <H2 id="looks">Looks</H2>
+      <P>
+        Every deck has a look, drawn from your brand&apos;s colours, fonts and logo. Choose <strong>{STUDIO_WORDS.lookNamed("Clean")}</strong> on a
+        deck to see its look, pick another when there is one, and tick <strong>{STUDIO_WORDS.lookMakeDefault}</strong>. A new look
+        saves a new version, so a version someone was sent keeps the look they saw.
+      </P>
+
+      <H2 id="vizzy">Ask Vizzy</H2>
+      <UL>
+        <li>&quot;Make a version of our seed deck for Meadow Seed Fund and tune it to what they invest in.&quot;</li>
+        <li>&quot;Jo replied: not one for us right now, the market feels crowded.&quot;</li>
+        <li>&quot;Draft an answer to the most asked question in our FAQ.&quot;</li>
+      </UL>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>An investor&apos;s page shows the Intro panel, and Open in Gmail fills in the subject and the message.</li>
+        <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
+        <li>The deck&apos;s versions list keeps the version you sent.</li>
+      </Checks>
+
+      <H2 id="messages">Messages you might see</H2>
+      <Messages
+        rows={[
+          [SAID_MESSAGES.setup_needed!, "An admin opens Settings › Data model and presses Set up for raising, then try again."],
+          [SAID_MESSAGES.no_email!, "Pick LinkedIn under Send by."],
+          [SAID_MESSAGES.no_linkedin!, "Pick Email under Send by."],
+          [SAID_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
+          [SAID_MESSAGES.deck_limit!, "Delete a deck you no longer need, then make the fund's deck."],
+          [SAID_MESSAGES.sent_full!, `Every version you send is kept, so a deck has room for so many. On the next investor's page, press ${INTRO_WORDS.makeForFund} under Intro, or ask Vizzy to copy this deck for their fund, and send the copy.`],
+          [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
+          [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
+        ]}
+      />
+
+      <NextPage slug="investor-intros" ideaWords={ideaWords} />
+    </article>
+  );
+}

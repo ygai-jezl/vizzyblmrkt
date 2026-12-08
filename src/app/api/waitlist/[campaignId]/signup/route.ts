@@ -24,6 +24,7 @@ import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { syncSignupToAudience } from "@/lib/mailchimp";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
+import { consentOnSignup } from "@/lib/consent/record";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -248,6 +249,11 @@ export async function POST(
     await recordSignupContact(ctx, campaign, result.signup);
   } catch (err) {
     console.warn(`[crm] contact upsert on signup failed for ${campaign.id}:`, err);
+  }
+  // Consent in one place (CONSENT_RECORD_ENABLED): an idea that needs no confirming is agreed to
+  // now, after the person record above. Never fails the sign-up.
+  if (!result.alreadyJoined && result.signup.status === "verified_active") {
+    await consentOnSignup(ctx, result.signup, "sign_up_form");
   }
 
   // A link only list (an updates list, RAISE_UPDATES_ENABLED) answers the same for a new address

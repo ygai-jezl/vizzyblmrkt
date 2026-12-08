@@ -21,6 +21,7 @@ import { currencyFor, isRaiseKit, kitFields, kitOptions, labelMatches, sameLabel
 import { SETUP_WORDS, setupMessage } from "./words";
 import { comparableFields, matchField, sameNameField } from "@/lib/audience/fieldMatch";
 import { isKeepAllEnabled } from "@/lib/crm/paste/flags";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
 /**
  * Set up for raising, or Set up for funding (RAISE_PIPELINE_ENABLED): one press adds the board's
@@ -70,6 +71,8 @@ export interface PlanOptions {
    * one. The board still adds its own field: it needs one it can mark.
    */
   lookalikes?: boolean;
+  /** Deck sent too (RAISE_REASONS_ENABLED). */
+  deckSent?: boolean;
 }
 
 const markerOf = (x: { preset?: unknown }) => (typeof x.preset === "string" ? x.preset : null);
@@ -107,7 +110,7 @@ export function planRaiseSetup(items: readonly RecordField[], kit: RaiseKit, opt
   const madeNow = new Set<string>();
   const people = (f: RecordField) => f.object === "person";
 
-  for (const p of kitFields(kit)) {
+  for (const p of kitFields(kit, { deckSent: opts.deckSent })) {
     let i = next.findIndex((f) => people(f) && !f.archivedAt && markerOf(f) === p.preset);
     if (i < 0) {
       const free = (f: RecordField) => people(f) && !f.archivedAt && !markerOf(f) && !claimed.has(f.key);
@@ -235,7 +238,7 @@ export async function applyRaiseSetup(
   const userId = input.by.type === "member" && input.by.id ? input.by.id : null;
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const list = await readFieldList(ctx, "person", db);
-    const plan = planRaiseSetup(list.items, input.kit, { currency: input.currency, nowIso, userId, newFieldId: input.newFieldId, newOptionId: input.newOptionId, lookalikes: isKeepAllEnabled() });
+    const plan = planRaiseSetup(list.items, input.kit, { currency: input.currency, nowIso, userId, newFieldId: input.newFieldId, newOptionId: input.newOptionId, lookalikes: isKeepAllEnabled(), deckSent: isRaiseReasonsEnabled() });
     if (!plan.ok) return plan;
     if (plan.nothing) return { ok: true, plan, rev: list.rev, message: SETUP_WORDS.nothing };
     const r = await commitSettingsChange<FieldList>(
@@ -301,7 +304,7 @@ export async function setupPreviewRequest(ctx: TenantContext, query: Record<stri
   const firstKit = firstKitOf(tenant);
   const kit = q.data.kit ?? firstKit;
   const currency = q.data.currency ?? currencyFor(tenant?.timeZone);
-  const plan = planRaiseSetup(list.items, kit, { currency, nowIso: deps.nowIso ?? new Date().toISOString(), userId: ctx.userId ?? null, newFieldId: deps.newFieldId, newOptionId: deps.newOptionId, lookalikes: isKeepAllEnabled() });
+  const plan = planRaiseSetup(list.items, kit, { currency, nowIso: deps.nowIso ?? new Date().toISOString(), userId: ctx.userId ?? null, newFieldId: deps.newFieldId, newOptionId: deps.newOptionId, lookalikes: isKeepAllEnabled(), deckSent: isRaiseReasonsEnabled() });
   if (!plan.ok) return { status: STATUS[plan.error], body: { error: plan.error } };
   return { status: 200, body: { kit, currency, plan: shownPlan(plan), firstKit } };
 }

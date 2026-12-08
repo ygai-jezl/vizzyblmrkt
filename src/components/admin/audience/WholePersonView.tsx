@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -21,6 +23,7 @@ import { FieldsPanel } from "./FieldsPanel";
 import { PersonTimeline } from "./PersonTimeline";
 import { VizzySuggestions } from "./VizzySuggestions";
 import { InLists } from "../lists/InLists";
+import { ConsentRecordCard } from "./ConsentRecordCard";
 
 /**
  * One person, whole (AUDIENCE_ONE_VIEW_ENABLED): everything a brand knows about one
@@ -53,6 +56,7 @@ export function WholePersonView({
   timeline = false,
   vizzyFields = false,
   lists = false,
+  intro = null,
 }: {
   personId: string;
   canEdit: boolean;
@@ -72,6 +76,8 @@ export function WholePersonView({
   vizzyFields?: boolean;
   /** Lists are on (LISTS_ENABLED): In lists, under Fields. */
   lists?: boolean;
+  /** RAISE_REASONS_ENABLED: the Intro panel for an investor, under the header (the page loads it on the server). */
+  intro?: ReactNode;
 }) {
   const shell = useShell();
   const w = ideaWord(useWords().ideas);
@@ -231,7 +237,10 @@ export function WholePersonView({
       ) : null}
     </>
   );
-  const consent = (
+  // With the consent record on (CONSENT_RECORD_ENABLED) the card reads the record; otherwise today's view.
+  const consent = p.consent ? (
+    <ConsentRecordCard personId={p.id} card={p.consent} canEdit={canEdit} onChanged={changed} />
+  ) : (
     <Section title="Consent, in one place">
       <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
         <dt className="text-neutral-500">Can email</dt>
@@ -347,6 +356,7 @@ export function WholePersonView({
           ) : null}
         </div>
       </header>
+      {intro}
 
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
 

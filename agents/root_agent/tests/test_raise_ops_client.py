@@ -138,6 +138,7 @@ def test_errors_become_plain_messages(monkeypatch):
         (404, {"error": "doc_not_found"}, "I couldn't find that deck. Ask me to list your decks."),
         (409, {"error": "stale_version", "version": 4}, "Someone saved a newer version of this deck. I'll read it again before changing it."),
         (409, {"error": "deck_limit"}, "This brand has 20 decks, the most it can keep. Delete one to make another."),
+        (409, {"error": "deck_full"}, "This deck is full: the versions the person sent take all its room. Offer to copy it for the next fund with copy_raise_doc_for_fund, or say they can press Make one for this fund on that investor's Intro"),
         (429, {"error": "rate_limited"}, "I've drafted several decks just now. Please try again in a few minutes."),
         (422, {"error": "quote_mismatch"}, "That number isn't in what the person said. Ask them for it and pass their own words."),
         (503, {"error": "canvas_auth_unconfigured"}, "Decks from chat aren't set up in this environment yet."),
@@ -318,3 +319,70 @@ def test_update_errors_speak_of_updates_never_decks(monkeypatch):
 def test_update_tools_without_a_session_say_updates():
     assert rc.get_update({}, "")["message"] == "Investor updates from chat aren't available in this session yet."
     assert rc.draft_update({}, "")["status"] == "unavailable"
+
+
+# ----- What investors said (RAISE_REASONS_ENABLED) ------------------------------------------------
+
+
+def test_build_op_makes_a_look_change():
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    assert c.build_op("look", look=" Clean ") == {"change": "look", "look": "clean"}
+
+
+def test_copy_for_fund_needs_a_fund_and_a_deck_and_posts_copy(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    assert c.copy_for_fund(state, "")["status"] == "needs_fund"
+    assert c.copy_for_fund(state, "Meadow", "nope")["status"] == "needs_deck"
+    sent = {}
+
+    def fake(method, url, token, payload=None):
+        sent.update({"method": method, "url": url, "payload": payload})
+        return 200, '{"ok": true, "id": "rd_bbbbbbbbbbbb", "card": {"stats": [{"label": "version", "value": 1}]}, "summary": "Made."}'
+
+    monkeypatch.setattr(c, "_request", fake)
+    out = c.copy_for_fund(state, "Meadow Seed Fund", "rd_aaaaaaaaaaaa", "co_0123456789abcdef")
+    assert sent["payload"] == {"kind": "raise_deck", "action": "save_draft", "mode": "copy", "fund": "Meadow Seed Fund", "scope": {"kind": "raise_deck", "docId": "rd_aaaaaaaaaaaa"}, "companyId": "co_0123456789abcdef"}
+    assert out["status"] == "success"
+
+
+def test_faq_adds_questions_only_and_answers_by_id(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    assert c.add_faq(state, [])["status"] == "needs_questions"
+    assert c.answer_faq(state, "bad", "x")["status"] == "needs_question"
+    calls = []
+
+    def fake(method, url, token, payload=None):
+        calls.append((method, url, payload))
+        return 200, '{"questions": []}'
+
+    monkeypatch.setattr(c, "_request", fake)
+    c.add_faq(state, ["Why now? jo@example.com", " "])
+    assert calls[-1] == ("POST", "https://app.example.test/api/agent/raise/faq", {"op": "add", "questions": ["Why now?"]})
+    c.answer_faq(state, "fq_abcdefgh", "Clinics moved online.")
+    assert calls[-1][2] == {"op": "answer", "id": "fq_abcdefgh", "answer": "Clinics moved online."}
+    assert c.get_faq(state)["status"] == "success"
+
+
+def test_faq_errors_name_the_faq(monkeypatch):
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as c
+
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    state = {"ctxToken": "tok"}
+    cases = [
+        (403, {"error": "forbidden"}, "Only an admin can add questions to the FAQ or answer them."),
+        (403, {"error": "not_included"}, "The Raise kit isn't included in this brand's plan."),
+        (404, {"error": "question_not_found"}, "I couldn't find that question. I'll read the FAQ again with get_raise_faq."),
+        (400, {"error": "figures"}, "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out"),
+        (400, {"error": "dashes"}, "I didn't save that answer: it uses a dash as punctuation. Write it again without one"),
+        (503, {"error": "unavailable"}, "What investors said isn't switched on in this environment yet."),
+    ]
+    for status, body, message in cases:
+        monkeypatch.setattr(c, "_request", lambda *a, _s=status, _b=body, **k: (_s, json.dumps(_b)))
+        assert c.answer_faq(state, "fq_abcdefgh", "An answer.")["message"] == message, body

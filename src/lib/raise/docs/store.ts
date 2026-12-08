@@ -24,12 +24,14 @@ import {
   type Slide,
 } from "./types";
 import { NOTE_WORDS } from "./words";
+import { CLEAN_LOOK } from "./looks";
 
 /**
  * The raise_docs store, through forTenant(ctx).raiseDocs only. Every change is a new version with a
  * note, never an overwrite: a save names the version it was made from and is refused as stale when
- * the deck has moved on. Each deck keeps version 1 and the newest 11 whole, inside its own
- * document and under 700 KB, and a line for every version ever in `changes`. Lists read a
+ * the deck has moved on. Each deck keeps version 1, the newest 11 and every sent version whole,
+ * inside its own document and under 700 KB, and a line for every version in `changes` (at most
+ * 200; when a deck is full, the oldest lines of versions no longer kept go first). Lists read a
  * projection and sort in memory, so no composite index is needed.
  */
 
@@ -51,16 +53,69 @@ export function deckTotals(slides: readonly Slide[]): { slideCount: number; word
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** Room a save needs on top of its version and its line in `changes`: the counts and dates. */
+const SAVE_ROOM = 1_000;
+const AT = "2026-12-07T10:00:00.000Z";
+/** A `changes` line as big as one can be (a full typed note), for a writer id as long as `by`. */
+const changeLineMax = (by: string) => bytesOf({ n: 999_999, note: "x".repeat(L.note), by, at: AT }) + 1;
+/** A context line as big as one can be. */
+const SOURCE_LINE_MAX = bytesOf({ id: "P30", text: "x".repeat(L.sourceText), label: "brand_strategy", url: "x".repeat(600), at: AT }) + 1;
 
 /**
- * Version 1 and the newest 11 kept whole; then, while the deck is over its byte budget, the oldest
- * kept version after version 1 goes. Dropped versions keep their line in `changes`. Pure.
+ * The most the deck can be after more saves with `pins` sent: everything but the versions, version
+ * 1 and the pinned versions, room for one more version the size of the newest, and room for
+ * `changes` to grow to its 200 lines and `sources` to its 30, each as big as a line can be. While
+ * this is within the budget, every later save of the same size fits. Pure.
  */
-export function trimVersions(versions: readonly DeckVersion[], rest: Record<string, unknown> = {}): DeckVersion[] {
+export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): number {
+  const keep = new Set<number>([1, ...pins]);
+  const { versions, ...rest } = doc;
+  const kept = versions.filter((v) => keep.has(v.n));
+  const newest = versions.find((v) => v.n === doc.version);
+  const by = doc.changes.reduce((a, c) => (c.by.length > a.length ? c.by : a), "x".repeat(40));
+  const changesRoom = Math.max(0, L.changes - doc.changes.length) * changeLineMax(by);
+  const sourcesRoom = Math.max(0, L.sources - doc.sources.length) * SOURCE_LINE_MAX;
+  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + changesRoom + sourcesRoom + SAVE_ROOM;
+}
+
+/**
+ * While the deck is over its byte budget, the oldest `changes` lines of versions no longer kept go,
+ * so a full deck still takes its next save. A kept version's line always stays, so the Versions
+ * list can open it. Pure.
+ */
+export function trimChanges(doc: RaiseDoc): RaiseDoc {
+  let over = bytesOf(doc) - L.bytes;
+  if (over <= 0) return doc;
+  const kept = new Set(doc.versions.map((v) => v.n));
+  const changes = [...doc.changes];
+  // Newest first, so the oldest are at the end.
+  for (let i = changes.length - 1; i >= 0 && over > 0; i -= 1) {
+    if (kept.has(changes[i]!.n)) continue;
+    over -= bytesOf(changes[i]) + 1;
+    changes.splice(i, 1);
+  }
+  return { ...doc, changes };
+}
+
+/**
+ * Version 1, the newest 11 and every version someone was sent (`pinned`) kept whole; then, while
+ * the deck is over its byte budget, the oldest kept version that is not version 1, not sent and
+ * not the newest goes. Dropped versions keep their line in `changes` (trimChanges takes the oldest only when the deck is still over its budget). Pure.
+ */
+export function trimVersions(versions: readonly DeckVersion[], rest: Record<string, unknown> = {}, pinned: readonly number[] = []): DeckVersion[] {
   const sorted = [...versions].sort((a, b) => a.n - b.n);
   const first = sorted[0];
-  let kept = first ? [first, ...sorted.slice(1).slice(-(L.versionsKept - 1))] : [];
-  while (kept.length > 2 && bytesOf({ ...rest, versions: kept }) > L.bytes) kept = [kept[0]!, ...kept.slice(2)];
+  if (!first) return [];
+  const pin = new Set(pinned);
+  const tail = sorted.slice(1);
+  const newest = new Set(tail.slice(-(L.versionsKept - 1)).map((v) => v.n));
+  let kept = [first, ...tail.filter((v) => newest.has(v.n) || pin.has(v.n))];
+  const last = kept.at(-1);
+  while (bytesOf({ ...rest, versions: kept }) > L.bytes) {
+    const i = kept.findIndex((v, j) => j > 0 && v !== last && !pin.has(v.n));
+    if (i < 0) break;
+    kept = [...kept.slice(0, i), ...kept.slice(i + 1)];
+  }
   return kept;
 }
 
@@ -124,17 +179,31 @@ interface NextVersion {
   at: string;
   /** The deck's context lines, when a revise read new ones (only ever added to, so older slides' ids still hold). */
   sources?: PackLine[];
+  /** The look the new version is drawn in (looks.ts); left out, the deck's own (none: Clean, written nowhere). */
+  look?: string;
+}
+
+/**
+ * At most 200 `changes` lines, newest first: every kept version's line, then the newest of the rest.
+ * Version 1 and a sent version are kept for good, so their lines never age out of the list. Pure.
+ */
+export function capChanges(lines: readonly DeckChange[], kept: ReadonlySet<number>): DeckChange[] {
+  const room = L.changes - lines.filter((l) => kept.has(l.n)).length;
+  let others = 0;
+  return lines.filter((l) => kept.has(l.n) || others++ < room);
 }
 
 /** The deck with a new version on top: versions trimmed, its line in `changes`, the counts again. Pure. */
 export function withVersion(doc: RaiseDoc, v: NextVersion): RaiseDoc {
   const n = doc.version + 1;
-  const version: DeckVersion = { n, note: v.note.slice(0, L.note), by: v.by, at: v.at, title: v.title, slides: v.slides };
-  const changes: DeckChange[] = [{ n, note: version.note, by: v.by, at: v.at }, ...doc.changes].slice(0, L.changes);
+  const look = v.look ?? doc.look;
+  const version: DeckVersion = { n, note: v.note.slice(0, L.note), by: v.by, at: v.at, title: v.title, slides: v.slides, ...(look ? { look } : {}) };
+  const lines: DeckChange[] = [{ n, note: version.note, by: v.by, at: v.at }, ...doc.changes];
   const sources = v.sources ? v.sources.slice(0, L.sources) : doc.sources;
-  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes, sources, ...deckTotals(v.slides), updatedAt: v.at, updatedBy: v.by };
+  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes: lines.slice(0, L.changes), sources, ...deckTotals(v.slides), ...(look ? { look } : {}), updatedAt: v.at, updatedBy: v.by };
   const { versions: _v, ...rest } = next;
-  return { ...next, versions: trimVersions([...doc.versions, version], rest) };
+  const versions = trimVersions([...doc.versions, version], rest, doc.sent ?? []);
+  return trimChanges({ ...next, versions, changes: capChanges(lines, new Set(versions.map((x) => x.n))) });
 }
 
 // ----- Reads -----------------------------------------------------------------------------------
@@ -152,6 +221,7 @@ const SummaryRow = z.object({
   slideCount: z.number().int(),
   talkSeconds: z.number().int(),
   updatedAt: z.string(),
+  fund: z.object({ name: z.string() }).passthrough().optional().catch(undefined),
 });
 
 /** The brand's decks for a list, newest first: a projection, never the versions. */
@@ -162,7 +232,7 @@ export async function listRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): P
       const p = SummaryRow.safeParse(r);
       if (!p.success) return [];
       const d = p.data;
-      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt }];
+      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt, ...(d.fund ? { fund: d.fund.name } : {}) }];
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
@@ -180,6 +250,23 @@ export async function listDecksForSearch(ctx: TenantContext, deps: StoreDeps = {
     const p = SearchRow.safeParse(r);
     return p.success ? [p.data] : [];
   });
+}
+
+const LinkRow = z.object({
+  id: z.string().refine(isRaiseDocId),
+  version: z.number().int().min(1),
+  copyOf: z.object({ docId: z.string().refine(isRaiseDocId), n: z.number().int().min(1) }).optional().catch(undefined),
+});
+
+/** Each of the brand's decks with the deck and version it was copied from, if any: a projection, never the versions. */
+export async function listDeckLinks(ctx: TenantContext, deps: StoreDeps = {}): Promise<Map<string, { version: number; copyOf?: { docId: string; n: number } }>> {
+  const rows = await repoOf(ctx, deps).find({ where: DECKS_ONLY, limit: L.decks + 10, select: ["version", "copyOf"] });
+  const out = new Map<string, { version: number; copyOf?: { docId: string; n: number } }>();
+  for (const r of rows) {
+    const p = LinkRow.safeParse(r);
+    if (p.success) out.set(p.data.id, { version: p.data.version, ...(p.data.copyOf ? { copyOf: p.data.copyOf } : {}) });
+  }
+  return out;
 }
 
 export async function countRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): Promise<number> {
@@ -205,6 +292,11 @@ export interface NewDeck {
   /** "vizzy" or the person's user id. */
   by: string;
   note: string;
+  /** The look it starts in (RAISE_REASONS_ENABLED: the brand's default); left out, none is stored (Clean). */
+  look?: string;
+  /** A fund's deck: the deck and version it was made from, and the fund. */
+  copyOf?: RaiseDoc["copyOf"];
+  fund?: RaiseDoc["fund"];
 }
 
 /** Version 1 of a new deck. Refused at 20 decks. */
@@ -226,11 +318,14 @@ export async function createRaiseDoc(ctx: TenantContext, input: NewDeck, deps: S
       status: "draft",
       version: 1,
       current: { title, slides: input.slides },
-      versions: [{ n: 1, note: input.note.slice(0, L.note), by: input.by, at, title, slides: input.slides }],
+      versions: [{ n: 1, note: input.note.slice(0, L.note), by: input.by, at, title, slides: input.slides, ...(input.look ? { look: input.look } : {}) }],
       changes: [{ n: 1, note: input.note.slice(0, L.note), by: input.by, at }],
       sources: input.sources.slice(0, L.sources),
       outline: { id: input.outline, version: 1 },
       ...(input.made ? { made: input.made } : {}),
+      ...(input.look ? { look: input.look } : {}),
+      ...(input.copyOf ? { copyOf: input.copyOf } : {}),
+      ...(input.fund ? { fund: input.fund } : {}),
       ...deckTotals(input.slides),
       createdAt: at,
       createdBy: creator,
@@ -268,6 +363,8 @@ export interface VersionInput {
   keepAi?: boolean;
   /** The deck's context lines after a revise read new ones; left out, they stay as they are. */
   sources?: PackLine[];
+  /** A new look (RAISE_REASONS_ENABLED): with the same slides, a change of look alone is a new version. */
+  look?: string;
 }
 
 export interface Saved {
@@ -295,14 +392,21 @@ export async function saveRaiseVersion(ctx: TenantContext, id: string, input: Ve
     const stored = new Map(doc.current.slides.map((s) => [s.id, s.ai]));
     const slides = input.keepAi === false ? input.slides : input.slides.map(({ ai: _ai, ...s }) => (stored.get(s.id) ? { ...s, ai: stored.get(s.id)! } : s));
     const title = (input.title ?? doc.title).trim().slice(0, L.title) || doc.title;
-    if (sameDeck(doc.current, { title, slides })) {
+    const look = input.look ?? doc.look;
+    if (sameDeck(doc.current, { title, slides }) && look === doc.look) {
       outcome = { ok: true, value: { doc, saved: false } };
       return null;
     }
     const note = input.note?.trim() || changeNote(doc.current, { title, slides });
-    const next = withVersion(doc, { title, slides, note, by: input.by, at, ...(input.sources ? { sources: input.sources } : {}) });
+    const next = withVersion(doc, { title, slides, note, by: input.by, at, ...(input.sources ? { sources: input.sources } : {}), ...(look ? { look } : {}) });
     if (!parseRaiseDoc(next)) {
       outcome = fail(400, "invalid_deck");
+      return null;
+    }
+    // Trimming never drops version 1, the newest or a sent version, so a deck whose sent versions
+    // fill it can't take another: refused rather than written past the budget (Firestore's 1 MiB).
+    if (bytesOf(next) > L.bytes) {
+      outcome = fail(409, "deck_full");
       return null;
     }
     outcome = { ok: true, value: { doc: next, saved: true } };
@@ -319,7 +423,9 @@ export async function restoreRaiseVersion(ctx: TenantContext, id: string, input:
   if (!doc) return fail(404, "not_found");
   const kept = doc.versions.find((v) => v.n === input.n);
   if (!kept) return fail(404, "version_not_kept");
-  return saveRaiseVersion(ctx, id, { baseVersion: input.baseVersion, title: kept.title, slides: kept.slides, note: NOTE_WORDS.putBack(input.n), by: input.by, keepAi: false }, deps);
+  // Its own look; one kept from before looks is Clean, written only on a deck that stores one.
+  const look = kept.look ?? (doc.look ? CLEAN_LOOK : undefined);
+  return saveRaiseVersion(ctx, id, { baseVersion: input.baseVersion, title: kept.title, slides: kept.slides, note: NOTE_WORDS.putBack(input.n), by: input.by, keepAi: false, ...(look ? { look } : {}) }, deps);
 }
 
 /** Delete the deck and every version (they live in its document), and take it out of search. The erase path. */
@@ -332,15 +438,86 @@ export async function deleteRaiseDoc(ctx: TenantContext, id: string, deps: Store
   return true;
 }
 
+/**
+ * A fund's deck (RAISE_REASONS_ENABLED, decision 1): a copy of a deck's newest version as a deck of
+ * its own, linked to it (`copyOf`), named for the fund and drawn in the given look (the brand's
+ * default). It has its own versions, counts toward the 20 decks, and Vizzy tunes it with a revise.
+ */
+export async function copyRaiseDoc(
+  ctx: TenantContext,
+  sourceId: string,
+  input: { fund: string; companyId?: string; look: string; by: string },
+  deps: StoreDeps = {},
+): Promise<RaiseResult<RaiseDoc>> {
+  const source = await readRaiseDoc(ctx, sourceId, deps);
+  if (!source) return fail(404, "not_found");
+  const fund = input.fund.trim().slice(0, L.fundName);
+  if (!fund) return fail(400, "invalid_input");
+  const title = NOTE_WORDS.fundTitle(source.title, fund).slice(0, L.title);
+  return createRaiseDoc(
+    ctx,
+    {
+      audience: source.audience,
+      stage: source.stage,
+      title,
+      slides: source.current.slides,
+      sources: source.sources,
+      outline: source.outline.id,
+      by: input.by,
+      note: NOTE_WORDS.madeForFund(source.title, source.version, fund),
+      look: input.look,
+      copyOf: { docId: source.id, n: source.version },
+      fund: { name: fund, ...(input.companyId ? { companyId: input.companyId.slice(0, 128) } : {}) },
+    },
+    deps,
+  );
+}
+
+/**
+ * Mark version `n` as sent (I sent it, decision 8): it is never trimmed after this, so Deck sent
+ * always opens what they saw. Refused when that version isn't kept, or the deck has its most sent:
+ * L.sent versions, or so many that version 1, the sent versions and one more version would pass
+ * the byte budget (the next save would have no room). Then a fresh copy takes the next sends.
+ */
+export async function markVersionSent(ctx: TenantContext, id: string, n: number, deps: StoreDeps = {}): Promise<RaiseResult<RaiseDoc>> {
+  if (!isRaiseDocId(id)) return fail(404, "not_found");
+  let outcome = fail(404, "not_found") as RaiseResult<RaiseDoc>;
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const doc = parseRaiseDoc(raw);
+    if (!doc) {
+      outcome = fail(raw ? 500 : 404, raw ? "unreadable" : "not_found");
+      return null;
+    }
+    if (!doc.versions.some((v) => v.n === n)) {
+      outcome = fail(404, "version_not_kept");
+      return null;
+    }
+    const sent = doc.sent ?? [];
+    if (sent.includes(n)) {
+      outcome = { ok: true, value: doc };
+      return null;
+    }
+    if (sent.length >= L.sent || bytesAfterNextSave(doc, [...sent, n]) > L.bytes) {
+      outcome = fail(409, "sent_full");
+      return null;
+    }
+    const next = { ...doc, sent: [...sent, n].sort((a, b) => a - b) };
+    outcome = { ok: true, value: next };
+    return { sent: next.sent };
+  });
+  return outcome;
+}
+
 export interface DeckExport {
   exportedAt: string;
-  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources">;
+  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources" | "look" | "sent" | "copyOf" | "fund">;
 }
 
 /** The deck and its kept versions as data, for Download data. The export path. */
 export async function exportRaiseDoc(ctx: TenantContext, id: string, deps: StoreDeps = {}): Promise<DeckExport | null> {
   const doc = await readRaiseDoc(ctx, id, deps);
   if (!doc) return null;
-  const { title, audience, stage, version, current, versions, changes, sources } = doc;
-  return { exportedAt: nowOf(deps), deck: { id: doc.id, title, audience, stage, version, current, versions, changes, sources } };
+  const { title, audience, stage, version, current, versions, changes, sources, look, sent, copyOf, fund } = doc;
+  const extra = { ...(look ? { look } : {}), ...(sent ? { sent } : {}), ...(copyOf ? { copyOf } : {}), ...(fund ? { fund } : {}) };
+  return { exportedAt: nowOf(deps), deck: { id: doc.id, title, audience, stage, version, current, versions, changes, sources, ...extra } };
 }

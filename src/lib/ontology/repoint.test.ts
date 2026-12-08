@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendEvents, forTenant, proposeAgentAction } from "@/lib/tenant";
+import { appendEvents, forTenant, proposeAgentAction, recordConsent } from "@/lib/tenant";
+import { readRecord } from "./consent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -319,6 +320,21 @@ describe("processPersonRepointJob and the team's field values", () => {
     const moved = w.fieldEvents().filter((e) => (e.properties as { source: string }).source === "sync" && (e.properties as { before: unknown }).before === null);
     expect(moved.map((e) => e.fieldId).sort()).toEqual([PLAN, SEATS]);
     expect(w.db.raw("person_moves", "mv_1")?.repoint).toBe("done");
+  });
+
+  it("takes the product's consent along: its entry and its one-click stops, leaving the rest", async () => {
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    const w = await valuesWorld({ kind: "record.repointed", from: FORMER, fromKey: "ada@old.example.com", to: NEW, toKey: "ada@new.example.com" });
+    const at = "2026-11-19T09:00:00.000Z";
+    await recordConsent(ctx, { personId: FORMER, purpose: "product_email", scope: "product:pcn_1", state: "granted", basis: "consent", how: "your_app", source: "your_app", at, refs: { connectionId: "pcn_1" }, productUserId: "pu_1" }, { db: w.db });
+    await recordConsent(ctx, { personId: FORMER, stop: "topic:tips", how: "unsubscribed_topic", source: "one_click", at, refs: { connectionId: "pcn_1" }, productUserId: "pu_1" }, { db: w.db });
+    expect(await processPersonRepointJob(ctx, await w.job(), w.db, { now: () => T })).toBe("drop");
+    const moved = readRecord((w.db.raw("contacts", NEW) as { consents?: unknown }).consents);
+    expect(moved.entries).toEqual([expect.objectContaining({ scope: "product:pcn_1", state: "granted" })]);
+    expect(moved.stops).toEqual([expect.objectContaining({ stop: "topic:tips" })]);
+    // Their events followed them too, filed under the product user.
+    expect(w.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded").every((e) => e.personId === NEW)).toBe(true);
   });
 
   it("moves them when a pu: record merges into an address", async () => {

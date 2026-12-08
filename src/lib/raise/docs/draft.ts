@@ -18,6 +18,8 @@ import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type Metri
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
+import { defaultLookOf } from "./looks";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import {
   LAYOUT_KEYS,
   RAISE_DOC_LIMITS as L,
@@ -711,6 +713,8 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
       ...(answer ? { made: { promptId: DRAFT_PROMPT.id, version: DRAFT_PROMPT.version, model: TEXT_MODEL } } : {}),
       by: answer ? "vizzy" : input.by,
       note: answer ? NOTE_WORDS.firstDraft : NOTE_WORDS.outline,
+      // RAISE_REASONS_ENABLED: a new deck starts in the brand's default look; off, none is stored (Clean).
+      ...(isRaiseReasonsEnabled() ? { look: defaultLookOf(tenant) } : {}),
     },
     deps,
   );

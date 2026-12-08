@@ -5,7 +5,10 @@ import { shellChatContext } from "@/lib/nav/vizzy";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", userId: "u1", source: "idtoken" };
 
-/** The agent parses `[ctx:{...}]` with a non-greedy `\{.*?\}\]` — mirror that here. */
+/**
+ * The agent now reads `[ctx:{...}]` as one JSON object (context_envelope.py). This keeps the older
+ * engines' non-greedy `\{.*?\}\]`, the stricter of the two, so every value still reaches them whole.
+ */
 function parse(envelope: string): Record<string, unknown> {
   const m = /^\s*\[ctx:(\{.*?\})\]\s*/s.exec(envelope);
   if (!m) throw new Error(`no envelope in ${envelope}`);
@@ -96,6 +99,16 @@ describe("contextEnvelope deck in view (VIZZY_RAISE_ENABLED)", () => {
     expect(parse(contextEnvelope(ctx, "t4", undefined, { raiseDocId: undefined }))).not.toHaveProperty("raiseDocId");
     expect(parse(contextEnvelope(ctx, "t5", undefined, { raiseDocId: null }))).not.toHaveProperty("raiseDocId");
     expect(parse(contextEnvelope(ctx, "t6", undefined, { raiseDocId: "rd_1}]" }))).not.toHaveProperty("raiseDocId");
+  });
+});
+
+describe("contextEnvelope What investors said (RAISE_REASONS_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons: "1" }))).toHaveProperty("raiseReasons", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons: "" }))).toHaveProperty("raiseReasons", "");
+    for (const raiseReasons of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseReasons }))).not.toHaveProperty("raiseReasons");
+    }
   });
 });
 

@@ -18,6 +18,7 @@ import { applyEngagement } from "@/lib/email/engagement";
 import { emailEventKeyBase } from "@/lib/email/events";
 import { isEmailEngagementDetailEnabled } from "@/lib/email/flags";
 import { suppressEmail } from "@/lib/email/suppression";
+import { consentOnStop } from "@/lib/consent/record";
 import { notifyProductOfSuppression } from "@/lib/connect/suppressed";
 import { isSuppressionWebhookEnabled } from "@/lib/connect/v2/flags";
 import type { EmailSuppressionReason } from "@/lib/types/emailSuppression";
@@ -185,6 +186,26 @@ export async function POST(req: Request) {
           campaignId: meta?.campaignId || null,
           signupId: meta?.signupId || null,
         });
+        // Consent in one place (CONSENT_RECORD_ENABLED): a spam report, or Mandrill's own unsubscribe,
+        // is a stop on everything, with the email it came from. A bounce is the address's alone.
+        if (reason === "spam" || reason === "unsubscribe") {
+          const emailSendId = sendRef?.sendId ?? (meta?.nodeId ? sendIdOf(tenantId, emailEventKeyBase(meta)) : undefined);
+          // At the event's own time, keyed by its message and type: a retried batch records it once,
+          // never as newer than a confirm that came after it.
+          const messageId = typeof ev.msg?._id === "string" ? ev.msg._id : "";
+          await consentOnStop(
+            ctx,
+            email,
+            "brand",
+            reason === "spam" ? "reported_spam" : "unsubscribed",
+            reason === "spam" ? "spam_report" : "unsubscribe_link",
+            emailSendId ? { emailSendId } : null,
+            {
+              ...(ev.ts ? { nowIso: new Date(ev.ts * 1000).toISOString() } : {}),
+              ...(messageId ? { keyPart: `mandrill:${messageId}:${ev.event}` } : {}),
+            },
+          );
+        }
         // A journey email to a product user: tell that product (a hard bounce or a complaint).
         if (
           meta &&

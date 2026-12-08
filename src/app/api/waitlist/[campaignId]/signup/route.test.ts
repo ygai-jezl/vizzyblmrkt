@@ -46,6 +46,7 @@ const m = vi.hoisted(() => ({
   tenant: null as unknown,
   styledThrows: false,
   campaign: null as Record<string, unknown> | null,
+  consentOnSignup: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant")>();
@@ -75,6 +76,7 @@ vi.mock("@/lib/security/recaptcha", () => ({ verifyRecaptcha: vi.fn(async () => 
 vi.mock("@/lib/mailchimp", () => ({ syncSignupToAudience: vi.fn() }));
 vi.mock("@/lib/journey/router", () => ({ enrolSignupInWaitlistJourney: vi.fn() }));
 vi.mock("@/lib/crm/contactService", () => ({ recordSignupContact: vi.fn() }));
+vi.mock("@/lib/consent/record", () => ({ consentOnSignup: m.consentOnSignup }));
 
 const { POST } = await import("./route");
 
@@ -206,6 +208,21 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, as sen
     m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
     expect((await post({ email: "maya@example.com" })).status).toBe(201);
     expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: the consent record", () => {
+  it("records a grant for a new sign-up on an idea that needs no confirming, and none for one that confirms later or is back", async () => {
+    m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
+    await post({ email: "maya@example.com" });
+    expect(m.consentOnSignup).toHaveBeenCalledTimes(1);
+    expect(m.consentOnSignup).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_A" }), expect.objectContaining({ id: "sig_1" }), "sign_up_form");
+    m.consentOnSignup.mockClear();
+    m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup(), totalSignups: 12 });
+    await post({ email: "maya@example.com" });
+    m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active" }), totalSignups: 12 });
+    await post({ email: "maya@example.com" });
+    expect(m.consentOnSignup).not.toHaveBeenCalled();
   });
 });
 

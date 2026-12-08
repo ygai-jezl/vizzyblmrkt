@@ -301,6 +301,10 @@ export const NOTE_WORDS = {
   putBack: (n: number) => `Put back version ${n}.`,
   unchanged: "Saved with no changes.",
   refreshed: (parts: string[]) => `Numbers refreshed: ${parts.join(", ")}.`,
+  /** RAISE_REASONS_ENABLED: a fund's deck, its name and its first note. */
+  fundTitle: (title: string, fund: string) => `${title} for ${fund}`,
+  madeForFund: (title: string, n: number, fund: string) => `Made from ${title} version ${n}, for ${fund}.`,
+  lookChanged: (label: string) => `Look changed to ${label}.`,
 } as const;
 
 // ----- Checks (src/lib/raise/docs/checks.ts) ----------------------------------------------------
@@ -434,6 +438,7 @@ export const RAISE_MESSAGES = {
   failed: "Something went wrong. Try again.",
   tooLong: "Something on a slide is too long to save. Shorten it and try again.",
   versionNotKept: "This version isn't kept any more. Its note stays in the list.",
+  deckFull: "This deck is full: the versions you sent take all its room. For the next funds, press Make one for this fund on a person's Intro, or ask Vizzy for a copy of this deck.",
 } as const;
 
 // ----- The deck studio -------------------------------------------------------------------------
@@ -442,6 +447,19 @@ export const STUDIO_WORDS = {
   deckName: "Deck name",
   look: "Look: from your brand",
   lookLine: "Your logo, accent colour and fonts, from Brand. More looks come later.",
+  /** RAISE_REASONS_ENABLED: the Look panel's choice. */
+  lookNamed: (label: string) => `Look: ${label}`,
+  lookChoice: "Looks",
+  lookDefault: "Your default",
+  lookMakeDefault: "Use this look for new decks and fund copies",
+  lookBrandLine: "Colours, fonts and logo come from Brand.",
+  lookApply: "Use this look",
+  lookSaved: (label: string, n: number) => `Look changed to ${label}. Saved as version ${n}.`,
+  lookDefaultSaved: (label: string) => `${label} is now your default for new decks and fund copies.`,
+  lookSaveFirst: "Save your changes first, then change the look.",
+  fundDeck: (fund: string) => `For ${fund}`,
+  fundFrom: "Made from",
+  fundFromGone: "Made from a deck that was deleted",
   openBrand: "Open Brand",
   askVizzy: "Ask Vizzy",
   present: "Present",
@@ -554,6 +572,8 @@ export const CHAT_WORDS = {
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
   cta: "Open deck",
+  /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
+  copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with fund_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,
 } as const;
 
 /** Soft issues after a change: the version still saved. */
@@ -599,6 +619,7 @@ export const OP_ISSUES = {
   /** A run of months typed from chat: every figure must be in what the person said. */
   seriesNotInQuote: (digits: string) => `the number ${digits} in the months isn't in what the person said`,
   numbersOff: "that change isn't on here",
+  unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 
 // ----- What investors and lenders look for, and asking for the rest (RAISE_NUMBERS_ENABLED) -------

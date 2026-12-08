@@ -17,6 +17,8 @@ import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
+import { isLookKey, lookChoices, lookKeyOf, lookOf } from "./looks";
+import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import {
   BLOCK_UNITS,
@@ -101,6 +103,8 @@ export const ReviseOpSchema = z.discriminatedUnion("change", [
   z.object({ change: z.literal("refresh_numbers") }),
   // RAISE_NUMBERS_ENABLED: the tool a person says a missing number lives in, kept on the slide's Need for it.
   z.object({ change: z.literal("tool_wanted"), slide: Pos, evidence: z.enum(EVIDENCE_KEYS), tool: z.string().trim().min(1).max(L.wanted) }),
+  // RAISE_REASONS_ENABLED: the deck's look (looks.ts), done in code; the slides stay as they are.
+  z.object({ change: z.literal("look"), look: z.string().trim().min(1).max(24) }),
 ]);
 export type ReviseOp = z.infer<typeof ReviseOpSchema>;
 
@@ -536,6 +540,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   /** Tools a person named (tool_wanted), logged once the version is saved. */
   const wanted: Array<{ evidence: string; tool: string }> = [];
   let refresh = false;
+  let look: string | undefined;
   // The brand, read once: its language sets how a typed number is read, and the pack needs it.
   // undefined when it couldn't be read, null when there is none.
   let tenantRead: Promise<Tenant | null | undefined> | null = null;
@@ -742,6 +747,13 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
       case "refresh_numbers":
         refresh = true;
         break;
+      case "look": {
+        if (!isRaiseReasonsEnabled()) issues.push(`ops.${i}: ${OP_ISSUES.numbersOff}`);
+        else if (!isLookKey(op.look)) issues.push(`ops.${i}.look: ${OP_ISSUES.unknownLook(lookChoices().map((c) => c.key).join(" or "))}`);
+        // Drawn the same already (a deck with none is Clean): nothing to change.
+        else look = lookKeyOf(doc.look) === op.look ? undefined : op.look;
+        break;
+      }
       case "tool_wanted": {
         if (!numbersOn) {
           issues.push(`ops.${i}: ${OP_ISSUES.numbersOff}`);
@@ -824,13 +836,14 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     warnings.push(...r.warnings);
   }
 
+  const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =
-    clip(input.note, L.note) || (onlyRefresh(input.ops) && changed.length ? NOTE_WORDS.refreshed(changed.map((x) => `slide ${x.slideN} ${x.name} ${x.from} to ${x.to}`)) : undefined);
+    clip(input.note, L.note) || lookNote || (onlyRefresh(input.ops) && changed.length ? NOTE_WORDS.refreshed(changed.map((x) => `slide ${x.slideN} ${x.name} ${x.from} to ${x.to}`)) : undefined);
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write by Vizzy, read where
   // the version is saved. Only a version with the model's words counts made, once as it is saved:
   // a move, a layout, a number or a refresh is code, and a version saved over nothing counts none.
   const made = wrote ? (await learnedFor(ctx, "raise_write", { promptId: REVISE_PROMPT.id, by: "vizzy" }, { now })).stamp : null;
-  const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: input.baseVersion, title: doc.title, slides, note, by: "vizzy", keepAi: false, ...(sources ? { sources } : {}) }, deps);
+  const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: input.baseVersion, title: doc.title, slides, note, by: "vizzy", keepAi: false, ...(sources ? { sources } : {}), ...(look ? { look } : {}) }, deps);
   if (!saved.ok) return saved;
   if (made && saved.value.saved) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
   if (saved.value.saved) for (const w of wanted) logToolWanted(w.evidence, w.tool, deps.log);

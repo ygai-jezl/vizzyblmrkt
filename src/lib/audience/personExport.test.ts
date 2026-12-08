@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendEvents, proposeAgentAction } from "@/lib/tenant";
+import { appendEvents, proposeAgentAction, recordConsent } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { productUserPersonId } from "@/lib/ontology/erase";
@@ -373,5 +373,24 @@ describe("Vizzy's field suggestions in an export, with its switch off", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("the consent record in an export (piece F), with every switch off", () => {
+  it("carries the record on the person and every consent change in their events, with no address", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    db.seed("signups", "s_kim", { tenantId: TENANT_ID, campaignId: "camp1", email: "kim@customer.test", status: "verified_active", amountReferred: 0, referralToken: "r", referralLink: "https://example.test/r", score: 0, createdAt: new Date(T0).toISOString() });
+    await syncPerson(ctx, "kim@customer.test", { db, nowMs: T0 });
+    const kim = personIdOf(TENANT_ID, "kim@customer.test");
+    const at = new Date(T0).toISOString();
+    await recordConsent(ctx, { personId: kim, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at, refs: { signupId: "s_kim" } }, { db });
+    await recordConsent(ctx, { personId: kim, stop: "brand", how: "unsubscribed", source: "one_click", at: new Date(T0 + 60_000).toISOString() }, { db });
+    const r = await exportWholePerson(ctx, kim, { db, nowMs: T0 });
+    const doc = (r as unknown as { document: { person: { consents?: Record<string, unknown> }; events: Array<{ kind: string; properties: Record<string, unknown> }> } }).document;
+    expect(Object.keys(doc.person.consents ?? {}).sort()).toEqual(["marketing_email|idea:camp1", "stop|brand"]);
+    const rows = doc.events.filter((e) => e.kind === "consent.recorded");
+    expect(rows.map((e) => e.properties.source).sort()).toEqual(["confirm_link", "one_click"]);
+    expect(JSON.stringify(rows)).not.toContain("kim@customer.test");
   });
 });

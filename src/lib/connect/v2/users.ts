@@ -35,6 +35,8 @@ import {
 } from "./contract";
 import { isDateFactsEnabled, isEntitiesEnabled, isQuietUnchangedWritesEnabled } from "./flags";
 import { personAfterProductErase, personAfterProductWrites, previousPersonKey } from "@/lib/audience/personHooks";
+import { consentAfterProductWrites } from "@/lib/consent/record";
+import { productConsentChange, type ProductConsentChange } from "@/lib/consent/product";
 import { dateFactIds } from "../dateFacts";
 import { personIdForProductUser, personStamp } from "@/lib/ontology/personRef";
 import { ontologyAfterProductWrites } from "@/lib/ontology/moves";
@@ -71,6 +73,8 @@ type WriteOutcome =
       kind: "applied";
       user: ProductUser;
       consentGranted: boolean;
+      /** Their basis or `subscribed` changed: what the consent record keeps (CONSENT_RECORD_ENABLED). */
+      consentChange: ProductConsentChange | null;
       quiet: boolean;
       newEntities: Array<{ id: string; kind: string }>;
       previousKey: string | null;
@@ -184,7 +188,8 @@ async function writeUser(
   const newEntities = Object.entries(applied.user.entities ?? {})
     .filter(([id]) => !had[id])
     .map(([id, e]) => ({ id, kind: e.kind }));
-  return { kind: "applied", user: applied.user, consentGranted, quiet, newEntities, previousKey: previousPersonKey(before), messageId };
+  const consentChange = productConsentChange(before, applied.user);
+  return { kind: "applied", user: applied.user, consentGranted, consentChange, quiet, newEntities, previousKey: previousPersonKey(before), messageId };
 }
 
 /** Enrolment, invites, diagnostics and health for the writes that applied. Never throws. */
@@ -195,6 +200,7 @@ async function afterWrites(
     user: ProductUser;
     patch: UserPatch;
     consentGranted?: boolean;
+    consentChange?: ProductConsentChange | null;
     quiet?: boolean;
     newEntities?: Array<{ id: string; kind: string }>;
     previousKey?: string | null;
@@ -250,6 +256,9 @@ async function afterWrites(
   }
   // Their person record: the product's link, and the move when their address changed.
   await personAfterProductWrites(ctx, connection, writes, { db, nowMs });
+  // Consent in one place (CONSENT_RECORD_ENABLED): each grant or withdrawal for this product, on the
+  // person record the line above keeps. Never fails the write.
+  await consentAfterProductWrites(ctx, connection, writes, { db, nowIso: new Date(nowMs).toISOString() });
   // Their rows follow them to the new person (ONTOLOGY_PERSON_IDS_ENABLED): the move, and the job that does it.
   await ontologyAfterProductWrites(ctx, connection, writes, { db, nowMs });
   const observedTraits = new Map<string, string>();
@@ -288,7 +297,7 @@ export async function patchUser(
   await afterWrites(
     ctx,
     connection,
-    [{ user: w.user, patch, consentGranted: w.consentGranted, quiet: w.quiet, newEntities: w.newEntities, previousKey: w.previousKey, messageId: w.messageId }],
+    [{ user: w.user, patch, consentGranted: w.consentGranted, consentChange: w.consentChange, quiet: w.quiet, newEntities: w.newEntities, previousKey: w.previousKey, messageId: w.messageId }],
     [],
     nowMs,
     deps.db,
@@ -309,6 +318,7 @@ export async function patchBatch(
     user: ProductUser;
     patch: UserPatch;
     consentGranted: boolean;
+    consentChange: ProductConsentChange | null;
     quiet: boolean;
     newEntities: Array<{ id: string; kind: string }>;
     previousKey: string | null;
@@ -342,6 +352,7 @@ export async function patchBatch(
           user: w.user,
           patch: parsed.patch,
           consentGranted: w.consentGranted,
+          consentChange: w.consentChange,
           quiet: w.quiet,
           newEntities: w.newEntities,
           previousKey: w.previousKey,

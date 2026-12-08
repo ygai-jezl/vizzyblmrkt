@@ -25,8 +25,10 @@ CI doesn't run this suite: run it yourself after any change here and quote the s
   with a short-lived context token in the `X-Canvas-Context` header. The app's chat proxy signs
   it; the route checks it with `verifyCanvasContext` and takes the tenant from it
   (`tenantContextFromCanvasToken`, both in `src/lib/canvas/auth.ts`), never from the body.
-- Context arrives as a `[ctx:{...}]` message prefix that `callbacks/context_envelope.py` moves
-  into session state. `[mode:...]` sets thinking (`callbacks/chat_mode.py`).
+- Context arrives as a `[ctx:{...}] [mode:...]` message prefix. `callbacks/context_envelope.py`
+  moves it into session state before each agent runs, and takes it off every message before each
+  model call, on all 5 agents, so the model never sees the token. `[mode:...]` sets thinking for
+  the whole turn (`callbacks/chat_mode.py`).
 - Keep request logic in a pure `tools/*_client.py`, tested without ADK, with a thin ADK wrapper
   beside it. When the app has the feature switched off, the tool says so in plain words.
 - Anything the agent writes is a draft or a suggestion that a person accepts in the app.

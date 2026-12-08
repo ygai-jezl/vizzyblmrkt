@@ -35,6 +35,7 @@ export const FIELD_PRESET_KEYS = [
   "raise.next_step_date",
   "raise.stage",
   "raise.pass_reason",
+  "raise.deck_sent",
 ] as const;
 export type FieldPresetKey = (typeof FIELD_PRESET_KEYS)[number];
 
@@ -67,8 +68,16 @@ export const FIELD_PRESETS: readonly FieldPreset[] = Object.freeze([
   field("raise.pass_reason", "Pass reason", "select", ["select"], ["Lost reason", "Why they passed"]),
 ]);
 
+/**
+ * Deck sent (RAISE_REASONS_ENABLED, What investors said): the deck version a person was sent, written
+ * by I sent it as text ("Acme seed deck, version 2, Clean look (rd_...)"). Added by Set up for
+ * raising or funding only with that switch on, through the same look-alike check.
+ */
+export const DECK_SENT_PRESET: FieldPreset = field("raise.deck_sent", "Deck sent", "text", ["text"], ["Deck version sent"]);
+const WITH_DECK_SENT: readonly FieldPreset[] = Object.freeze([...FIELD_PRESETS, DECK_SENT_PRESET]);
+
 export function fieldPreset(key: string): FieldPreset | null {
-  return FIELD_PRESETS.find((f) => f.preset === key) ?? null;
+  return WITH_DECK_SENT.find((f) => f.preset === key) ?? null;
 }
 
 export interface OptionPreset {
@@ -146,9 +155,9 @@ export function kitOptions(kit: RaiseKit, preset: FieldPresetKey): readonly Opti
   }
 }
 
-/** Every kit's fields: both kits make all ten. */
-export function kitFields(_kit: RaiseKit): readonly FieldPreset[] {
-  return FIELD_PRESETS;
+/** Every kit's fields: both kits make all ten, and Deck sent too when `deckSent` (RAISE_REASONS_ENABLED). */
+export function kitFields(_kit: RaiseKit, opts: { deckSent?: boolean } = {}): readonly FieldPreset[] {
+  return opts.deckSent ? WITH_DECK_SENT : FIELD_PRESETS;
 }
 
 // --- Stage roles -------------------------------------------------------------------------------

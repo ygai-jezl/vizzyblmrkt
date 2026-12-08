@@ -199,6 +199,8 @@ vi.hoisted(() => {
   process.env.RAISE_NUMBERS_ENABLED = "true";
   // Investor updates (S4), with their help page.
   process.env.RAISE_UPDATES_ENABLED = "true";
+  // What investors said (S2c), with its help page: it needs the board and the kit.
+  for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_REASONS_ENABLED"]) process.env[k] ??= "true";
   // Connected accounts' GitHub link steps and messages (ADR-0030), so the messages it quotes are checked.
   process.env.GITHUB_APP_LINK_ENABLED = "true";
   // Voice chat insights (ADR-0032): the launch's box, the summary on a person's page, themes and the search kind.
@@ -211,6 +213,8 @@ vi.hoisted(() => {
   process.env.LISTS_VIZZY_ENABLED = "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
+  // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
+  process.env.CONSENT_RECORD_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -814,6 +818,33 @@ describe("the New person section", () => {
     expect(md("your-audience", false)).not.toContain("Add someone by hand");
     expect(md("your-audience", false)).not.toContain("New person");
     expect(md("plan-and-usage", false)).not.toContain("New person");
+  });
+});
+
+describe("the consent record's sections (CONSENT_RECORD_ENABLED)", () => {
+  const md = (slug: string, consentRecord: boolean) =>
+    docToMarkdown(HELP_BODIES[slug]!({ people: true, fields: true, fieldFilters: true, addPerson: true, timeline: true, paste: true, lists: true, consentRecord }), "https://app.example.com");
+  const lines: Record<string, string> = {
+    "your-audience": "## Consent",
+    people: "their consent record",
+    "email-sending": "## Unsubscribes and consent",
+    "paste-a-list": "Everyone pasted comes in at Not yet",
+    "lists-and-boards": "never changes it",
+  };
+
+  it("show while it is on: the card as history, Proof, Record that they agreed for anyone, and Withdraw as B had it", () => {
+    const text = md("your-audience", true);
+    expect(text).toContain("## Consent");
+    for (const words of ["**Proof**", "**Record that they agreed** for anyone", "can't record or withdraw", "doesn't change who gets emails yet"]) expect(text).toContain(words);
+    // Nothing promised that sends don't do until F2: Withdraw's effect and confirming again are today's.
+    for (const promise of ["only that", "To stop their marketing email", "Product emails keep going"]) expect(text).not.toContain(promise);
+    expect(text).toContain("every change to their consent");
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, true), slug).toContain(line);
+  });
+
+  it("stay hidden while it is off, and the page says what it said before", () => {
+    for (const [slug, line] of Object.entries(lines)) expect(md(slug, false), slug).not.toContain(line);
+    expect(md("your-audience", false)).toContain("**Consent, in one place**");
   });
 });
 

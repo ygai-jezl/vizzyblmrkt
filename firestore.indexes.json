@@ -1577,6 +1577,11 @@
       "indexes": []
     },
     {
+      "collectionGroup": "contacts",
+      "fieldPath": "consents",
+      "indexes": []
+    },
+    {
       "collectionGroup": "companies",
       "fieldPath": "fields",
       "indexes": []

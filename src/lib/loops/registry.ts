@@ -65,6 +65,7 @@ export const RULE_DECISIONS = {
   work_measure_kind: { label: "Suggested kind of win", file: "src/lib/work/measureKind.ts" },
   work_delivery: { label: "Delivery line", file: "src/lib/work/delivery/line.ts" },
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
+  three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
@@ -72,6 +73,7 @@ export const RULE_DECISIONS = {
   press_sources: { label: "Press figures an article may cite", file: "src/lib/publishers/press.ts" },
   retro_pick: { label: "Weekly retro suggestions", file: "src/lib/loops/retro/pick.ts" },
   retro_measure: { label: "Weekly retro measure", file: "src/lib/loops/retro/measure.ts" },
+  consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -351,6 +353,10 @@ export const LOOPS = {
   ),
   work_measure_kind: gap("The kind people pick over the suggested one could teach the suggestion; Work keeps both now, and learns once the votes learner can read them.", LATER),
   investor_quiet: gap("A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.", LATER),
+  three_alike: gap(
+    "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which looks and fixes lead to meetings is not counted yet.",
+    LATER,
+  ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
@@ -366,6 +372,7 @@ export const LOOPS = {
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
+  consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),
   search_rerank: none("The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn."),
 } as const satisfies Record<LoopKind, Decision>;

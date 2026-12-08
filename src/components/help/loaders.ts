@@ -21,6 +21,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "weekly-retro": () => import("./pages/weekly-retro"),
   "raise-kit": () => import("./pages/raise-kit"),
   "investor-updates": () => import("./pages/investor-updates"),
+  "investor-intros": () => import("./pages/investor-intros"),
   "connected-accounts": () => import("./pages/connected-accounts"),
   "connected-data": () => import("./pages/connected-data"),
   "shared-connections": () => import("./pages/shared-connections"),

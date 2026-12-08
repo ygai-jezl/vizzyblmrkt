@@ -79,9 +79,9 @@ export function reasoningEngineUrl(
  *
  * `extras` can carry a signed canvas capability token (`ctxToken`), the active
  * `campaignId` (Campaign Ops authors that launch's journey) and the lifecycle
- * page's `connectionId` / `journeyId` (Lifecycle Ops edits that journey). All
- * MUST be brace-free strings — the agent-side envelope parser regex is
- * non-greedy and a nested `}` would truncate the JSON (see context_envelope.py).
+ * page's `connectionId` / `journeyId` (Lifecycle Ops edits that journey). Keep
+ * them brace-free: older engines parsed the envelope with a non-greedy regex
+ * that a nested `}]` cut short (context_envelope.py now reads it as JSON).
  * The Python callback writes every key into session state generically, so no
  * agent-side change is needed to surface them.
  */
@@ -112,6 +112,11 @@ export function contextEnvelope(
      */
     raiseDocId?: string | null;
     /**
+     * What investors said for this brand (RAISE_REASONS_ENABLED and its Raise kit grant): "1", or ""
+     * so a chat that had it loses it. Raise Ops adds that section and its field tools only on "1".
+     */
+    raiseReasons?: string | null;
+    /**
      * The brand profile's rev (ONBOARDING_ENABLED): digits only, so it stays brace-free. Vizzy
      * reads the profile again when it changes (callbacks/business_profile.py); "" = no profile.
      */
@@ -137,6 +142,8 @@ export function contextEnvelope(
   if (typeof extras?.personId === "string") payload.personId = extras.personId;
   // Kept when empty too ("" clears the deck an earlier page named); only an id the envelope can carry.
   if (typeof extras?.raiseDocId === "string" && /^[A-Za-z0-9_-]{0,64}$/.test(extras.raiseDocId)) payload.raiseDocId = extras.raiseDocId;
+  // "1" or "" only: "" clears it agent-side.
+  if (typeof extras?.raiseReasons === "string" && /^1?$/.test(extras.raiseReasons)) payload.raiseReasons = extras.raiseReasons;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;
   // Operator content language for the root agent. Omitted for English so the

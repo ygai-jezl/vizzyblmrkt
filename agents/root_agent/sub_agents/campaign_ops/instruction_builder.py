@@ -1,7 +1,7 @@
 """Dynamic instruction for the Campaign Ops sub-agent.
 
 Prepends the operator language directive (the shared session `locale`, set by the
-root agent's `[ctx:]` envelope callback) onto the static instruction so the
+`[ctx:]` envelope's before agent callback) onto the static instruction so the
 specialist's relayed text matches the operator's language, and appends what the brand told Vizzy
 about its business when the root has it cached (context/business_profile.py). Pure / ADK-free —
 ReadonlyContext stays under TYPE_CHECKING — so it remains unit-testable without ADK.

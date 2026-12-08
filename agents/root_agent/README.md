@@ -14,10 +14,16 @@ passes tenant/user context and the reasoning mode as **message prefixes**:
 [ctx:{"tenantId":"...","userId":"...","region":"...","traceId":"...","ctxToken":"..."}] [mode:thinking] <user text>
 ```
 
-`before_model_callback` runs four callbacks in order. The first two strip their
-prefix before Gemini sees the text:
-1. `callbacks/context_envelope.py` writes the envelope keys into session `state`.
-2. `callbacks/chat_mode.py` sets `thinking_config` (fast = budget 0, thinking = dynamic).
+`callbacks/context_envelope.py` handles the prefix on all 5 agents. Its
+`before_agent_callback` writes this turn's envelope keys into session `state`
+before the instruction is built. Its `strip_context_envelope`, first in every
+agent's `before_model_callback`, takes the `[ctx:] [mode:]` prefix off every user
+message, earlier turns included, so Gemini never sees the token.
+
+On the root, `before_model_callback` runs four callbacks in order:
+1. `callbacks/context_envelope.py` strips the prefix (above).
+2. `callbacks/chat_mode.py` sets `thinking_config` from this turn's mode, on every
+   call of the turn (fast = budget 0, thinking = dynamic).
 3. `callbacks/business_profile.py` appends how to use what the brand told Vizzy
    about its business (read back, suggest, no chat onboarding), then the four
    answers, and for admins the facts they kept, as a fenced block of at most
@@ -55,7 +61,7 @@ answers with a plain "not switched on" message.
 
 ## Layout
 ```
-agent.py              root LlmAgent: instruction, 4 callbacks, the stamp, tools, sub-agents
+agent.py              root LlmAgent: instruction, the envelope callback, 4 model callbacks, the stamp, tools, sub-agents
 __init__.py           exposes root_agent for `adk deploy`
 _project_fix.py       swaps the runtime's project number for AGENT_PROJECT_ID (ADK bug workaround)
 model_config.py       DEFAULT_MODEL (overridden by ROOT_AGENT_MODEL)

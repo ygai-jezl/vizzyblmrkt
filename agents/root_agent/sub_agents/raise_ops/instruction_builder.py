@@ -1,7 +1,7 @@
 """Dynamic instruction for the Raise Ops sub-agent.
 
-Prepends the operator language directive (the shared session `locale`, set by the root agent's
-`[ctx:]` envelope callback) and notes the deck on screen (`raiseDocId`, while Vizzy can work on
+Prepends the operator language directive (the shared session `locale`, set by the `[ctx:]`
+envelope's before agent callback) and notes the deck on screen (`raiseDocId`, while Vizzy can work on
 decks). Adds What investors said only while the app sends `raiseReasons` "1" (RAISE_REASONS_ENABLED
 on and the brand granted the Raise kit; "" clears it). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's

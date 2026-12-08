@@ -5,7 +5,10 @@ import { shellChatContext } from "@/lib/nav/vizzy";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", userId: "u1", source: "idtoken" };
 
-/** The agent parses `[ctx:{...}]` with a non-greedy `\{.*?\}\]` — mirror that here. */
+/**
+ * The agent now reads `[ctx:{...}]` as one JSON object (context_envelope.py). This keeps the older
+ * engines' non-greedy `\{.*?\}\]`, the stricter of the two, so every value still reaches them whole.
+ */
 function parse(envelope: string): Record<string, unknown> {
   const m = /^\s*\[ctx:(\{.*?\})\]\s*/s.exec(envelope);
   if (!m) throw new Error(`no envelope in ${envelope}`);

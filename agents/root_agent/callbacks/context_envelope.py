@@ -40,26 +40,30 @@ if TYPE_CHECKING:
     from google.adk.models.llm_request import LlmRequest
     from google.adk.models.llm_response import LlmResponse
 
-# Match `[ctx:{...}]` with a single JSON object. Non-greedy so `}]` ends at the
-# first close-brace + close-bracket pair after the opening `[ctx:`.
-_ENVELOPE_RE = re.compile(r"^\s*\[ctx:(\{.*?\})\]\s*", re.DOTALL)
+# `[ctx:` at the very start, then one JSON object read by the JSON decoder itself, so a `}]`
+# inside a value (a campaign id from the URL, say) can't cut it short, then `]`.
+_ENVELOPE_START_RE = re.compile(r"^\s*\[ctx:(?=\{)")
+_ENVELOPE_END_RE = re.compile(r"\]\s*")
+_DECODER = json.JSONDecoder()
 
 # The chat mode the app puts straight after the envelope (callbacks/chat_mode.py applies it).
 MODE_RE = re.compile(r"^\s*\[mode:(fast|thinking)\]\s*", re.IGNORECASE)
 
 
 def _extract_envelope(text: str) -> Tuple[str, Optional[dict]]:
-    m = _ENVELOPE_RE.match(text)
-    if not m:
+    start = _ENVELOPE_START_RE.match(text)
+    if not start:
         return text, None
     try:
-        ctx_data = json.loads(m.group(1))
-    except json.JSONDecodeError:
+        ctx_data, end = _DECODER.raw_decode(text, start.end())
+    # A JSONDecodeError is a ValueError, and so is an integer past Python's digit limit. Very deep
+    # nesting raises RecursionError on CPython 3.13 and older.
+    except (ValueError, RecursionError):
         return text, None
-    if not isinstance(ctx_data, dict):
+    close = _ENVELOPE_END_RE.match(text, end)
+    if not isinstance(ctx_data, dict) or not close:
         return text, None
-    cleaned = _ENVELOPE_RE.sub("", text, count=1)
-    return cleaned, ctx_data
+    return text[close.end():], ctx_data
 
 
 def split_app_prefix(text: str) -> Tuple[str, Optional[dict], Optional[str]]:

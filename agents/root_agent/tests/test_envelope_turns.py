@@ -4,7 +4,8 @@ A scripted model stands in for Gemini on all 5 agents and keeps every request it
 - no model request holds the app's `[ctx:` prefix, its token or its `[mode:`, after a tool call,
   in an earlier turn or in a sub-agent;
 - the first model call of a turn already has this turn's page in its instruction;
-- a turn that starts on the sub-agent that answered last still reads this turn's envelope;
+- a turn that starts on the sub-agent that answered last reads this turn's envelope before its
+  instruction is built;
 - the mode holds on every root call of the turn.
 """
 
@@ -23,13 +24,14 @@ from google.adk.runners import InMemoryRunner  # noqa: E402
 from google.genai import types  # noqa: E402
 
 from root_agent_pkg import agent as agent_module  # noqa: E402
+from root_agent_pkg.context.language import language_directive  # noqa: E402
 from root_agent_pkg.tools import setup_help  # noqa: E402
 
 root_agent = agent_module.root_agent
 SUB = "campaign_ops_agent"
 
 TURN1 = {"tenantId": "ten_demo", "userId": "u1", "region": "eu", "traceId": "tr1", "ctxToken": "cvt.turn1.secret", "page": "Insights"}
-TURN2 = {**TURN1, "traceId": "tr2", "ctxToken": "cvt.turn2.secret", "page": "Lifecycle"}
+TURN2 = {**TURN1, "traceId": "tr2", "ctxToken": "cvt.turn2.secret", "page": "Lifecycle", "locale": "fr"}
 
 
 def _message(envelope, mode, text):
@@ -103,7 +105,11 @@ def test_two_turns_through_the_real_runner(monkeypatch):
     # Thinking holds after the tool reply, not only on the first call.
     for _, request in seen[:2]:
         assert request.config.thinking_config.thinking_budget == -1
-    # Turn 2 started on the sub-agent, which read this turn's envelope.
+    # Turn 2 started on the sub-agent, which read this turn's envelope before its instruction:
+    # its first call already speaks French, and turn 1's call didn't.
+    french = language_directive("fr")
+    assert french and french not in _instruction(seen[2][1])
+    assert french in _instruction(seen[3][1])
     assert session.state["ctxToken"] == "cvt.turn2.secret"
     assert session.state["page"] == "Lifecycle"
     assert _texts(seen[3][1])[-1] == "now make it navy"

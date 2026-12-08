@@ -50,6 +50,7 @@ import asyncio  # noqa: E402
 import json  # noqa: E402
 import types  # noqa: E402
 
+from root_agent_pkg.callbacks import context_envelope  # noqa: E402
 from root_agent_pkg.callbacks.context_envelope import (  # noqa: E402
     apply_context_envelope,
     split_app_prefix,
@@ -154,3 +155,29 @@ def test_strip_leaves_a_message_with_no_app_prefix_alone():
     request = types.SimpleNamespace(contents=[_msg("[mode:fast] plain words")])
     asyncio.run(strip_context_envelope(types.SimpleNamespace(state={}), request))
     assert request.contents[0].parts[0].text == "[mode:fast] plain words"
+
+
+def test_a_close_bracket_inside_a_value_does_not_cut_the_envelope_short():
+    # campaignId comes from the launch page's path, so a `}]` can reach the envelope.
+    envelope = {**APP, "campaignId": "launch}]x", "extra": {"nested": "{}"}}
+    rest, data, mode = split_app_prefix(_app("hi", envelope=envelope))
+    assert (rest, data, mode) == ("hi", envelope, "fast")
+    request = types.SimpleNamespace(contents=[_msg(_app("hi", envelope=envelope))])
+    asyncio.run(strip_context_envelope(types.SimpleNamespace(state={}), request))
+    assert request.contents[0].parts[0].text == "hi"
+
+
+def test_an_envelope_that_is_not_one_closed_object_is_not_read():
+    long_int = '[ctx:{"n":' + "1" * 5000 + "}] hi"  # past Python's digit limit: a plain ValueError
+    for text in ('[ctx:["a"]] hi', '[ctx:{"tenantId":"t1"} hi', '[ctx:{"tenantId":"t1"}x] hi', '[ctx: {"tenantId":"t1"}] hi', long_int):
+        assert split_app_prefix(text) == (text, None, None), text[:40]
+
+
+def test_an_envelope_too_deep_to_decode_is_not_read(monkeypatch):
+    # CPython 3.13 and older raise RecursionError on very deep nesting; 3.14 decodes it. Fake the raise.
+    def too_deep(*_args, **_kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(context_envelope._DECODER, "raw_decode", too_deep)
+    text = _app("hi")
+    assert split_app_prefix(text) == (text, None, None)

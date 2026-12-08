@@ -15,6 +15,7 @@ export function SendReachDialog({
   reach,
   confirm,
   note,
+  footnote = REACH_WORDS.footnote,
   busy = false,
   onCancel,
   onConfirm,
@@ -25,6 +26,8 @@ export function SendReachDialog({
   confirm: string;
   /** What else to know before sending, such as that it can't be undone. */
   note?: string;
+  /** What the count describes, under it: Mailchimp's exclusion for a broadcast, the per-invite check for a wave. */
+  footnote?: string;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -48,8 +51,9 @@ export function SendReachDialog({
         ) : null}
         {reach.get === 0 && !reach.atLeast ? <p className="text-neutral-500">{REACH_WORDS.nobody}</p> : null}
         {reach.atLeast ? <p className="text-xs text-neutral-500">{REACH_WORDS.atLeastNote}</p> : null}
+        {reach.phoneOnly ? <p className="text-xs text-neutral-500">{REACH_WORDS.phoneOnly(reach.phoneOnly)}</p> : null}
         {note ? <p>{note}</p> : null}
-        <p className="text-xs text-neutral-500">{REACH_WORDS.footnote}</p>
+        <p className="text-xs text-neutral-500">{footnote}</p>
       </div>
       <div className="flex justify-end gap-2">
         <button

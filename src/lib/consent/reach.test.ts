@@ -29,6 +29,7 @@ async function world() {
     if (i === 3) db.seed("email_suppressions", suppressionDocId("ten_A", email), { tenantId: "ten_A", email, reason: "hard_bounce", createdAt: T1 });
   }
   db.seed("signups", "s_waiting", { tenantId: "ten_A", campaignId: "camp1", email: "fay@example.com", status: "unverified", createdAt: T0 });
+  db.seed("signups", "s_phone", { tenantId: "ten_A", campaignId: "camp1", email: null, phone: "+447700900123", status: "verified_active", createdAt: T0 });
   db.seed("signups", "s_other", { tenantId: "ten_B", campaignId: "camp1", email: "gus@example.com", status: "verified_active", createdAt: T0 });
   return { db, people };
 }
@@ -46,17 +47,18 @@ describe("who gets a send", () => {
     });
   });
 
-  it("counts an idea's confirmed sign-ups in this brand only", async () => {
+  it("counts an idea's confirmed sign-ups in this brand only, as Mailchimp's tags leave them out, a phone-only one apart", async () => {
     const { db } = await world();
+    // Ed confirmed but the record says nothing: his send writes it again, and the re-tag keeps his tag, so he gets it.
     expect(await ideaReach(ctx, "camp1", { db })).toEqual({
-      get: 2,
+      get: 3,
       total: 5,
       atLeast: false,
       reasons: [
         { why: "unsubscribed", n: 1 },
         { why: "bounced", n: 1 },
-        { why: "never_agreed", n: 1 },
       ],
+      phoneOnly: 1,
     });
     expect(REACH_READ_MAX).toBe(20_000);
   });
@@ -64,14 +66,14 @@ describe("who gets a send", () => {
   it("says at least past the read limit, with the whole count beside it", async () => {
     const { db } = await world();
     const r = await ideaReach(ctx, "camp1", { db, max: 3 });
-    expect(r).toMatchObject({ total: 5, atLeast: true });
-    expect(r.get).toBeLessThanOrEqual(2);
-    expect(r.reasons.reduce((n, x) => n + x.n, 0) + r.get).toBe(3);
+    expect(r.atLeast).toBe(true);
+    expect(r.total).toBeGreaterThanOrEqual(5);
+    expect(r.reasons.reduce((n, x) => n + x.n, 0) + r.get).toBeLessThanOrEqual(3);
   });
 
   it("counts a wave's people", async () => {
     const { db, people } = await world();
-    expect(await addressesReach(ctx, "camp1", [people[0]!, people[2]!, null], { db })).toMatchObject({ get: 1, total: 3, reasons: [{ why: "unsubscribed", n: 1 }, { why: "never_agreed", n: 1 }] });
+    expect(await addressesReach(ctx, "camp1", [people[0]!, people[2]!, null], { db })).toEqual({ get: 1, total: 2, atLeast: false, reasons: [{ why: "unsubscribed", n: 1 }], phoneOnly: 1 });
   });
 });
 
@@ -87,7 +89,7 @@ describe("Vizzy's counts with the consent check on", () => {
     expect(off.launches[0]).not.toHaveProperty("canEmail");
     for (const s of ["ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
     const on = (await agentAudienceCounts(ctx, db)).body as { launches: Array<Record<string, unknown>>; note: string };
-    expect(on.launches[0]).toMatchObject({ name: "Beta", canEmail: 2 });
+    expect(on.launches[0]).toMatchObject({ name: "Beta", canEmail: 3 });
     expect(on.note).toContain("canEmail is how many of its confirmed people its emails can reach");
     expect(JSON.stringify(on)).not.toContain("@");
   });

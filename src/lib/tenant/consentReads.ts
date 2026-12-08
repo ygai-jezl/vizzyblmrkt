@@ -15,6 +15,8 @@ import type { EmailSuppression } from "@/lib/types/emailSuppression";
 
 /** People read per round trip. */
 export const CONSENT_READ_BATCH = 100;
+/** Round trips in flight at once, for a read of many (the count before a send). */
+const IN_FLIGHT = 4;
 
 const CONTACTS = "contacts";
 const OPT_OUTS = "email_suppressions";
@@ -45,43 +47,56 @@ async function readMany(store: FirestoreLike, refs: DocRefLike[]): Promise<DocSn
 /** The documents a batch of sends asks about, in the order asked. */
 export async function readConsentDocs(ctx: TenantContext, asks: readonly ConsentDocsAsk[], opts: { db?: FirestoreLike } = {}): Promise<ConsentDocs[]> {
   const store = regionalStoreFor(ctx, opts.db);
+  const starts: number[] = [];
+  for (let i = 0; i < asks.length; i += CONSENT_READ_BATCH) starts.push(i);
+  const results: ConsentDocs[][] = new Array(starts.length);
+  let next = 0;
+  // A few round trips at once, each one getAll of up to CONSENT_READ_BATCH people, in order.
+  const worker = async () => {
+    while (next < starts.length) {
+      const n = next++;
+      results[n] = await readChunk(ctx, store, asks.slice(starts[n]!, starts[n]! + CONSENT_READ_BATCH));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, starts.length) }, worker));
+  return results.flat();
+}
+
+async function readChunk(ctx: TenantContext, store: FirestoreLike, chunk: readonly ConsentDocsAsk[]): Promise<ConsentDocs[]> {
   const out: ConsentDocs[] = [];
-  for (let i = 0; i < asks.length; i += CONSENT_READ_BATCH) {
-    const chunk = asks.slice(i, i + CONSENT_READ_BATCH);
-    const refs = new Map<string, DocRefLike>();
-    const person = (id: string | null | undefined) => {
-      if (id && !refs.has(`${CONTACTS}/${id}`)) refs.set(`${CONTACTS}/${id}`, store.collection(CONTACTS).doc(id));
-    };
-    const optOut = (id: string | null | undefined) => {
-      if (id && !refs.has(`${OPT_OUTS}/${id}`)) refs.set(`${OPT_OUTS}/${id}`, store.collection(OPT_OUTS).doc(id));
-    };
-    for (const a of chunk) {
-      person(a.personId);
-      optOut(a.optOutId);
-      optOut(a.topicOptOutId);
-    }
-    const snaps = await readMany(store, [...refs.values()]);
-    // Keyed by id, never by position: person ids (`ct_`) and opt-out ids (`sup_`, `supc_`) never meet.
-    const found = new Map<string, Record<string, unknown>>();
-    for (const snap of snaps) {
-      if (!snap?.exists) continue;
-      const data = snap.data() ?? {};
-      // Defence in depth: a document of another brand is no document here.
-      if (data[TENANT_FIELD] !== ctx.tenantId) continue;
-      found.set(snap.id, data);
-    }
-    for (const a of chunk) {
-      const contact = a.personId ? found.get(a.personId) : undefined;
-      const optOut = found.get(a.optOutId);
-      const topic = a.topicOptOutId ? found.get(a.topicOptOutId) : undefined;
-      out.push({
-        contact: contact ? { consents: contact.consents as Contact["consents"], campaigns: contact.campaigns as Contact["campaigns"] } : null,
-        optOut: optOut
-          ? { reason: optOut.reason as EmailSuppression["reason"], createdAt: String(optOut.createdAt ?? ""), latestAt: typeof optOut.latestAt === "string" ? optOut.latestAt : null }
-          : null,
-        topicOptOut: topic ? { createdAt: String(topic.createdAt ?? ""), category: (topic.category as string | null | undefined) ?? null } : null,
-      });
-    }
+  const refs = new Map<string, DocRefLike>();
+  const person = (id: string | null | undefined) => {
+    if (id && !refs.has(`${CONTACTS}/${id}`)) refs.set(`${CONTACTS}/${id}`, store.collection(CONTACTS).doc(id));
+  };
+  const optOut = (id: string | null | undefined) => {
+    if (id && !refs.has(`${OPT_OUTS}/${id}`)) refs.set(`${OPT_OUTS}/${id}`, store.collection(OPT_OUTS).doc(id));
+  };
+  for (const a of chunk) {
+    person(a.personId);
+    optOut(a.optOutId);
+    optOut(a.topicOptOutId);
+  }
+  const snaps = await readMany(store, [...refs.values()]);
+  // Keyed by id, never by position: person ids (`ct_`) and opt-out ids (`sup_`, `supc_`) never meet.
+  const found = new Map<string, Record<string, unknown>>();
+  for (const snap of snaps) {
+    if (!snap?.exists) continue;
+    const data = snap.data() ?? {};
+    // Defence in depth: a document of another brand is no document here.
+    if (data[TENANT_FIELD] !== ctx.tenantId) continue;
+    found.set(snap.id, data);
+  }
+  for (const a of chunk) {
+    const contact = a.personId ? found.get(a.personId) : undefined;
+    const optOut = found.get(a.optOutId);
+    const topic = a.topicOptOutId ? found.get(a.topicOptOutId) : undefined;
+    out.push({
+      contact: contact ? { consents: contact.consents as Contact["consents"], campaigns: contact.campaigns as Contact["campaigns"] } : null,
+      optOut: optOut
+        ? { reason: optOut.reason as EmailSuppression["reason"], createdAt: String(optOut.createdAt ?? ""), latestAt: typeof optOut.latestAt === "string" ? optOut.latestAt : null }
+        : null,
+      topicOptOut: topic ? { createdAt: String(topic.createdAt ?? ""), category: (topic.category as string | null | undefined) ?? null } : null,
+    });
   }
   return out;
 }

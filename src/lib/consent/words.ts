@@ -164,10 +164,16 @@ export const REACH_WORDS = {
   inviteTitle: "Send this wave?",
   inviteButton: (n: number) => `Invite ${count(n)}`,
   cancel: "Cancel",
-  footnote: "Every send asks the same consent record. The rest are skipped, each with its reason.",
+  /** Under a broadcast's count: what Mailchimp leaves out, exactly. */
+  footnote: "Mailchimp sends it to this list's tag and leaves out your brand's stop tag. The record keeps both in step, so these are the people it leaves out, and why.",
+  /** Under an invite wave's count. */
+  footnoteInvite: "Each invite asks the same record before it goes. The rest are skipped, each with its reason, and stay on the waitlist.",
   atLeastNote: "Only the first 20,000 were counted, so more may get it.",
   nobody: "Nobody here gets it: everyone has a reason below.",
   loadFailed: "Couldn't count who gets it. Try again in a moment.",
+  /** The count failed or took too long: Send now still works, after this. */
+  countFailed: "Couldn't count who gets it just now. Everyone the record stops is still left out.",
+  phoneOnly: (n: number) => `${count(n)} signed up with a phone number only, so no email goes to them.`,
 } as const;
 
 /**

@@ -48,6 +48,7 @@ describe("a wave's preview", () => {
     for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
     const { db, waveId } = await draft();
     const r = await previewWave(ctx, "beta", waveId, db);
-    expect(r.body).toMatchObject({ selected: 2, reach: { get: 1, total: 2, atLeast: false, reasons: [{ why: "never_agreed", n: 1 }] } });
+    // s2 confirmed but the record says nothing: the invite writes it again, so it counts as getting it.
+    expect(r.body).toMatchObject({ selected: 2, reach: { get: 2, total: 2, atLeast: false, reasons: [] } });
   });
 });

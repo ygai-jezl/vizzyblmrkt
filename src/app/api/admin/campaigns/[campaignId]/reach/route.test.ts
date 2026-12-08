@@ -41,7 +41,7 @@ describe("GET a launch's reach before a broadcast", () => {
     session.getAdminContext.mockResolvedValue(member);
     const res = await get("camp1");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reach: { get: 0, total: 1, atLeast: false, reasons: [{ why: "never_agreed", n: 1 }] } });
+    expect(await res.json()).toEqual({ reach: { get: 1, total: 1, atLeast: false, reasons: [] } });
   });
 
   it("answers 404 for another brand's launch, and never names a person", async () => {

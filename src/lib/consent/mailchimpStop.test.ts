@@ -18,7 +18,7 @@ import { enqueueBroadcast, processEmailJobs } from "@/lib/email/delivery";
 import { readConsentInputs } from "@/lib/email/consentCheck";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
-import { grantInMailchimp, stopInMailchimp, StopTagBatch, stopTag, syncAllowed, tagsAfterGrant } from "./mailchimpStop";
+import { grantInMailchimp, reconcileTags, stopInMailchimp, StopTagBatch, stopTag, syncAllowed } from "./mailchimpStop";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
@@ -40,11 +40,14 @@ let segments: Array<{ id: number; name: string }>;
 /** Make the segments read fail (an outage), or hang (a slow Mailchimp). */
 let segmentsFail = false;
 let hang = false;
+/** The tags Mailchimp holds for the member asked about. */
+let memberTagNames: string[] = [];
 beforeEach(() => {
   calls = [];
   segments = [{ id: 11, name: "waitlist-camp1" }];
   segmentsFail = false;
   hang = false;
+  memberTagNames = [];
   vi.stubEnv("MAILCHIMP_API_KEY", "key-us21");
   vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "aud1");
   vi.stubEnv("EMAIL_REPLY_TO", "hello@example.com");
@@ -63,6 +66,7 @@ beforeEach(() => {
         const count = Number(u.searchParams.get("count") ?? 1000);
         return json({ segments: segments.slice(offset, offset + count) });
       }
+      if (/\/members\/[0-9a-f]+\/tags$/.test(path) && method === "GET") return json({ tags: memberTagNames.map((name) => ({ name })) });
       if (path.endsWith("/segments") && method === "POST") {
         const made = { id: 900 + segments.length, name: String((JSON.parse(init.body ?? "{}") as { name?: string }).name) };
         segments.push(made);
@@ -88,7 +92,7 @@ function world() {
 const grant = (db: FakeFirestore, scope: ConsentEntryChange["scope"], at = T0) =>
   recordConsent(ctx, { personId: ADA_ID, purpose: "marketing_email", scope, state: "granted", basis: "consent", how: "signed_up", source: "sign_up_form", at }, { db });
 const stop = (db: FakeFirestore, s: ConsentStopChange["stop"] = "brand", at = T1) => recordConsent(ctx, { personId: ADA_ID, stop: s, how: "unsubscribed", source: "one_click", at }, { db });
-const tagCalls = () => calls.filter((c) => c.path === `/lists/aud1/members/${subscriberHash(ADA)}/tags`).map((c) => (c.body as { tags: unknown }).tags);
+const tagCalls = () => calls.filter((c) => c.method === "POST" && c.path === `/lists/aud1/members/${subscriberHash(ADA)}/tags`).map((c) => (c.body as { tags: unknown }).tags);
 
 describe("the campaign's recipients (Mailchimp's segment_opts)", () => {
   it("are the launch's tag, or with a stop tag the launch's tag AND NOT the stop tag", () => {
@@ -137,36 +141,58 @@ describe("the brand's stop tag", () => {
 });
 
 describe("after a new agreement", () => {
-  it("the stop tag comes off and each launch still stopped loses its tags (decision 3)", async () => {
+  const ours = new Set(["camp1", "camp2", "camp3"]);
+  const inputsOf = async (db: FakeFirestore) => (await readConsentInputs(ctx, [{ email: ADA }], { db }))[0]!;
+
+  it("the stop tag comes off and every launch tag of the brand the record still stops goes inactive (decision 3)", async () => {
     const db = world();
     await grant(db, "idea:camp1");
     await grant(db, "idea:camp2");
     await stop(db);
     await recordConsent(ctx, { personId: ADA_ID, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: T2 }, { db });
-    const [inputs] = await readConsentInputs(ctx, [{ email: ADA }], { db });
-    expect(tagsAfterGrant("ten_A", inputs!)).toEqual([
+    // Mailchimp holds tags the record has no entry for (camp3) and another brand's launch (other1): only ours change.
+    const tags = ["waitlist-camp1", "waitlist-camp2", "weekly-camp2", "waitlist-camp3", "waitlist-other1", "yg-stop-ten_A", "yg-stop-ten_B"];
+    expect(reconcileTags("ten_A", await inputsOf(db), tags, ours)).toEqual([
       { name: "yg-stop-ten_A", status: "inactive" },
       { name: "waitlist-camp2", status: "inactive" },
       { name: "weekly-camp2", status: "inactive" },
+      { name: "waitlist-camp3", status: "inactive" },
     ]);
-    checkOn();
-    await grantInMailchimp(ctx, ADA, { db });
-    expect(tagCalls()).toEqual([tagsAfterGrant("ten_A", inputs!)]);
   });
 
-  it("changes nothing with no stop, with nothing on yet, or for an address that bounced or reported spam", async () => {
-    const plain = world();
-    await grant(plain, "idea:camp1");
-    expect(tagsAfterGrant("ten_A", (await readConsentInputs(ctx, [{ email: ADA }], { db: plain }))[0]!)).toBeNull();
+  it("reads the member's tags from Mailchimp, and only this brand's launches count as ours", async () => {
+    const db = world();
+    db.seed("campaigns", "camp1", { tenantId: "ten_A", waitlistName: "Beta" });
+    db.seed("campaigns", "camp2", { tenantId: "ten_A", waitlistName: "Gamma" });
+    db.seed("campaigns", "other1", { tenantId: "ten_B", waitlistName: "Theirs" });
+    await grant(db, "idea:camp2");
+    await stop(db);
+    await recordConsent(ctx, { personId: ADA_ID, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: T2 }, { db });
+    memberTagNames = ["waitlist-camp1", "waitlist-camp2", "waitlist-other1", "yg-stop-ten_A"];
+    checkOn();
+    await grantInMailchimp(ctx, ADA, { db });
+    expect(tagCalls()).toEqual([
+      [
+        { name: "yg-stop-ten_A", status: "inactive" },
+        { name: "waitlist-camp2", status: "inactive" },
+      ],
+    ]);
+  });
+
+  it("keeps the stop tag while nothing is on, puts it back if it was lost, and never lifts a bounced or spam address", async () => {
     const stopped = world();
     await grant(stopped, "idea:camp1");
     await stop(stopped);
-    expect(tagsAfterGrant("ten_A", (await readConsentInputs(ctx, [{ email: ADA }], { db: stopped }))[0]!)).toBeNull();
+    expect(reconcileTags("ten_A", await inputsOf(stopped), ["waitlist-camp1", "yg-stop-ten_A"], ours)).toEqual([{ name: "waitlist-camp1", status: "inactive" }]);
+    expect(reconcileTags("ten_A", await inputsOf(stopped), [], ours)).toEqual([{ name: "yg-stop-ten_A", status: "active" }]);
+    const plain = world();
+    await grant(plain, "idea:camp1");
+    expect(reconcileTags("ten_A", await inputsOf(plain), ["waitlist-camp1"], ours)).toBeNull();
     const bounced = world();
     await stop(bounced);
-    await grant(bounced, "idea:camp1", T2);
+    await recordConsent(ctx, { personId: ADA_ID, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: T2 }, { db: bounced });
     await suppressEmail(ctx, { email: ADA, reason: "hard_bounce", source: "mandrill-hard_bounce" }, bounced);
-    expect(tagsAfterGrant("ten_A", (await readConsentInputs(ctx, [{ email: ADA }], { db: bounced }))[0]!)).toBeNull();
+    expect(reconcileTags("ten_A", await inputsOf(bounced), ["yg-stop-ten_A"], ours)).toBeNull();
   });
 });
 

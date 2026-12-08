@@ -1,8 +1,7 @@
-import { getTenantById, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
-import { changeSegmentMembers, ensureTagSegment, setTags } from "@/lib/mailchimp/client";
-import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
+import { changeSegmentMembers, ensureTagSegment, memberTags, setTags } from "@/lib/mailchimp/client";
 import type { MailchimpResult } from "@/lib/mailchimp/types";
 import { decideWith, readConsentInputs, type ConsentInputs } from "@/lib/email/consentCheck";
 import { isConsentCheckEnabled } from "./flags";
@@ -111,33 +110,76 @@ export async function stopInMailchimp(ctx: TenantContext, email: string | null |
   }
 }
 
-/**
- * The tags a member should lose after a new agreement, from the record as it is now: the stop tag
- * once some marketing place lets email go, and each stopped launch's own tags. Null: change nothing
- * (the address is blocked, nothing stops them, or nothing lets email go yet). Pure.
- */
-export function tagsAfterGrant(tenantId: string, inputs: ConsentInputs): Array<{ name: string; status: "inactive" }> | null {
-  if (inputs.addressBlock) return null;
-  const ideas = inputs.entries.filter((e) => e.purpose === "marketing_email" && e.scope.startsWith("idea:")).map((e) => e.scope.slice("idea:".length));
-  const brand = inputs.entries.some((e) => e.purpose === "marketing_email" && e.scope === "brand");
-  const stopped = inputs.stops.some((s) => s.stop === "brand" || s.stop === "marketing");
-  if (!stopped) return null;
-  const off = ideas.filter((id) => !decideWith(inputs, { purpose: "marketing_email", scope: `idea:${id}` }).ok);
-  const anyOn = ideas.length > off.length || (brand && decideWith(inputs, { purpose: "marketing_email", scope: "brand" }).ok);
-  if (!anyOn) return null;
-  return [{ name: stopTag(tenantId), status: "inactive" }, ...off.flatMap((id) => [campaignTag(id), weeklyTag(id)]).map((name) => ({ name, status: "inactive" as const }))];
+/** A launch tag: `waitlist-<id>` or `weekly-<id>`, and its launch's id. */
+const LAUNCH_TAG = /^(?:waitlist|weekly)-(.+)$/;
+export const launchIdOfTag = (name: string): string | null => LAUNCH_TAG.exec(name)?.[1] ?? null;
+
+/** Whether any of the brand's marketing places lets email go now: all of it, or one idea. */
+function anyMarketingOn(inputs: ConsentInputs, ideas: Iterable<string> = []): boolean {
+  if (decideWith(inputs, { purpose: "marketing_email", scope: "brand" }).ok) return true;
+  const fromRecord = inputs.entries.filter((e) => e.purpose === "marketing_email" && e.scope.startsWith("idea:")).map((e) => e.scope.slice("idea:".length));
+  return [...fromRecord, ...ideas].some((id) => decideWith(inputs, { purpose: "marketing_email", scope: `idea:${id}` }).ok);
 }
 
-/** A new agreement for this address: the stop tag comes off, and the launches still stopped lose their tags. */
+/** Whether the record stops them for all of the brand's marketing: their address's block, or a stop with nothing on since. */
+export function stoppedBrandWide(inputs: ConsentInputs): boolean {
+  if (inputs.addressBlock) return true;
+  const stopped = inputs.stops.some((s) => s.stop === "brand" || s.stop === "marketing");
+  return stopped && !anyMarketingOn(inputs);
+}
+
+/**
+ * The tag changes that bring one member in line with the record (F2, decision 7), from the tags
+ * Mailchimp holds for them: every launch tag of this brand (`ours`: its launch ids) the record
+ * doesn't allow goes inactive; the brand's stop tag comes off once some marketing place is on, and
+ * goes on while the record stops them brand-wide. An address that bounced or reported spam keeps
+ * the stop tag. Null: nothing to change. Pure.
+ */
+export function reconcileTags(
+  tenantId: string,
+  inputs: ConsentInputs,
+  memberTags: readonly string[],
+  ours: ReadonlySet<string>,
+): Array<{ name: string; status: "active" | "inactive" }> | null {
+  const stop = stopTag(tenantId);
+  const has = new Set(memberTags);
+  const changes: Array<{ name: string; status: "active" | "inactive" }> = [];
+  if (inputs.addressBlock) return has.has(stop) ? null : [{ name: stop, status: "active" }];
+  const theirs = memberTags.map(launchIdOfTag).filter((id): id is string => !!id && ours.has(id));
+  for (const name of memberTags) {
+    const id = launchIdOfTag(name);
+    if (!id || !ours.has(id)) continue;
+    if (!decideWith(inputs, { purpose: "marketing_email", scope: `idea:${id}` }).ok) changes.push({ name, status: "inactive" });
+  }
+  if (stoppedBrandWide(inputs)) {
+    if (!has.has(stop)) changes.unshift({ name: stop, status: "active" });
+  } else if (has.has(stop) && anyMarketingOn(inputs, theirs)) {
+    changes.unshift({ name: stop, status: "inactive" });
+  }
+  return changes.length ? changes : null;
+}
+
+/**
+ * A new agreement for this address: its tags are read from Mailchimp and brought in line with the
+ * record (reconcileTags): the stop tag comes off once something is on, and every launch tag of the
+ * brand the record still stops goes inactive, so confirming again turns on only what was confirmed.
+ */
 export async function grantInMailchimp(ctx: TenantContext, email: string | null | undefined, deps: Deps = {}): Promise<void> {
   if (!email || !isConsentCheckEnabled()) return;
   try {
     const [inputs] = await readConsentInputs(ctx, [{ email }], { db: deps.db });
-    const tags = inputs ? tagsAfterGrant(ctx.tenantId, inputs) : null;
-    if (!tags) return;
+    if (!inputs) return;
     const cfg = await configFor(ctx, deps.db);
     if (!cfg) return;
-    warnIfFailed(ctx, "tags after agreeing", await (deps.tag ?? setTags)(cfg, email, tags));
+    const tags = await memberTags(cfg, email);
+    if (!tags.ok) return warnIfFailed(ctx, "tags read", tags);
+    const names = tags.data ?? [];
+    const repo = forTenant(ctx, deps.db).campaigns;
+    const ids = [...new Set(names.map(launchIdOfTag).filter((id): id is string => !!id))];
+    const found = await Promise.all(ids.map(async (id) => ((await repo.getById(id).catch(() => null)) ? id : null)));
+    const changes = reconcileTags(ctx.tenantId, inputs, names, new Set(found.filter((id): id is string => !!id)));
+    if (!changes) return;
+    warnIfFailed(ctx, "tags after agreeing", await (deps.tag ?? setTags)(cfg, email, changes));
   } catch {
     console.warn(`[consent] Mailchimp tags after agreeing failed tenant=${ctx.tenantId}`);
   }

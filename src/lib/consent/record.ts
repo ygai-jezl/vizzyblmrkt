@@ -86,9 +86,10 @@ export async function regrantFromSignup(
   ctx: TenantContext,
   signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
   campaign: Pick<Campaign, "usesSignupVerification" | "linkOnly"> | null,
-  deps: Deps = {},
+  /** `operator`: an operator's script (the Mailchimp re-tag), run where the record is on, whatever its own environment says. */
+  deps: Deps & { operator?: boolean } = {},
 ): Promise<boolean> {
-  if (!isConsentRecordEnabled() || signup.status !== "verified_active" || !signup.email || !campaign) return false;
+  if ((!deps.operator && !isConsentRecordEnabled()) || signup.status !== "verified_active" || !signup.email || !campaign) return false;
   const personId = personIdForSignup(ctx.tenantId, signup);
   const scope = `idea:${signup.campaignId}`;
   if (!personId || !isConsentScope(scope)) return false;

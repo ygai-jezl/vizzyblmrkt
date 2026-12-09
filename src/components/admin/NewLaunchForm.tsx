@@ -37,10 +37,16 @@ export function NewLaunchForm({
   hypothesis: withHypothesis = false,
   initialName = "",
   workTask = null,
+  confirmWhy = null,
 }: {
   hypothesis?: boolean;
   initialName?: string;
   workTask?: { ref: number; brandId: string } | null;
+  /**
+   * Confirming starts on, and why (CONSENT_WORDING_ENABLED, decision 9: the brand's data is in the
+   * EU), worked out on the server. Null: it starts off, as before.
+   */
+  confirmWhy?: string | null;
 }) {
   const router = useRouter();
   const { ideas } = useWords();
@@ -53,7 +59,7 @@ export function NewLaunchForm({
   const [linking, setLinking] = useState(false);
   const [slug, setSlug] = useState("");
   const [contact, setContact] = useState<RequiredContactDetail>("EMAIL");
-  const [verify, setVerify] = useState(false);
+  const [verify, setVerify] = useState(confirmWhy !== null);
   const [leaderboard, setLeaderboard] = useState(true);
   const [spots, setSpots] = useState(10);
   const [status, setStatus] = useState<"idle" | "creating" | "error">("idle");
@@ -236,6 +242,7 @@ export function NewLaunchForm({
         <input type="checkbox" checked={verify} disabled={madeId !== null} onChange={(e) => setVerify(e.target.checked)} />
         Require email verification (double opt-in)
       </label>
+      {confirmWhy && verify ? <p className="-mt-2 pl-6 text-xs text-neutral-500">{confirmWhy}</p> : null}
 
       {error ? (
         <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">

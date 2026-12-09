@@ -77,6 +77,7 @@ export const RULE_DECISIONS = {
   retro_pick: { label: "Weekly retro suggestions", file: "src/lib/loops/retro/pick.ts" },
   retro_measure: { label: "Weekly retro measure", file: "src/lib/loops/retro/measure.ts" },
   consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
+  confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -385,6 +386,7 @@ export const LOOPS = {
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
+  confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),
   search_rerank: none("The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn."),
 } as const satisfies Record<LoopKind, Decision>;

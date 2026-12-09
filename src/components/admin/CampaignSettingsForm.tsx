@@ -77,6 +77,7 @@ export function CampaignSettingsForm({
   brandLanguages,
   pageLanguages,
   voiceInsights = false,
+  confirmWhy = null,
 }: {
   campaignId: string;
   initial: CampaignSettings;
@@ -90,6 +91,11 @@ export function CampaignSettingsForm({
   pageLanguages?: { canAct: boolean };
   /** Read voice chats with AI shows (VOICE_INSIGHTS_ENABLED). Hidden, the saved value is kept as it is. */
   voiceInsights?: boolean;
+  /**
+   * Why confirming starts on for new ideas in this brand (CONSENT_WORDING_ENABLED, decision 9: its data
+   * is in the EU), said under the toggle while it is on. Null: nothing is said, as before.
+   */
+  confirmWhy?: string | null;
 }) {
   const router = useRouter();
   // A launch is called an idea while the words are on.
@@ -323,6 +329,7 @@ export function CampaignSettingsForm({
           checked={form.usesSignupVerification}
           onChange={(v) => set("usesSignupVerification", v)}
         />
+        {confirmWhy && form.usesSignupVerification ? <p className="pl-6 text-xs text-neutral-500">{confirmWhy}</p> : null}
       </Section>
 
       <Section

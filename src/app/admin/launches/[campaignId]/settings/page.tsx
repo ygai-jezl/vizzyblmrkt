@@ -20,6 +20,7 @@ import { countHeldJourneySteps } from "@/lib/journey/hold";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +68,7 @@ export default async function LaunchSettingsPage({
         brandLanguages={isLanguageReadersEnabled() ? brandLanguages(await getTenantById(ctx.tenantId)) : undefined}
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
+        confirmWhy={confirmWhy(ctx)}
       />
       {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
       {ctx.role === "admin" ? (

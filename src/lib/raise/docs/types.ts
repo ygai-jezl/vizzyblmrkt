@@ -50,10 +50,12 @@ export const RAISE_DOC_LIMITS = {
 const L = RAISE_DOC_LIMITS;
 
 /**
- * A deck (this file), an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED), or
- * the brand's FAQ of questions investors asked (src/lib/raise/said/faq.ts, RAISE_REASONS_ENABLED).
+ * A deck (this file), an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED), the
+ * brand's FAQ of questions investors asked (src/lib/raise/said/faq.ts, RAISE_REASONS_ENABLED), or its
+ * data room checklist (src/lib/raise/room/types.ts, RAISE_ROOM_ENABLED). Only decks are listed and
+ * counted toward the deck limit.
  */
-export const RAISE_DOC_KINDS = ["deck", "update", "faq"] as const;
+export const RAISE_DOC_KINDS = ["deck", "update", "faq", "room"] as const;
 export type RaiseDocKind = (typeof RAISE_DOC_KINDS)[number];
 
 export const DECK_AUDIENCES = ["investor", "lender"] as const;

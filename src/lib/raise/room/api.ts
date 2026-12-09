@@ -1,0 +1,193 @@
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import type { AdminGate } from "@/lib/connect/admin";
+import { getAdminContext } from "@/lib/auth/session";
+import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { isRaiseRoomEnabled } from "./flags";
+import { changeRoom, readRoom } from "./store";
+import {
+  CUSTOM_ITEM_ID,
+  ROOM_GROUPS,
+  ROOM_ITEM_ID,
+  ROOM_KITS,
+  ROOM_LIMITS as L,
+  ROOM_STATUSES,
+  ROOM_WHERE,
+  cleanRoomNote,
+  cleanRoomText,
+  roomLink,
+  roomView,
+  starterItem,
+  type RoomItemState,
+  type RoomView,
+  type RoomWhere,
+} from "./types";
+
+/**
+ * The data room's admin API (RAISE_ROOM_ENABLED), /api/admin/raise/room. Any member reads the room;
+ * an admin changes it, for a brand with the Raise kit grant. The brand comes from the session, never
+ * the body. A link is kept only when it is https; a note and an item's name lose email addresses
+ * and links. When an item's "where it lives" is set, one log line, `raise_room_where`, says which
+ * tool from the fixed list, never the link, so the team that runs this copy can see which file
+ * connector to build first.
+ */
+
+export type ApiResult = { status: number; body: unknown };
+export const ROOM_LIMIT: RateLimitConfig = { prefix: "raise_room", burstLimit: 60, hourlyLimit: 600 };
+
+const ItemId = z.string().regex(ROOM_ITEM_ID);
+const Body = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("kit"), kit: z.enum(ROOM_KITS) }).strict(),
+  z
+    .object({
+      op: z.literal("item"),
+      id: ItemId,
+      status: z.enum(ROOM_STATUSES).optional(),
+      /** "" clears it. */
+      link: z.string().max(L.link + 100).optional(),
+      /** null clears it. */
+      where: z.enum(ROOM_WHERE).nullable().optional(),
+      /** "" clears it. */
+      note: z.string().max(L.note * 2).optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal("hide"), id: ItemId }).strict(),
+  z.object({ op: z.literal("show"), id: ItemId }).strict(),
+  z.object({ op: z.literal("add"), name: z.string().trim().min(1).max(L.name * 2), group: z.enum(ROOM_GROUPS), hint: z.string().max(L.hint * 2).optional() }).strict(),
+  z.object({ op: z.literal("remove"), id: z.string().regex(CUSTOM_ITEM_ID) }).strict(),
+]);
+
+export interface RoomDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+  /** The Raise kit grant (tests pass their own). */
+  granted?: (ctx: TenantContext) => Promise<boolean>;
+  log?: RoomLog;
+}
+
+export type RoomLog = (line: Record<string, unknown>) => void;
+
+/** One line for the team that runs this copy: which tool a room item lives in, from the fixed list. Never the link. */
+export function logRoomWhere(where: RoomWhere, log: RoomLog = (l) => console.info(JSON.stringify(l))): void {
+  log({ severity: "INFO", message: "[raise] where a data room file lives", event: "raise_room_where", where });
+}
+
+/** The room API's gate, in the board's order: the switch (off = 404), same origin, a session (401), then admin for a change (403). */
+export async function roomAdmin(req: Request, opts: { mutate: boolean }): Promise<AdminGate> {
+  const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  if (!isRaiseRoomEnabled()) return { ok: false, response: json(404, { error: "not_found" }) };
+  const blocked = sameOriginGuard(req);
+  if (blocked) return { ok: false, response: blocked };
+  const ctx = await getAdminContext();
+  if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
+  if (opts.mutate && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
+  return { ok: true, ctx };
+}
+
+const hasKit = (ctx: TenantContext, deps: RoomDeps) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
+const NOT_INCLUDED: ApiResult = { status: 403, body: { error: "not_included" } };
+
+export interface RoomRead {
+  room: RoomView;
+  granted: boolean;
+}
+
+/** The room as the tab shows it, and whether the brand's plan includes the Raise kit. */
+export async function roomRead(ctx: TenantContext, deps: RoomDeps = {}): Promise<ApiResult> {
+  const [room, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
+  return { status: 200, body: { room: roomView(room), granted } satisfies RoomRead };
+}
+
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const newCustomId = () => `ri_${[...randomBytes(8)].map((b) => ALPHABET[b % ALPHABET.length]).join("")}`;
+
+const knownItem = (id: string, custom: readonly { id: string }[]) => !!starterItem(id) || custom.some((c) => c.id === id);
+
+/** An item's state with nothing in it dropped, so an emptied item reads as Missing again. */
+function tidy(s: RoomItemState): RoomItemState | null {
+  const { at, by, ...rest } = s;
+  const kept = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== "" && v !== false));
+  return Object.keys(kept).length ? ({ ...kept, at, ...(by ? { by } : {}) } as RoomItemState) : null;
+}
+
+/** One change from the Room tab: the kit, an item's status, link, where it lives or note, hide or show one, add or remove the brand's own item. Admins only. */
+export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: RoomDeps = {}): Promise<ApiResult> {
+  if (ctx.role !== "admin") return { status: 403, body: { error: "forbidden" } };
+  const parsed = Body.safeParse(raw);
+  if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
+  const body = parsed.data;
+  if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
+  if (await isRateLimited(`tenant:${ctx.tenantId}`, ROOM_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
+
+  // Check what the words allow before the write, so a refused link or an empty name writes nothing.
+  let link: string | undefined;
+  if (body.op === "item" && body.link !== undefined && body.link.trim() !== "") {
+    const ok = roomLink(body.link);
+    if (!ok) return { status: 400, body: { error: "bad_link" } };
+    link = ok;
+  }
+  const name = body.op === "add" ? cleanRoomText(body.name, L.name) : "";
+  if (body.op === "add" && !name) return { status: 400, body: { error: "invalid_input" } };
+
+  const at = (deps.now?.() ?? new Date()).toISOString();
+  const by = ctx.userId ?? undefined;
+  let error: string | null = null;
+  const refuse = (why: string): null => {
+    error = why;
+    return null;
+  };
+  const room = await changeRoom(
+    ctx,
+    (r) => {
+      switch (body.op) {
+        case "kit":
+          return r.kit === body.kit ? null : { ...r, kit: body.kit };
+        case "item": {
+          if (!knownItem(body.id, r.custom)) return refuse("not_found");
+          const was = r.items[body.id] ?? { at };
+          const next: RoomItemState = {
+            ...was,
+            ...(body.status ? { status: body.status } : {}),
+            ...(body.link !== undefined ? { link: link ?? "" } : {}),
+            ...(body.where !== undefined ? { where: body.where ?? undefined } : {}),
+            ...(body.note !== undefined ? { note: cleanRoomNote(body.note) } : {}),
+            at,
+            ...(by ? { by } : {}),
+          };
+          const kept = tidy(next);
+          const items = { ...r.items };
+          if (kept) items[body.id] = kept;
+          else delete items[body.id];
+          return { ...r, items };
+        }
+        case "hide":
+        case "show": {
+          if (!knownItem(body.id, r.custom)) return refuse("not_found");
+          const kept = tidy({ ...(r.items[body.id] ?? { at }), hidden: body.op === "hide", at, ...(by ? { by } : {}) });
+          const items = { ...r.items };
+          if (kept) items[body.id] = kept;
+          else delete items[body.id];
+          return { ...r, items };
+        }
+        case "add": {
+          if (r.custom.length >= L.custom || Object.keys(r.items).length >= L.items) return refuse("room_full");
+          const hint = body.hint ? cleanRoomText(body.hint, L.hint) : "";
+          return { ...r, custom: [...r.custom, { id: newCustomId(), name, group: body.group, ...(hint ? { hint } : {}), at }] };
+        }
+        case "remove": {
+          if (!r.custom.some((c) => c.id === body.id)) return refuse("not_found");
+          const { [body.id]: _gone, ...items } = r.items;
+          return { ...r, custom: r.custom.filter((c) => c.id !== body.id), items };
+        }
+      }
+    },
+    at,
+    deps.db,
+  );
+  if (error) return { status: error === "not_found" ? 404 : 409, body: { error } };
+  if (body.op === "item" && body.where) logRoomWhere(body.where, deps.log);
+  return { status: 200, body: { room: roomView(room), granted: true } satisfies RoomRead };
+}

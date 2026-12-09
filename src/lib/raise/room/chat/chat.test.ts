@@ -196,8 +196,18 @@ describe("one question", () => {
     expect((await questions()).map((q) => q.outcome)).toEqual(["handed_off", "handed_off"]);
   });
 
-  it("caps a link at 20 questions in 24 hours, still keeping the question, with no call", async () => {
-    for (let i = 0; i < 20; i += 1) await saveRoomQuestion(ACME, { roomLinkId: roomLinkIdOf(token), personId: jo, question: `q${i}`, reply: "r", outcome: "declined", sources: [], trick: false }, { db, now: () => new Date(NOW.getTime() - 60_000 * (i + 1)) });
+  it("never lets parallel questions past a link's 20 a day (review fix 6)", async () => {
+    for (let i = 0; i < 17; i += 1) await go("Who else is investing?");
+    const parallel = await Promise.all(Array.from({ length: 6 }, () => go("Who else is investing?")));
+    const outcomes = parallel.map((r) => (r.ok ? r.result.outcome : r.error));
+    expect(outcomes.filter((o) => o === "declined")).toHaveLength(3);
+    expect(outcomes.filter((o) => o === "capped")).toHaveLength(3);
+    // A new day starts again.
+    expect(await go("Who else is investing?", {}, { now: () => new Date("2026-12-10T00:00:01.000Z") })).toMatchObject({ ok: true, result: { outcome: "declined" } });
+  });
+
+  it("caps a link at 20 questions a day, still keeping the question, with no call", async () => {
+    for (let i = 0; i < 20; i += 1) await go("Who else is investing?");
     const generate = reply(answer([]));
     const r = await go("How many clinics use Acme?", {}, { generate });
     expect(r).toMatchObject({ ok: true, result: { outcome: "capped", reply: ROOM_REPLY_WORDS.capped("Alex") } });

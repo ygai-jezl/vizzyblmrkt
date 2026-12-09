@@ -12,7 +12,7 @@ import { z } from "zod";
 export const ROOM_CHAT_LIMITS = {
   /** The longest question, in characters. */
   question: 500,
-  /** Questions one room link may ask in 24 hours. */
+  /** Questions one room link may ask in a day (UTC). */
   perLinkDay: 20,
   /** Questions a brand's links may send to the model in a calendar month (UTC), Try it included. */
   perBrandMonth: 300,
@@ -70,6 +70,13 @@ export const RoomChatUseSchema = z.object({
   n: z.number().int().min(0),
 });
 export type RoomChatUse = z.infer<typeof RoomChatUseSchema>;
+
+/** Questions each link asked today (UTC), kept on the room doc and counted in a transaction before anything else. */
+export const RoomChatDaySchema = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  links: z.record(z.string().regex(ROOM_LINK_ID), z.number().int().min(0)),
+});
+export type RoomChatDay = z.infer<typeof RoomChatDaySchema>;
 
 /** One source an answer rests on, as the page labels it. */
 export const AnswerSourceSchema = z.object({

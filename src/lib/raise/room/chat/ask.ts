@@ -5,7 +5,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { answerFromPack } from "./answer";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type RoomPack } from "./pack";
-import { linkQuestionsToday, saveRoomQuestion, takeMonthQuestion } from "./store";
+import { saveRoomQuestion, takeLinkDayQuestion, takeMonthQuestion } from "./store";
 import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome } from "./types";
 import { declinedReply, handoffName, ROOM_REPLY_WORDS, sourceLabel } from "./words";
 
@@ -14,7 +14,8 @@ import { declinedReply, handoffName, ROOM_REPLY_WORDS, sourceLabel } from "./wor
  * the Room tab. The caller has checked the switch, the plan feature, the Raise kit, the brand's
  * setting and the link's own. In order, each step ending it the cheapest way:
  *   1. the question is cleaned; empty or over 500 characters is refused, and kept nowhere;
- *   2. a link that asked 20 questions in 24 hours is capped (kept, no model call);
+ *   2. each question counts toward its link's 20 a day in a transaction first; past 20 it is capped
+ *      (kept, no model call), so parallel posts can't pass 20;
  *   3. code turns down terms, returns, advice, other investors and promises (kept, free);
  *   4. a pack with nothing in it hands off (kept, free);
  *   5. the brand's 300 a month is counted in a transaction, and over it is capped (kept, free);
@@ -84,7 +85,7 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   let result: AskResult;
   let made: Record<string, unknown> | undefined;
   const declined = declineOf(question);
-  if (input.keep && input.roomLinkId && (await linkQuestionsToday(ctx, input.roomLinkId, storeDeps)) >= L.perLinkDay) {
+  if (input.keep && input.roomLinkId && !(await takeLinkDayQuestion(ctx, input.roomLinkId, storeDeps))) {
     result = end("capped", ROOM_REPLY_WORDS.capped(who));
   } else if (declined) {
     result = end("declined", declinedReply(declined, who), { declineKind: declined });

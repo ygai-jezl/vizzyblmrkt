@@ -1905,7 +1905,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "raise_docs",
-        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them), this month's count of questions sent to the model",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them), each link's count of questions today, and this month's count of questions sent to the model",
       ),
       control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token"),
     ],
@@ -1944,7 +1944,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "room_questions",
-        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source, the trick mark and `ttlAt` for the time to live; read by (tenantId, roomLinkId, createdAt desc) for a room page and its 24 hour count, and by equality on personId to erase or export. The brand's settings and this month's count sit on its room doc in raise_docs",
+        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source, the trick mark and `ttlAt` for the time to live; read by (tenantId, roomLinkId, createdAt desc) for a room page, and by equality on personId to erase or export. The brand's settings, each link's count today and this month's count sit on its room doc in raise_docs",
       ),
     ],
     links: [

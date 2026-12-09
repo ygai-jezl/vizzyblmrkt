@@ -13,11 +13,13 @@ import { ROOM_CHAT_LIMITS as L, ROOM_LINK_ID, type AnswerSource, type DeclineKin
  * - each question an investor asks is one `room_questions` row in the brand's region, with
  *   `ttlAt` (VIZZY_CHAT_DAYS on, 180 by default) for Firestore's time to live, and goes with the
  *   person's erase or when an admin switches their link off and deletes its questions;
- * - the brand's settings and this month's count of questions sent to the model sit on its one room
- *   doc (`chat`, `chatUse`), each changed in a transaction that touches nothing else in the room.
+ * - the brand's settings, each link's count today and this month's count of questions sent to the
+ *   model sit on its one room doc (`chat`, `chatDay`, `chatUse`), each changed in a transaction that
+ *   touches nothing else in the room.
  *
- * A room page reads its own link's newest questions, (tenantId, roomLinkId, createdAt desc), and the
- * same read counts a link's questions in the last 24 hours. Erase and export are by equality only.
+ * A room page reads its own link's newest questions, (tenantId, roomLinkId, createdAt desc). Each
+ * link's questions today and the brand's this month are counted on the room doc in transactions.
+ * Erase and export are by equality only.
  */
 
 const DAY_MS = 86_400_000;
@@ -80,13 +82,21 @@ export async function readLinkQuestions(ctx: TenantContext, roomLinkId: string, 
 }
 
 /**
- * How many questions a link asked in the last 24 hours, up to the cap: its newest 20 read through the
- * room page's own index, so the count needs no other.
+ * Count one question toward its link's 20 today (UTC) in a transaction on the room doc, before
+ * anything else: false when the link has asked 20 today. Parallel posts can never pass 20. Only
+ * today's counts are kept.
  */
-export async function linkQuestionsToday(ctx: TenantContext, roomLinkId: string, deps: StoreDeps = {}): Promise<number> {
-  const since = new Date(nowOf(deps).getTime() - DAY_MS).toISOString();
-  const rows = await forTenant(ctx, deps.db).roomQuestions.findFields(["createdAt"], { where: [["roomLinkId", "==", roomLinkId]], orderBy: [["createdAt", "desc"]], limit: L.perLinkDay });
-  return rows.filter((r) => r.createdAt >= since).length;
+export async function takeLinkDayQuestion(ctx: TenantContext, roomLinkId: string, deps: StoreDeps = {}): Promise<boolean> {
+  const day = nowOf(deps).toISOString().slice(0, 10);
+  const claimed = await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
+    const p = RoomDocSchema.safeParse(current);
+    if (!p.success) return null;
+    const links = p.data.chatDay?.day === day ? p.data.chatDay.links : {};
+    const used = links[roomLinkId] ?? 0;
+    if (used >= L.perLinkDay) return null;
+    return { chatDay: { day, links: { ...links, [roomLinkId]: used + 1 } } } as unknown as Partial<RaiseDoc>;
+  });
+  return !!claimed;
 }
 
 /**

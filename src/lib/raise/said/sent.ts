@@ -3,7 +3,7 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import type { EventActor } from "@/lib/ontology/events";
-import { getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { lookOf } from "@/lib/raise/docs/looks";
@@ -13,6 +13,7 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { clearFollowUpsAfterWrite, personValues } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { deckSentValue } from "./deckSent";
+import { isRaiseLookResultsEnabled } from "./flags";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
@@ -22,6 +23,10 @@ import { deckSentValue } from "./deckSent";
  * names none (the Intro panel never does, so a deck Vizzy tuned after the page loaded is recorded as
  * it is now). That version is marked sent on the deck first, so it is never trimmed (decision 8).
  * Needs Deck sent on the list (Set up for raising adds it). Nothing is sent from here.
+ *
+ * With RAISE_LOOK_RESULTS_ENABLED it also keeps the person's first send (`raiseFirstSent`), written
+ * once and never changed, so Which looks land counts them under the deck that opened the door while
+ * Deck sent shows the latest. It never fails the request.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -88,5 +93,11 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   }
   // A new Last touch clears their quiet follow-ups, as on the board (follow-ups on; never throws).
   if (r.changed.length) await clearFollowUpsAfterWrite(ctx, personId, r.changed, by, { db: deps.db, now });
+  // Which looks land: the first send, once (a later send never changes it).
+  if (isRaiseLookResultsEnabled()) {
+    await forTenant(ctx, deps.db)
+      .contacts.claim(personId, (c) => (c.raiseFirstSent ? null : { raiseFirstSent: { docId, n, at: now.toISOString() } }))
+      .catch((err) => console.warn(`[raise] first send for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error"));
+  }
   return { status: 200, body: { ok: true, stage: moveStage ? forward!.label : null, lastTouch: changes[lastTouch.key], deckSent: changes[deckSent.key] } };
 }

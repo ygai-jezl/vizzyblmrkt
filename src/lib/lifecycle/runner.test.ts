@@ -8,7 +8,8 @@ import type { EmailResult } from "@/lib/email";
 import type { ProductContext } from "@/lib/connect/protocol";
 import type { DeliveryMode } from "@/lib/types/lifecycle";
 import { enrolUser, enrolmentDocId, counterDocId } from "./enrol";
-import { personIdForProductUser } from "@/lib/ontology/personRef";
+import { personIdForAddress, personIdForProductUser } from "@/lib/ontology/personRef";
+import { recordConsent } from "@/lib/tenant";
 import { processEnrolment, runEnrolmentNow } from "./runner";
 import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus } from "./service";
 import {
@@ -805,5 +806,101 @@ describe("what made an email (LOOPS_ENABLED, learning loops step 5)", () => {
     await throughWelcome(w);
     expect(w.sent).toHaveLength(1);
     expect(w.db.collectionCalls(LOOP_DAYS)).toBe(0);
+  });
+});
+
+describe("the consent check (piece F2)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  beforeEach(() => {
+    for (const x of RECORD) process.env[x] = "true";
+  });
+  afterEach(() => {
+    for (const x of [...RECORD, "CONSENT_CHECK_ENABLED", "CONSENT_CHECK_SHADOW_ENABLED"]) delete process.env[x];
+  });
+  const ALEX = "alex@customer.test";
+
+  /** Alex's consent record: their product agreed, then any stops given, in that order. */
+  async function record(w: Awaited<ReturnType<typeof world>>, changes: Array<"product" | "brand" | "marketing" | "topic">) {
+    const personId = personIdForAddress(TENANT_ID, ALEX)!;
+    w.db.seed("contacts", personId, { tenantId: TENANT_ID, contactKey: ALEX, email: ALEX, campaigns: [], createdAt: iso(T0 - 48 * HOUR) });
+    for (const [i, c] of changes.entries()) {
+      const at = iso(T0 - 24 * HOUR + i * MIN);
+      if (c === "product") {
+        await recordConsent(system, { personId, purpose: "product_email", scope: `product:${CONNECTION_ID}`, state: "granted", basis: "consent", how: "your_app", source: "your_app", at, refs: { connectionId: CONNECTION_ID } }, { db: w.db });
+      } else {
+        const stop = c === "topic" ? "topic:onboarding" : c;
+        await recordConsent(system, { personId, stop, how: c === "marketing" ? "withdrawn" : c === "topic" ? "unsubscribed_topic" : "unsubscribed", source: c === "marketing" ? "hand" : "one_click", at, ...(c === "marketing" ? { recordedBy: "u_admin" } : {}) }, { db: w.db });
+      }
+    }
+  }
+
+  it("shadow: the emails go as today, and the record's disagreement on the marketing email is counted", async () => {
+    process.env.CONSENT_CHECK_SHADOW_ENABLED = "true";
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const w = await world();
+    await record(w, ["marketing"]);
+    const next = await throughWelcome(w);
+    await w.run(next);
+    expect(w.sent.length).toBeGreaterThanOrEqual(2);
+    const lines = info.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[consent-shadow]"));
+    expect(lines).toContain(`[consent-shadow] {"tenant":"${TENANT_ID}","path":"product_journey_marketing","way":"check_skips","why":"withdrew","n":1}`);
+    expect(lines.join("")).not.toContain("customer.test");
+    info.mockRestore();
+  });
+
+  it("check: service emails need no agreement; marketing class ones go on the product's live basis, which the record then keeps", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    const w = await world();
+    await record(w, []);
+    const next = await throughWelcome(w);
+    await w.run(next);
+    expect((await w.get()).sentItems.map((s) => [s.itemId, s.status])).toEqual([
+      ["w", "sent"],
+      ["r1", "sent"],
+    ]);
+    const kept = w.db.dump("ontology_events").filter((e) => e.kind === "consent.recorded");
+    expect(kept.map((e) => (e.properties as { source?: string }).source)).toEqual(["your_app"]);
+
+    // A product that sent no basis: the marketing email waits for consent as before, the record never asked.
+    const none = await world({ consent: "none" });
+    const n2 = await throughWelcome(none);
+    await none.run(n2);
+    expect((await none.get()).sentItems.map((s) => s.itemId)).toEqual(["w"]);
+  });
+
+  it("check: the product's word after their own unsubscribe from everything never lifts it", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    const w = await world();
+    await record(w, ["brand", "product"]);
+    await w.run(T0);
+    expect(await w.get()).toMatchObject({ status: "exited", stopReason: "consent: unsubscribed" });
+    expect(w.sent).toHaveLength(0);
+  });
+
+  it("check: an admin's Withdraw stops marketing class emails while the service welcome goes on", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    const w = await world();
+    await record(w, ["product", "marketing"]);
+    const next = await throughWelcome(w);
+    await w.run(next);
+    const e = await w.get();
+    expect(e.sentItems.map((s) => [s.itemId, s.status, s.reason ?? null])).toEqual([
+      ["w", "sent", null],
+      ["r1", "skipped", "consent: withdrew"],
+    ]);
+  });
+
+  it("check: their own unsubscribe from everything, or a one-click on the category, stops the journey with why", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    for (const [stop, why] of [
+      ["brand", "unsubscribed"],
+      ["topic", "topic_off"],
+    ] as const) {
+      const w = await world();
+      await record(w, ["product", stop]);
+      await w.run(T0);
+      expect(await w.get()).toMatchObject({ status: "exited", stopReason: `consent: ${why}` });
+      expect(w.sent).toHaveLength(0);
+    }
   });
 });

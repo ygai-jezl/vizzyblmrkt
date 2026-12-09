@@ -15,12 +15,12 @@ export function Compare({ slide, theme }: LayoutProps) {
         borderRadius: 16,
         padding: "26px 32px",
         background: strong ? theme.surface : theme.ground,
-        border: strong ? `3px solid ${theme.accent}` : `2px solid ${theme.surface}`,
+        border: strong ? `3px solid ${theme.mark}` : `2px solid ${theme.surface}`,
       }}
     >
       <span style={{ ...bodyStyle(theme, 22), fontWeight: 700, color: strong ? theme.accentText : theme.muted, marginBottom: 12 }}>{title}</span>
       {cells.map((cell, i) => (
-        <span key={i} style={{ ...bodyStyle(theme, 25), padding: "12px 0", borderTop: i ? `1px solid #E4E4E0` : "none" }}>
+        <span key={i} style={{ ...bodyStyle(theme, 25), padding: "12px 0", borderTop: i ? `1px solid ${theme.hairline}` : "none" }}>
           {cell}
         </span>
       ))}

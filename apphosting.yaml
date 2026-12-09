@@ -600,6 +600,20 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Consent in one place, F2: every send asks the consent record (needs CONSENT_RECORD_ENABLED).
+  # Shadow first: each send also asks the record and changes nothing, and the disagreements are
+  # logged as counts by path and reason (never an address or id). Then the check: the record decides
+  # every send and each skip keeps its reason, broadcasts leave out the brand's stop tag in
+  # Mailchimp, and the Resend path carries one-click unsubscribe. Run the consent backfill and
+  # scripts/consent-mailchimp-retag.ts first. Off: every send checks what it checks today.
+  - variable: CONSENT_CHECK_SHADOW_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  - variable: CONSENT_CHECK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Date facts, and journeys that start when a date passes (needs date facts).
   - variable: CONNECT_DATE_FACTS
     value: "false"
@@ -690,7 +704,8 @@ env:
       - RUNTIME
   # Consent in one place (piece F): one record per person, purpose and place, every change kept as a
   # consent.recorded event, written by sign-ups, confirms, unsubscribes, spam reports, products and
-  # admins; the Consent card, its Proof and the timeline read it. Sends don't check it yet (F2).
+  # admins; the Consent card, its Proof and the timeline read it. Sends check it only with
+  # CONSENT_CHECK_ENABLED (F2).
   # Needs AUDIENCE_ONE_VIEW_ENABLED and ONTOLOGY_PERSON_IDS_ENABLED. Off: nothing is written, and the
   # screens are as before.
   - variable: CONSENT_RECORD_ENABLED
@@ -1228,11 +1243,40 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Deck looks: Bold, Dark and Paper beside Clean, each drawn from the brand's own colours, fonts and
+  # logo (needs RAISE_REASONS_ENABLED). Off, only Clean is offered; a deck already in another look
+  # still draws in it.
+  - variable: RAISE_DECK_LOOKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Which looks land: per look, where the people sent it are now (replied, a first meeting, passed
+  # and why), with "Too few to tell" until each look was sent 10 times and the ranges don't overlap
+  # (needs RAISE_DECK_LOOKS_ENABLED). Read when asked, nothing new stored. Off, no counts anywhere.
+  - variable: RAISE_LOOK_RESULTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
   # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
   # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED
   # and LISTS_VIZZY_ENABLED; each call needs the brand's Raise kit grant).
   - variable: RAISE_SHORTLIST_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Data room: a checklist on Content › Raise kit of what investors or lenders ask for, each item
+  # pointing at where the file already lives in the brand's own tool (links only, YouGrow stores no
+  # file). Needs RAISE_KIT_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_ROOM_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Data room links: a private room page per investor (/room/r-...), no sign in, kept out of search,
+  # switched off on their page; Send the room drafts a note the admin sends; I sent it sets Room
+  # shared; Review lists people in Diligence (Decision for a loan or grant) while the room has gaps.
+  # Needs RAISE_ROOM_ENABLED; each link needs the brand's Raise kit grant when made and when opened.
+  - variable: RAISE_ROOM_LINKS_ENABLED
     value: "false"
     availability:
       - RUNTIME

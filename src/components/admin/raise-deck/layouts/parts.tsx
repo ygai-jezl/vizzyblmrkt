@@ -35,23 +35,37 @@ export function shownBlocks(slide: Slide, mode: SlideMode): MetricBlock[] {
 export const isSeriesBlock = (b: MetricBlock) => (b.grain === "week" || b.grain === "month") && (b.series?.length ?? 0) > 1;
 
 export function headingStyle(theme: DeckTheme, size: number): CSSProperties {
-  return { fontFamily: theme.headingFont, fontSize: size, lineHeight: 1.12, fontWeight: 700, color: theme.ink, margin: 0, letterSpacing: -0.5 };
+  return { fontFamily: theme.headingFont, fontSize: size, lineHeight: 1.12, fontWeight: theme.headingWeight, color: theme.ink, margin: 0, letterSpacing: -0.5 };
+}
+
+/** A headline: the heading style, in capitals on a look that sets them (Bold). Never used for numbers. */
+export function headlineStyle(theme: DeckTheme, size: number): CSSProperties {
+  const base = headingStyle(theme, size);
+  return theme.headlineUpper ? { ...base, textTransform: "uppercase", letterSpacing: 0.5 } : base;
 }
 
 export function bodyStyle(theme: DeckTheme, size: number, muted = false): CSSProperties {
   return { fontFamily: theme.bodyFont, fontSize: size, lineHeight: 1.35, color: muted ? theme.muted : theme.ink, margin: 0 };
 }
 
-/** The accent bar above a headline. */
+/** The rule above a headline: Clean's accent bar, or the look's own. */
 export function Bar({ theme }: { theme: DeckTheme }) {
-  return <div style={{ width: 56, height: 6, borderRadius: 3, background: theme.accent, marginBottom: 28 }} />;
+  return <div style={{ width: theme.rule.width, height: theme.rule.height, borderRadius: theme.rule.radius, background: theme.mark, marginBottom: 28 }} />;
+}
+
+/** The logo, on a white plate on a look that needs one (Dark, Bold's filled slides). */
+export function Logo({ theme, alt, style }: { theme: DeckTheme; alt: string; style: CSSProperties }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  const img = <img src={theme.logoUrl ?? ""} alt={alt} style={style} />;
+  if (!theme.logoPlate) return img;
+  return <span style={{ display: "flex", alignSelf: style.alignSelf ?? "auto", background: "#FFFFFF", borderRadius: 10, padding: "10px 14px" }}>{img}</span>;
 }
 
 export function Headline({ theme, size, children }: { theme: DeckTheme; size: number; children: ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
       <Bar theme={theme} />
-      <h2 style={headingStyle(theme, size)}>{children}</h2>
+      <h2 style={headlineStyle(theme, size)}>{children}</h2>
     </div>
   );
 }
@@ -63,7 +77,7 @@ export function Points({ theme, points, size = 28 }: { theme: DeckTheme; points:
     <ul style={{ display: "flex", flexDirection: "column", gap: 18, listStyle: "none", padding: 0, margin: 0 }}>
       {points.map((p, i) => (
         <li key={i} style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 18 }}>
-          <span style={{ flex: "none", width: 12, height: 12, borderRadius: 6, background: theme.accent, marginTop: size * 0.45 }} />
+          <span style={{ flex: "none", width: 12, height: 12, borderRadius: 6, background: theme.mark, marginTop: size * 0.45 }} />
           <span style={bodyStyle(theme, size)}>{p}</span>
         </li>
       ))}

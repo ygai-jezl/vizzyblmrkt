@@ -10,6 +10,9 @@ import { useWords } from "../nav/WordsProvider";
 import { api, errorText, timeAgo } from "../connect/api";
 import { Badge, Banner, Button, Field, Section, inputClass } from "../connect/ui";
 import { LaunchFunnel } from "./LaunchFunnel";
+import { SendReachDialog } from "../email/SendReachDialog";
+import type { SendReach } from "@/lib/consent/reach";
+import { REACH_AMONG, REACH_WORDS } from "@/lib/consent/words";
 
 /**
  * A launch's Invites page (nav v2 phase 4): the funnel, the waves sent so far,
@@ -62,6 +65,8 @@ interface Preview {
   noEmail: number;
   existingUsers: number;
   sample: { subject: string; html: string } | null;
+  /** With the consent check on (CONSENT_CHECK_ENABLED): how many of them the record lets it reach. */
+  reach?: SendReach;
 }
 
 const STATUS_TONE: Record<InviteWave["status"], "neutral" | "green" | "amber" | "red"> = {
@@ -114,6 +119,8 @@ export function InvitesClient({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // Before a wave, with the consent check on: who gets it, counted from the record.
+  const [reachFor, setReachFor] = useState<{ id: string; reach: SendReach } | null>(null);
   const base = `/api/admin/campaigns/${encodeURIComponent(campaignId)}/invites`;
 
   const reload = useCallback(async () => {
@@ -198,20 +205,29 @@ export function InvitesClient({
         setMessage({ tone: "err", text: "Nobody left to invite: everyone verified has been invited or already uses the product." });
         return;
       }
+      if (p.data.reach) {
+        setReachFor({ id, reach: p.data.reach });
+        return;
+      }
       const ok = window.confirm(
         `Invite ${p.data.selected.toLocaleString("en-GB")} ${p.data.selected === 1 ? "person" : "people"} now? ` +
           "Each one leaves the waitlist as their invite is sent. This can't be undone.",
       );
       if (!ok) return;
-      const r = await api<{ wave: InviteWave }>(`${base}/waves/${id}/send`, { method: "POST" });
-      if (!r.ok) return fail(r.data);
-      setDraft(null);
-      setMessage({
-        tone: "ok",
-        text: `${r.data.wave.counts.created.toLocaleString("en-GB")} invites are on their way.`,
-      });
-      await reload();
+      await sendNow(id);
     });
+
+  /** Send a saved wave the admin agreed to. */
+  async function sendNow(id: string) {
+    const r = await api<{ wave: InviteWave }>(`${base}/waves/${id}/send`, { method: "POST" });
+    if (!r.ok) return fail(r.data);
+    setDraft(null);
+    setMessage({
+      tone: "ok",
+      text: `${r.data.wave.counts.created.toLocaleString("en-GB")} invites are on their way.`,
+    });
+    await reload();
+  }
 
   const onDelete = (id: string) =>
     run("delete", async () => {
@@ -236,6 +252,23 @@ export function InvitesClient({
 
   return (
     <div className="space-y-6">
+      {reachFor ? (
+        <SendReachDialog
+          title={REACH_WORDS.inviteTitle}
+          among={REACH_AMONG.wave}
+          reach={reachFor.reach}
+          confirm={REACH_WORDS.inviteButton(reachFor.reach.get)}
+          note="Each one leaves the waitlist as their invite is sent. This can't be undone."
+          footnote={REACH_WORDS.footnoteInvite}
+          busy={busy === "send"}
+          onCancel={() => setReachFor(null)}
+          onConfirm={() => {
+            const id = reachFor.id;
+            setReachFor(null);
+            void run("send", () => sendNow(id));
+          }}
+        />
+      ) : null}
       <LaunchFunnel funnel={view.funnel} caption="Signed up and activated come from your product's events, matched to each invite." />
 
       {view.lock ? (

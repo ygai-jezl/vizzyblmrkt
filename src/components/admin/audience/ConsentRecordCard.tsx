@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type { ConsentCard, ConsentCardRow, ConsentProof, ConsentTone } from "@/lib/consent/view";
-import { CONSENT_WORDS } from "@/lib/consent/words";
+import { CONSENT_WORDS, stopStandsText } from "@/lib/consent/words";
 import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass, Section } from "../connect/ui";
@@ -64,6 +64,8 @@ export function ConsentRecordCard({ personId, card, canEdit, onChanged }: { pers
       {recording ? (
         <RecordAgreed
           personId={personId}
+          live={card.live === true}
+          personStop={card.personStop ?? null}
           onDone={() => {
             setRecording(false);
             onChanged();
@@ -132,21 +134,39 @@ export function ConsentRecordCard({ personId, card, canEdit, onChanged }: { pers
 }
 
 /** Record how they agreed to all of the brand's marketing email. Admins only. */
-function RecordAgreed({ personId, onDone, onCancel }: { personId: string; onDone: () => void; onCancel: () => void }) {
+function RecordAgreed({
+  personId,
+  live,
+  personStop,
+  onDone,
+  onCancel,
+}: {
+  personId: string;
+  live: boolean;
+  /** A stop they made themselves that stands: the admin confirms before recording over it (F2). */
+  personStop: { kind: "unsubscribed" | "spam"; at: string } | null;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const { ideas } = useWords();
   const [how, setHow] = useState<ConsentWay>("in_person");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stop, setStop] = useState(personStop);
+  const [told, setTold] = useState(false);
   const save = async () => {
     if (how === "other" && !note.trim()) return setError(NEW_PERSON_MESSAGES.note_needed);
     setBusy(true);
     setError(null);
     const r = await api(`/api/admin/audience/everyone/${encodeURIComponent(personId)}/consent`, {
       method: "PATCH",
-      body: JSON.stringify({ how, ...(note.trim() ? { note: note.trim() } : {}) }),
+      body: JSON.stringify({ how, ...(note.trim() ? { note: note.trim() } : {}), ...(stop && told ? { overrideStop: true } : {}) }),
     });
     setBusy(false);
+    // Their own stop came in since the page loaded: show it, and ask.
+    const d = r.data as { error?: string; stop?: { kind: "unsubscribed" | "spam"; at: string } } | undefined;
+    if (!r.ok && d?.error === "person_stopped" && d.stop) return setStop(d.stop);
     if (!r.ok) return setError(newPersonErrorText(r.data, ideas));
     onDone();
   };
@@ -161,10 +181,18 @@ function RecordAgreed({ personId, onDone, onCancel }: { personId: string; onDone
         ))}
       </div>
       <input type="text" aria-label="Note" placeholder={CONSENT_WORDS.notePlaceholder} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={inputClass} />
-      <p className="text-xs text-neutral-500">{CONSENT_WORDS.recordHint}</p>
+      <p className="text-xs text-neutral-500">{live ? CONSENT_WORDS.recordHintLive : CONSENT_WORDS.recordHint}</p>
+      {stop ? (
+        <div className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <p>{stopStandsText(stop.kind, day(stop.at))}</p>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={told} onChange={(e) => setTold(e.target.checked)} /> {CONSENT_WORDS.overrideStopBox}
+          </label>
+        </div>
+      ) : null}
       {error ? <Banner tone="err">{error}</Banner> : null}
       <div className="flex gap-2">
-        <Button tone="primary" disabled={busy} onClick={() => void save()}>
+        <Button tone="primary" disabled={busy || (stop !== null && !told)} onClick={() => void save()}>
           {busy ? "Saving…" : "Save"}
         </Button>
         <Button onClick={onCancel}>Cancel</Button>
@@ -244,16 +272,18 @@ function ProofSheet({ personId, proofKey, canEdit, onClose, onWithdrawn }: { per
           <p className="text-neutral-500">{CONSENT_WORDS.historyEmpty}</p>
         )}
       </div>
-      {canEdit && p.withdraw ? <WithdrawMarketing personId={personId} elsewhere={p.elsewhere} onWithdrawn={onWithdrawn} /> : null}
+      {canEdit && p.withdraw ? <WithdrawMarketing personId={personId} elsewhere={p.elsewhere} stops={p.withdrawStops === true} onWithdrawn={onWithdrawn} /> : null}
     </Dialog>
   );
 }
 
 /**
  * Withdraw what the team recorded, where piece B offers it (someone added by hand), with B's words:
- * a launch or product they came from keeps its own agreement. Admins only.
+ * a launch or product they came from keeps its own agreement. With the consent check on (`stops`,
+ * decision 5) it is for anyone and stops all of their marketing email, while product emails keep
+ * going. Admins only.
  */
-function WithdrawMarketing({ personId, elsewhere, onWithdrawn }: { personId: string; elsewhere: boolean; onWithdrawn: () => void }) {
+function WithdrawMarketing({ personId, elsewhere, stops, onWithdrawn }: { personId: string; elsewhere: boolean; stops: boolean; onWithdrawn: () => void }) {
   const { ideas } = useWords();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -281,10 +311,18 @@ function WithdrawMarketing({ personId, elsewhere, onWithdrawn }: { personId: str
   };
   return (
     <fieldset className="space-y-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
-      <legend className="px-1 text-xs font-medium text-neutral-600 dark:text-neutral-400">{NEW_PERSON_NOTES.withdrawAsk}</legend>
+      <legend className="px-1 text-xs font-medium text-neutral-600 dark:text-neutral-400">{stops ? CONSENT_WORDS.withdrawAsk : NEW_PERSON_NOTES.withdrawAsk}</legend>
       <input type="text" aria-label="Note" placeholder={CONSENT_WORDS.notePlaceholder} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={inputClass} />
-      <p className="text-xs text-neutral-500">{NEW_PERSON_NOTES.withdrawHint}</p>
-      {elsewhere ? <p className="text-xs text-neutral-500">{ideas ? NEW_PERSON_AS_IDEAS.withdrawElsewhere : NEW_PERSON_NOTES.withdrawElsewhere}</p> : null}
+      {stops ? (
+        <p className="text-xs text-neutral-500">
+          {CONSENT_WORDS.withdrawHint} {CONSENT_WORDS.withdrawService}
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-neutral-500">{NEW_PERSON_NOTES.withdrawHint}</p>
+          {elsewhere ? <p className="text-xs text-neutral-500">{ideas ? NEW_PERSON_AS_IDEAS.withdrawElsewhere : NEW_PERSON_NOTES.withdrawElsewhere}</p> : null}
+        </>
+      )}
       {error ? <Banner tone="err">{error}</Banner> : null}
       <div className="flex gap-2">
         <Button tone="danger" disabled={busy} onClick={() => void withdraw()}>

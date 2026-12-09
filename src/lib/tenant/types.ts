@@ -122,6 +122,15 @@ export interface FirestoreLike {
   runTransaction<T>(updateFn: (txn: TransactionLike) => Promise<T>): Promise<T>;
 }
 
+/**
+ * A database that reads several documents in one round trip (firebase-admin's `getAll`, and the
+ * test fake's). Not part of FirestoreLike, whose fakes needn't have it: a reader checks for it and
+ * falls back to one `get` each. Missing documents come back with `exists: false`.
+ */
+export interface GetAllLike {
+  getAll(...refs: DocRefLike[]): Promise<DocSnapLike[]>;
+}
+
 // ── Vector search (knowledge_bases subcollection) ────────────────────────────
 // A minimal STRUCTURAL view of Firestore's native vector-search surface. The
 // real CollectionReference.findNearest(...) satisfies it; tests inject a fake

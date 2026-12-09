@@ -24,7 +24,7 @@ export default async function RaiseDeckPage({ params, searchParams }: Props) {
   const doc = await readRaiseDoc(ctx, docId);
   if (!doc) notFound();
   // With the menu: the numbers Insert a number offers and what the deck's readers look for (RAISE_NUMBERS_ENABLED).
-  const view = await deckView(ctx, doc, {}, undefined, { withMenu: true });
+  const view = await deckView(ctx, doc, {}, undefined, { withMenu: true, withResults: true });
   const slide = Number(one(query.slide));
   return (
     <DeckStudio

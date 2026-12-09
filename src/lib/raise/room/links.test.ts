@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFile } from "node:fs/promises";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { readFieldList } from "@/lib/audience/fieldList";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
+import { forTenant, getRoomLink } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { roomAdminChange } from "./api";
+import { eraseRoomLinks, readRoomLinks, roomTokenHash, switchOffRoomLink } from "./links";
+import { ROOM_PAGE_HEADERS, roomGoneHtml } from "./pageHtml";
+import { roomPage, type RoomPageDeps } from "./public";
+import { roomGapReviewItems } from "./review";
+import { roomLinkRequest, roomSendContext, roomSentRequest } from "./sendApi";
+import { roomDocId } from "./store";
+import { ROOM_TOKEN } from "./types";
+import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS } from "./words";
+
+/**
+ * Data room links (RAISE_ROOM_LINKS_ENABLED, room PR 3): one private room page per investor, Send the
+ * room, I sent it and Review's Data room gaps. Made-up brands, people at .test and links.
+ */
+
+const NOW = new Date("2026-12-09T10:00:00.000Z");
+const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
+const tenantOf = (id: string) => ({ id, tenantName: id === "ten_acme" ? "Acme" : "Other", timeZone: "Europe/London" }) as unknown as Tenant;
+
+let db: FakeFirestore;
+let w: BoardWorld;
+let jo: string;
+const yes = async () => true;
+const no = async () => false;
+const sendDeps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, granted: yes, loadTenant: async (id: string) => tenantOf(id), origin: "https://app.example.test", ...extra });
+const pageDeps = (extra: Partial<RoomPageDeps> = {}): RoomPageDeps => ({ db, granted: yes, loadTenant: async (id) => tenantOf(id), logo: async () => null, rateLimited: async () => false, ...extra });
+const tokenOf = (link: string) => link.split("/room/")[1]!;
+const visit = (token: string, extra: Partial<RoomPageDeps> = {}) => roomPage(token, { ip: "203.0.113.9" }, pageDeps(extra));
+
+async function makeLink(personId = jo, op: "make" | "new" = "make") {
+  const r = await roomLinkRequest(ACME, { op, personId }, sendDeps());
+  expect(r.status).toBe(200);
+  return (r.body as { link: string }).link;
+}
+
+async function fillRoom(ctx = ACME) {
+  const change = (body: unknown) => roomAdminChange(ctx, body, { db, now: () => NOW, granted: yes, log: () => {} });
+  expect((await change({ op: "item", id: "s_cap_table", status: "ready", link: "https://drive.example.test/cap", note: "Private note for the team" })).status).toBe(200);
+  expect((await change({ op: "item", id: "s_incorporation", status: "ready", link: "https://drive.example.test/inc" })).status).toBe(200);
+  expect((await change({ op: "item", id: "s_insurance", status: "not_needed" })).status).toBe(200);
+  expect((await change({ op: "item", id: "s_founder_bios", status: "ready" })).status).toBe(200);
+  expect((await change({ op: "hide", id: "s_leases" })).status).toBe(200);
+}
+
+beforeEach(async () => {
+  reasonsOn(["RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED"]);
+  db = new FakeFirestore();
+  w = await boardWorld(db, { ctx: ACME });
+  jo = await w.add({ email: "jo@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("room links", () => {
+  it("makes one link per person, keeps it, and a new one stops the old one", async () => {
+    const first = await makeLink();
+    const token = tokenOf(first);
+    expect(first).toBe(`https://app.example.test/room/${token}`);
+    expect(token).toMatch(ROOM_TOKEN);
+    // Asked again, the same link.
+    expect(await makeLink()).toBe(first);
+    // The routing row holds only the hash: no token anywhere in it.
+    const row = await getRoomLink(roomTokenHash(token), db);
+    expect(row).toMatchObject({ tenantId: "ten_acme", personId: jo });
+    expect(JSON.stringify(db.dump("room_links"))).not.toContain(token);
+    const second = await makeLink(jo, "new");
+    expect(second).not.toBe(first);
+    expect(await getRoomLink(roomTokenHash(token), db)).toBeNull();
+    expect((await visit(token)).status).toBe(404);
+    expect((await visit(tokenOf(second))).status).toBe(200);
+  });
+
+  it("switches a link off: it stops routing, leaves the room, and the page says it isn't available", async () => {
+    const token = tokenOf(await makeLink());
+    expect((await roomLinkRequest(ACME, { op: "off", personId: jo }, sendDeps())).body).toEqual({ link: null, at: null });
+    expect(await getRoomLink(roomTokenHash(token), db)).toBeNull();
+    expect(await readRoomLinks(ACME, db)).toEqual({});
+    const page = await visit(token);
+    expect(page).toEqual({ status: 404, html: roomGoneHtml() });
+  });
+
+  it("never touches the room's items when links change", async () => {
+    await fillRoom();
+    const before = JSON.stringify((db.dump("raise_docs") as Array<{ items?: unknown }>)[0]?.items);
+    await makeLink();
+    await switchOffRoomLink(ACME, jo, { db });
+    expect(JSON.stringify((db.dump("raise_docs") as Array<{ items?: unknown }>)[0]?.items)).toBe(before);
+  });
+
+  it("is for admins of a brand with the Raise kit, and only for this brand's people", async () => {
+    expect((await roomLinkRequest({ ...ACME, role: "member" }, { op: "make", personId: jo }, sendDeps())).status).toBe(403);
+    expect((await roomLinkRequest(ACME, { op: "make", personId: jo }, sendDeps({ granted: no }))).body).toEqual({ error: "not_included" });
+    expect((await roomLinkRequest(ACME, { op: "make", personId: "jo" }, sendDeps())).status).toBe(400);
+    expect((await roomLinkRequest(ACME, { op: "make", personId: `ct_${"0".repeat(40)}` }, sendDeps())).status).toBe(404);
+    // Another brand can't make a link for Acme's person.
+    expect((await roomLinkRequest(OTHER, { op: "make", personId: jo }, sendDeps())).status).toBe(404);
+  });
+
+  it("goes with the person's erase, whatever any switch says", async () => {
+    const token = tokenOf(await makeLink());
+    vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "false");
+    await eraseRoomLinks(ACME, jo, { db });
+    expect(await getRoomLink(roomTokenHash(token), db)).toBeNull();
+    expect(await readRoomLinks(ACME, db)).toEqual({});
+  });
+
+  it("is called by the erase job", async () => {
+    const src = await readFile("src/lib/crm/eraseWorker.ts", "utf8");
+    expect(src).toContain("await eraseRoomLinks(ctx, contactId, { db });");
+  });
+});
+
+describe("the investor's room page", () => {
+  it("shows the brand, who it is for, the count, Open for Ready items with a link, and On its way for the rest", async () => {
+    await fillRoom();
+    const token = tokenOf(await makeLink());
+    const page = await visit(token, { logo: async () => "/api/brand-logo/ten_acme/logo.png" });
+    expect(page.status).toBe(200);
+    expect(page.html).toContain("Acme data room");
+    expect(page.html).toContain(ROOM_PAGE_WORDS.sharedWith("Jo Example", "Meadow Seed Fund"));
+    expect(page.html).toContain('href="https://drive.example.test/cap"');
+    expect(page.html).toContain('rel="noopener noreferrer"');
+    expect(page.html).toContain('<meta name="referrer" content="no-referrer">');
+    expect(page.html).toContain('<meta name="robots" content="noindex, nofollow">');
+    expect(page.html).toContain("Founder bios</span><span class=\"soon\">On its way");
+    expect(page.html).toContain("IP assignments");
+    // Never: notes, Not needed items, hidden items, where a file lives.
+    expect(page.html).not.toContain("Private note");
+    expect(page.html).not.toContain("Insurance");
+    expect(page.html).not.toContain("Leases");
+    expect(page.html).not.toContain("Google Drive");
+  });
+
+  it("names nobody else on the board", async () => {
+    await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence", firm: "Harbour Ventures" });
+    const page = await visit(tokenOf(await makeLink()));
+    expect(page.html).not.toContain("Sam");
+    expect(page.html).not.toContain("Harbour");
+    expect(page.html).not.toContain("sam@");
+    expect(page.html).not.toContain("jo@meadow");
+  });
+
+  it("answers the same page for an unknown, a malformed, a switched off and another brand's token", async () => {
+    const token = tokenOf(await makeLink());
+    // A routing row that names another brand for this token: that brand's room doesn't hold it.
+    const forged = "r-AAAAAAAAAAAAAAAAAAAAAAAA";
+    db.seed("room_links", roomTokenHash(forged), { hash: roomTokenHash(forged), tenantId: "ten_other", region: "us", personId: jo, createdAt: NOW.toISOString() });
+    const results = await Promise.all([visit("r-BBBBBBBBBBBBBBBBBBBBBBBB"), visit("not-a-token"), visit(forged)]);
+    await roomLinkRequest(ACME, { op: "off", personId: jo }, sendDeps());
+    results.push(await visit(token));
+    for (const r of results) expect(r).toEqual({ status: 404, html: roomGoneHtml() });
+  });
+
+  it("isn't available once the brand loses the Raise kit, or the person is erased", async () => {
+    const token = tokenOf(await makeLink());
+    expect((await visit(token, { granted: no })).status).toBe(404);
+    await forTenant(ACME, db).contacts.delete(jo);
+    expect((await visit(token)).status).toBe(404);
+  });
+
+  it("isn't available with either switch off", async () => {
+    const token = tokenOf(await makeLink());
+    vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "false");
+    expect((await visit(token)).status).toBe(404);
+    vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "true");
+    vi.stubEnv("RAISE_ROOM_ENABLED", "false");
+    expect((await visit(token)).status).toBe(404);
+  });
+
+  it("is rate limited per visitor before anything is read", async () => {
+    const page = await roomPage("r-BBBBBBBBBBBBBBBBBBBBBBBB", { ip: "203.0.113.9" }, pageDeps({ rateLimited: async (s) => s === "ip:203.0.113.9" }));
+    expect(page.status).toBe(429);
+    expect(page.html).toContain(ROOM_PAGE_WORDS.busyTitle);
+  });
+
+  it("is kept out of search and sends no Referer, by header here and in next.config.ts", async () => {
+    expect(ROOM_PAGE_HEADERS).toMatchObject({ "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" });
+    const config = await readFile("next.config.ts", "utf8");
+    expect(config).toMatch(/source: "\/room\/:path\*",\s*headers: \[\s*\{ key: "X-Robots-Tag", value: "noindex, nofollow" \},\s*\{ key: "Referrer-Policy", value: "no-referrer" \}/);
+  });
+
+  it("never opens a link that isn't https, even one kept before", async () => {
+    await fillRoom();
+    const id = roomDocId(ACME.tenantId);
+    const room = db.raw("raise_docs", id) as { items: Record<string, Record<string, unknown>> };
+    db.seed("raise_docs", id, { ...room, items: { ...room.items, s_cap_table: { status: "ready", link: "javascript:alert(1)", at: NOW.toISOString() } } });
+    const page = await visit(tokenOf(await makeLink()));
+    expect(page.html).not.toContain("javascript:");
+  });
+});
+
+describe("Send the room on a person", () => {
+  it("is offered to an admin for someone on the board, with the link, the gaps and the setup", async () => {
+    const before = await roomSendContext(ACME, jo, sendDeps());
+    expect(before).toMatchObject({ personId: jo, firstName: "Jo", link: null, brand: "Acme", setUp: true });
+    await makeLink();
+    const after = await roomSendContext(ACME, jo, sendDeps());
+    expect(after?.link).toMatch(/^https:\/\/app\.example\.test\/room\/r-/);
+    expect(await roomSendContext({ ...ACME, role: "member" }, jo, sendDeps())).toBeNull();
+    const off = await w.add({ email: "kim@example.test", first: "Kim" });
+    expect(await roomSendContext(ACME, off, sendDeps())).toBeNull();
+  });
+
+  it("I sent it sets Room shared and Last touch to today, and needs the link and the setup", async () => {
+    expect((await roomSentRequest(ACME, { personId: jo }, sendDeps())).body).toEqual({ error: "no_link" });
+    await makeLink();
+    const r = await roomSentRequest(ACME, { personId: jo }, sendDeps());
+    expect(r).toEqual({ status: 200, body: { ok: true, roomShared: "2026-12-09" } });
+    const rf = raiseFieldsOf((await readFieldList(ACME, "person", db)).items);
+    const fields = (db.raw("contacts", jo) as { fields: Record<string, unknown> }).fields;
+    expect(fields[rf.byPreset["raise.room_shared"]!.key]).toBe("2026-12-09");
+    expect(fields[rf.byPreset["raise.last_touch"]!.key]).toBe("2026-12-09");
+    // Stage never moves here.
+    expect(fields[w.ids.stage]).toBe(w.stage("contacted"));
+    expect((await roomSentRequest({ ...ACME, role: "member" }, { personId: jo }, sendDeps())).status).toBe(403);
+  });
+
+  it("asks for Set up for raising when Room shared isn't on the list", async () => {
+    vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "false");
+    const db2 = new FakeFirestore();
+    const w2 = await boardWorld(db2, { ctx: OTHER });
+    vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "true");
+    const p = await w2.add({ email: "ana@example.test", first: "Ana", stage: "contacted" });
+    expect(await raiseFieldsOf((await readFieldList(OTHER, "person", db2)).items).byPreset["raise.room_shared"]).toBeUndefined();
+    await roomLinkRequest(OTHER, { op: "make", personId: p }, { ...sendDeps(), db: db2 });
+    expect((await roomSentRequest(OTHER, { personId: p }, { ...sendDeps(), db: db2 })).body).toEqual({ error: "setup_needed" });
+  });
+});
+
+describe("Review's Data room gaps", () => {
+  it("lists people at Diligence while the room has gaps, and none before a room or with no gaps", async () => {
+    const sam = await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    expect(await roomGapReviewItems(ACME, db, { granted: yes })).toEqual([]);
+    await fillRoom();
+    const items = await roomGapReviewItems(ACME, db, { granted: yes });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: `raise_room_gap:${sam}`, kind: "raise_room_gap", title: "Sam Sample is at Diligence", href: "/admin/raise?tab=room" });
+    expect(items[0]!.detail).toMatch(/^Your room has \d+ gaps: /);
+    expect(await roomGapReviewItems(ACME, db, { granted: no })).toEqual([]);
+  });
+
+  it("uses Decision on a loan or a grant", async () => {
+    const db2 = new FakeFirestore();
+    const w2 = await boardWorld(db2, { ctx: OTHER, kit: "funding" });
+    await w2.add({ email: "lena@lender.example.test", first: "Lena", stage: "decision" });
+    await w2.add({ email: "ali@lender.example.test", first: "Ali", stage: "applied" });
+    await roomAdminChange(OTHER, { op: "kit", kit: "funding" }, { db: db2, now: () => NOW, granted: yes, log: () => {} });
+    const items = await roomGapReviewItems(OTHER, db2, { granted: yes });
+    expect(items.map((i) => i.title)).toEqual(["Lena is at Decision"]);
+  });
+});
+
+describe("the words", () => {
+  it("are in house style", () => {
+    for (const s of ALL_ROOM_STRINGS) {
+      expect(dashesIn(s), s).toEqual([]);
+      expect(aiTellsIn(s), s).toEqual([]);
+    }
+  });
+});

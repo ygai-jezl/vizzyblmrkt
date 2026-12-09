@@ -5,6 +5,26 @@ import type { Signup } from "@/lib/types/signup";
 import { resolveMailchimpConfig } from "./config";
 import { upsertMember, archiveMember } from "./client";
 import type { MailchimpResult, ResolvedMailchimpConfig, UpsertMemberInput } from "./types";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+
+/**
+ * With the consent check on (CONSENT_CHECK_ENABLED): the sync never sets a stopped address back to
+ * subscribed. A sync that comes with a verified agreement (`withAgreement`: a confirm link or the
+ * site's Confirm page, just recorded) is held back only by a spam report or a hard bounce; any other
+ * (a sign-up that needed no confirming, the weekly step, a backfill) asks the record for the launch.
+ * Never throws: a record it can't read holds the sync. Loaded lazily (the consent module uses the
+ * tags here).
+ */
+async function consentHolds(ctx: TenantContext, email: string, campaignId: string, withAgreement: boolean): Promise<MailchimpResult | null> {
+  if (!isConsentCheckEnabled()) return null;
+  try {
+    const { syncAllowed } = await import("@/lib/consent/mailchimpStop");
+    const r = await syncAllowed(ctx, email, campaignId, { withAgreement });
+    return r.ok ? null : { ok: false, reason: `consent_${r.why}` };
+  } catch {
+    return { ok: false, reason: "consent_unreadable" };
+  }
+}
 
 /**
  * Stable per-launch tag. Used both to tag synced subscribers and to scope
@@ -64,11 +84,14 @@ export async function syncSignupToAudience(
   ctx: TenantContext,
   campaign: Campaign,
   signup: Signup,
-  opts: { resubscribe?: boolean } = {},
+  /** `withAgreement`: this sync comes with a verified agreement just recorded (consent check). */
+  opts: { resubscribe?: boolean; withAgreement?: boolean } = {},
 ): Promise<MailchimpResult> {
   if (!signup.email) return { ok: false, reason: "no_email" };
   // A link only list's people (investors on an updates list) never go to the marketing audience.
   if (campaign.linkOnly) return { ok: false, reason: "link_only" };
+  const held = await consentHolds(ctx, signup.email, campaign.id, opts.withAgreement === true);
+  if (held) return held;
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const resolved = resolveMailchimpConfig(tenant);
   if (!resolved.ok) {
@@ -94,10 +117,13 @@ export async function syncSignupToWeekly(
   ctx: TenantContext,
   campaign: Campaign,
   signup: Signup,
-  opts: { resubscribe?: boolean } = {},
+  opts: { resubscribe?: boolean; withAgreement?: boolean } = {},
 ): Promise<MailchimpResult> {
   if (!signup.email) return { ok: false, reason: "no_email" };
   if (campaign.linkOnly) return { ok: false, reason: "link_only" };
+  // The weekly step comes with no new agreement, unless they just confirmed again.
+  const held = await consentHolds(ctx, signup.email, campaign.id, opts.withAgreement === true);
+  if (held) return held;
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const resolved = resolveMailchimpConfig(tenant);
   if (!resolved.ok) {

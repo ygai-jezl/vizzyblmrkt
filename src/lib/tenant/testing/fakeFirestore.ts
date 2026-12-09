@@ -385,6 +385,15 @@ export class FakeFirestore implements FirestoreLike {
     return this.opened.get(name) ?? 0;
   }
 
+  /** How many getAll round trips were made, and how many documents each asked for. */
+  readonly getAllCalls: number[] = [];
+
+  /** firebase-admin's getAll: several documents in one round trip, in the order asked. */
+  async getAll(...refs: DocRefLike[]): Promise<DocSnapLike[]> {
+    this.getAllCalls.push(refs.length);
+    return Promise.all(refs.map((r) => r.get()));
+  }
+
   /** @internal — bump a document's version (called by fake doc refs on write). */
   _bumpVersion(key: string): void {
     this.versions.set(key, (this.versions.get(key) ?? 0) + 1);

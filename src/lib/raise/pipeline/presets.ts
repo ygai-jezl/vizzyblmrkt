@@ -36,6 +36,7 @@ export const FIELD_PRESET_KEYS = [
   "raise.stage",
   "raise.pass_reason",
   "raise.deck_sent",
+  "raise.room_shared",
 ] as const;
 export type FieldPresetKey = (typeof FIELD_PRESET_KEYS)[number];
 
@@ -76,8 +77,16 @@ export const FIELD_PRESETS: readonly FieldPreset[] = Object.freeze([
 export const DECK_SENT_PRESET: FieldPreset = field("raise.deck_sent", "Deck sent", "text", ["text"], ["Deck version sent"]);
 const WITH_DECK_SENT: readonly FieldPreset[] = Object.freeze([...FIELD_PRESETS, DECK_SENT_PRESET]);
 
+/**
+ * Room shared (RAISE_ROOM_LINKS_ENABLED, data room PR 3): the day an admin sent a person their own
+ * data room link, set by I sent it on Send the room. Added by Set up for raising or funding only with
+ * that switch on, through the same look-alike check.
+ */
+export const ROOM_SHARED_PRESET: FieldPreset = field("raise.room_shared", "Room shared", "date", ["date"], ["Data room shared", "Room sent"]);
+const ALL_FIELD_PRESETS: readonly FieldPreset[] = Object.freeze([...WITH_DECK_SENT, ROOM_SHARED_PRESET]);
+
 export function fieldPreset(key: string): FieldPreset | null {
-  return WITH_DECK_SENT.find((f) => f.preset === key) ?? null;
+  return ALL_FIELD_PRESETS.find((f) => f.preset === key) ?? null;
 }
 
 export interface OptionPreset {
@@ -156,8 +165,9 @@ export function kitOptions(kit: RaiseKit, preset: FieldPresetKey): readonly Opti
 }
 
 /** Every kit's fields: both kits make all ten, and Deck sent too when `deckSent` (RAISE_REASONS_ENABLED). */
-export function kitFields(_kit: RaiseKit, opts: { deckSent?: boolean } = {}): readonly FieldPreset[] {
-  return opts.deckSent ? WITH_DECK_SENT : FIELD_PRESETS;
+export function kitFields(_kit: RaiseKit, opts: { deckSent?: boolean; roomShared?: boolean } = {}): readonly FieldPreset[] {
+  const base = opts.deckSent ? WITH_DECK_SENT : FIELD_PRESETS;
+  return opts.roomShared ? [...base, ROOM_SHARED_PRESET] : base;
 }
 
 // --- Stage roles -------------------------------------------------------------------------------

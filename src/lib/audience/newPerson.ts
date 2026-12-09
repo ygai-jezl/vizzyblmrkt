@@ -36,6 +36,8 @@ const AgreedSchema = z
   .object({
     how: z.enum(CONSENT_WAY_IDS),
     note: z.string().trim().max(CONSENT_NOTE_MAX).optional(),
+    /** The admin confirms the person told them they want email again, over their own stop (F2). */
+    overrideStop: z.boolean().optional(),
   })
   .strict();
 
@@ -83,12 +85,14 @@ export function parseWithdraw(raw: unknown): { ok: true; value: { note: string |
 }
 
 /** Agreement as recorded later, from a person's page: a way, and a note that "Other" needs. */
-export function parseAgreed(raw: unknown): { ok: true; value: { how: ConsentWay; note: string | null } } | { ok: false; error: "note_needed" | "invalid_input" } {
+export function parseAgreed(
+  raw: unknown,
+): { ok: true; value: { how: ConsentWay; note: string | null; overrideStop?: boolean } } | { ok: false; error: "note_needed" | "invalid_input" } {
   const parsed = AgreedSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "invalid_input" };
   const note = parsed.data.note || null;
   if (parsed.data.how === "other" && !note) return { ok: false, error: "note_needed" };
-  return { ok: true, value: { how: parsed.data.how, note } };
+  return { ok: true, value: { how: parsed.data.how, note, ...(parsed.data.overrideStop ? { overrideStop: true } : {}) } };
 }
 
 /** The form's body, checked, with a plain code for what is wrong. */

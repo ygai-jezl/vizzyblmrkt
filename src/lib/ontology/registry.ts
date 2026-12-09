@@ -752,7 +752,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: [],
     home: "brand",
     personal: "people",
-    stores: [regional("contacts")],
+    stores: [regional("contacts", "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), in their export and erased with them")],
     links: [
       { to: "signup", via: "campaigns[].signupId", many: true },
       { to: "product_user", via: "products[].productUserId", many: true },
@@ -1905,8 +1905,9 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "raise_docs",
-        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it",
       ),
+      control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token"),
     ],
     links: [
       { to: "brand_map", via: "the identity, audiences and situations a draft read", many: false },
@@ -1918,7 +1919,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [brandPath("deleteRaiseDoc", "src/lib/raise/docs/store.ts", "an admin deletes the deck on Content › Raise kit")],
-      gaps: ["no path deletes a whole brand and everything it holds", "a team member's erase does not find a team slide that names them: it is free text"],
+      gaps: [
+        "no path deletes a whole brand and everything it holds",
+        "a team member's erase does not find a team slide that names them: it is free text",
+        "the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`",
+        "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet",
+      ],
     },
     export: { paths: [{ fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" }] },
     search: { kinds: ["raise_doc"] },
@@ -2652,7 +2658,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "consent_record",
     name: "Consent record",
     description:
-      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.",
+      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it.",
     place: "customers",
     status: "built",
     madeBy: [],
@@ -2679,7 +2685,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: the record on the person, and every consent.recorded row in their events` }] },
     search: { none: PEOPLE_WORDS },
-    numbers: { gap: "who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)" },
+    numbers: { gap: "with the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet" },
   },
   {
     id: "view",

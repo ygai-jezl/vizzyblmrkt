@@ -17,6 +17,7 @@ import {
 } from "@/lib/types/lifecycle";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { isSuppressed } from "@/lib/email/suppression";
+import { noShadow, ShadowTally, signupGate } from "@/lib/email/consentGate";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -94,6 +95,8 @@ export class WaitlistRunCache {
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
+  /** Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged when it ends. */
+  readonly consent = new ShadowTally();
 
   constructor(
     private readonly ctx: TenantContext,
@@ -166,7 +169,11 @@ export async function processWaitlistEnrolment(
   try {
     return await processWaitlistWith(ctx, enrolmentId, deps, { ...opts, cache });
   } finally {
-    await cache.counts.flush();
+    try {
+      await cache.counts.flush();
+    } finally {
+      cache.consent.flush();
+    }
   }
 }
 
@@ -213,7 +220,28 @@ async function processWaitlistWith(
     }
     // Unverified and unsubscribed people leave before any hold, as on the original engine.
     if (signup.status !== "verified_active" || !signup.email) return await stop("not_verified");
-    if (await isSuppressed(ctx, signup.email, deps.db)) return await stop("unsubscribed");
+    const to = signup.email;
+    const consent = await signupGate(
+      ctx,
+      "waitlist_journey",
+      { ...signup, email: to },
+      async () => campaign,
+      async () => !(await isSuppressed(ctx, to, deps.db)),
+      // A rehearsal mails the operator's inbox, never the person: shadow neither reads nor counts it.
+      { db: deps.db, tally: cache.consent, heldSince: leased.consentHeldSince ?? null, nowMs, ...(leased.rehearsal ? noShadow() : {}) },
+    );
+    // A confirmed sign-up the record says nothing about waits and is tried again, for up to 7 days
+    // from the first hold (kept on the enrolment, set once); then it stops below like any consent skip.
+    if (!consent.ok && consent.hold) {
+      log("consent_missing");
+      return (await commit({ nextRunAt: iso(nowMs + HOLD_MS), failures: 0, consentHeldSince: consent.heldSince })) ? "held" : "lost_lease";
+    }
+    if (consent.ok && leased.consentHeldSince) {
+      // The record answers now: the next hold, if one ever comes, counts its 7 days afresh.
+      await repo.waitlistEnrolments.claim(enrolmentId, (cur) => (cur.leaseId === leaseId ? { consentHeldSince: null } : null));
+    }
+    // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
+    if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
     // One engine per person: someone the original engine emails never gets these
     // (a shadow rehearsal only ever mails the operator's inbox).
     if (!leased.rehearsal && signup.journeyEngine === "legacy") return await stop("on_original_engine");
@@ -477,8 +505,12 @@ export async function drainWaitlistTenant(
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker));
-  // The run's counts, in one write for the brand (learning loops step 5).
-  await cache.counts.flush();
+  // The run's counts, in one write for the brand (learning loops step 5), and the shadow's whatever happens to them.
+  try {
+    await cache.counts.flush();
+  } finally {
+    cache.consent.flush();
+  }
   return { due: due.length, outcomes, deferred };
 }
 

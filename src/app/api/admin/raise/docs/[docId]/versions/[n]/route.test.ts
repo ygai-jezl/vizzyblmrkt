@@ -10,6 +10,9 @@ const limits = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), isRateLimited: limits.isRateLimited }));
 
 const { GET } = await import("./route");
+const access = vi.hoisted(() => ({ brandCanUse: vi.fn(async () => true) }));
+vi.mock("@/lib/plans/brandAccess", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/plans/brandAccess")>()), brandCanUse: access.brandCanUse }));
+
 const { POST } = await import("./restore/route");
 const { createRaiseDoc, saveRaiseVersion } = await import("@/lib/raise/docs/store");
 const { preSeedSlides } = await import("@/lib/raise/docs/testing/fixtures");
@@ -35,6 +38,13 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("/api/admin/raise/docs/[docId]/versions/[n]", () => {
+  it("refuses to put a version back for a brand without the Raise kit", async () => {
+    access.brandCanUse.mockResolvedValueOnce(false);
+    const res = await POST(req("POST", { baseVersion: 2 }), at(id, "1"));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_included" });
+  });
+
   it("shows a kept version with its checks to any member, and 404s one that isn't kept", async () => {
     session.getAdminContext.mockResolvedValue(member);
     const res = await GET(req("GET"), at(id, "2"));

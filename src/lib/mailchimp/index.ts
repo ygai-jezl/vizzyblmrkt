@@ -9,6 +9,8 @@ export {
   subscriberHash,
   upsertMember,
   addTags,
+  setTags,
+  segmentOptsFor,
   archiveMember,
   createCampaign,
   setCampaignContent,
@@ -16,6 +18,11 @@ export {
   getCampaignStatus,
   getCampaignReport,
   findTagSegmentId,
+  lookupTagSegment,
+  ensureTagSegment,
+  changeSegmentMembers,
+  segmentMembers,
+  memberTags,
 } from "./client";
 export type { CreateCampaignInput, CampaignReport } from "./client";
 export {

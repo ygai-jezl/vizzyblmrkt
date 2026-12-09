@@ -20,3 +20,21 @@ export function isRaiseReasonsEnabled(): boolean {
 export function isVizzyRaiseReasonsEnabled(): boolean {
   return isRaiseReasonsEnabled() && isVizzyRaiseEnabled();
 }
+
+/**
+ * Three more deck looks, Bold, Dark and Paper, beside Clean (RAISE_DECK_LOOKS_ENABLED, S2e; needs
+ * RAISE_REASONS_ENABLED). Off, only Clean is offered, on the Look panel, as the brand's default and to
+ * Vizzy; a deck or version already in another look still draws in it, as a sent version must.
+ */
+export function isRaiseDeckLooksEnabled(): boolean {
+  return isRaiseReasonsEnabled() && process.env.RAISE_DECK_LOOKS_ENABLED === "true";
+}
+
+/**
+ * Which looks land (RAISE_LOOK_RESULTS_ENABLED, S2e PR 2; needs RAISE_DECK_LOOKS_ENABLED): per look,
+ * where the people sent it are now, counted from Deck sent and the board when asked, on the Raise kit
+ * page, the Look panel and for Vizzy. Off, no counts anywhere; nothing is stored either way.
+ */
+export function isRaiseLookResultsEnabled(): boolean {
+  return isRaiseDeckLooksEnabled() && process.env.RAISE_LOOK_RESULTS_ENABLED === "true";
+}

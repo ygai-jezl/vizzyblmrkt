@@ -10,6 +10,10 @@ import { CHECKED, fieldTag, parseFieldTag } from "./fieldTags";
 import { readFieldList } from "./fieldList";
 import { MANY_LAUNCHES_TAG } from "@/lib/ideas/list";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { personReach, personReachOf } from "@/lib/consent/view";
+import { readConsentInputs } from "@/lib/email/consentCheck";
+import type { ConsentWhy } from "@/lib/ontology/consent";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -87,6 +91,12 @@ export interface PeopleRow {
   addedByHand: boolean;
   /** Added by hand, and the team withdrew the agreement it recorded. */
   consentWithdrawn: boolean;
+  /**
+   * With the consent check on (CONSENT_CHECK_ENABLED), the record's answer, as every send asks it:
+   * whether anything but transactional email may reach them (some: not everywhere), and if not why.
+   * Absent while it is off, and Can email reads reach as before.
+   */
+  consent?: { ok: boolean; why: ConsentWhy | null; some: boolean };
   /** With field filters on: their values for the fields the list can filter by. */
   fields?: Record<string, FieldValue>;
 }
@@ -128,6 +138,8 @@ export function rowOf(c: Contact, names: Awaited<ReturnType<typeof sourceNames>>
     activeAt: c.activeAt ?? null,
     addedByHand: !!c.addedBy,
     consentWithdrawn: !!c.addedBy && c.consent?.marketing_email?.state === "withdrawn",
+    // From the person record alone; the lists put the address's opt-out rows in (withConsentReach).
+    ...(isConsentCheckEnabled() ? { consent: personReach(c) } : {}),
     ...(fieldIds ? { fields: Object.fromEntries(Object.entries(c.fields ?? {}).filter(([id]) => fieldIds.has(id))) } : {}),
   };
 }
@@ -154,7 +166,22 @@ export async function listPeople(
   ]);
   const page = rows.slice(0, PEOPLE_PAGE);
   const nextCursor = rows.length > PEOPLE_PAGE ? (page[page.length - 1]!.sortKey ?? null) : null;
-  return { people: page.map((c) => rowOf(c, names, opts.fieldIds)), nextCursor, total };
+  return { people: await withConsentReach(ctx, page.map((c) => rowOf(c, names, opts.fieldIds)), db), nextCursor, total };
+}
+
+/**
+ * With the consent check on: each row's Can email from the same inputs every send reads (their
+ * record and their address's opt-out rows, 100 people per read), so the list never says yes to an
+ * address a send stops. Rows with no address keep the record's own answer. Off: the rows as they are.
+ */
+export async function withConsentReach<R extends PeopleRow>(ctx: TenantContext, rows: R[], db?: FirestoreLike): Promise<R[]> {
+  if (!isConsentCheckEnabled() || !rows.length) return rows;
+  const inputs = await readConsentInputs(ctx, rows.map((r) => ({ email: r.email })), { db }).catch(() => null);
+  if (!inputs) return rows;
+  return rows.map((r, i) => {
+    const got = inputs[i];
+    return got ? { ...r, consent: personReachOf(got, r.products.map((p) => p.id)) } : r;
+  });
 }
 
 /**

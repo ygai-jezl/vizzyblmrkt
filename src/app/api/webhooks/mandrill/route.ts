@@ -19,6 +19,8 @@ import { emailEventKeyBase } from "@/lib/email/events";
 import { isEmailEngagementDetailEnabled } from "@/lib/email/flags";
 import { suppressEmail } from "@/lib/email/suppression";
 import { consentOnStop } from "@/lib/consent/record";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { StopTagBatch } from "@/lib/consent/mailchimpStop";
 import { notifyProductOfSuppression } from "@/lib/connect/suppressed";
 import { isSuppressionWebhookEnabled } from "@/lib/connect/v2/flags";
 import type { EmailSuppressionReason } from "@/lib/types/emailSuppression";
@@ -78,6 +80,9 @@ export async function POST(req: Request) {
   let recorded = 0;
   let skipped = 0;
   const stampPeople = isOntologyPersonIdsEnabled();
+  // With the consent check on: every stop in the batch gets the brand's Mailchimp stop tag once,
+  // per brand, after the loop, under one deadline (decision 7), never one Mailchimp call per event.
+  const stopTags = isConsentCheckEnabled() ? new StopTagBatch() : undefined;
 
   for (const ev of events) {
     const type = mapMandrillEventType(ev.event);
@@ -179,13 +184,15 @@ export async function POST(req: Request) {
     const email = typeof ev.msg?.email === "string" ? ev.msg.email : "";
     if (reason && email) {
       try {
-        await suppressEmail(ctx, {
+        const optOut = {
           email,
           reason,
           source: `mandrill-${ev.event}`,
           campaignId: meta?.campaignId || null,
           signupId: meta?.signupId || null,
-        });
+        };
+        if (stopTags) await suppressEmail(ctx, optOut, undefined, { stopTags });
+        else await suppressEmail(ctx, optOut);
         // Consent in one place (CONSENT_RECORD_ENABLED): a spam report, or Mandrill's own unsubscribe,
         // is a stop on everything, with the email it came from. A bounce is the address's alone.
         if (reason === "spam" || reason === "unsubscribe") {
@@ -259,5 +266,11 @@ export async function POST(req: Request) {
     }
   }
 
+  // The batch's stop tags: whatever the deadline cuts off is left to the re-tag script.
+  if (stopTags) await stopTags.flush({ deadlineMs: STOP_TAG_DEADLINE_MS });
+
   return NextResponse.json({ ok: true, recorded, skipped });
 }
+
+/** The most the batch's Mailchimp stop tags may add to the webhook's answer. */
+const STOP_TAG_DEADLINE_MS = 4000;

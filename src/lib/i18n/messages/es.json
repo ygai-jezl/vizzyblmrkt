@@ -24,6 +24,8 @@
   "siteConfirm.lead": "Pulsa el botón para empezar a recibir {name}.",
   "siteConfirm.button": "Confirmar suscripción",
   "siteConfirm.backAgain": "Te diste de baja antes. Al confirmar, volverás a recibir todos los correos de {brand}.",
+  "siteConfirm.backAgainOne": "Te diste de baja antes. Al confirmar, volverás a recibir {name}. Los demás correos de {brand} siguen desactivados.",
+  "siteConfirm.backAgainWithdrawn": "Al confirmar, volverás a recibir {name}.",
   "siteConfirm.doneTitle": "Ya estás suscrito",
   "siteConfirm.doneLead": "Gracias por confirmar. {name} llegará a tu bandeja de entrada.",
   "siteConfirm.invalidTitle": "Este enlace no funciona",

@@ -2,6 +2,7 @@
 
 import type { PeopleRow } from "@/lib/audience/peopleList";
 import { Chip, type ChipTone } from "../people/Chip";
+import { WHY_LABEL, WHY_SENTENCE } from "@/lib/consent/words";
 
 /**
  * The People list's cells that show more than a value: where someone came from, their stage in
@@ -65,8 +66,26 @@ export function StageCell({ p, multiProduct }: { p: PeopleRow; multiProduct: boo
   );
 }
 
-/** Whether we can email them, and why not. */
+/** Whether we can email them, and why not. With the consent check on, the record says, as every send asks it. */
 export function CanEmailCell({ p }: { p: PeopleRow }) {
+  if (p.consent) {
+    if (p.consent.ok) {
+      return p.consent.some ? (
+        <Chip tone="amber" title="Some emails only: not every place they agreed to">
+          Some
+        </Chip>
+      ) : (
+        <Chip tone="green">Yes</Chip>
+      );
+    }
+    const why = p.consent.why ?? "never_agreed";
+    const quiet = why === "never_agreed" || why === "not_confirmed";
+    return (
+      <Chip tone={quiet ? "neutral" : "red"} title={WHY_SENTENCE[why]}>
+        {WHY_LABEL[why]}
+      </Chip>
+    );
+  }
   if (p.reach === "yes") {
     return p.addedByHand && !p.launches.length && !p.products.length ? (
       <Chip tone="green" title="Your team recorded that they agreed. Nothing is sent to people added by hand yet.">

@@ -39,7 +39,8 @@ import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listDeckLinks, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from "./theme";
-import { defaultLookOf, isLookKey, lookChoices, lookKeyOf, lookOf, lookTheme } from "./looks";
+import { defaultLookOf, isLookKey, lookKeyOf, lookOf, lookPanelChoices, lookTheme, type LookChoice } from "./looks";
+import { lookResultsFor, panelLine, type LookResults } from "@/lib/raise/said/lookResults";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { setTenantDeckLook } from "@/lib/tenant/control";
 import type { Tenant } from "@/lib/types/tenant";
@@ -178,8 +179,17 @@ export interface DeckView {
 export interface LookView {
   key: string;
   label: string;
-  choices: Array<{ key: string; label: string; line: string }>;
+  choices: LookChoice[];
   defaultKey: string;
+}
+
+/** Each look's line from Which looks land, when it was counted. */
+function withResults(choices: LookChoice[], results: LookResults | null): LookChoice[] {
+  if (!results?.setUp) return choices;
+  return choices.map((c) => {
+    const row = results.rows.find((r) => r.key === c.key);
+    return row ? { ...c, result: panelLine(row, results.kind) } : c;
+  });
 }
 
 /** What a look reads from Brand, once per request. */
@@ -229,17 +239,21 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
 /**
  * The deck as its page and Vizzy's card show it: checks, talk time, versions, numbers it can insert
  * and the look. `withMenu`: on opening or making a deck only, so a save or a refresh reads no more.
+ * `withResults`: on opening the deck's page only (RAISE_LOOK_RESULTS_ENABLED); the studio keeps those
+ * lines across saves (lookCarry.ts).
  */
-export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
+export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean; withResults?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
   const reasonsOn = isRaiseReasonsEnabled();
-  const [options, brand, granted, menu, links] = await Promise.all([
+  const [options, brand, granted, menu, links, results] = await Promise.all([
     numberOptions(r),
     themeInputOf(ctx, deps),
     canUseRaiseKit(ctx, deps).catch(() => false),
     opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
     // A fund's deck: whether the deck it was made from is still there (a projection of the brand's decks, never their versions).
     reasonsOn && doc.fund && doc.copyOf ? listDeckLinks(ctx, deps).catch(() => null) : null,
+    // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, on opening the deck's page only.
+    opts.withResults ? lookResultsFor(ctx, { db: deps.db, granted: deps.granted }) : null,
   ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
@@ -267,7 +281,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     menu: menu?.lines ?? null,
     evidence: menu?.evidence ?? null,
     theme,
-    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookChoices(), defaultKey: defaultLookOf(brand.tenant) } : null,
+    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: withResults(lookPanelChoices(lookKey, brand.input), results), defaultKey: defaultLookOf(brand.tenant) } : null,
     fund:
       reasonsOn && doc.fund
         ? {
@@ -487,6 +501,8 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
 export async function saveFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps = {}): Promise<Response> {
   const parsed = SaveBody.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
@@ -548,10 +564,10 @@ export async function versionFromRequest(ctx: TenantContext, docId: string, rawN
   const v = n === null ? undefined : doc.versions.find((x) => x.n === n);
   if (!v) return json({ error: "version_not_kept" }, 404);
   const base = { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }) };
-  // Off, as before: the drawer draws it in the deck's own theme, and nothing more is read.
-  if (!isRaiseReasonsEnabled()) return json({ version: base });
-  // Drawn in its own look, so a sent version shows as they saw it.
+  // Always drawn in its own look, so a sent version shows as they saw it: with the switches off too, an
+  // old Clean version never draws in a newer look the deck moved to (a version with none is Clean).
   const theme = lookTheme(v.look, (await themeInputOf(ctx, deps)).input);
+  if (!isRaiseReasonsEnabled()) return json({ version: { ...base, theme } });
   return json({ version: { ...base, look: lookKeyOf(v.look), theme } });
 }
 
@@ -561,6 +577,8 @@ export async function restoreFromRequest(ctx: TenantContext, docId: string, rawN
   if (!parsed.success) return invalid(parsed.error.issues);
   const n = versionNumber(rawN);
   if (n === null) return json({ error: "version_not_kept" }, 404);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const saved = await restoreRaiseVersion(ctx, docId, { n, baseVersion: parsed.data.baseVersion, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
@@ -593,6 +611,8 @@ export async function lookFromRequest(ctx: TenantContext, docId: string, body: u
   const parsed = LookBody.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
   if (!isLookKey(parsed.data.look)) return json({ error: "unknown_look" }, 400);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);

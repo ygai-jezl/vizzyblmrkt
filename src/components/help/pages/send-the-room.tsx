@@ -75,7 +75,11 @@ export default function SendTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="private">How the link stays private</H2>
       <UL>
         <li>No sign in: the link itself is the key, so send it only to the person it is for.</li>
-        <li>It is kept out of search engines, and opening a file from the page doesn&apos;t tell the file&apos;s site which page it came from.</li>
+        <li>
+          It is kept out of search engines, runs no script, and opening a file from the page doesn&apos;t tell the file&apos;s site which
+          page it came from.
+        </li>
+        <li>Each link can only be opened so many times a minute, so it can&apos;t be hammered.</li>
         <li>
           <strong>{ROOM_SEND_WORDS.switchOff}</strong> stops it working at once: the page then says &quot;{ROOM_PAGE_WORDS.goneTitle}&quot;.{" "}
           <strong>{ROOM_SEND_WORDS.newLink}</strong> gives them a fresh link and stops the old one.
@@ -103,6 +107,7 @@ export default function SendTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         rows={[
           [ROOM_SEND_MESSAGES.setup_needed!, "Settings › Data model › Set up for raising adds Room shared."],
           [ROOM_SEND_MESSAGES.no_link!, `Choose ${ROOM_SEND_WORDS.make} on their page.`],
+          [ROOM_SEND_MESSAGES.not_on_board!, "Room links are for people on your Investors or Funding board: give them a Stage first."],
           [ROOM_SEND_MESSAGES.full!, "A room keeps up to 500 links."],
           [ROOM_PAGE_WORDS.goneLine, "What an investor sees when their link is switched off, or was never one."],
         ]}

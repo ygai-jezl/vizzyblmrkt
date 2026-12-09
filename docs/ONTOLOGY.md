@@ -1377,7 +1377,7 @@ Found live's working state: when to look at the brand's site next, which article
 
 ### Freshness watch (`freshness_watch`)
 
-Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.
+Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. With PUBLISHER_REFRESH_ENABLED, also when it first and last looked at what the publishers it watches published since, and which publisher article was compared with which live article. Each article's own clock and state live on the article, with the competitor article that raised it and the newer source the press led to (the original, checked, with the publisher article that led to it).
 
 - Status: built
 - Home: the brand's region
@@ -1427,7 +1427,7 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 
 ### Article refresh review (`article_review`)
 
-A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page) and the changes it proposes for a person to apply. One record per article.
+A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page, and with PUBLISHER_REFRESH_ENABLED the newer sources the press led to, each the original) and the changes it proposes for a person to apply. One record per article.
 
 - Status: built
 - Home: the brand's region
@@ -2433,9 +2433,9 @@ A call site is a file where a kind is made, counted once for each kind: a meter 
 
 131 kinds: 5 learn, 0 fleet only, 24 own, 43 gap and 59 none.
 
-175 call sites: 8 learn, 0 fleet only, 34 own, 52 gap and 81 none.
+176 call sites: 8 learn, 0 fleet only, 34 own, 52 gap and 82 none.
 
-Not learning: 133 of 175 call sites, under gap and none lines.
+Not learning: 134 of 176 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2607,7 +2607,7 @@ No line says this yet.
   - `src/lib/contentStrategy/slots.ts`
 - `refresh_share` (rule, Refresh share of Next up), look again by 2027-05-01. At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.
   - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't among them, never changes with what your team marks checked.
+- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't and a newer source the press led to among them, never changes with what your team marks checked.
   - `src/lib/content/blog/freshnessWatch.ts`
 - `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
   - `src/lib/competitors/profile.ts`
@@ -2704,6 +2704,7 @@ No line says this yet.
   - `src/lib/competitors/planning.ts`
   - `src/lib/competitors/points.ts`
   - `src/lib/connectors/signals/detect.ts`
+  - `src/lib/content/blog/newerSources.ts`
   - `src/lib/contentStrategy/make.ts`
   - `src/lib/distribute/feedback/retrieveExemplars.ts`
   - `src/lib/nextUp/pick.ts`

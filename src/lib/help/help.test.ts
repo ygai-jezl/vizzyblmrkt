@@ -54,6 +54,7 @@ import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
+import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { alreadyAddedLine } from "@/lib/work/suggestion";
@@ -144,6 +145,8 @@ vi.hoisted(() => {
   process.env.BLOG_FRESHNESS_ENABLED = "true";
   process.env.BLOG_REFRESH_ENABLED = "true";
   process.env.REFRESH_THEIR_POINTS_ENABLED = "true";
+  // Newer sources: the reason on Write and schedule's #freshness, and the review's evidence on #refresh.
+  process.env.PUBLISHER_REFRESH_ENABLED = "true";
   process.env.CONTENT_APPROVED_EXAMPLES_ENABLED = "true";
   process.env.BRAND_MAP_ENABLED = "true";
   process.env.BRAND_MAP_PAGES_ENABLED = "true";
@@ -1288,6 +1291,24 @@ describe("Search", () => {
     expect(on).toContain(`the list says how many more, such as **${leftOutMoreLine(3)}**`);
     vi.stubEnv("PUBLISHER_SOURCES_ENABLED", "");
     expect(write(md())).not.toContain(PRESS_TITLE);
+    vi.unstubAllEnvs();
+  });
+
+  it("explains newer sources on Write and schedule's #freshness and #refresh, only with PUBLISHER_REFRESH_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["write-and-schedule"]!({}), "https://app.example.com");
+    const section = (text: string, heading: string) => {
+      const at = text.indexOf(heading);
+      return text.slice(at, text.indexOf("\n## ", at + 1));
+    };
+    const freshness = section(md(), "## Article freshness");
+    // The reason's own words, quoted exactly.
+    expect(freshness).toContain(`**${newerSourceDetail(NEWER_SOURCE_EXAMPLE)}**`);
+    expect(freshness).toContain("a newer source is a strong reason too");
+    expect(freshness).toContain("first look after it was off for more than 2 days: what they published before then never counts");
+    expect(freshness).toContain("the publishers it watches ([Your brand](https://app.example.com/help/your-brand.md))");
+    expect(section(md(), "## Refresh an article")).toContain("It also weighs newer sources the press led to");
+    vi.stubEnv("PUBLISHER_REFRESH_ENABLED", "");
+    expect(md()).not.toContain("newer source");
     vi.unstubAllEnvs();
   });
 

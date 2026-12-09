@@ -88,6 +88,8 @@ export interface BlogHubControls {
   focusFreshness?: boolean;
   /** Keep up with them is on for the brand (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows its reason. */
   theirPointsReason?: boolean;
+  /** Newer sources are on for the brand (PUBLISHER_REFRESH_ENABLED and both grants): the Freshness card shows their reason. */
+  newerSourceReason?: boolean;
   /** Article refresh (BLOG_REFRESH_ENABLED): the article's earlier versions, with Restore. */
   versions?: VersionsControls;
   /** The article's AI draft and how a person changed it (CONTENT_AI_ORIGINALS_ENABLED). */

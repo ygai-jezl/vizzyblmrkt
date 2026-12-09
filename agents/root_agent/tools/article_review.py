@@ -24,9 +24,11 @@ def review_article(tool_context: ToolContext, article_id: str, move_on: bool = T
     `now` (the step it is on), `changesProposed`, and `changes`, each with its `kind`, the words
     it `replaces`, the words it puts `with`, `why`, its `evidence` (a fact, a question, a search,
     a note, or, when keeping up with competitors is on, a point competitors cover that the
-    article doesn't, with who makes it) and whether it `movesUpdated`. A change standing on a
+    article doesn't, with who makes it, or, when newer sources are on, a newer figure the press
+    reported, checked on its original page) and whether it `movesUpdated`. A change standing on a
     competitor's point covers it in the brand's own words, never their wording, figures, name or
-    link.
+    link. A newer figure from the press cites its original, never the publication that reported
+    it.
     Also `couldNotRead`, `reviewsLeftThisMonth` when one starts, `link` (the article in the app)
     and `meanings`. It never applies or dismisses a change: a person does that on the article.
     """

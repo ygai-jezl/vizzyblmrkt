@@ -476,17 +476,25 @@ describe("newer sources in the freshness watch", () => {
     // The tick works it out: the switch and both grants.
     for (const s of ["BLOG_REFRESH_ENABLED", "COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED", "PLANS_ENABLED"]) vi.stubEnv(s, "true");
     vi.stubEnv("GRANTED_ONLY_FEATURES", "article_refresh,publisher_articles");
+    // Each grant alone, on a brand of its own that the tick looks at: no look.
     for (const granted of [["article_refresh"], ["publisher_articles"]]) {
+      const one = await world();
+      const oid = seedTheirs(one, A, RW, "0123456789abcdef");
+      const none = answer(() => [oid]);
       const listTenants = async () => [{ ...tenant, grantedFeatures: granted } as unknown as Tenant];
-      await runFreshness({ deadlineMs: Date.now() + 60_000 }, { db, now: () => new Date(NOW.getTime() + 86_400_000), ...quiet, listTenants, pressAnswering: asked, press: pressDeps(fetch) });
+      const res = await runFreshness({ deadlineMs: Date.now() + 60_000 }, { db: one, now: () => NOW, ...quiet, listTenants, pressAnswering: none, press: pressDeps(fetch) });
+      expect(res.brands, granted.join(",")).toBe(1);
+      expect(none, granted.join(",")).not.toHaveBeenCalled();
+      expect(await freshnessOf(one), granted.join(",")).not.toHaveProperty("newerSource");
     }
-    expect(asked).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     // Both grants: it looks.
     const both = await world();
     const bid = seedTheirs(both, A, RW, "0123456789abcdef");
     const listBoth = async () => [{ ...tenant, grantedFeatures: ["article_refresh", "publisher_articles"] } as unknown as Tenant];
     const yes = answer(() => [bid]);
-    await runFreshness({ deadlineMs: Date.now() + 60_000 }, { db: both, now: () => NOW, ...quiet, listTenants: listBoth, pressAnswering: yes, press: pressDeps(sites().fetch) });
+    const res = await runFreshness({ deadlineMs: Date.now() + 60_000 }, { db: both, now: () => NOW, ...quiet, listTenants: listBoth, pressAnswering: yes, press: pressDeps(sites().fetch) });
+    expect(res.brands).toBe(1);
     expect(yes).toHaveBeenCalled();
     expect((await freshnessOf(both)).newerSource?.raised?.articleId).toBe(bid);
   });

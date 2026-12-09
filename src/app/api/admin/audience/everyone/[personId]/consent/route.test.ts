@@ -77,6 +77,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("GET the Proof with what people agree to (CONSENT_WORDING_ENABLED, F3)", () => {
+  const proofOf = async (key: string) => ((await (await proof(ADA, key)).json()) as { proof: Record<string, unknown> }).proof;
+
+  it("shows the exact words of the version they saw, the box's for all of the brand, and what their own form sent", async () => {
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    seedPerson(ADA);
+    db.seed("tenants", "ten_A", { tenantName: "Loaf Lane", rootDomain: "brand.example", status: "active", region: "us", allowedOrigins: [], billingTier: "pro", ownerId: "u_admin", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" });
+    db.seed("campaigns", "camp1", { tenantId: "ten_A", waitlistName: "Friday bake list", createdAt: "2026-09-01T00:00:00.000Z" });
+    const { saveWording } = await import("@/lib/consent/wordingStore");
+    const { consentOnSignup } = await import("@/lib/consent/record");
+    await saveWording(admin, { key: "signup", baseRev: 0, text: "The {idea} from {brand}, every Friday. Unsubscribe any time." }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-10-28T09:00:00.000Z" });
+    const signup = { id: "sig_1", campaignId: "camp1", email: "ada@example.com", phone: null, consentFormVersion: null };
+    await consentOnSignup(admin, signup, "site_confirm", { db: db as never, nowIso: "2026-11-02T10:14:00.000Z", words: { textVersion: "1", offersVersion: "d1.offers" } });
+    // The words changed since: their proof keeps version 1's.
+    await saveWording(admin, { key: "signup", baseRev: 1, text: "Something else now." }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-11-20T09:00:00.000Z" });
+    expect(await proofOf("marketing_email|idea:camp1")).toMatchObject({
+      words: { version: "1", text: "The Friday bake list from Loaf Lane, every Friday. Unsubscribe any time.", since: "2026-10-28T09:00:00.000Z" },
+      ownForm: { version: null, text: null },
+    });
+    expect(await proofOf("marketing_email|brand")).toMatchObject({ words: { version: "d1.offers", text: "Also email me news and offers from Loaf Lane" } });
+    // The event keeps the version only, never the words.
+    expect(JSON.stringify(consentRows())).not.toContain("every Friday");
+  });
+
+  it("is the Proof as before with the switch off", async () => {
+    seedPerson(ADA);
+    const { consentOnSignup } = await import("@/lib/consent/record");
+    await consentOnSignup(admin, { id: "sig_1", campaignId: "camp1", email: "ada@example.com", phone: null, consentTextVersion: "1" }, "sign_up_form", { db: db as never });
+    const p = await proofOf("marketing_email|idea:camp1");
+    expect(p.words).toBeNull();
+    expect(p).not.toHaveProperty("ownForm");
+    expect(p).not.toHaveProperty("wordsMissing");
+  });
+});
+
 describe("PATCH Record that they agreed, for anyone", () => {
   it("needs the same origin, the switch, a session and an admin, in that order, then good input", async () => {
     seedPerson(ADA);

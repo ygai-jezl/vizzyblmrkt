@@ -249,3 +249,48 @@ describe("the words", () => {
     }
   });
 });
+
+describe("the Proof's words (CONSENT_WORDING_ENABLED, F3)", () => {
+  const WORDS: Record<string, { text: string; since: string | null }> = {
+    "2": { text: "Get early access and updates about Agency audits. Unsubscribe any time.", since: "2026-10-28T09:00:00.000Z" },
+    "d1.newsletter": { text: "Get Friday bake list emails from Acme. Unsubscribe any time.", since: null },
+  };
+  const base = { history: [], names: NAMES, who: "priya@example.com", people: {}, awaitingConfirm: false, handAgreed: false, elsewhere: false, wording: true, wordsFor: (v: string) => WORDS[v]?.text ?? null, sinceFor: (v: string) => WORDS[v]?.since ?? null };
+  const confirmedOnSite = (over: Partial<ConsentEntry>) => recordOf(entry({ how: "confirmed_on_site", source: "site_confirm", textVersion: "2", ...over }));
+
+  it("shows the exact words they saw, by version, with when that version came in", () => {
+    const p = consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({ formVersion: "d1.newsletter" }) })!;
+    expect(p.words).toEqual({ version: "2", text: WORDS["2"]!.text, since: "2026-10-28T09:00:00.000Z" });
+    expect(p.ownForm).toEqual({ version: "d1.newsletter", text: WORDS["d1.newsletter"]!.text });
+    expect(p).not.toHaveProperty("wordsMissing");
+  });
+
+  it("says when their own form sent no words, or words YouGrow doesn't have", () => {
+    expect(consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({ formVersion: null }) })!.ownForm).toEqual({ version: null, text: null });
+    expect(consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({ formVersion: "77" }) })!.ownForm).toEqual({ version: "77", text: null });
+    const gone = consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({ textVersion: "9", formVersion: null }) })!;
+    expect(gone.words).toBeNull();
+    expect(gone.wordsMissing).toBe("9");
+  });
+
+  it("says nothing of an own form for sign-ups on YouGrow's forms, or records from before F3", () => {
+    expect(consentProof({ ...base, key: "marketing_email|idea:audits", record: recordOf(entry({ textVersion: "2" })) })).not.toHaveProperty("ownForm");
+    expect(consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({}) })).not.toHaveProperty("ownForm");
+  });
+
+  it("with the switch off, is the Proof as before", () => {
+    const off = consentProof({ ...base, wording: undefined, wordsFor: undefined, sinceFor: undefined, key: "marketing_email|idea:audits", record: confirmedOnSite({ formVersion: null }) })!;
+    expect(off.words).toBeNull();
+    expect(off).not.toHaveProperty("ownForm");
+    expect(off).not.toHaveProperty("wordsMissing");
+  });
+
+  it("its words follow the house style", async () => {
+    const { WORDING_WORDS } = await import("./words");
+    for (const [k, v] of Object.entries(WORDING_WORDS)) {
+      const text = typeof v === "function" ? v("4") : v;
+      expect(dashesIn(text), k).toEqual([]);
+      expect(aiTellsIn(text), k).toEqual([]);
+    }
+  });
+});

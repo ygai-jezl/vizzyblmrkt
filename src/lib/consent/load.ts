@@ -8,8 +8,10 @@ import { teamMemberNames, type UserLookup } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import type { Contact } from "@/lib/types/contact";
-import { consentProof, type ConsentNames, type ConsentProof } from "./view";
-import { isConsentCheckEnabled } from "./flags";
+import { consentProof, placeName, type ConsentNames, type ConsentProof } from "./view";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "./flags";
+import { fillWords, isVersionId } from "./wording";
+import { wordsOfVersion } from "./wordingStore";
 
 /**
  * Reads for the consent record's screens (CONSENT_RECORD_ENABLED): the names its places need, and
@@ -91,6 +93,10 @@ export async function loadConsentProof(
   ]);
   const idea = ideaOf(scope);
   const live = (contact.campaigns ?? []).filter((l) => l.status !== "deleted");
+  // F3: the words of the versions this row kept, looked up by version (never copied into the event),
+  // with the names filled in as they are now.
+  const wording = isConsentWordingEnabled();
+  const words = wording ? await keptWords(ctx, contact.consents, key, names, deps.db) : null;
   return consentProof({
     key,
     record: contact.consents,
@@ -104,5 +110,19 @@ export async function loadConsentProof(
     elsewhere: live.length > 0 || (contact.products ?? []).length > 0,
     // With the consent check on (decision 5): Withdraw for anyone, stopping all marketing email.
     live: isConsentCheckEnabled(),
+    ...(words ? { wording: true, wordsFor: (v: string) => words.get(v)?.text ?? null, sinceFor: (v: string) => words.get(v)?.since ?? null } : {}),
   });
+}
+
+/** The words of the versions a row kept (what they saw, and what their own form named), by version id. */
+async function keptWords(ctx: TenantContext, record: unknown, key: string, names: ConsentNames, db?: FirestoreLike): Promise<Map<string, { text: string; since: string | null }>> {
+  const entry = readRecord(record).entries.find((e) => `${e.purpose}|${e.scope}` === key);
+  const out = new Map<string, { text: string; since: string | null }>();
+  if (!entry) return out;
+  const fill = { brand: names.brand, idea: placeName(entry.scope, names) };
+  for (const v of new Set([entry.textVersion, entry.formVersion].filter(isVersionId))) {
+    const w = await wordsOfVersion(ctx, v, db).catch(() => null);
+    if (w) out.set(v, { text: fillWords(w.text, fill), since: w.since });
+  }
+  return out;
 }

@@ -107,7 +107,7 @@ describe("what code turns down", () => {
   });
 
   it("lets plain questions about the business through, room items included", () => {
-    for (const q of ["How many clinics pay for Acme today?", "Is the cap table ready?", "Do you have tax returns in the room?", "Are the legal documents ready?", "Do you have a forecast?", "What does Acme do?"]) {
+    for (const q of ["How many clinics pay for Acme today?", "Is the board minutes item ready?", "Do you have tax returns in the room?", "Are the legal documents ready?", "Do you have a forecast?", "What does Acme do?"]) {
       expect(declineOf(q), q).toBeNull();
     }
   });

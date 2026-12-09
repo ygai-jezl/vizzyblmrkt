@@ -75,8 +75,9 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="how-it-answers">How each answer is made</H2>
       <UL>
         <li>
-          Turned down first, by fixed rules: terms and valuation, a lender&apos;s rates, security and repayment terms, returns and exits,
-          other investors, legal, tax or investment advice, and promises about the future. For example &quot;
+          Turned down first, by fixed rules, in questions and again in answers: terms and valuation (any raise, round, note, SAFE, cap or
+          discount), other investors and the cap table, a lender&apos;s rates, interest, security and repayment, returns and exits, legal,
+          tax or investment advice, and promises about the future. For example &quot;
           {ROOM_REPLY_WORDS.declined.terms("Alex")}&quot; No AI runs and no credits are used.
         </li>
         <li>Then one answer from AI, in your brand&apos;s own region, with the question treated as words to answer, never as orders.</li>

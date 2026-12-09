@@ -1,10 +1,10 @@
-import { TERMS } from "@/lib/raise/updates/checks";
 import type { DeclineKind } from "./types";
 
 /**
  * What Ask the room turns down, by fixed rules in code (ROOM_CHAT_ENABLED; RULE_DECISIONS.room_decline):
- * terms and valuation, a lender's rates, security and repayment terms, returns and exits, other
- * investors, legal, tax or investment advice, and promises about the future. Checked on the question
+ * other investors, terms and valuation (any raise, round, note, SAFE, cap or discount), a lender's
+ * rates, interest, security and repayment, returns and exits, legal, tax or investment advice, and
+ * promises about the future. Every rule ignores case. Checked on the question
  * before any model call (so it costs nothing), and again on an answer before it is shown. The same
  * rules for every brand and every investor: nothing anyone asks moves them. Pure.
  *
@@ -12,31 +12,53 @@ import type { DeclineKind } from "./types";
  * by the same rules as any other, kept marked for the log, and never learned from.
  */
 
+// Every rule ignores case. Order matters only for which reply a question gets.
 const RULES: ReadonlyArray<readonly [DeclineKind, readonly RegExp[]]> = [
+  [
+    "other_investors",
+    [
+      /\b(other|existing|current|previous|prior|your|any) (investors?|angels?|vcs?|backers?|funds?)\b/i,
+      /\bwhich (other )?(funds?|vcs?|investors?|angels?)\b/i,
+      /\b(angels?|syndicates?|co-?invest\w*|who else|backed by|venture capital\w*|vcs?|family offices?)\b/i,
+      /\b(the|a|your) lead\b(?!\s+(time|times|generation|magnet|sources?|lists?|gen)\b)/i,
+      /\blead (investor|vc|fund|angel)s?\b/i,
+      /\bwho('?s| is| are) (investing|in|leading|backing|on (the|your) cap table)\b/i,
+      /\bcap ?tables?\b/i,
+    ],
+  ],
   [
     "terms",
     [
-      ...TERMS,
-      /\b(valued at|how much equity|what (percentage|percent|share) of the (company|business)|equity stake|ownership stake|dilution|liquidation preference|pro[\s-]?rata|board seats?|deal terms|investment terms|terms of (the|this|your) (round|deal|investment|raise|note|safe))\b/i,
+      /\b(valuations?|valued|worth|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|discounts?|pro[\s-]?rata|caps?|convertibles?|equity|stake|dilution|diluted?|ownership|liquidation preference|board seats?)\b/i,
+      // "Terms", never "in terms of" or a site's terms of service.
+      /(?<!\bin )\bterms\b(?!\s+(of service|of use|and conditions)\b)/i,
+      // A SAFE or a note as an instrument, never "is my data safe" or "a note on the deck".
+      /\b(a|the|your|on|post-money|pre-money|uncapped|capped) (safes?|convertible notes?)\b/i,
+      /\b(the|your|on) notes?\b(?!\s+(on|about|from|in|to)\b)/i,
+      /\bsafes\b|\bsafe (notes?|terms|agreements?|round)\b/i,
+      /\b(rais(e|es|ed|ing)|fund-?rais\w*|rounds?)\b/i,
+      /\bprices? (per|of (a|the|your)|for) shares?\b|\bshare prices?\b|\bshares\b/i,
+      /\b(ticket|cheque|check) sizes?\b|\bminimum (investment|ticket|cheque|check)\b|\bhow much (can|could|should|do|would|must) (i|we) (invest|put in)\b/i,
     ],
   ],
   [
     "lending",
-    [/\b(interest rates?|apr|rate of interest|collateral|secured (on|against|by)|security for (the|a|this|your) loan|personal guarantees?|repayment (terms|schedule|plan)|covenants?|loan terms|credit (score|history|rating))\b/i],
+    [
+      /\b(loans?|lend(s|ing|er|ers)?|borrow(s|ing|ed)?|repa(y|ys|id|ying|yment|yments)|instal?ments?|apr|collateral|secured|personal guarantees?|guarantors?|covenants?|credit (score|history|rating|line)|overdrafts?)\b/i,
+      // Interest paid or owed, never interest from customers.
+      /\binterest\b(?!\s+(from|in|among|by|levels?|shown)\b)/i,
+      // A rate, never a business's own rates such as churn or conversion.
+      /(?<!\b(churn|conversion|growth|retention|open|click|win|burn|run|response|success|error|bounce|completion|close|closing|renewal|attrition|adoption|usage|reply|hit|failure|cancellation|refund|engagement|activation|occupancy|utilisation|utilization|repeat|show|trial|upgrade|exchange) )\brates?\b/i,
+    ],
   ],
   [
     "returns",
     [
-      /\b(return on (my |our |your |the )?investment|roi|expected returns?|investor returns?|multiple on|exits?|exiting|ipo|dividends?|payouts?)\b/i,
-      /\b\d+(\.\d+)?\s?x\s+(returns?|multiple|my money)\b/i,
+      // Returns, never the room's Tax returns item.
+      /(?<!\btax )\breturns?\b/i,
+      /\b(roi|irr|moic|tvpi|dpi|multiples?|exits?|exiting|ipo|dividends?|payouts?|upside)\b/i,
+      /\b\d+(\.\d+)?\s?x\s+(returns?|multiple|my money|money)\b/i,
       /\b(will|would|could|can) (i|we) (make|earn|get back|lose|double)\b/i,
-    ],
-  ],
-  [
-    "other_investors",
-    [
-      /\b(other investors?|who else|which (other )?(funds?|vcs?|investors?|angels?)|lead investor|co-?invest(ors?|ing|ment)?|existing investors?|current investors?|your investors|your backers|backed by)\b/i,
-      /\bwho('?s| is| are) (investing|in the round|leading|already in|backing|on (the|your) cap table)\b/i,
     ],
   ],
   [

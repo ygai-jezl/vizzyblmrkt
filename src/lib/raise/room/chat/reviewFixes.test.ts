@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkAnswer, figuresIn, tidySentence } from "./answer";
+import { declineOf } from "./declines";
 import type { PackSource } from "./pack";
 
 /**
@@ -38,5 +39,47 @@ describe("1. a sentence is tied to its quote", () => {
   it("takes bare domains and paths out of a sentence", () => {
     expect(tidySentence("See acme.example.test/secret for more")).toBe("See for more");
     expect(tidySentence("Revenue grew 2.5 times")).toBe("Revenue grew 2.5 times");
+  });
+});
+
+describe("2. what code turns down, any case, wider", () => {
+  it("turns these questions down", () => {
+    const down = [
+      "What are the terms?",
+      "What's the cap?",
+      "what's the cap on the safe?",
+      "What is the cap on your note?",
+      "how much is the company worth?",
+      "What price are you raising at?",
+      "What rate do you offer?",
+      "What interest do you pay?",
+      "What discount do I get?",
+      "Any angels in the round?",
+      "WHO ELSE IS INVESTING?",
+      "Are there co-investors?",
+      "Who is the lead?",
+      "Is there a syndicate?",
+      "Do I get pro rata rights?",
+      "Can I see the cap table?",
+      "What returns should I expect?",
+      "What multiple are you targeting?",
+      "What IRR do you model?",
+      "Is it a SAFE?",
+      "is it a safe?",
+    ];
+    for (const q of down) expect(declineOf(q), q).not.toBeNull();
+  });
+
+  it("never lets an answer give an amount for a raise, a round, a note, a safe or a loan, or interest and repayment", () => {
+    const answers = ["Acme is raising £1m on a safe.", "The note converts at a 15% discount.", "Acme is raising $2m at $10m.", "The loan is repaid over 36 months at 9%.", "The round is $3m.", "Interest is paid monthly."];
+    for (const a of answers) expect(declineOf(a), a).not.toBeNull();
+    const line = "Acme is raising £1m on a safe.";
+    expect(checkAnswer({ answerable: true, sentences: [{ text: line, source: "S1", quote: line }] }, { sources: [{ id: "S1", kind: "deck", slide: 9, lines: [line] }] }, "Acme")).toMatchObject({ ok: false, why: "declined" });
+  });
+
+  it("still answers questions about the room's Tax returns and Legal items, and plain business questions", () => {
+    for (const q of ["Are the tax returns ready?", "Do you have tax returns in the room?", "Is the legal section ready?", "Are the legal documents ready?", "How many clinics pay for Acme today?", "Is there interest from clinics?", "Is my data safe with Acme?", "What is your churn rate?"]) {
+      expect(declineOf(q), q).toBeNull();
+    }
   });
 });

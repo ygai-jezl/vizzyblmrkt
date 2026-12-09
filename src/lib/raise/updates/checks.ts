@@ -10,10 +10,9 @@ import { CHECK_WORDS } from "./words";
 
 /**
  * Words that offer shares or set terms. Deliberately narrower than the deck's hint: "discount" or
- * "cap" alone are everyday words in an update, so only a cap with an amount counts. Ask the room
- * turns down a question, or an answer, with any of them (src/lib/raise/room/chat/declines.ts).
+ * "cap" alone are everyday words in an update, so only a cap with an amount counts.
  */
-export const TERMS: readonly RegExp[] = [
+const TERMS: RegExp[] = [
   /\b(valuations?|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|safe terms|convertible notes?|prices? per share|share prices?)\b/i,
   /\bSAFEs?\b/,
   /(?:[£$€]\s?\d[\d.,]*\s?(?:k|m|bn|million|billion)?|\d[\d.,]*\s?(?:k|m|bn|million|billion))\s+(?:valuation\s+)?cap\b/i,

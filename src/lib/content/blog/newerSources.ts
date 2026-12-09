@@ -11,7 +11,7 @@ import type { FreshnessNewerSource, PressSource } from "@/lib/types/contentPlan"
 import { parsePublisherArticle, type PublisherArticle } from "@/lib/types/publisher";
 import { isDayOnly } from "./dates";
 import type { LiveArticle } from "./freshnessPages";
-import { candidateArticles, KEEP_UP, lookSince, monthsSince, pairKey, questionOf, type LookRecord } from "./keepUp";
+import { KEEP_UP, lookSince, monthsSince, pairKey, questionOf, type LookRecord } from "./keepUp";
 import { inlineLinks } from "./markdown";
 
 /**
@@ -34,6 +34,8 @@ export const NEWER_SOURCES = {
   PER_DAY: 5,
   /** Pairs compared kept on the watch doc, newest first. */
   MAX_COMPARED: KEEP_UP.MAX_COMPARED,
+  /** Live articles looked at in one look, at most: those on a subject a new article is on, with one not yet compared. */
+  MAX_OURS: KEEP_UP.MAX_OURS,
   /** Pages a look reads, at most: as many as research reads for one question. */
   FETCHES: MAX_PRESS_FETCHES,
   /** Finding which publisher articles answer each live article's question (one lookup batch) waits this long at most. */
@@ -230,7 +232,14 @@ export async function lookAtPress(
   const left = (spare: number, cap: number) => Math.min(cap, (opts.deadlineMs ?? Date.now() + cap + spare) - Date.now() - spare);
 
   const fresh = await newPublisherArticles(ctx, since, now, deps);
-  const candidates = candidateArticles(fresh, articles).filter((a) => fresh.some((t) => t.subjectIds.includes(a.plan.blog!.subjectId!) && !isSeen(a, t)));
+  // The live articles with a clock on a subject one of them is on, with one not compared yet; then
+  // MAX_OURS of them, so those already compared with all of them never take the place of one that isn't.
+  const candidates = articles
+    .filter((a) => {
+      const subject = a.plan.blog?.subjectId;
+      return Boolean(a.hub.blog?.freshness && subject && fresh.some((t) => t.subjectIds.includes(subject) && !isSeen(a, t)));
+    })
+    .slice(0, NEWER_SOURCES.MAX_OURS);
   if (!candidates.length) return { look: looked(), found };
   // Which publisher articles answer each candidate's question: no answer, nothing compared.
   const answering = await inTime(

@@ -13,6 +13,7 @@ import { refreshCandidates, refreshLinesFor } from "@/lib/nextUp/pick";
 import { refreshItems } from "@/lib/review/summary";
 import { agentArticlesDue } from "./freshnessAgentApi";
 import { freshnessWatchId, runFreshness, sweepBrand } from "./freshnessWatch";
+import { liveArticles } from "./freshnessPages";
 import { NEWER_SOURCES } from "./newerSources";
 import { markChecked } from "./refreshAdmin";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
@@ -353,6 +354,22 @@ describe("newer sources in the freshness watch", () => {
     await sweep(db, { press: { fetch, competitors: async () => RIVALS, search: index.storeFor(A), embedSearch } as never });
     expect((await watchOf(db)).press?.compared).toEqual([`plan_click/${fresh}`]);
     expect((await freshnessOf(db)).newerSource?.raised?.articleId).toBe(fresh);
+  });
+
+  it("looks at a live article past the 6th on a subject when those before it have all been compared", async () => {
+    const db = await world();
+    for (let i = 1; i <= 7; i++) seedLive(db, A, `plan_k${i}`);
+    const id = seedTheirs(db, A, RW, "0123456789abcdef");
+    const order = (await liveArticles(A, db)).map((a) => a.plan.id);
+    expect(order).toHaveLength(8);
+    const last = order.at(-1)!;
+    // Every live article but the last in the watch's order has seen it.
+    db.seed("freshness_watch", freshnessWatchId("ten_A"), { ...(db.raw("freshness_watch", freshnessWatchId("ten_A")) as object), press: { from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z", compared: order.slice(0, -1).map((p) => `${p}/${id}`) } });
+    const asked = answer(() => [id]);
+    await sweep(db, { pressAnswering: asked, press: pressDeps(sites().fetch) });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect((asked.mock.calls[0] as unknown[])[1]).toHaveLength(1);
+    expect((await watchOf(db)).press?.compared?.[0]).toBe(`${last}/${id}`);
   });
 
   it("says nothing, and looks again next time, when what answers, the competitors or the time can't be told", async () => {

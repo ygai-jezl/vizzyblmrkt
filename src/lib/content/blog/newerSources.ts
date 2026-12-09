@@ -2,16 +2,17 @@ import { inTime } from "@/lib/competitors/points";
 import { embeddingBatch } from "@/lib/plans/meter";
 import { MONTH_ROWS } from "@/lib/publishers/articleStore";
 import { watchedCompetitorSites } from "@/lib/publishers/competitorNames";
-import { checkPressSources, MAX_PRESS_FETCHES, pressArticlesAnswering, usablePress, type PressArticle, type PressDeps } from "@/lib/publishers/press";
+import { checkPressSources, MAX_PRESS_FETCHES, pagesToRead, pressArticlesAnswering, usablePress, type PressArticle, type PressDeps } from "@/lib/publishers/press";
 import { listPublishers } from "@/lib/publishers/store";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { FreshnessNewerSource, PressSource } from "@/lib/types/contentPlan";
+import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import { parsePublisherArticle, type PublisherArticle } from "@/lib/types/publisher";
 import { isDayOnly } from "./dates";
 import type { LiveArticle } from "./freshnessPages";
-import { KEEP_UP, lookSince, monthsSince, pairKey, questionOf, type LookRecord } from "./keepUp";
+import { KEEP_UP, lookSince, monthsSince, pairKey, questionOf } from "./keepUp";
 import { inlineLinks } from "./markdown";
 
 /**
@@ -43,6 +44,13 @@ export const NEWER_SOURCES = {
   QUESTION_FLOOR_MS: 2_000,
   /** Checking one publisher article's figures (reading the pages it names) waits this long at most. */
   CHECK_MS: 12_000,
+  /**
+   * Looks at which one publisher article's check may fail for a moment (it ran out of time, or a page
+   * it names couldn't be read) and be tried again; at the last, what it found is used and it is compared.
+   */
+  MAX_TRIES: 3,
+  /** Publisher articles whose tries are kept on the watch doc, at most. */
+  MAX_TRIED: 50,
   CHECK_FLOOR_MS: 2_000,
   /** Left of the watch's tick after the look (the freshness lane has 20 seconds a tick). */
   SPARE_MS: 5_000,
@@ -163,12 +171,17 @@ export function isNewerSource(source: Pick<PressSource, "url" | "year"> & { fact
 /** Whether a stored day or time can be read: a publisher article's own research counts only with its date. Pure. */
 export const isDated = (at: string | null | undefined): boolean => msOf(at) !== null;
 
+/** The look's record on the brand's watch doc: keeping up with them's shape, and each publisher article's failed tries. */
+export type PressLookRecord = NonNullable<FreshnessWatchDoc["press"]>;
+
 export interface NewerSourcesDeps {
   db?: FirestoreLike;
   /** Test seam: the ids of the publisher articles (of `fresh`) answering each question, nearest first (null: couldn't look). */
   answering?: (ctx: TenantContext, questions: string[], fresh: ReadonlySet<string>) => Promise<Array<string[] | null> | null>;
   /** The press check's seams (tests): fetching originals, the competitors watched, brand search. */
   press?: PressDeps;
+  /** Test seam: how long one publisher article's check may take, in place of NEWER_SOURCES.CHECK_MS. */
+  checkMs?: number;
 }
 
 /**
@@ -203,8 +216,11 @@ export interface NewerFound {
  * (PER_DAY of them, each answering the question of a live article that hasn't seen it), and the
  * sources they lead to. Which of them answer a live article's question is asked once for each live
  * article on one of their subjects, in one lookup batch bounded by time; no answer, nothing compared.
- * Each one's figures are checked once (checkPressSources), oldest first, within NEWER_SOURCES.FETCHES
- * pages a look and the watch's time; one not reached is compared at a later look. For each pair
+ * Each one's figures are checked once (checkPressSources), those tried fewest times first, then the
+ * oldest, within NEWER_SOURCES.FETCHES pages a look and the watch's time. One whose pages don't fit
+ * what is left of the look waits, untried; one whose check runs out of time, or names a page that
+ * couldn't be read just now, is tried again at later looks (its tries on the watch doc), and at the
+ * MAX_TRIES'th is compared with what could be read. One stuck never holds up the rest. For each pair
  * compared, a source newer than the live article's own (isNewerSource) may raise it: the newest
  * year, then the nearest publisher article. When a lookup, the competitors' list or the time runs
  * out, nothing is said about what it didn't reach and the next look tries again. Returns the look
@@ -213,11 +229,11 @@ export interface NewerFound {
 export async function lookAtPress(
   ctx: TenantContext,
   articles: readonly LiveArticle[],
-  prior: LookRecord | undefined,
+  prior: PressLookRecord | undefined,
   now: Date,
   opts: { deadlineMs?: number },
   deps: NewerSourcesDeps = {},
-): Promise<{ look: LookRecord; found: Map<string, NewerFound> }> {
+): Promise<{ look: PressLookRecord; found: Map<string, NewerFound> }> {
   const at = now.toISOString();
   const found = new Map<string, NewerFound>();
   const compared = prior?.compared ?? [];
@@ -226,12 +242,26 @@ export async function lookAtPress(
   if (!prior || !since) return { look: { from: at, lookedAt: at, compared }, found };
   const done = new Set(compared);
   const comparedNow: string[] = [];
-  const looked = () => ({ from: prior.from, lookedAt: at, compared: [...new Set([...comparedNow, ...compared])].slice(0, NEWER_SOURCES.MAX_COMPARED) });
   const idOf = (t: NewPressArticle) => t.found.article.id;
+  // Failed tries of the publisher articles not compared yet: kept while they are in the window.
+  const tries = new Map((prior.tries ?? []).map((x) => [x.id, x.n] as const));
+  const triesOf = (t: NewPressArticle) => tries.get(idOf(t)) ?? 0;
+  const checked = new Map<string, PressSource[]>();
+  let inWindow: ReadonlySet<string> = new Set();
+  const looked = (): PressLookRecord => {
+    const tried = [...tries].filter(([id, n]) => n > 0 && inWindow.has(id) && !checked.has(id)).slice(0, NEWER_SOURCES.MAX_TRIED);
+    return {
+      from: prior.from,
+      lookedAt: at,
+      compared: [...new Set([...comparedNow, ...compared])].slice(0, NEWER_SOURCES.MAX_COMPARED),
+      ...(tried.length ? { tries: tried.map(([id, n]) => ({ id, n })) } : {}),
+    };
+  };
   const isSeen = (a: LiveArticle, t: NewPressArticle) => done.has(pairKey(a.plan.id, idOf(t)));
   const left = (spare: number, cap: number) => Math.min(cap, (opts.deadlineMs ?? Date.now() + cap + spare) - Date.now() - spare);
 
   const fresh = await newPublisherArticles(ctx, since, now, deps);
+  inWindow = new Set(fresh.map(idOf));
   // The live articles with a clock on a subject one of them is on, with one not compared yet; then
   // MAX_OURS of them, so those already compared with all of them never take the place of one that isn't.
   const candidates = articles
@@ -252,7 +282,8 @@ export async function lookAtPress(
   const answers = new Map(candidates.map((a, i) => [a.plan.id, answering[i] ?? null] as const));
   const pairs: Array<{ theirs: NewPressArticle; ours: LiveArticle }> = [];
   const order: NewPressArticle[] = [];
-  for (const t of fresh) {
+  // Those tried fewest times first, then the oldest (a stable sort keeps fresh's order).
+  for (const t of [...fresh].sort((x, y) => triesOf(x) - triesOf(y))) {
     if (order.length >= NEWER_SOURCES.PER_DAY) break;
     const fits = candidates.filter((a) => answers.get(a.plan.id)?.includes(idOf(t)) && !isSeen(a, t));
     if (!fits.length) continue;
@@ -264,9 +295,16 @@ export async function lookAtPress(
   // The competitors watched, so the press never leads to one: unknown, nothing is checked.
   const competitors = await (deps.press?.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
   if (!competitors) return { look: prior, found };
-  // Each publisher article's figures checked once, oldest first, within the look's pages and time.
-  const checked = new Map<string, PressSource[]>();
+  // Each publisher article's figures checked once, within the look's pages and time.
   let pages: number = NEWER_SOURCES.FETCHES;
+  const checkMs = deps.checkMs ?? NEWER_SOURCES.CHECK_MS;
+  const floor = Math.min(NEWER_SOURCES.CHECK_FLOOR_MS, checkMs);
+  /** A check that failed for a moment: tried again at a later look, until its last try, when what it read is used. */
+  const failed = (t: NewPressArticle, sources: PressSource[]) => {
+    const n = triesOf(t) + 1;
+    if (n < NEWER_SOURCES.MAX_TRIES) tries.set(idOf(t), n);
+    else checked.set(idOf(t), sources);
+  };
   for (const t of order) {
     const { usable } = usablePress([t.found], competitors);
     // A publisher that is a competitor's site: compared, and nothing of it used.
@@ -274,17 +312,29 @@ export async function lookAtPress(
       checked.set(idOf(t), []);
       continue;
     }
-    const whole = pages === NEWER_SOURCES.FETCHES;
-    const got = await inTime(
-      () => checkPressSources(usable, competitors, now, { db: deps.db, ...deps.press }, { fetches: pages }),
-      left(NEWER_SOURCES.SPARE_MS, NEWER_SOURCES.CHECK_MS),
-      NEWER_SOURCES.CHECK_FLOOR_MS,
-    );
-    // Out of time, or pages it names left for want of the look's pages: it and those after wait for the next look.
-    if (!got || (!whole && got.leftOut.some((l) => l.reason === "not_checked"))) break;
+    // The pages it names don't fit what is left of the look's: it waits for a later look, untried.
+    // Given every page of a look, it is checked as research checks one question: the first ones only.
+    const need = pagesToRead(usable, competitors).length;
+    if (need > pages && pages < NEWER_SOURCES.FETCHES) continue;
+    // Out of the watch's time: it and those after wait for the next look, untried.
+    const ms = left(NEWER_SOURCES.SPARE_MS, checkMs);
+    if (!(ms >= floor)) break;
+    const got = await inTime(() => checkPressSources(usable, competitors, now, { db: deps.db, ...deps.press }, { fetches: pages }), ms, floor);
+    if (!got) {
+      // It ran out of time: its pages may still be read, so they count against the look's.
+      pages -= Math.min(need, pages);
+      failed(t, []);
+      continue;
+    }
     pages = Math.max(0, pages - got.fetched);
     // Its own research dated only by the day we found it: never a year to trust.
-    checked.set(idOf(t), got.sources.filter((s) => s.source.kind !== "their_own" || isDated(s.from.article.publishedAt)).map((s) => s.source));
+    const sources = got.sources.filter((s) => s.source.kind !== "their_own" || isDated(s.from.article.publishedAt)).map((s) => s.source);
+    // A page it names couldn't be read just now (it failed, or its robots.txt couldn't be read): tried again later.
+    if (got.leftOut.some((l) => l.reason === "not_read" && l.url.startsWith("https://"))) {
+      failed(t, sources);
+      continue;
+    }
+    checked.set(idOf(t), sources);
   }
 
   // For each pair compared, the newest source newer than the live article's own; then the nearest publisher article.

@@ -411,6 +411,41 @@ export function usablePress(found: readonly PressArticle[], competitors: readonl
   return { usable, leftOut };
 }
 
+/** Each figure once, the nearest article's first; a figure with neither its own research nor a page named is no source. Pure. */
+function pressCandidates(usable: readonly PressArticle[]): Candidate[] {
+  const candidates: Candidate[] = [];
+  const keys = new Set<string>();
+  for (const f of usable) {
+    for (const stat of f.article.stats) {
+      const url = stat.theirOwn ? f.article.url : (stat.source?.url ?? "");
+      if (!url) continue;
+      const key = `${url}|${[...figureSet(stat.figure)].sort().join(",")}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      candidates.push({ stat, from: f, kind: stat.theirOwn ? "their_own" : "named", url });
+    }
+  }
+  return candidates;
+}
+
+/** Why a page may never be cited: a watched competitor's site, or a platform's; null when it may. Pure. */
+function refusalOf(url: string, rival: ReadonlyMap<string, string>): { reason: "competitor"; name: string } | { reason: "platform" } | null {
+  const site = siteOf(url);
+  const name = rival.get(site);
+  if (name) return { reason: "competitor", name };
+  return isNeverOriginal(site, hostOf(url)) ? { reason: "platform" } : null;
+}
+
+/**
+ * The pages a check of these articles would read (checkPressSources), each once, in order, before any
+ * limit: those they name, at an https address, never a competitor's or a platform's. So a caller with
+ * a page budget knows what one article needs before it starts. Pure.
+ */
+export function pagesToRead(usable: readonly PressArticle[], competitors: readonly WatchedCompetitorSite[]): string[] {
+  const rival = new Map(competitors.map((c) => [c.site, c.name]));
+  return [...new Set(pressCandidates(usable).filter((c) => c.kind === "named" && c.url.startsWith("https://") && !refusalOf(c.url, rival)).map((c) => c.url))];
+}
+
 /**
  * Steps 3 and 4 for the usable articles given (usablePress): their figures as sources, always the
  * original, with what was left out and why. A figure with neither the publication's own research nor
@@ -433,30 +468,16 @@ export async function checkPressSources(
   const rival = new Map(competitors.map((c) => [c.site, c.name]));
   const leftOut: PressLeftOut[] = [];
 
-  // Each figure once, the nearest article's first; a figure with neither its own research nor a page named is no source.
-  const candidates: Candidate[] = [];
-  const keys = new Set<string>();
-  for (const f of usable) {
-    for (const stat of f.article.stats) {
-      const url = stat.theirOwn ? f.article.url : (stat.source?.url ?? "");
-      if (!url) continue;
-      const key = `${url}|${[...figureSet(stat.figure)].sort().join(",")}`;
-      if (keys.has(key)) continue;
-      keys.add(key);
-      candidates.push({ stat, from: f, kind: stat.theirOwn ? "their_own" : "named", url });
-    }
-  }
+  const candidates = pressCandidates(usable);
   const left = (c: Candidate, reason: PressLeftOut["reason"], extra: Partial<PressLeftOut> = {}) => {
     leftOut.push({ figure: c.stat.figure.slice(0, 40), via: c.from.publisher.name.slice(0, 120), url: c.url.slice(0, 2000), domain: hostOf(c.url).slice(0, 253), reason, name: "", ...extra });
   };
   /** A page that may never be cited (a competitor's or a platform's), left out with why. */
   const refused = (c: Candidate, url: string): boolean => {
-    const site = siteOf(url);
-    const name = rival.get(site);
-    if (name) left(c, "competitor", { name: name.slice(0, 120), domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
-    const platform = !name && isNeverOriginal(site, hostOf(url));
-    if (platform) left(c, "platform", { domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
-    return Boolean(name) || platform;
+    const r = refusalOf(url, rival);
+    if (r?.reason === "competitor") left(c, "competitor", { name: r.name.slice(0, 120), domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
+    else if (r) left(c, "platform", { domain: hostOf(url).slice(0, 253), url: url.slice(0, 2000) });
+    return r !== null;
   };
 
   // The pages named, read once each, `fetches` at most; the rest are left out as not checked.

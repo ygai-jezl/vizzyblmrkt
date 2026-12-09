@@ -14,7 +14,7 @@ import { refreshItems } from "@/lib/review/summary";
 import { agentArticlesDue } from "./freshnessAgentApi";
 import { freshnessWatchId, runFreshness, sweepBrand } from "./freshnessWatch";
 import { liveArticles } from "./freshnessPages";
-import { NEWER_SOURCES } from "./newerSources";
+import { lookAtPress, NEWER_SOURCES } from "./newerSources";
 import { markChecked } from "./refreshAdmin";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
@@ -370,6 +370,57 @@ describe("newer sources in the freshness watch", () => {
     expect(asked).toHaveBeenCalledTimes(1);
     expect((asked.mock.calls[0] as unknown[])[1]).toHaveLength(1);
     expect((await watchOf(db)).press?.compared?.[0]).toBe(`${last}/${id}`);
+  });
+
+  it("never lets one stuck publisher article hold up the next, and tries it again at later looks", async () => {
+    const db = await world();
+    const STUCK = "https://stuck.example.org/knees";
+    const stuck = seedTheirs(db, A, RW, "0000000000000001", { day: "2026-11-27", publishedAt: "2026-11-27", stats: [named("62%", STUCK)] });
+    const next = seedTheirs(db, A, RW, "0000000000000002", { stats: [stat("38%", { theirOwn: true, quote: "In our reader survey, 38% of runners said their knees click." })] });
+    // The stuck page never answers.
+    const fetch = vi.fn((url: string) => (url === STUCK ? new Promise<Response>(() => undefined) : Promise.resolve(new Response("", { status: 404 }))));
+    const prior = { from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z" };
+    const look = (record: typeof prior & { compared?: string[]; tries?: Array<{ id: string; n: number }> }, at: Date) =>
+      lookAtPress(A, articles, record, at, {}, { db, answering: answer(() => [stuck, next]), press: { fetch, competitors: async () => RIVALS } as never, checkMs: 150 });
+    const articles = await liveArticles(A, db);
+    // A try kept for an article no longer in the window goes.
+    const first = await look({ ...prior, tries: [{ id: "pa_pub_gone00000000_0000000000000000", n: 1 }] }, NOW);
+    expect(first.found.get("plan_click")?.raised).toMatchObject({ articleId: next, source: { kind: "their_own" } });
+    expect(first.look).toEqual({ ...prior, lookedAt: NOW.toISOString(), compared: [`plan_click/${next}`], tries: [{ id: stuck, n: 1 }] });
+    // Tried again, and at its third try it is compared with what it could read: nothing.
+    const second = await look(first.look, new Date(NOW.getTime() + 86_400_000));
+    expect(second.look.tries).toEqual([{ id: stuck, n: 2 }]);
+    const third = await look(second.look, new Date(NOW.getTime() + 2 * 86_400_000));
+    expect(third.look).not.toHaveProperty("tries");
+    expect(third.look.compared).toEqual([`plan_click/${stuck}`, `plan_click/${next}`]);
+    expect(third.found.get("plan_click")).toEqual({ raised: null });
+  });
+
+  it("tries a page that couldn't be read again, 3 looks at most, and raises it once it reads", async () => {
+    const DOWN = "https://down.example.org/knees-2026";
+    const failing = await world();
+    const id = seedTheirs(failing, A, RW, "0123456789abcdef", { stats: [named("62%", DOWN)] });
+    const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
+    const down = sites({ [DOWN]: { status: 500, body: "" } });
+    for (const n of [0, 1]) {
+      await sweep(failing, { pressAnswering: answer(() => [id]), press: pressDeps(down.fetch) }, day(n));
+      expect((await watchOf(failing)).press).toMatchObject({ compared: [], tries: [{ id, n: n + 1 }] });
+      expect(await freshnessOf(failing)).not.toHaveProperty("newerSource");
+    }
+    await sweep(failing, { pressAnswering: answer(() => [id]), press: pressDeps(down.fetch) }, day(2));
+    expect((await watchOf(failing)).press?.compared).toEqual([`plan_click/${id}`]);
+    expect((await watchOf(failing)).press).not.toHaveProperty("tries");
+    expect((await freshnessOf(failing)).newerSource).toEqual({ raised: null });
+    expect(down.pages()).toEqual([DOWN, DOWN, DOWN]);
+    await sweep(failing, { pressAnswering: answer(() => [id]), press: pressDeps(down.fetch) }, day(3));
+    expect(down.pages()).toHaveLength(3);
+
+    const recovers = await world();
+    const rid = seedTheirs(recovers, A, RW, "0123456789abcdef", { stats: [named("62%", DOWN)] });
+    await sweep(recovers, { pressAnswering: answer(() => [rid]), press: pressDeps(sites({ [DOWN]: { status: 500, body: "" } }).fetch) }, day(0));
+    await sweep(recovers, { pressAnswering: answer(() => [rid]), press: pressDeps(sites({ [DOWN]: { status: 200, body: html(FACT), type: "text/html" } }).fetch) }, day(1));
+    expect((await freshnessOf(recovers)).newerSource?.raised).toMatchObject({ articleId: rid, source: { url: DOWN, year: 2026 } });
+    expect((await watchOf(recovers)).press).not.toHaveProperty("tries");
   });
 
   it("says nothing, and looks again next time, when what answers, the competitors or the time can't be told", async () => {

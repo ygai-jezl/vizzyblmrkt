@@ -71,7 +71,9 @@ export interface FreshnessWatchDoc {
    * count; and which publisher article was compared with which live article
    * (`<planId>/<publisherArticleId>`, newest first, 300 at most), never compared again. A sweep with
    * the switch off, or a build without it, never rewrites it. Missing, or a last look more than 2 days
-   * ago: the next look only notes the time.
+   * ago: the next look only notes the time. `tries`: how many looks a publisher article's check
+   * failed at for a moment (out of time, or a page it names couldn't be read), while it is in the
+   * window and not yet compared, 50 at most.
    */
-  press?: { from: string; lookedAt: string; compared?: string[] };
+  press?: { from: string; lookedAt: string; compared?: string[]; tries?: Array<{ id: string; n: number }> };
 }

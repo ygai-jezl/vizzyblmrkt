@@ -93,11 +93,13 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           to answer, never as orders. AI writes nothing the investor reads.
         </li>
         <li>
-          Code finds each quote in your materials and shows the whole sentence that holds it, exactly as you wrote it: never a paraphrase
-          and never a lead in, so a &quot;not&quot; or another company&apos;s name stays where you put it. Two quotes from one sentence show it
-          once. A quote it can&apos;t find, more than 3, sentences too long to show, or a sentence holding a link or an email address, and the
-          whole answer becomes the hand off. A sentence with raise terms (a valuation, a cap, the amount raised, a forecast with a
-          figure) is turned down.
+          Code finds each quote in your materials and shows what holds it, exactly as you wrote it: a deck line whole while it is short
+          enough, a comparison row with its columns, a person with their name and role, or the whole sentence of a longer answer. Never a
+          paraphrase and never a lead in, so a &quot;not&quot;, &quot;No. 1&quot; or another company&apos;s name stays where you put it. Two quotes from one
+          sentence show it once. A quote it can&apos;t find, more than 3, sentences too long to show, or a sentence holding a link or an email
+          address, and the whole answer becomes the hand off. A sentence with deal terms (a valuation, a SAFE, any amount raised, equity,
+          returns, an exit or an IPO, or a plan or forecast with a figure) or about your own borrowing is turned down. A lender can
+          still describe the loans it gives.
         </li>
         <li>
           The page shows where each answer came from, for example &quot;{sourceLabel("deck", "Acme", 6)}&quot; or &quot;{sourceLabel("faq", "Acme")}

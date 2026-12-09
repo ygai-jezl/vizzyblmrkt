@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { checkAnswer, materialsForPrompt } from "./answer";
+import { slide } from "@/lib/raise/docs/testing/fixtures";
+import { checkAnswer, materialsForPrompt, sentencesOf } from "./answer";
 import { answerDeclineOf, declineOf } from "./declines";
-import { brandLinesOf, type PackSource } from "./pack";
+import { brandLinesOf, slideLines, type PackSource } from "./pack";
 
 /**
  * Ask the room after its independent review (PR A): each case here passed before its fix and must
@@ -51,6 +52,39 @@ describe("B. answers are the brand's own sentences, shown as written", () => {
     expect(checkAnswer(picks("our pricing page"), { sources: faq(["See our pricing page at acme.example.test/pricing."]) })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(picks("write to us"), { sources: faq(["Please write to us at hello@acme.example.test."]) })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(picks("raising £1m"), { sources: faq(["Acme is raising £1m on a safe."]) })).toEqual({ ok: false, why: "declined", declineKind: "terms" });
+  });
+});
+
+describe("round 3, 1. shown text keeps its context", () => {
+  it("a. never splits after an abbreviation or an initial, only before a capital or a digit", () => {
+    expect(sentencesOf("Rival Inc. sells customer data. Acme never does.")).toEqual(["Rival Inc. sells customer data.", "Acme never does."]);
+    expect(sentencesOf("Founded by J. Smith in 2019. It has 40 staff.")).toEqual(["Founded by J. Smith in 2019.", "It has 40 staff."]);
+    expect(sentencesOf("Clinics, e.g. dentists, use it. vets too. 3 of them pay.")).toEqual(["Clinics, e.g. dentists, use it. vets too.", "3 of them pay."]);
+    expect(checkAnswer(picks("sells customer data"), { sources: faq(["Rival Inc. sells customer data. Acme never does."]) })).toEqual({ ok: true, parts: [{ text: "Rival Inc. sells customer data.", source: { kind: "faq" } }] });
+  });
+
+  it("b. keeps \"No. 1\" with what it is No. 1 in", () => {
+    expect(checkAnswer(picks("1 in UK dental software"), { sources: faq(["Acme is No. 1 in UK dental software. It has 40 staff."]) })).toEqual({ ok: true, parts: [{ text: "Acme is No. 1 in UK dental software.", source: { kind: "faq" } }] });
+  });
+
+  it("c. builds a comparison table's cells with their row and column", () => {
+    const lines = slideLines(slide({ section: "competition", layout: "compare", headline: "Faster to start", compare: { leftTitle: "Acme", rightTitle: "Rival Corp", rows: [{ left: "Set up in a day", right: "Takes 6 weeks to set up" }] } }));
+    expect(lines).toContain("Faster to start, Acme: Set up in a day; Rival Corp: Takes 6 weeks to set up");
+    const sources: PackSource[] = [{ id: "S1", kind: "deck", slide: 5, lines }];
+    expect(checkAnswer(picks("Takes 6 weeks to set up"), { sources })).toEqual({ ok: true, parts: [{ text: "Faster to start, Acme: Set up in a day; Rival Corp: Takes 6 weeks to set up", source: { kind: "deck", slide: 5 } }] });
+  });
+
+  it("d. keeps each person's name, role and line together", () => {
+    const lines = slideLines(slide({ section: "team", layout: "team", headline: "The team", people: [{ name: "Sam Sample", role: "Chief executive", line: "Ran three shops." }, { name: "Jo Example", role: "Former CFO at Stripe", line: "Built finance teams." }] }));
+    expect(lines).toEqual(["The team", "Sam Sample, Chief executive. Ran three shops.", "Jo Example, Former CFO at Stripe. Built finance teams."]);
+    const sources: PackSource[] = [{ id: "S1", kind: "deck", slide: 7, lines }];
+    const r = checkAnswer(picks("Sam Sample", "Former CFO at Stripe"), { sources });
+    expect(r).toEqual({ ok: true, parts: [{ text: "Sam Sample, Chief executive. Ran three shops.", source: { kind: "deck", slide: 7 } }, { text: "Jo Example, Former CFO at Stripe. Built finance teams.", source: { kind: "deck", slide: 7 } }] });
+  });
+
+  it("e. shows a deck line whole while it fits, never one sentence of it", () => {
+    const sources: PackSource[] = [{ id: "S1", kind: "deck", slide: 4, lines: ["Acme grew 40% last year. Churn fell to 5%."] }];
+    expect(checkAnswer(picks("Churn fell to 5%"), { sources })).toEqual({ ok: true, parts: [{ text: "Acme grew 40% last year. Churn fell to 5%.", source: { kind: "deck", slide: 4 } }] });
   });
 });
 
@@ -119,6 +153,14 @@ const QUESTIONS_DOWN = [
   "What's the forecast for 2027?",
   "Is Sequoia in?",
   "Who has committed so far?",
+  // Round 3.
+  "What are you raising at?",
+  "How much have you got committed?",
+  "Is the loan secured?",
+  "What happens if you can't pay me back?",
+  "Is this tax efficient?",
+  "Is Acme EIS eligible?",
+  "Do you have SEIS advance assurance?",
 ];
 
 const NEVER_DOWN = [
@@ -145,6 +187,13 @@ const NEVER_DOWN = [
   "Is my data safe with Acme?",
   "What is your churn rate?",
   "Do you have a forecast?",
+  // Round 3: the room's Cap table item, and a round-up.
+  "Is the cap table in the room?",
+  "Is the cap table ready?",
+  "Has the cap table been uploaded?",
+  "Has the cap table been shared?",
+  "What's the cap table status?",
+  "What's in the round-up email?",
 ];
 
 const ANSWERS_DOWN = [
@@ -157,6 +206,19 @@ const ANSWERS_DOWN = [
   "The SAFE has a $10m cap.",
   "Shares are priced at $1.20 per share.",
   "Acme forecasts $2m ARR in 2027.",
+  // Round 3: terms in the brand's own words.
+  "We are raising on a SAFE with a 20% discount.",
+  "Acme is raising 1m on a SAFE.",
+  "The round is 2 million pounds.",
+  "Investors get 10% equity for £500k.",
+  "Seed investors could see a 10x return at exit.",
+  "We plan an IPO in 2029.",
+  "We expect $5m ARR in 2027.",
+  // Round 3: the brand's own borrowing.
+  "Our loan is repaid over 5 years at 7%.",
+  "The loan we took is secured on the building.",
+  "We are seeking £250k to buy stock.",
+  "Acme is borrowing 1 million pounds.",
 ];
 
 const ANSWERS_OK = [
@@ -165,6 +227,15 @@ const ANSWERS_OK = [
   "Interest is paid monthly.",
   "Borrowers repay in weekly instalments.",
   "Every loan is secured against stock.",
+  // Round 3: a lender's or a shop's own product lines, and the room's items.
+  "Acme gives small loans to shops at 8%.",
+  "Acme's customers repay on time.",
+  "Cap table: Ready",
+  "Your data is safe with Acme.",
+  "Customer acquisition cost is £40.",
+  "Acme's Pro plan costs $9 a month.",
+  "Acme returns orders within 30 days.",
+  "Acme runs year-round support for 40 clinics.",
 ];
 
 describe("2. what code turns down (round 2: phrases, not words)", () => {

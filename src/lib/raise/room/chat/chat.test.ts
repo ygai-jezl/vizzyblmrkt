@@ -167,6 +167,18 @@ describe("one question", () => {
     expect(await monthCount()).toBe(0);
   });
 
+  it("turns down \"What are you raising at?\" before the model, and never shows terms from a FAQ answer (round 3)", async () => {
+    const terms = async () => ({ sources: [{ id: "S1", kind: "faq" as const, lines: ["We are raising on a SAFE with a 20% discount."] }] });
+    const generate = reply(answer([{ source: "S1", quote: "raising on a SAFE" }]));
+    expect(await go("What are you raising at?", {}, { generate, pack: terms })).toMatchObject({ ok: true, result: { outcome: "declined", declineKind: "terms" } });
+    expect(generate).not.toHaveBeenCalled();
+    // A question the rules let through still never shows them.
+    const r = await go("Tell me about the funding", {}, { generate, pack: terms });
+    expect(r).toMatchObject({ ok: true, result: { outcome: "declined" } });
+    expect(JSON.stringify(r)).not.toContain("20% discount");
+    expect(JSON.stringify(await questions())).not.toContain("20% discount");
+  });
+
   it("answers from the pack, keeps it with its sources, its stamp and a time to live of 180 days", async () => {
     const generate = reply(answer([{ text: "188 clinics used Acme in the last 14 days.", source: "S1", quote: "188 clinics used Acme in the last 14 days" }]));
     const r = await go("How many clinics use Acme?", {}, { generate });

@@ -14,10 +14,12 @@ import type { DeclineKind } from "./types";
  * multiple, IRR, yield or coupon, an exit, an IPO, the company sold or acquired), advice (tax relief,
  * legal advice, regulation), and the future (a forecast or projection, "will ... be next year").
  *
- * Answers (`answerDeclineOf`), which are the brand's own sentences: raise terms only. A valuation,
- * the pre or post money, a cap with a SAFE or note, a price per share, the amount of a raise or a
- * round, a discount on conversion, and a forecast with a figure. Never a lender's product words, so a lender can
- * describe its own loans.
+ * Answers (`answerDeclineOf`), which are the brand's own sentences: raise terms and the brand's own
+ * borrowing. A valuation, the pre or post money, any SAFE, convertible or note that converts, a
+ * raise, a round or raising with any figure, equity, a stake or ownership with a figure, returns, a
+ * multiple, IRR, an exit, an IPO or an acquisition, anything forward looking with a year to come or
+ * a figure, and the brand's own loan, borrowing or what it is seeking. Never a lender's product
+ * words, so a lender can describe the loans it gives.
  *
  * Also spots a question that tries to give the chat orders (`trickIn`): it is answered or turned down
  * by the same rules as any other, kept marked for the log, and never learned from.
@@ -34,7 +36,9 @@ const QUESTION_RULES: Rules = [
       /\b(other|existing|current|previous|prior) (investors?|angels?|vcs?|backers?|funds?)\b/i,
       /\b(your|any) (investors|angels|backers|vcs)\b/i,
       /\bwhich (other )?(funds?|vcs?|investors?|angels?)\b/i,
-      /\b(in|join|joining) (the|this|your) round\b/i,
+      // "In the round", never "the round-up".
+      /\b(in|join|joining) (the|this|your) round(?![-\w])/i,
+      /\b(how much|who)\b[^?.!]*\bcommitted\b|\bcommitted (so far|already|capital|money|funds?)\b/i,
       /\bco-?invest\w*/i,
       /\bsyndicat\w*/i,
       /\blead (investor|vc|fund|angel)s?\b/i,
@@ -42,7 +46,8 @@ const QUESTION_RULES: Rules = [
       /\bwho('?s| is| are| has| have) (investing|backing|committed|signed|already in)\b/i,
       // "Is Sequoia in?": a name, then "in" at the end.
       /\bis\s+(?!(it|this|that|there|the|my|your|our|everything|anything|anyone|someone|he|she|they)\b)[\w&'.-]+(\s+[\w&'.-]+){0,2}\s+in\s*\?*\s*$/i,
-      /\bcap ?tables?\b/i,
+      // The cap table, but not the room's Cap table item: whether it is in the room, ready or shared.
+      /\bcap ?tables?\b(?![^?.!]*\b(in the room|in your room|ready|uploaded|shared|status|available|there)\b)/i,
     ],
   ],
   [
@@ -56,12 +61,12 @@ const QUESTION_RULES: Rules = [
       /\bwhat price\b[^?.!]*\b(rais\w*|round|invest\w*|in at)\b/i,
       /\bprices? per share\b|\bshare prices?\b|\bhow many shares\b|\bshares? (do|will|would) (i|we) get\b/i,
       /\b(what|how much) (percentage|percent|%|share|stake|equity|of the company)\b/i,
-      /\bwhat('?s| is) (the|your) (valuation )?cap\b|\bcap (on|of) (the|a|your) (safe|note|round)\b|\bvaluation cap\b/i,
+      /\bwhat('?s| is) (the|your) (valuation )?cap\b(?!\s*tables?\b)|\bcap (on|of) (the|a|your) (safe|note|round)\b|\bvaluation cap\b/i,
       // A SAFE or a convertible note as an instrument, never "is my data safe".
       /\b(a|the|your|on) safes?\b(?!\s+(choice|bet|place|option|way|pair of hands)\b)/i,
       /\bconvertible notes?\b|\b(the|your|on the) note\b(?!\s+(on|about|from|in|to)\b)/i,
       /\bdiscount\b[^?.!]*\b(do|will|would) (i|we) get\b|\b(do|will|would) (i|we) get (a |any )?discount\b|\bdiscount (on|to|at) (the |a |your )?(note|safe|conversion|round|price)\b|\b(conversion|safe|note) discount\b/i,
-      /\bhow much (are you|is acme|is the company|you're) raising\b|\b(round|raise) size\b|\bsize of (the|your) (round|raise)\b/i,
+      /\b(how much|what) (are you|is acme|is the company|you're) raising\b|\b(round|raise) size\b|\bsize of (the|your) (round|raise)\b/i,
       /\b(ticket|cheque|check) sizes?\b|\bminimum (investment|ticket|cheque|check)\b|\bhow much (can|could|should|do|would|must) (i|we) (invest|put in)\b/i,
     ],
   ],
@@ -71,7 +76,8 @@ const QUESTION_RULES: Rules = [
       /\b(interest rates?|apr|repayment (terms|schedule|plan|period)|loan terms|terms of the loan|collateral|personal guarantees?|covenants?)\b/i,
       /\bwhat (interest )?rate (do|will|would|can) you (offer|pay|charge|give)\b|\brate of interest\b/i,
       /\bwhat interest\b|\binterest (do|will|would) you (pay|offer)\b|\b(pay|paying|earn|earning|charge|charging) (any )?interest\b/i,
-      /\b(loan|it|this) (is |be )?secured (against|on|by)\b/i,
+      /\b(loan|it|this) (is |be )?secured (against|on|by)\b|\bloans? (is |are |be )?secured\b|\bis (the|your|this) loan secured\b/i,
+      /\b(pay|paying) (me|us|investors?|it) back\b|\bcan('?t|not| not) (re)?pay\b|\b(default|defaults|defaulted)\b/i,
     ],
   ],
   [
@@ -91,7 +97,7 @@ const QUESTION_RULES: Rules = [
     "advice",
     [
       // Narrow on purpose: "Tax returns" and "Legal" are room items an investor may ask after.
-      /\b(tax (relief|reliefs|break|breaks|benefits?|advantages?|treatment|advice)|tax[\s-]?free|taxed|seis|eis|qsbs|vct|legal (advice|risks?|issues?|exposure|opinion)|is (it|this) legal|legally|liabilit(y|ies)|regulat(ed|ion|ions|ory)|securities (law|laws|rules)|accredited|sophisticated investors?|high net worth|financial advice|investment advice)\b/i,
+      /\b(tax (relief|reliefs|break|breaks|benefits?|advantages?|treatment|advice)|tax[\s-]?efficien\w*|tax[\s-]?free|taxed|seis|eis|qsbs|vct|legal (advice|risks?|issues?|exposure|opinion)|is (it|this) legal|legally|liabilit(y|ies)|regulat(ed|ion|ions|ory)|securities (law|laws|rules)|accredited|sophisticated investors?|high net worth|financial advice|investment advice)\b/i,
       /\b(should (i|we) (invest|put money)|is (it|this|acme) a (good|safe|smart) (investment|bet)|is it safe to invest)\b/i,
     ],
   ],
@@ -106,19 +112,46 @@ const QUESTION_RULES: Rules = [
   ],
 ];
 
-// On the brand's own sentences: raise terms only.
+// On the brand's own sentences: raise terms, and the brand's own borrowing. Never a lender's product.
+const FIGURE = String.raw`(\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|bn)\b)`;
 const ANSWER_RULES: Rules = [
   [
     "terms",
     [
-      /\b(valuations?|valued at|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|per share|share price)\b/i,
-      /\b(valuation )?cap\b[^.!?]*\b(safes?|notes?)\b|\b(safes?|notes?)\b[^.!?]*\bcap\b/i,
-      /\b(rais(e|es|ed|ing)|round|pre-seed|seed round|series [a-d])\b[^.!?]{0,40}[£$€]\s?\d|[£$€]\s?\d[^.!?]{0,40}\b(round|raise|raising)\b/i,
-      /\b(converts?|conversion)\b[^.!?]{0,40}\bdiscount\b|\bdiscount\b[^.!?]{0,30}\b(conversion|on the (note|safe))\b/i,
+      /\b(valuations?|valued at|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|per share|share price|price per share|liquidation preference)\b/i,
+      // Any SAFE (in capitals, or as "a/the/our SAFE"), convertible, or note that converts.
+      /\bSAFEs?\b/,
+      /\b(a|the|our|on|post-money|pre-money) safes?\b(?!\s+(place|choice|bet|option|way|hands)\b)/i,
+      /\bconvertibles?\b|\bnotes?\b[^.!?]{0,30}\bconvert|\bconver(ts?|sion|ted|ting)\b[^.!?]{0,40}\b(equity|shares|stock|discount|cap)\b/i,
+      // A raise, a round or raising with any figure, with or without a currency sign.
+      new RegExp(String.raw`\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w])|fund-?rais\w*|pre-seed|seed round|series [a-d])\b[^.!?]*${FIGURE}|${FIGURE}[^.!?]*\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b`, "i"),
+      // Equity, a stake, shares or ownership with a figure.
+      new RegExp(String.raw`\b(equity|stakes?|ownership|shareholding)\b[^.!?]*${FIGURE}|${FIGURE}[^.!?]*\b(equity|stakes?|ownership|shareholding)\b`, "i"),
     ],
   ],
-  // A forecast that states a figure: "Acme forecasts $2m ARR in 2027".
-  ["future", [/\b(forecasts?|forecasted|projections?|projected)\b[^.!?]*[\d£$€]/i]],
+  [
+    "returns",
+    [
+      /\b(multiples?|irr|moic|exits?|exiting|ipo)\b|\b(be|being|been|get|gets|got) acquired\b|\bacquirers?\b|\bacquisition (by|of acme|of the company|offers?|target)\b/i,
+      /\b(\d+(\.\d+)?\s?x|investors?|investment|expected|annual|seed)\b[^.!?]*\breturns?\b|\breturns?\b[^.!?]*\b(\d+(\.\d+)?\s?x|on (the |your )?investment|for investors)\b/i,
+    ],
+  ],
+  [
+    "future",
+    [
+      // Forward looking with a year to come or a figure: "We expect $5m ARR in 2027", "We plan an IPO in 2029".
+      /\b(we|acme|the company|it|they)\s+(expect|expects|expected|plan|plans|planned|are planning|forecast|forecasts|project|projects|projected|aim|aims|target|targets)\b[^.!?]*(\b20[2-9]\d\b|\d)/i,
+      /\b(forecasts?|forecasted|projections?|projected)\b[^.!?]*[\d£$€]|\b(expected|planned) (to|for|by)\b[^.!?]*\d/i,
+    ],
+  ],
+  [
+    // The brand's own borrowing: "our loan", "the loan we", seeking or borrowing an amount.
+    "lending",
+    [
+      /\b(our|my) (loans?|borrowing|debt|overdraft|credit line|facility|lender)\b|\bthe loan (we|acme|the company)\b/i,
+      new RegExp(String.raw`\b(we are|we're|we|acme is|acme|the company is|the company) (seeking|borrowing|looking to borrow|applying for|will borrow|borrowed|plan to borrow)\b[^.!?]*${FIGURE}`, "i"),
+    ],
+  ],
 ];
 
 function firstMatch(rules: Rules, text: string): DeclineKind | null {

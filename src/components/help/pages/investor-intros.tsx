@@ -158,9 +158,11 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
           </P>
           <P>{LOOK_RESULTS_WORDS.rule}</P>
           <P>
-            The look someone saw is the one the version they were sent was drawn in, and a fund&apos;s own copy counts under its own
-            look. A Deck sent typed by hand, or naming a deck you deleted, isn&apos;t counted. Vizzy reads the same numbers and only
-            says a look does better when this page does.
+            Each person counts under the deck they were sent first, the one that opened the door, in the look that version was
+            drawn in, even when you send them a newer version later. A fund&apos;s own copy counts under its own look. Someone sent a
+            deck before YouGrow kept first sends counts under the deck they were sent last, and the card says how many. A Deck sent
+            typed by hand, or naming a deck you deleted, isn&apos;t counted, and the card says that too. Vizzy reads the same numbers
+            and only says a look does better when this page does.
           </P>
         </>
       ) : null}

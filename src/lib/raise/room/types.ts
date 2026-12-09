@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RoomChatSettingsSchema, RoomChatUseSchema } from "./chat/types";
 
 /**
  * The data room's model (RAISE_ROOM_ENABLED): one checklist per brand, kept as one Raise kit doc of
@@ -159,6 +160,8 @@ const RoomLinkSchema = z.object({
   token: z.string().regex(ROOM_TOKEN),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
+  /** Ask the room switched off for this one investor (ROOM_CHAT_ENABLED); a new link keeps it. */
+  chatOff: z.literal(true).optional(),
 });
 export type RoomLink = z.infer<typeof RoomLinkSchema>;
 
@@ -175,6 +178,10 @@ export const RoomDocSchema = z.object({
     .record(z.string().regex(ROOM_PERSON_ID), RoomLinkSchema)
     .refine((m) => Object.keys(m).length <= L.links)
     .optional(),
+  /** Ask the room's settings (ROOM_CHAT_ENABLED): on, the brand map lines it may use, the hand off's name. */
+  chat: RoomChatSettingsSchema.optional().catch(undefined),
+  /** Questions sent to the model this month (ROOM_CHAT_ENABLED), counted in a transaction before each call. */
+  chatUse: RoomChatUseSchema.optional().catch(undefined),
   updatedAt: z.string(),
 });
 export type RoomDoc = z.infer<typeof RoomDocSchema>;

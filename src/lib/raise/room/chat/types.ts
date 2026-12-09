@@ -1,0 +1,108 @@
+import { z } from "zod";
+
+/**
+ * Ask the room's model (ROOM_CHAT_ENABLED). Pure and client safe: zod only.
+ *
+ * The brand's settings live on its one room doc (`chat`, src/lib/raise/room/types.ts): on or off,
+ * the brand map lines the founder ticked for investors, and the name a hand off gives. Each question
+ * an investor asks is one `room_questions` row in the brand's region (src/lib/raise/room/chat/store.ts):
+ * what they asked, what the page showed them, how it ended, the sources it rests on, and when it goes.
+ */
+
+export const ROOM_CHAT_LIMITS = {
+  /** The longest question, in characters. */
+  question: 500,
+  /** Questions one room link may ask in 24 hours. */
+  perLinkDay: 20,
+  /** Questions a brand's links may send to the model in a calendar month (UTC), Try it included. */
+  perBrandMonth: 300,
+  /** The questions a room page shows, newest last. */
+  thread: 20,
+  /** The longest reply kept or shown. */
+  reply: 1200,
+  /** Sentences in one answer. */
+  sentences: 4,
+  /** The shortest quote a sentence may rest on, in compared characters (quoteKey). */
+  quoteMin: 8,
+  quoteMax: 400,
+  /** The name a hand off gives ("That's one for Alex directly"). */
+  name: 40,
+  /** Links the Ask the room panel lists, newest first. */
+  panelLinks: 50,
+} as const;
+
+/** Brand map lines a founder may tick for investors to be answered from. */
+export const BRAND_LINE_KEYS = ["statement", "category", "audiences", "products", "use_cases", "is_not"] as const;
+export type BrandLineKey = (typeof BRAND_LINE_KEYS)[number];
+
+/** How a question ended. */
+export const ROOM_OUTCOMES = ["answered", "handed_off", "declined", "capped"] as const;
+export type RoomOutcome = (typeof ROOM_OUTCOMES)[number];
+
+/** Why code turned a question down, before any model call (src/lib/raise/room/chat/declines.ts). */
+export const DECLINE_KINDS = ["terms", "returns", "future", "advice", "other_investors", "lending"] as const;
+export type DeclineKind = (typeof DECLINE_KINDS)[number];
+
+/** Where an answer's words came from. */
+export const SOURCE_KINDS = ["deck", "faq", "room", "brand"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/** A link's id in room_questions: from its token's hash, never a working address. */
+export const ROOM_LINK_ID = /^rl_[0-9a-f]{20}$/;
+export const ROOM_QUESTION_ID = /^rqn_[a-z0-9]{16}$/;
+
+/** The brand's Ask the room settings, kept on its room doc. */
+export const RoomChatSettingsSchema = z.object({
+  on: z.boolean(),
+  lines: z.array(z.enum(BRAND_LINE_KEYS)).max(BRAND_LINE_KEYS.length),
+  /** The name a hand off gives; none: "the <brand> team". */
+  name: z.string().max(ROOM_CHAT_LIMITS.name).optional(),
+  at: z.string().max(40),
+  by: z.string().max(128).optional(),
+});
+export type RoomChatSettings = z.infer<typeof RoomChatSettingsSchema>;
+
+/** Questions sent to the model this month, kept on the room doc and counted in a transaction. */
+export const RoomChatUseSchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  n: z.number().int().min(0),
+});
+export type RoomChatUse = z.infer<typeof RoomChatUseSchema>;
+
+/** One source an answer rests on, as the page labels it. */
+export const AnswerSourceSchema = z.object({
+  kind: z.enum(SOURCE_KINDS),
+  /** The deck's slide number, from 1. */
+  slide: z.number().int().min(1).max(40).optional(),
+});
+export type AnswerSource = z.infer<typeof AnswerSourceSchema>;
+
+/** One room question as kept. */
+export interface RoomQuestion {
+  id: string;
+  tenantId: string;
+  roomLinkId: string;
+  personId: string;
+  question: string;
+  /** What the page showed them, word for word. */
+  reply: string;
+  outcome: RoomOutcome;
+  declineKind?: DeclineKind;
+  sources: AnswerSource[];
+  /** Looked like an attempt to give the chat orders: kept for the log, never learned from. */
+  trick: boolean;
+  /** The answer's loop stamp, or why it has none (answered questions only). */
+  made?: Record<string, unknown>;
+  createdAt: string;
+  /** When Firestore's time to live removes it: createdAt plus VIZZY_CHAT_DAYS. */
+  ttlAt: Date;
+}
+
+/** A question and its reply as a room page shows them. */
+export interface ThreadItem {
+  question: string;
+  reply: string;
+  outcome: RoomOutcome;
+  /** "From the deck, slide 6", "From Acme's FAQ". */
+  labels: string[];
+}

@@ -11,6 +11,7 @@ import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
 import { removeFromSentUpdates } from "@/lib/raise/updates/store";
 import { forgetInPastedLists } from "@/lib/crm/paste/review";
 import { eraseRoomLinks } from "@/lib/raise/room/links";
+import { eraseRoomQuestions } from "@/lib/raise/room/chat/store";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -134,8 +135,10 @@ export async function processContactEraseJob(
   listEntries += await eraseListEntries(ctx, { personId: contactId }, { db });
   await forgetInPastedLists(ctx, contactId, { db });
   // Their data room link (RAISE_ROOM_LINKS_ENABLED), whatever any switch says: it stops working first,
-  // then leaves the brand's room.
+  // then leaves the brand's room. Then their Ask the room questions (ROOM_CHAT_ENABLED), so none is
+  // asked after their link has gone.
   await eraseRoomLinks(ctx, contactId, { db });
+  await eraseRoomQuestions(ctx, { personId: contactId }, { db });
 
   // 5. Hard-delete the contact record (true erasure — a later signup re-creates
   //    a fresh contact with new consent). A person who only used products may

@@ -43,6 +43,7 @@ const EXPORT_LIMITS = {
   moves: 50,
   events: 5000,
   agentActions: 500,
+  roomQuestions: 500,
 } as const;
 type Section = keyof typeof EXPORT_LIMITS;
 type Limits = Partial<Record<Section, number>>;
@@ -249,10 +250,15 @@ export async function exportWholePerson(
     ...(history.full.agentActions ? ["agentActions"] : []),
     ...(inLists.full ? ["lists"] : []),
   ];
+  // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
+  // And what they asked on their data room page (Ask the room, ROOM_CHAT_ENABLED), by equality only.
+  const [voiceThemes, roomQuestions] = await Promise.all([
+    themesForExport(ctx, [...signups.values()], deps.db),
+    repo.roomQuestions.find({ where: [["personId", "==", contact.id]], limit: limit("roomQuestions") }).catch(() => []),
+  ]);
+  if (roomQuestions.length >= limit("roomQuestions")) full.push("roomQuestions");
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
-  // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
-  const voiceThemes = await themesForExport(ctx, [...signups.values()], deps.db);
   return {
     found: true,
     document: {
@@ -269,6 +275,7 @@ export async function exportWholePerson(
       invites: invites.map(plain),
       waitlistJourneys: waitlistJourneys.map(plain),
       ...(voiceThemes.length ? { voiceThemes } : {}),
+      ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => ({ ...plain(q), ttlAt: q.ttlAt instanceof Date ? q.ttlAt.toISOString() : q.ttlAt })) } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

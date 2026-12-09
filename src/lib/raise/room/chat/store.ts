@@ -1,0 +1,157 @@
+import { createHash, randomBytes } from "node:crypto";
+import { vizzyChatDays } from "@/lib/agents/flags";
+import type { RaiseDoc } from "@/lib/raise/docs/types";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { roomTokenHash } from "../links";
+import { roomDocId } from "../store";
+import { RoomDocSchema } from "../types";
+import { ROOM_CHAT_LIMITS as L, ROOM_LINK_ID, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome, type RoomQuestion } from "./types";
+
+/**
+ * Ask the room's store (ROOM_CHAT_ENABLED), only through forTenant(ctx):
+ * - each question an investor asks is one `room_questions` row in the brand's region, with
+ *   `ttlAt` (VIZZY_CHAT_DAYS on, 180 by default) for Firestore's time to live, and goes with the
+ *   person's erase or when an admin switches their link off and deletes its questions;
+ * - the brand's settings and this month's count of questions sent to the model sit on its one room
+ *   doc (`chat`, `chatUse`), each changed in a transaction that touches nothing else in the room.
+ *
+ * A room page reads its own link's newest questions, (tenantId, roomLinkId, createdAt desc), and the
+ * same read counts a link's questions in the last 24 hours. Erase and export are by equality only.
+ */
+
+const DAY_MS = 86_400_000;
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+/** A room link's id in room_questions: from its token, never the token or its routing hash. */
+export function roomLinkIdOf(token: string): string {
+  return `rl_${createHash("sha256").update(`room_link|${roomTokenHash(token)}`).digest("hex").slice(0, 20)}`;
+}
+
+const newQuestionId = () => `rqn_${[...randomBytes(16)].map((b) => ALPHABET[b % ALPHABET.length]).join("")}`;
+
+/** "2026-12", the month a question is counted in (UTC). */
+export const chatMonth = (now: Date) => now.toISOString().slice(0, 7);
+
+export interface StoreDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+const nowOf = (deps: StoreDeps) => deps.now?.() ?? new Date();
+
+export interface NewQuestion {
+  roomLinkId: string;
+  personId: string;
+  question: string;
+  reply: string;
+  outcome: RoomOutcome;
+  declineKind?: DeclineKind;
+  sources: AnswerSource[];
+  trick: boolean;
+  made?: Record<string, unknown>;
+}
+
+/** Keep one question. Its time to live is VIZZY_CHAT_DAYS days on. */
+export async function saveRoomQuestion(ctx: TenantContext, q: NewQuestion, deps: StoreDeps = {}): Promise<RoomQuestion> {
+  if (!ROOM_LINK_ID.test(q.roomLinkId)) throw new Error("not a room link id");
+  const now = nowOf(deps);
+  const row: Omit<RoomQuestion, "id" | "tenantId"> = {
+    roomLinkId: q.roomLinkId,
+    personId: q.personId,
+    question: q.question.slice(0, L.question),
+    reply: q.reply.slice(0, L.reply),
+    outcome: q.outcome,
+    ...(q.declineKind ? { declineKind: q.declineKind } : {}),
+    sources: q.sources.slice(0, 8),
+    trick: q.trick,
+    ...(q.made ? { made: q.made } : {}),
+    createdAt: now.toISOString(),
+    ttlAt: new Date(now.getTime() + vizzyChatDays() * DAY_MS),
+  };
+  return forTenant(ctx, deps.db).roomQuestions.create(newQuestionId(), row);
+}
+
+/** A link's newest questions, oldest first, at most `limit`. */
+export async function readLinkQuestions(ctx: TenantContext, roomLinkId: string, deps: StoreDeps & { limit?: number } = {}): Promise<RoomQuestion[]> {
+  if (!ROOM_LINK_ID.test(roomLinkId)) return [];
+  const rows = await forTenant(ctx, deps.db).roomQuestions.find({ where: [["roomLinkId", "==", roomLinkId]], orderBy: [["createdAt", "desc"]], limit: deps.limit ?? L.thread });
+  return rows.reverse();
+}
+
+/**
+ * How many questions a link asked in the last 24 hours, up to the cap: its newest 20 read through the
+ * room page's own index, so the count needs no other.
+ */
+export async function linkQuestionsToday(ctx: TenantContext, roomLinkId: string, deps: StoreDeps = {}): Promise<number> {
+  const since = new Date(nowOf(deps).getTime() - DAY_MS).toISOString();
+  const rows = await forTenant(ctx, deps.db).roomQuestions.findFields(["createdAt"], { where: [["roomLinkId", "==", roomLinkId]], orderBy: [["createdAt", "desc"]], limit: L.perLinkDay });
+  return rows.filter((r) => r.createdAt >= since).length;
+}
+
+/**
+ * Count one question toward this month's cap before the model sees it, in a transaction on the room
+ * doc: false when the brand has used its 300 (or has no room). A failed call is not given back: the
+ * cap bounds what can be spent, so it counts what was tried.
+ */
+export async function takeMonthQuestion(ctx: TenantContext, deps: StoreDeps = {}): Promise<boolean> {
+  const month = chatMonth(nowOf(deps));
+  const claimed = await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
+    const p = RoomDocSchema.safeParse(current);
+    if (!p.success) return null;
+    const used = p.data.chatUse?.month === month ? p.data.chatUse.n : 0;
+    if (used >= L.perBrandMonth) return null;
+    return { chatUse: { month, n: used + 1 } } as unknown as Partial<RaiseDoc>;
+  });
+  return !!claimed;
+}
+
+/** Questions sent to the model this month, from the room doc as read. */
+export function monthUse(room: { chatUse?: { month: string; n: number } } | null, now: Date): number {
+  return room?.chatUse?.month === chatMonth(now) ? room.chatUse.n : 0;
+}
+
+export type ChatSettingsError = "unreadable";
+
+/**
+ * Change the brand's Ask the room settings in a transaction, making the room the first time (as an
+ * empty investor list). Touches nothing else in the room. A kept room that doesn't read is refused.
+ */
+export async function changeChatSettings(
+  ctx: TenantContext,
+  change: (current: RoomChatSettings | undefined) => RoomChatSettings,
+  deps: StoreDeps = {},
+): Promise<{ ok: true; chat: RoomChatSettings } | { ok: false; error: ChatSettingsError }> {
+  const at = nowOf(deps).toISOString();
+  let out: RoomChatSettings | null = null;
+  let unreadable = false;
+  await forTenant(ctx, deps.db).raiseDocs.upsert(
+    roomDocId(ctx.tenantId),
+    () => {
+      out = change(undefined);
+      return { kind: "room", kit: "investor", items: {}, custom: [], chat: out, updatedAt: at } as unknown as Omit<RaiseDoc, "id" | "tenantId">;
+    },
+    (current) => {
+      const p = RoomDocSchema.safeParse(current);
+      if (!p.success) {
+        unreadable = true;
+        return null;
+      }
+      out = change(p.data.chat);
+      return { chat: out } as unknown as Partial<RaiseDoc>;
+    },
+  );
+  if (unreadable || !out) return { ok: false, error: "unreadable" };
+  return { ok: true, chat: out };
+}
+
+/**
+ * Delete a person's room questions (their erase, or an admin switching their link off with "and
+ * delete their questions"), or one link's. Equality only, so no composite index. Safe to repeat. A
+ * count only.
+ */
+export async function eraseRoomQuestions(ctx: TenantContext, by: { personId: string } | { roomLinkId: string }, deps: StoreDeps = {}): Promise<number> {
+  const [field, value] = "personId" in by ? (["personId", by.personId] as const) : (["roomLinkId", by.roomLinkId] as const);
+  if (!value) return 0;
+  return forTenant(ctx, deps.db).roomQuestions.deleteWhere([[field, "==", value]]);
+}

@@ -125,13 +125,41 @@ export async function makeRoomLink(ctx: TenantContext, personId: string, opts: {
     await ensureRoutingRow(ctx, personId, current, deps);
     return { ok: true, link: current };
   }
-  const link: RoomLink = { token: newRoomToken(), at, ...(ctx.userId ? { by: ctx.userId } : {}) };
+  // A new address keeps Ask the room switched off when it was off for this person.
+  const link: RoomLink = { token: newRoomToken(), at, ...(ctx.userId ? { by: ctx.userId } : {}), ...(current?.chatOff ? { chatOff: true as const } : {}) };
   const changed = await changeLinks(ctx, (links) => ({ ...links, [personId]: link }), at, deps.db);
   if (!changed.ok) return changed;
   // The old address already stopped (the room no longer names it); its row goes for tidiness.
   if (current) await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, controlOf(deps)).catch((err: unknown) => warn("old row delete", ctx, err));
   await ensureRoutingRow(ctx, personId, link, deps);
   return { ok: true, link };
+}
+
+/**
+ * Ask the room on or off for one investor's link (ROOM_CHAT_ENABLED), touching nothing else. Kept on
+ * their link, so a new address keeps it. "none" when they have no live link.
+ */
+export async function setRoomLinkChat(ctx: TenantContext, personId: string, on: boolean, deps: LinkDeps = {}): Promise<{ ok: true } | { ok: false; error: LinkError | "none" }> {
+  if (!ROOM_PERSON_ID.test(personId)) return { ok: false, error: "none" };
+  if (!(await readRoomLinks(ctx, deps.db))[personId]) return { ok: false, error: "none" };
+  const at = (deps.now?.() ?? new Date()).toISOString();
+  let missing = false;
+  const changed = await changeLinks(
+    ctx,
+    (links) => {
+      const current = links[personId];
+      if (!current) {
+        missing = true;
+        return links;
+      }
+      const { chatOff: _off, ...rest } = current;
+      return { ...links, [personId]: on ? rest : { ...rest, chatOff: true } };
+    },
+    at,
+    deps.db,
+  );
+  if (!changed.ok) return changed;
+  return missing ? { ok: false, error: "none" } : { ok: true };
 }
 
 /**

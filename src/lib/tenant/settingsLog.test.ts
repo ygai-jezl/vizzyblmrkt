@@ -211,3 +211,61 @@ describe("commitSettingsChanges", () => {
     await expect(commitSettingsChanges(A, [save(0, [plan]), save(0, [role])], new FakeFirestore())).rejects.toBeInstanceOf(TenantValidationError);
   });
 });
+
+describe("a subject kept in the log only (consent:wording, piece F3)", () => {
+  type Words = SettingsItem & { text: string | null; version: number | null };
+  const signup: Words = { key: "signup", label: "Idea sign-up", text: "Hello", version: 1 };
+  const words = (baseRev: number, items: Words[], over: Partial<SettingsChange<SettingsList<Words>>> = {}): SettingsChange<SettingsList<Words>> => ({
+    subject: "consent:wording",
+    baseRev,
+    value: { items },
+    by: { type: "member", id: "usr_1" },
+    source: "editor",
+    nowIso: NOW,
+    ...over,
+  });
+
+  it("has no home of its own: a save writes only its version, and the newest version is the setting", async () => {
+    const db = new FakeFirestore();
+    expect(SETTINGS_HOMES["consent:wording"]).toBeNull();
+    expect(await readSetting(A, "consent:wording", db)).toBeNull();
+    expect(await commitSettingsChange(A, words(0, [signup]), db)).toMatchObject({ ok: true, rev: 1 });
+    const later = "2026-11-21T10:00:00.000Z";
+    expect(await commitSettingsChange(A, words(1, [{ ...signup, text: "Hi", version: 2 }], { nowIso: later }), db)).toMatchObject({ ok: true, rev: 2 });
+    // Only versions were written: no other collection holds anything.
+    expect([...db.cols.keys()].filter((c) => (db.cols.get(c)?.size ?? 0) > 0)).toEqual([SETTINGS_VERSIONS]);
+    expect(versionsOf(db)).toHaveLength(2);
+    expect(await readSetting(A, "consent:wording", db)).toEqual({ value: { items: [{ ...signup, text: "Hi", version: 2 }] }, rev: 2, updatedAt: later });
+  });
+
+  it("refuses a save from an old or made up rev, and lets only one of two racing saves land", async () => {
+    const db = new FakeFirestore();
+    await commitSettingsChange(A, words(0, [signup]), db);
+    expect(await commitSettingsChange(A, words(0, [signup]), db)).toMatchObject({ ok: false, error: "settings_changed", current: { rev: 1 } });
+    expect(await commitSettingsChange(A, words(7, [signup]), db)).toEqual({ ok: false, error: "settings_changed", current: null });
+    let raced: unknown;
+    db.onBeforeCommit = async () => {
+      db.onBeforeCommit = undefined;
+      raced = await commitSettingsChange(A, words(1, [{ ...signup, text: "Theirs" }]), db);
+    };
+    const mine = await commitSettingsChange(A, words(1, [{ ...signup, text: "Mine" }]), db);
+    expect(raced).toMatchObject({ ok: true, rev: 2 });
+    expect(mine).toMatchObject({ ok: false, error: "settings_changed" });
+    expect((await readSetting<SettingsList<Words>>(A, "consent:wording", db))?.value.items[0]?.text).toBe("Theirs");
+  });
+
+  it("never loses an item, and keeps each brand's versions apart", async () => {
+    const db = new FakeFirestore();
+    await commitSettingsChange(A, words(0, [signup, { key: "offers", label: "Offers tick box", text: null, version: null }]), db);
+    await expect(commitSettingsChange(A, words(1, [signup]), db)).rejects.toBeInstanceOf(SettingsRemovalError);
+    expect(await commitSettingsChange(B, words(0, [{ ...signup, text: "Brand B" }], { by: { type: "member", id: "usr_2" } }), db)).toMatchObject({ ok: true, rev: 1 });
+    expect((await readSetting<SettingsList<Words>>(A, "consent:wording", db))?.value.items).toHaveLength(2);
+    expect((await readSetting<SettingsList<Words>>(B, "consent:wording", db))?.value.items[0]?.text).toBe("Brand B");
+    // A version under this brand's id that another brand holds is refused, never read.
+    const db2 = new FakeFirestore();
+    await db2.collection(SETTINGS_VERSIONS).doc(settingsVersionId("ten_A", "consent:wording", 1)).set({ tenantId: "ten_B", subject: "consent:wording", rev: 1 });
+    await expect(commitSettingsChange(A, words(0, [signup]), db2)).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(commitSettingsChange(A, words(1, [signup]), db2)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(await readSetting(A, "consent:wording", db2)).toBeNull();
+  });
+});

@@ -10,7 +10,8 @@ import { STUDIO_WORDS } from "@/lib/raise/docs/words";
  * The deck's Look panel (RAISE_REASONS_ENABLED, decision 9): the looks a deck can use, each from the
  * brand's own colours, fonts and logo. Picking one saves a new version; the box also makes it the
  * default for new decks and fund copies. With one look it shows Clean as the default. Members read it.
- * With RAISE_DECK_LOOKS_ENABLED each look shows a small cover in the brand's colours and fonts.
+ * With RAISE_DECK_LOOKS_ENABLED each look shows a small cover in the brand's colours and fonts, and
+ * with RAISE_LOOK_RESULTS_ENABLED a line on where the people sent it are now.
  */
 export function LookPanel({
   look,
@@ -47,6 +48,7 @@ export function LookPanel({
                 {c.key === look.defaultKey ? ` ${STUDIO_WORDS.lookDefault}.` : ""}
                 {c.offered ? "" : ` ${STUDIO_WORDS.lookHidden}`}
               </span>
+              {c.result ? <span className="block text-xs text-neutral-600 dark:text-neutral-300">{c.result}</span> : null}
             </span>
           </label>
         ))}

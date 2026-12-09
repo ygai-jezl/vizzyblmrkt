@@ -132,3 +132,32 @@ def test_root_routes_what_to_show_investors_to_raise_ops_never_the_board():
     assert "what can I show investors for a seed round?" in raise_line
     board_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "investor or funding board" in line)
     assert "what the brand can show investors is not this" in board_line
+
+
+def test_which_look_to_use_claims_only_what_the_counts_say():
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_REASONS_INSTRUCTION
+
+    # Only while What investors said is on: looks are part of it.
+    text = _flat(RAISE_REASONS_INSTRUCTION)
+    assert "say a look does better only when its `call` is \"better\"" in text
+    assert "with \"too_fe" in text and "how many more to send (`needmore`)" in text
+    assert "never guess a reason a look did better" in text
+    assert "never change a look without their yes" in text
+    assert "saves a new version for the founder to check" in text
+
+
+def test_get_raise_doc_says_what_look_results_carry():
+    from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import get_raise_doc
+
+    doc = _flat(get_raise_doc.__doc__ or "")
+    assert "`lookresults`" in doc
+    assert "only a `call` of \"better\" lets you say a look does better" in doc
+    assert "numbers only, never who" in doc
+
+
+def test_the_board_read_names_its_looks_block():
+    from root_agent_pkg.sub_agents.lifecycle_ops.tools.raise_pipeline import get_raise_pipeline
+
+    doc = _flat(get_raise_pipeline.__doc__ or "")
+    assert "`looks` counts the people sent each deck look" in doc
+    assert "only a look whose `call` is \"better\" does better" in doc

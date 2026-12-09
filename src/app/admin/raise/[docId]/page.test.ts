@@ -17,7 +17,7 @@ describe("the deck page", () => {
   it("opens the studio with the menu, so Insert a number and a slide's Needs know what the brand holds", async () => {
     vi.stubEnv("RAISE_KIT_ENABLED", "true");
     await RaiseDeckPage({ params: Promise.resolve({ docId: "rd_abcdefghijkl" }), searchParams: Promise.resolve({}) });
-    expect(api.deckView).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_acme" }), { id: "rd_abcdefghijkl" }, {}, undefined, { withMenu: true });
+    expect(api.deckView).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_acme" }), { id: "rd_abcdefghijkl" }, {}, undefined, { withMenu: true, withResults: true });
   });
 
   it("is not found while the Raise kit is off", async () => {

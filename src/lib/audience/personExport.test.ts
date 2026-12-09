@@ -376,6 +376,18 @@ describe("Vizzy's field suggestions in an export, with its switch off", () => {
   });
 });
 
+describe("the Raise kit's first send in an export", () => {
+  it("carries the deck and version they were first sent on the person", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const id = personIdOf(TENANT_ID, "jo@fund.example.test");
+    const firstSent = { docId: "rd_abcdefghijkl", n: 2, at: new Date(T0).toISOString() };
+    db.seed("contacts", id, { tenantId: TENANT_ID, email: "jo@fund.example.test", contactKey: "jo@fund.example.test", memberOf: ["all"], firstSeenAt: new Date(T0).toISOString(), createdAt: new Date(T0).toISOString(), updatedAt: new Date(T0).toISOString(), raiseFirstSent: firstSent });
+    const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    expect(r.found && (r.document.person as Record<string, unknown>).raiseFirstSent).toEqual(firstSent);
+  });
+});
+
 describe("the consent record in an export (piece F), with every switch off", () => {
   it("carries the record on the person and every consent change in their events, with no address", async () => {
     const db = new FakeFirestore();

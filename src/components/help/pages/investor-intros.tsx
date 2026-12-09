@@ -3,7 +3,8 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isRaiseDeckLooksEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
+import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
 import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "@/lib/crm/paste/words";
 
@@ -12,7 +13,7 @@ import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "
  * quoted from src/lib/raise/said/words.ts and the deck studio's words, so the page says what the
  * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
  */
-export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays(), deckLooks = isRaiseDeckLooksEnabled() }: HelpBodyProps = {}) {
+export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays(), deckLooks = isRaiseDeckLooksEnabled(), lookResults = isRaiseLookResultsEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Investor intros and what they said</H1>
@@ -146,12 +147,32 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
           </P>
         </>
       ) : null}
+      {deckLooks && lookResults ? (
+        <>
+          <H2 id="which-looks-land">{LOOK_RESULTS_WORDS.title}</H2>
+          <P>
+            On the Raise kit page, <strong>{LOOK_RESULTS_WORDS.title}</strong> counts, for each look, the people you sent it to with
+            I sent it and where they are now: replied, a first meeting or further, or passed and why. It reads Deck sent and your
+            board each time the page opens, for your brand only, and keeps nothing new about anyone. Each look on a deck&apos;s Look
+            panel shows the same line.
+          </P>
+          <P>{LOOK_RESULTS_WORDS.rule}</P>
+          <P>
+            Each person counts under the deck they were sent first, the one that opened the door, in the look that version was
+            drawn in, even when you send them a newer version later. A fund&apos;s own copy counts under its own look. Someone sent a
+            deck before YouGrow kept first sends counts under the deck they were sent last, and the card says how many. A Deck sent
+            typed by hand, or naming a deck you deleted, isn&apos;t counted, and the card says that too. Vizzy reads the same numbers
+            and only says a look does better when this page does.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="vizzy">Ask Vizzy</H2>
       <UL>
         <li>&quot;Make a version of our seed deck for Meadow Seed Fund and tune it to what they invest in.&quot;</li>
         <li>&quot;Jo replied: not one for us right now, the market feels crowded.&quot;</li>
         <li>&quot;Draft an answer to the most asked question in our FAQ.&quot;</li>
+        {deckLooks && lookResults ? <li>&quot;Which of our deck looks is getting more first meetings?&quot;</li> : null}
       </UL>
 
       <H2 id="check">Check it worked</H2>
@@ -161,6 +182,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
         <li>The deck&apos;s versions list keeps the version you sent.</li>
         {deckLooks ? <li>A deck put in Bold, Dark or Paper saves a new version, and an earlier version still shows in the look it had.</li> : null}
+        {deckLooks && lookResults ? <li>After I sent it on an investor, {LOOK_RESULTS_WORDS.title} on the Raise kit page counts one more for that deck&apos;s look.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

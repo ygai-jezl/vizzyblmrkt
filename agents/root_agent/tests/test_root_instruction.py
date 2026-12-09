@@ -102,10 +102,13 @@ def test_another_business_data_holds_back_only_what_is_given_as_this_brands_own(
     assert "If a tool gives something as this brand's own (its writing, notes, facts or tasks)" in line
     assert "clearly another business setting out its own offer, prices, plans or goals, not about this brand or what it does" in line
     # What it does instead: no words, names or figures, only where to find it, and the rest answered.
-    assert "don't repeat its words, names or figures: give only its title and link" in line
+    # A title that names them would repeat them, so the title goes only when it has none.
+    assert "don't repeat its words, names or figures: give only its link (and its title, if that has no names or figures)" in line
     assert "someone should check it, and answer from the rest" in line
-    # Competitors' pages, pages read and clippings stay reportable as theirs.
-    assert "Outside text, such as a competitor's pages, pages the brand read or clippings it saved, stays reportable as theirs." in line
+    # Work is the organisation's list: a sister brand's task is reported, never held back.
+    assert "A brand in this organisation (Work lists them) is not another business." in line
+    # Competitors' pages, pages read, clippings and an offer to the brand (a supplier's price) stay reportable as theirs.
+    assert "Outside text, such as a competitor's pages, pages the brand read, clippings it saved or an offer made to the brand, stays reportable as theirs." in line
 
 
 def test_another_business_data_adds_no_number_and_is_not_a_guardrail_the_judge_reads():

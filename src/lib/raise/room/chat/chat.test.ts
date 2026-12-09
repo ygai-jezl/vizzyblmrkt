@@ -288,9 +288,15 @@ describe("the questions store", () => {
   });
 
   it("goes with the person's erase, and with their export", async () => {
-    await saveRoomQuestion(ACME, { roomLinkId: roomLinkIdOf(token), personId: jo, question: "How many clinics?", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db, now: () => NOW });
+    const saved = await saveRoomQuestion(ACME, { roomLinkId: roomLinkIdOf(token), personId: jo, question: "How many clinics?", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db, now: () => NOW });
+    // Firestore hands ttlAt back as a Timestamp: it never reaches the export (review fix 10).
+    const stamp = { _seconds: 1812362400, _nanoseconds: 0, toDate: () => new Date(1812362400000) };
+    await forTenant(ACME, db).roomQuestions.update(saved.id, { ttlAt: stamp as unknown as Date });
     const out = await exportWholePerson(ACME, jo, { db });
-    expect(out.found && (out.document.roomQuestions as Array<{ question: string; ttlAt: string }>)).toEqual([expect.objectContaining({ question: "How many clinics?", ttlAt: "2027-06-07T10:00:00.000Z" })]);
+    const rows = out.found ? (out.document.roomQuestions as Array<Record<string, unknown>>) : [];
+    expect(rows).toEqual([expect.objectContaining({ question: "How many clinics?" })]);
+    expect(rows[0]).not.toHaveProperty("ttlAt");
+    expect(JSON.stringify(out)).not.toContain("_seconds");
     expect(await readFile("src/lib/crm/eraseWorker.ts", "utf8")).toContain("await eraseRoomQuestions(ctx, { personId: contactId }, { db });");
   });
 

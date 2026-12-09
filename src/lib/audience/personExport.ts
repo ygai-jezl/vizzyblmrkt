@@ -275,7 +275,7 @@ export async function exportWholePerson(
       invites: invites.map(plain),
       waitlistJourneys: waitlistJourneys.map(plain),
       ...(voiceThemes.length ? { voiceThemes } : {}),
-      ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => ({ ...plain(q), ttlAt: q.ttlAt instanceof Date ? q.ttlAt.toISOString() : q.ttlAt })) } : {}),
+      ...(roomQuestions.length ? { roomQuestions: roomQuestions.map(plain) } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

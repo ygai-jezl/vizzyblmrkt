@@ -5,6 +5,8 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, type BlogArticleFreshness, type FreshnessNewerSource } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
+import { indexPublisherArticle } from "@/lib/publishers/articleIndex";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import type { Tenant } from "@/lib/types/tenant";
 import { dueArticleLines } from "@/lib/brandContext/pack";
 import { refreshCandidates, refreshLinesFor } from "@/lib/nextUp/pick";
@@ -330,6 +332,27 @@ describe("newer sources in the freshness watch", () => {
     const doc = await sweep(newer, { pressAnswering: answer(() => [n]), press: pressDeps(sites().fetch) });
     expect((await freshnessOf(newer)).newerSource?.raised).toMatchObject({ articleId: n, figureYear: 2025, source: { year: 2026, kind: "their_own" } });
     expect(doc.due[0]!.reasons.find((r) => r.kind === "newer_source")?.detail).toMatch(/^Runners' Weekly reported a 2025 figure from its own research/);
+  });
+
+  it("finds a new publisher article on the question behind 6 older, nearer ones", async () => {
+    for (const k of ["SEARCH_INDEX_ENABLED", "SEARCH_FAMILY_INDEX_ENABLED"]) vi.stubEnv(k, "true");
+    const db = await world();
+    const index = new MemorySearchIndex();
+    // The question and the older articles sit at [1, 0]; the new one a little further off, still within PRESS_SIM.
+    const embedSearch = vi.fn(async (items: Array<{ content: string }>) => items.map((i) => (/fresh take/i.test(i.content) ? [0.8, 0.6] : /knee/i.test(i.content) ? [1, 0] : [0, 1])));
+    const put = async (hash: string, over: Record<string, unknown>) => {
+      const id = seedTheirs(db, A, RW, hash, over);
+      const title = String(over.title ?? "Why knees click");
+      await indexPublisherArticle(A, RW, { id, title, summary: "Knee clicking explained.", question: QUESTION, angle: "Clicking knees are mostly harmless." }, { search: index.storeFor(A), embedSearch: embedSearch as never });
+      return id;
+    };
+    // Six read in October, before the window: nearer the question than the new one.
+    for (let i = 1; i <= 6; i++) await put(`00000000000000a${i}`, { publishedAt: "2026-10-0" + i, day: "2026-10-0" + i, readMonth: "2026-10" });
+    const fresh = await put("00000000000000b1", { title: "A fresh take on knees" });
+    const { fetch } = sites();
+    await sweep(db, { press: { fetch, competitors: async () => RIVALS, search: index.storeFor(A), embedSearch } as never });
+    expect((await watchOf(db)).press?.compared).toEqual([`plan_click/${fresh}`]);
+    expect((await freshnessOf(db)).newerSource?.raised?.articleId).toBe(fresh);
   });
 
   it("says nothing, and looks again next time, when what answers, the competitors or the time can't be told", async () => {

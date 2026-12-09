@@ -61,6 +61,12 @@ import { listPublishers } from "./store";
 export const PRESS_SIM = 0.66;
 /** Their articles on one question read for what they say, at most. */
 export const MAX_PRESS_ARTICLES = 5;
+/**
+ * How far one lookup reaches when a caller asks only about some articles (`only`): brand search's
+ * most records a lookup returns (MAX_NEAREST_RECORDS), so a new article behind older, nearer ones is
+ * still found.
+ */
+export const PRESS_REACH = 50;
 /** Pages a publication names fetched in one look, at most, so research stays fast. */
 export const MAX_PRESS_FETCHES = 6;
 /** The look waited on this long at most, by research and by Vizzy's read. */
@@ -96,17 +102,23 @@ export interface PressArticle {
 
 /**
  * The publisher articles that answer a question: brand search's `publisher` kind, named, at PRESS_SIM,
- * nearest first, read and from publishers still watched, MAX_PRESS_ARTICLES at most. Null when
- * meaning, the index, the publishers or an article couldn't be read, so a failed look is never taken
- * for "none answer it". No switch or grant is checked here: callers check their own.
+ * nearest first, read and from publishers still watched, MAX_PRESS_ARTICLES at most. With `only`, just
+ * those articles, every one of them that answers, looked for as far as PRESS_REACH (the freshness
+ * watch asks about the ones published since its last look, which older, nearer ones would hide). Null
+ * when meaning, the index, the publishers or an article couldn't be read, so a failed look is never
+ * taken for "none answer it". No switch or grant is checked here: callers check their own.
  */
-export async function pressArticlesAnswering(ctx: TenantContext, text: string, deps: PressDeps = {}): Promise<PressArticle[] | null> {
+export async function pressArticlesAnswering(ctx: TenantContext, text: string, deps: PressDeps = {}, opts: { only?: ReadonlySet<string> } = {}): Promise<PressArticle[] | null> {
+  const only = opts.only;
+  if (only && !only.size) return [];
   // One lookup batch on the meter (embedForFamily's own batch joins it).
   const [vector] = await embeddingBatch(ctx, "search_lookup", () => embedForFamily(ctx, [text], { query: true }, deps), { db: deps.db }).catch(() => [null]);
   if (!vector) return null;
-  const hits = await nearestFamily(ctx, ["publisher"], vector, { statuses: ["kept"], limit: MAX_PRESS_ARTICLES * 2, minScore: PRESS_SIM, keep: (h) => articleIdOfRef(h.ref) !== null }, deps).catch(
-    () => null,
-  );
+  const keep = (h: { ref: string }) => {
+    const id = articleIdOfRef(h.ref);
+    return id !== null && (!only || only.has(id));
+  };
+  const hits = await nearestFamily(ctx, ["publisher"], vector, { statuses: ["kept"], limit: only ? PRESS_REACH : MAX_PRESS_ARTICLES * 2, minScore: PRESS_SIM, keep }, deps).catch(() => null);
   if (!hits) return null;
   if (!hits.length) return [];
   const publishers = await listPublishers(ctx, { db: deps.db }).catch(() => null);
@@ -130,7 +142,8 @@ export async function pressArticlesAnswering(ctx: TenantContext, text: string, d
   );
   if (failed) return null;
   const seen = new Set<string>();
-  return found.filter((f): f is PressArticle => f !== null && !seen.has(f.article.id) && Boolean(seen.add(f.article.id))).slice(0, MAX_PRESS_ARTICLES);
+  const out = found.filter((f): f is PressArticle => f !== null && !seen.has(f.article.id) && Boolean(seen.add(f.article.id)));
+  return only ? out : out.slice(0, MAX_PRESS_ARTICLES);
 }
 
 /** A meta tag's content, whichever order its attributes come in (as research reads one). */

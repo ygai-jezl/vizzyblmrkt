@@ -163,14 +163,18 @@ export const isDated = (at: string | null | undefined): boolean => msOf(at) !== 
 
 export interface NewerSourcesDeps {
   db?: FirestoreLike;
-  /** Test seam: the ids of the publisher articles answering each question, nearest first (null: couldn't look). */
-  answering?: (ctx: TenantContext, questions: string[]) => Promise<Array<string[] | null> | null>;
+  /** Test seam: the ids of the publisher articles (of `fresh`) answering each question, nearest first (null: couldn't look). */
+  answering?: (ctx: TenantContext, questions: string[], fresh: ReadonlySet<string>) => Promise<Array<string[] | null> | null>;
   /** The press check's seams (tests): fetching originals, the competitors watched, brand search. */
   press?: PressDeps;
 }
 
-/** Which publisher articles answer each question, nearest first: the press in the article's rule (pressArticlesAnswering), in one lookup batch. */
-async function defaultAnswering(ctx: TenantContext, questions: string[], deps: NewerSourcesDeps): Promise<Array<string[] | null> | null> {
+/**
+ * Which of the new publisher articles answer each question, nearest first: the press in the article's
+ * rule (pressArticlesAnswering at PRESS_SIM), asked about the new ones only, so older, nearer ones
+ * never hide them; in one lookup batch.
+ */
+async function defaultAnswering(ctx: TenantContext, questions: string[], fresh: ReadonlySet<string>, deps: NewerSourcesDeps): Promise<Array<string[] | null> | null> {
   // Publisher articles are in brand search only with its family on: off, none answers.
   if (!isSearchFamilyIndexEnabled()) return questions.map(() => []);
   return embeddingBatch(
@@ -179,7 +183,7 @@ async function defaultAnswering(ctx: TenantContext, questions: string[], deps: N
     () =>
       Promise.all(
         questions.map(async (q) => {
-          const found = await pressArticlesAnswering(ctx, q, { db: deps.db, ...deps.press }).catch(() => null);
+          const found = await pressArticlesAnswering(ctx, q, { db: deps.db, ...deps.press }, { only: fresh }).catch(() => null);
           return found ? found.map((f) => f.article.id) : null;
         }),
       ),
@@ -230,7 +234,7 @@ export async function lookAtPress(
   if (!candidates.length) return { look: looked(), found };
   // Which publisher articles answer each candidate's question: no answer, nothing compared.
   const answering = await inTime(
-    () => (deps.answering ?? ((c, qs) => defaultAnswering(c, qs, deps)))(ctx, candidates.map(questionOf)),
+    () => (deps.answering ?? ((c, qs, ids) => defaultAnswering(c, qs, ids, deps)))(ctx, candidates.map(questionOf), new Set(fresh.map(idOf))),
     left(NEWER_SOURCES.SPARE_MS, NEWER_SOURCES.QUESTION_MS),
     NEWER_SOURCES.QUESTION_FLOOR_MS,
   );

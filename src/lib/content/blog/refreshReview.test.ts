@@ -609,6 +609,21 @@ describe("newer sources the press led to, in a review (PUBLISHER_REFRESH_ENABLED
     expect(checkProposal(BODY, { ...ok, kind: "product_fact" }, ev, new Set(), "p1")).toBeNull();
   });
 
+  it("never names the publication that reported it, unless the words it replaces did, or it is that publication's own research", () => {
+    const e = { id: "e4", kind: "press_source" as const, text: RAISED_FACT, url: press().url, year: 2026, detail: "Example Research, via Runners' Weekly, figure found on the page", cite: { title: "Buyer study 2026", publisher: "Example Research", via: "Runners' Weekly", own: false } };
+    const naming = `Runners' Weekly reported that in 2026, 61% of software buyers asked an AI assistant before a vendor call [Example Research, 2026](${press().url}).`;
+    const ok = { kind: "newer_figure", old: OLD_LINE, new: naming, after: null, evidence: ["e4"], why: "" };
+    expect(checkProposal(BODY, ok, new Map([["e4", e]]), new Set(), "p1")).toBeNull();
+    expect(checkProposal(BODY, { ...ok, new: naming.replace("Runners' Weekly", "runners' weekly") }, new Map([["e4", e]]), new Set(), "p1")).toBeNull();
+    // The words it replaces named it already.
+    const before = "Runners' Weekly said that in 2024, 38% of software buyers asked an AI assistant first [Old Survey, 2024](https://old.example.org/survey).";
+    expect(checkProposal(BODY.replace(OLD_LINE, before), { ...ok, old: before }, new Map([["e4", e]]), new Set(), "p1")).toMatchObject({ kind: "newer_figure" });
+    // Its own research: the publication is the original, cited by name.
+    const own = { ...e, url: VIA.url, cite: { title: VIA.title, publisher: "Runners' Weekly", via: "Runners' Weekly", own: true } };
+    const ownNew = `In 2026, 61% of software buyers asked an AI assistant before a vendor call [Runners' Weekly, 2026](${VIA.url}).`;
+    expect(checkProposal(BODY, { ...ok, new: ownNew }, new Map([["e4", own]]), new Set(), "p1")).toMatchObject({ kind: "newer_figure", source: { url: VIA.url, publisher: "Runners' Weekly" } });
+  });
+
   it("finds none with the switch off, without publisher articles, or when the competitors can't be read; off, the prompt is as before", async () => {
     for (const s of ON) vi.stubEnv(s, "true");
     for (const [over, label] of [

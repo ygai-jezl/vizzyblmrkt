@@ -76,10 +76,17 @@ export const THEIR_POINTS_ASK =
  * the prompt's `press_sources` placeholder only when a review found some: with none, the prompt is as before.
  */
 export const PRESS_SOURCES_ASK =
-  " Or from a press_source item: a newer figure the press reported, checked on its original page. Cite that item's URL, the original, never the publication that reported it.";
+  " Or from a press_source item: a newer figure the press reported, checked on its original page. Cite that item's URL, the original, and never name or cite the publication that reported it.";
 
-/** Every competitor that makes a their_point item's point, from its list of names, for the check that a change never names one. */
-const theirNames = (e: ReviewEvidence) => (e.kind === "their_point" ? (e.names ?? []).map((n) => n.trim()).filter((n) => n.length >= 3) : []);
+/**
+ * The names a change standing on this evidence never gives: every competitor that makes a their_point
+ * item's point, and the publication that reported a press_source item's figure (the change cites the
+ * original, never it), unless that publication's own research is the original.
+ */
+const theirNames = (e: ReviewEvidence) =>
+  (e.kind === "their_point" ? (e.names ?? []) : e.kind === "press_source" && e.cite && !e.cite.own && e.cite.via.trim() !== e.cite.publisher.trim() ? [e.cite.via] : [])
+    .map((n) => n.trim())
+    .filter((n) => n.length >= 3);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The closing sections a new section goes before, when it names none to follow. */
@@ -169,7 +176,7 @@ export function checkProposal(body: string, c: Candidate, evidence: Map<string, 
   // Every link goes to a page its evidence names, or one it already had; never to a competitor's (their_point has no address).
   const allowed = new Set([...used.filter((e) => e.kind !== "their_point").map((e) => e.url).filter(Boolean), ...inlineLinks(before).map((l) => l.href)]);
   if (inlineLinks(next).some((l) => !allowed.has(l.href))) return null;
-  // A change standing on their point never names who makes it.
+  // A change standing on their point never names who makes it, nor one standing on a newer source the publication that reported it.
   const named = used.flatMap(theirNames);
   if (named.some((n) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(n)}($|[^\\p{L}\\p{N}])`, "iu").test(next) && !new RegExp(escapeRe(n), "i").test(before))) return null;
   const fingerprint = fingerprintOf(kind, used);

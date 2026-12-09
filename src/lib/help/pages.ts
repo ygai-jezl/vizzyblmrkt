@@ -17,6 +17,7 @@ import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseShortlistEnabled } from "@/lib/raise/shortlist/flags";
 import { isRaiseRoomEnabled, isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
+import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 
@@ -41,7 +42,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -307,6 +308,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Give each investor or lender their own private link to your data room, send it from your own mailbox, and switch it off any time.",
     "raise_room_links",
   ),
+  page(
+    "ask-the-room",
+    "Ask the room",
+    "grow",
+    "Let investors ask questions on their room page, answered only from what you approved for investors, with every question kept for you.",
+    "room_chat",
+  ),
   page("search", "Search", "grow", "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.", "search"),
   page("connected-accounts", "Connected accounts", "grow", "Connect LinkedIn or X to post, and GitHub or GitLab to read a private repo."),
   page(
@@ -393,6 +401,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "raise_shortlist") return isRaiseShortlistEnabled();
   if (p.onlyWhen === "raise_room") return isRaiseRoomEnabled();
   if (p.onlyWhen === "raise_room_links") return isRaiseRoomLinksEnabled();
+  if (p.onlyWhen === "room_chat") return isRoomChatEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   return true;

@@ -37,6 +37,7 @@ CAPS = {
     ],
     "raise_ops_agent": [
         ("2026-12-08", 14, "Raise Ops' count when the ratchet started (piece 6)."),
+        ("2026-12-09", 16, "Investor shortlist (#365): investor_fit_read reads the board's firms, shortlist_propose drafts the list."),
     ],
 }
 

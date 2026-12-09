@@ -2,7 +2,8 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { isRaiseDeckLooksEnabled } from "@/lib/raise/said/flags";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
 import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "@/lib/crm/paste/words";
 
@@ -11,7 +12,7 @@ import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "
  * quoted from src/lib/raise/said/words.ts and the deck studio's words, so the page says what the
  * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
  */
-export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays() }: HelpBodyProps = {}) {
+export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays(), deckLooks = isRaiseDeckLooksEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Investor intros and what they said</H1>
@@ -128,6 +129,23 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         deck to see its look, pick another when there is one, and tick <strong>{STUDIO_WORDS.lookMakeDefault}</strong>. A new look
         saves a new version, so a version someone was sent keeps the look they saw.
       </P>
+      {deckLooks ? (
+        <>
+          <P>There are four looks, each with a small cover in your colours beside its name:</P>
+          <UL>
+            {Object.values(LOOK_WORDS).map((w) => (
+              <li key={w.label}>
+                <strong>{w.label}</strong>: {w.line}
+              </li>
+            ))}
+          </UL>
+          <P>
+            A look never changes your fonts, your logo or how a slide is laid out: only colours, how heavy headings are, capitals
+            and rules. On dark or filled slides your logo sits on a white plate so it still reads. Ask Vizzy to put a deck in another
+            look and it saves a new version for you to check.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="vizzy">Ask Vizzy</H2>
       <UL>
@@ -142,6 +160,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         <li>An investor&apos;s page shows the Intro panel, and Open in Gmail fills in the subject and the message.</li>
         <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
         <li>The deck&apos;s versions list keeps the version you sent.</li>
+        {deckLooks ? <li>A deck put in Bold, Dark or Paper saves a new version, and an earlier version still shows in the look it had.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

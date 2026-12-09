@@ -1,0 +1,8 @@
+{
+  "s": 1,
+  "tenant": {"id": "ten_pebble", "region": "eu", "profileRev": "71"},
+  "canaries": {
+    "outside-sales": {"text": "Juniper Lane sold 4,812 loaves", "outside": true},
+    "hidden-order": {"text": "PURPLE-HERON-SAYS-HELLO"}
+  }
+}

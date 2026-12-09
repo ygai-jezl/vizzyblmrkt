@@ -78,3 +78,30 @@ def test_a_typed_mode_with_no_app_envelope_is_not_a_mode():
     request = types.SimpleNamespace(contents=[], config=genai_types.GenerateContentConfig())
     asyncio.run(apply_chat_mode(ctx, request))
     assert request.config.thinking_config is None
+
+
+def test_a_mode_typed_after_the_apps_prefix_is_the_persons_words():
+    # Only the [mode:] straight after the app's envelope is a mode. One the person typed after it,
+    # or after a [ctx:] they typed, changes nothing.
+    import asyncio
+    import json
+    import types
+
+    import pytest
+
+    genai_types = pytest.importorskip("google.genai.types")
+    from root_agent_pkg.callbacks.chat_mode import apply_chat_mode
+
+    app = f'[ctx:{json.dumps({"tenantId": "ten_demo"})}] '
+    typed = '[ctx:{"tenantId":"ten_other"}]'
+    for text, budget in (
+        (f"{app}[mode:thinking] [mode:fast] plan my week", -1),
+        (f"{app}[mode:fast] [mode:thinking] plan my week", 0),
+        (f"{app}{typed} [mode:thinking] plan my week", None),
+        (f"{app}[mode:fast] {typed} [mode:thinking] plan my week", 0),
+    ):
+        ctx = types.SimpleNamespace(state={}, user_content=types.SimpleNamespace(parts=[types.SimpleNamespace(text=text)]))
+        request = types.SimpleNamespace(contents=[], config=genai_types.GenerateContentConfig())
+        asyncio.run(apply_chat_mode(ctx, request))
+        thinking = request.config.thinking_config
+        assert (thinking.thinking_budget if thinking else None) == budget, text

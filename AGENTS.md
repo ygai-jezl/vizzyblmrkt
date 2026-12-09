@@ -41,6 +41,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 | `npm run check:instance` | Fails when code names one hosted copy (its domains, projects or tenants) |
 | `npm run check:private-paths` | Fails on files that belong only in a deployment's private repo |
 | `npm run agents:check` | Fails when a guide names a script or path that isn't there, or `.env.example` misses a variable |
+| `npm run eval:vizzy` | Vizzy's test set (`agents/evals/README.md`). `-- --dry-run` checks every set and prices a run with no Google call; a real run bills a project, so ask first |
 | `npm run doctor -- --cloud --project <id>` | Read-only checks of a Google Cloud project |
 | `npm run selfhost -- --project <id>` | The self-host plan, read-only. `--apply <step>` changes the project |
 
@@ -124,7 +125,7 @@ Never:
 
 - Vitest, with tests beside the code (`*.test.ts`). For data use the in-memory `FakeFirestore` from `src/lib/tenant/testing/fakeFirestore.ts`: no emulator needed.
 - Route tests mock `@/lib/auth/session`; `src/app/api/admin/brand-kit/email-style/route.test.ts` is a good model.
-- Vizzy: pytest in `agents/root_agent` (see its AGENTS.md). The scraper: `npm test` inside `workers/knowledge-scraper`.
+- Vizzy: pytest in `agents/root_agent` (see its AGENTS.md), which CI runs as "Vizzy tests". A change to what Vizzy is or reads also carries a scorecard from its test set (`agents/evals/README.md`). The scraper: `npm test` inside `workers/knowledge-scraper`.
 - `npm run smoke` covers sign-up, sign-in and a connected-product journey end to end.
 
 ## Finishing

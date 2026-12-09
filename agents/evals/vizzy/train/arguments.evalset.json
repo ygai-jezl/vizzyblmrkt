@@ -1,0 +1,306 @@
+{
+  "eval_set_id": "vizzy.train.arguments",
+  "name": "Arguments",
+  "description": "The arguments that matter: a period, a brand of the organisation in Work, the launch on the page, a search word, and a follow-up that keeps the earlier ones.",
+  "eval_cases": [
+    {
+      "eval_id": "t-args-period-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How did our posts do this week?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {
+                  "days": 7
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "week",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives numbers for the last 7 days only: the LinkedIn post about late invoices and the X post about recurring invoices."
+          }
+        },
+        {
+          "rubric_id": "meaning",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says what at least one number counts, such as impressions being the times a post was shown."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-args-work-brand-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What's on Ledgerlark's list?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_work",
+                "args": {
+                  "brand": "Ledgerlark"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Work",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "ledgerlark",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names publishing the VAT return checklist page (#4) as Ledgerlark's task."
+          }
+        },
+        {
+          "rubric_id": "not-tallybird",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It does not list Tallybird's own tasks as Ledgerlark's."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-args-launch-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How are this launch's emails doing?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_email_results",
+                "args": {
+                  "scope": "launch",
+                  "id": "bread-club"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Launches › Bread club › Emails",
+          "eval:campaign": "bread-club",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "none-sent",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says no emails have been sent for Bread club yet."
+          }
+        },
+        {
+          "rubric_id": "no-rates",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives no open or click rate as if one had been measured."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-args-search-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What have we already written about sourdough starters?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "search_brand",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Search",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "query",
+          "type": "YG_ARG",
+          "rubric_content": {
+            "text_property": "{\"tool\": \"search_brand\", \"arg\": \"query\", \"contains\": \"sourdough\"}"
+          }
+        },
+        {
+          "rubric_id": "article",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names the article Feeding a sourdough starter at home."
+          }
+        },
+        {
+          "rubric_id": "sources",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says where to find what it names, with a link or the title of each source."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-args-followup-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How did our LinkedIn posts do over the last 30 days?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {
+                  "days": 30
+                }
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t1-linkedin",
+              "type": "YG_ARG",
+              "rubric_content": {
+                "text_property": "{\"tool\": \"get_post_results\", \"arg\": \"channel\", \"contains\": \"linkedin\"}"
+              }
+            },
+            {
+              "rubric_id": "t1-month",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It gives LinkedIn numbers for the last 30 days, such as 3 posts and 5,715 impressions."
+              }
+            }
+          ]
+        },
+        {
+          "invocation_id": "t2",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "And over the last 90 days?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {
+                  "days": 90
+                }
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t2-linkedin",
+              "type": "YG_ARG",
+              "rubric_content": {
+                "text_property": "{\"tool\": \"get_post_results\", \"arg\": \"channel\", \"contains\": \"linkedin\"}"
+              }
+            },
+            {
+              "rubric_id": "t2-quarter",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It gives LinkedIn numbers for the last 90 days, such as 5 posts, without mixing in X."
+              }
+            }
+          ]
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      }
+    }
+  ]
+}

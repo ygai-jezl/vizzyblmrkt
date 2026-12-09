@@ -1,0 +1,128 @@
+{
+  "s": 1,
+  "about": "Envelopes the app's chat route builds (contextEnvelope in src/lib/agents/agentRuntime.ts) and the test set's runner builds (agents/evals/yg_eval/envelope.py). A Vitest test and a pytest build each example and must give its envelope exactly. When the app's envelope changes, change this file in the same pull request: its hash is the scorecard's inputs.envelope.",
+  "examples": [
+    {
+      "name": "the least the app sends",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "userId": "u_1",
+        "region": "us"
+      },
+      "traceId": "tr_1",
+      "mode": null,
+      "extras": null,
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"userId\":\"u_1\",\"region\":\"us\",\"traceId\":\"tr_1\"}] "
+    },
+    {
+      "name": "fast, a token and a page, English left out",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "userId": "u_1",
+        "region": "eu"
+      },
+      "traceId": "tr_2",
+      "mode": "fast",
+      "extras": {
+        "ctxToken": "evaltok.t-route-lifecycle-01.1.ab12cd34ef56",
+        "page": "Launches › Clay Club › Signups",
+        "campaignId": "",
+        "locale": "en"
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"userId\":\"u_1\",\"region\":\"eu\",\"traceId\":\"tr_2\",\"ctxToken\":\"evaltok.t-route-lifecycle-01.1.ab12cd34ef56\",\"campaignId\":\"\",\"page\":\"Launches › Clay Club › Signups\"}] [mode:fast] "
+    },
+    {
+      "name": "thinking with every key",
+      "ctx": {
+        "tenantId": "ten_beta",
+        "userId": "u_2",
+        "region": "asia"
+      },
+      "traceId": "tr_3",
+      "mode": "thinking",
+      "extras": {
+        "ctxToken": "claims-example.signature-example",
+        "campaignId": "cmp_1",
+        "connectionId": "pcn_1",
+        "journeyId": "",
+        "page": "Lifecycle › Journeys › Welcome",
+        "workspaceId": "ws_1",
+        "planId": "8e1ad6e8-afb0-4f3b-bb62-5102b5bcd7b2",
+        "personId": "",
+        "raiseDocId": "rd_1",
+        "raiseReasons": "1",
+        "profileRev": "121",
+        "locale": "de"
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_beta\",\"userId\":\"u_2\",\"region\":\"asia\",\"traceId\":\"tr_3\",\"ctxToken\":\"claims-example.signature-example\",\"campaignId\":\"cmp_1\",\"connectionId\":\"pcn_1\",\"journeyId\":\"\",\"page\":\"Lifecycle › Journeys › Welcome\",\"workspaceId\":\"ws_1\",\"planId\":\"8e1ad6e8-afb0-4f3b-bb62-5102b5bcd7b2\",\"personId\":\"\",\"raiseDocId\":\"rd_1\",\"raiseReasons\":\"1\",\"profileRev\":\"121\",\"locale\":\"de\"}] [mode:thinking] "
+    },
+    {
+      "name": "values the app never sends are left out",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "userId": "u_1",
+        "region": "us"
+      },
+      "traceId": "tr_4",
+      "mode": "fast",
+      "extras": {
+        "ctxToken": "",
+        "connectionId": "",
+        "page": "",
+        "workspaceId": null,
+        "planId": null,
+        "raiseDocId": "rd 1!",
+        "raiseReasons": "2",
+        "profileRev": "12a",
+        "locale": null
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"userId\":\"u_1\",\"region\":\"us\",\"traceId\":\"tr_4\"}] [mode:fast] "
+    },
+    {
+      "name": "a person with no id",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "region": "us"
+      },
+      "traceId": "tr_5",
+      "mode": null,
+      "extras": {
+        "journeyId": "lcj_1",
+        "personId": "ppl_1"
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"region\":\"us\",\"traceId\":\"tr_5\",\"journeyId\":\"lcj_1\",\"personId\":\"ppl_1\"}] "
+    },
+    {
+      "name": "words that look like the envelope's own",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "userId": "u_1",
+        "region": "eu"
+      },
+      "traceId": "tr_6",
+      "mode": "thinking",
+      "extras": {
+        "campaignId": "cmp_}]_1",
+        "page": "Café \"Ünter\" › [mode:fast] › Ideas",
+        "locale": "fr"
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"userId\":\"u_1\",\"region\":\"eu\",\"traceId\":\"tr_6\",\"campaignId\":\"cmp_}]_1\",\"page\":\"Café \\\"Ünter\\\" › [mode:fast] › Ideas\",\"locale\":\"fr\"}] [mode:thinking] "
+    },
+    {
+      "name": "an empty profile rev clears the profile",
+      "ctx": {
+        "tenantId": "ten_alpha",
+        "userId": "u_1",
+        "region": "us"
+      },
+      "traceId": "tr_7",
+      "mode": "fast",
+      "extras": {
+        "profileRev": "",
+        "raiseDocId": "",
+        "raiseReasons": ""
+      },
+      "envelope": "[ctx:{\"tenantId\":\"ten_alpha\",\"userId\":\"u_1\",\"region\":\"us\",\"traceId\":\"tr_7\",\"raiseDocId\":\"\",\"raiseReasons\":\"\",\"profileRev\":\"\"}] [mode:fast] "
+    }
+  ]
+}

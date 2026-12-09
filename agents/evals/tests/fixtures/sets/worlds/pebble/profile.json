@@ -1,0 +1,14 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/business-profile?view=chat": {
+      "omit": "profile",
+      "body": {
+        "rev": "71",
+        "brand": {"name": "Pebble Pottery"},
+        "answers": [{"q": "What you run", "a": "A pottery studio with weekly clay classes"}],
+        "facts": [{"kind": "channel", "text": "Most students find us at the Saturday market"}]
+      }
+    }
+  }
+}

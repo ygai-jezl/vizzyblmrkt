@@ -1,0 +1,964 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/results/email?id=bread-club&scope=launch": {
+      "body": {
+        "scope": "launch",
+        "launch": "bread-club",
+        "overall": {
+          "sends": 0,
+          "deliveryRate": 0,
+          "openRate": 0,
+          "clickRate": 0
+        },
+        "sequences": [],
+        "broadcasts": [],
+        "emailTests": [],
+        "partial": false,
+        "detail": {
+          "note": "From each email's send record: only emails sent or answered after full email detail was turned on.",
+          "complete": true,
+          "sends": 0,
+          "delivered": 0,
+          "totalOpens": 0,
+          "totalClicks": 0,
+          "hardBounces": 0,
+          "softBounces": 0,
+          "deferrals": 0,
+          "complaints": 0,
+          "unsubscribes": 0
+        },
+        "meanings": {
+          "sends": {
+            "name": "Sends",
+            "definition": "Emails handed to the email provider for delivery.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the app's own send records"
+          },
+          "deliveryRate": {
+            "name": "Delivery rate",
+            "definition": "Emails delivered divided by sends.",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "the email provider's events"
+          },
+          "openRate": {
+            "name": "Open rate",
+            "definition": "Unique opens divided by emails delivered (by sends where delivery isn't known).",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "unique opens and sends",
+            "caveat": "Inflated by automatic opens; compare emails with each other, not with other tools."
+          },
+          "clickRate": {
+            "name": "Click rate",
+            "definition": "Unique clicks divided by emails delivered (by sends where delivery isn't known).",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "unique clicks and sends"
+          },
+          "delivered": {
+            "name": "Delivered",
+            "definition": "Emails the receiving server accepted: sends less bounces and rejections.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's events"
+          },
+          "totalOpens": {
+            "name": "Total opens",
+            "definition": "Every time an email was opened, counting repeat opens.",
+            "grain": "one open",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "totalClicks": {
+            "name": "Total clicks",
+            "definition": "Every link click in the emails, counting repeat clicks.",
+            "grain": "one click",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "hardBounces": {
+            "name": "Hard bounces",
+            "definition": "Emails that could never be delivered: the address doesn't exist or refuses mail. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "softBounces": {
+            "name": "Soft bounces",
+            "definition": "Emails refused for a passing reason, such as a full mailbox.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "deferrals": {
+            "name": "Deferrals",
+            "definition": "Times delivery was put off by the receiving server and tried again later.",
+            "grain": "one delivery attempt",
+            "unit": "count",
+            "source": "the email's send record"
+          },
+          "complaints": {
+            "name": "Spam complaints",
+            "definition": "People who marked the email as spam. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's spam events"
+          },
+          "unsubscribes": {
+            "name": "Unsubscribes",
+            "definition": "People who unsubscribed from this email.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's unsubscribe events"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/email?scope=overview": {
+      "body": {
+        "scope": "overview",
+        "period": "all time",
+        "programmes": [],
+        "broadcasts": [],
+        "detail": {
+          "note": "From each email's send record: only emails sent or answered after full email detail was turned on.",
+          "complete": true,
+          "sends": 0,
+          "delivered": 0,
+          "totalOpens": 0,
+          "totalClicks": 0,
+          "hardBounces": 0,
+          "softBounces": 0,
+          "deferrals": 0,
+          "complaints": 0,
+          "unsubscribes": 0
+        },
+        "meanings": {
+          "sends": {
+            "name": "Sends",
+            "definition": "Emails handed to the email provider for delivery.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the app's own send records"
+          },
+          "delivered": {
+            "name": "Delivered",
+            "definition": "Emails the receiving server accepted: sends less bounces and rejections.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's events"
+          },
+          "totalOpens": {
+            "name": "Total opens",
+            "definition": "Every time an email was opened, counting repeat opens.",
+            "grain": "one open",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "totalClicks": {
+            "name": "Total clicks",
+            "definition": "Every link click in the emails, counting repeat clicks.",
+            "grain": "one click",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "hardBounces": {
+            "name": "Hard bounces",
+            "definition": "Emails that could never be delivered: the address doesn't exist or refuses mail. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "softBounces": {
+            "name": "Soft bounces",
+            "definition": "Emails refused for a passing reason, such as a full mailbox.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "deferrals": {
+            "name": "Deferrals",
+            "definition": "Times delivery was put off by the receiving server and tried again later.",
+            "grain": "one delivery attempt",
+            "unit": "count",
+            "source": "the email's send record"
+          },
+          "complaints": {
+            "name": "Spam complaints",
+            "definition": "People who marked the email as spam. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's spam events"
+          },
+          "unsubscribes": {
+            "name": "Unsubscribes",
+            "definition": "People who unsubscribed from this email.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's unsubscribe events"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=90": {
+      "body": {
+        "period": "last 90 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=14": {
+      "body": {
+        "period": "last 14 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=31": {
+      "body": {
+        "period": "last 31 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=365": {
+      "body": {
+        "period": "last 365 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=60": {
+      "body": {
+        "period": "last 60 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=90": {
+      "body": {
+        "period": "last 90 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          },
+          {
+            "channel": "x",
+            "posts": 0,
+            "impressions": 0,
+            "likes": 0,
+            "comments": 0,
+            "shares": 0
+          }
+        ],
+        "posts": [],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    }
+  }
+}

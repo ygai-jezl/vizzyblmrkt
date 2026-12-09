@@ -1,0 +1,115 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/insights/summary": {
+      "body": {
+        "generatedAt": "2026-12-07T09:00:00.000Z",
+        "headline": [
+          {
+            "label": "Signups this week",
+            "value": "3",
+            "hint": "\u22121 on the week before"
+          },
+          {
+            "label": "Email opens",
+            "value": "\u2014",
+            "hint": "all sends, last 7 days"
+          },
+          {
+            "label": "Signups from content",
+            "value": "0",
+            "hint": "last 30 days, estimated from links"
+          },
+          {
+            "label": "Activation rate",
+            "value": "0%",
+            "hint": "0 of 2 product users"
+          }
+        ],
+        "signups": {
+          "thisWeek": 3,
+          "lastWeek": 4,
+          "weekly": [
+            {
+              "weekStart": "2026-09-14",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-09-21",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-09-28",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-10-05",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-10-12",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-10-19",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-10-26",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-11-02",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-11-09",
+              "signups": 0
+            },
+            {
+              "weekStart": "2026-11-16",
+              "signups": 2
+            },
+            {
+              "weekStart": "2026-11-23",
+              "signups": 4
+            },
+            {
+              "weekStart": "2026-11-30",
+              "signups": 3
+            }
+          ],
+          "note": "rolling 7-day windows, oldest first; the last one ends now"
+        },
+        "sources": {
+          "basis": "recent_signups",
+          "note": "last 30 days \u00b7 estimated from UTM tags and referring sites",
+          "total": 9,
+          "rows": [
+            {
+              "source": "direct",
+              "label": "Direct or unknown",
+              "signups": 9,
+              "content": false
+            }
+          ],
+          "contentCampaigns": []
+        },
+        "email": {
+          "basis": "all time",
+          "bestByClickRate": null,
+          "programmes": [],
+          "broadcasts": [],
+          "note": "open and click rates count people, not repeat opens"
+        },
+        "funnel": {
+          "waitlisted": 9,
+          "verified": 9,
+          "invited": 0,
+          "signedUp": 0,
+          "activated": 0
+        }
+      }
+    }
+  }
+}

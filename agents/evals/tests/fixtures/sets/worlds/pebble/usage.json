@@ -1,0 +1,14 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/usage": {
+      "body": {
+        "thisBrand": [
+          {"kind": "web_searches", "usedThisMonth": 1240, "monthlyLimit": 2000, "leftThisMonth": 760},
+          {"kind": "images", "usedThisMonth": 37, "monthlyLimit": 100, "leftThisMonth": 63}
+        ],
+        "meanings": {"usedThisMonth": "how many this brand used since the 1st"}
+      }
+    }
+  }
+}

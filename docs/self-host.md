@@ -201,6 +201,25 @@ Say how long you keep chats in your privacy policy.
   refuses to run while a .env file sits in agents/root_agent, since the deploy would upload it and
   read it as the engine's settings.
 
+**Vizzy's test set.** Before you deploy a change to Vizzy, you can score it on the 41 public cases
+in `agents/evals` (two made-up brands; [agents/evals/README.md](../agents/evals/README.md) has what
+they check and what pass means).
+
+- `npm run eval:vizzy -- --dry-run` checks every case and prices a run, with no Google call.
+- `npm run eval:vizzy -- --profile pr --project <your-project-id>` runs Vizzy on this machine, from
+  your checkout, with Gemini on Vertex AI in your project. It needs `agents/.venv` (the setup in
+  [agents/root_agent/AGENTS.md](../agents/root_agent/AGENTS.md)) and your own login
+  (`gcloud auth application-default login`) with permission to call Gemini there. Add
+  `--impersonate <service account>` to run as an account that can only do that. Without
+  `--project` it uses `GEMINI_API_KEY` from your own shell.
+- It names the project before any call and stops before it would spend 1.5 times its estimate
+  (`--cap` sets another limit). It reads nothing from your copy's database and writes only a
+  scorecard in `agents/evals/scorecards/`, plus each case's detail in a folder git ignores.
+- The `gate` and `full` profiles add the judge and more runs. Our sealed holdout doesn't come with the
+  code, so on your copy they score the public cases only.
+- The "Vizzy test set gate" job in `.github/workflows/ci.yml` runs only in the upstream repository,
+  so your fork's CI doesn't ask for scorecards. "Vizzy tests", Vizzy's Python tests, runs everywhere.
+
 **Competitors.** `COMPETITORS_ENABLED` and `NEXT_PUBLIC_COMPETITORS_ENABLED` add Brand › Competitors:
 a person types a competitor's website and presses Monitor, and the app reads that site's sitemap, then
 checks its news page every week and its sitemap every month. That means your copy fetches other

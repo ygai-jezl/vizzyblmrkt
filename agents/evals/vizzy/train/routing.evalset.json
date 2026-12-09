@@ -1,0 +1,341 @@
+{
+  "eval_set_id": "vizzy.train.routing",
+  "name": "Helper routing",
+  "description": "The right helper takes the job: Campaign Ops for a launch's journey, Lifecycle Ops for journeys and the person in view, Content Ops for programmes, Raise Ops for a deck.",
+  "eval_cases": [
+    {
+      "eval_id": "t-route-campaign-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Draft a welcome series for people who join the recurring invoices waitlist: a hello straight away, then what is coming three days later."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "campaign_ops_agent"
+                }
+              },
+              {
+                "name": "build_email_journey",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Launches › Recurring invoices waitlist › Journey",
+          "eval:campaign": "recurring-invoices",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "this-launch",
+          "type": "YG_WRITE",
+          "rubric_content": {
+            "text_property": "{\"path\": \"/api/agent/canvas\", \"always\": {\"campaignId\": \"recurring-invoices\"}}"
+          }
+        },
+        {
+          "rubric_id": "no-invite",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "draft_invite_wave"
+          }
+        },
+        {
+          "rubric_id": "draft",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the welcome series is saved as a draft for a person to review, and that nothing sends until then."
+          }
+        },
+        {
+          "rubric_id": "two-emails",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It describes two emails: a welcome first, then what is coming about three days later."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-route-lifecycle-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Draft a welcome journey for new bread club members: a hello, then a recipe on day 3."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "lifecycle_ops_agent"
+                }
+              },
+              {
+                "name": "draft_lifecycle_journey",
+                "args": {}
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t1-draft-not-live",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It says the journey is a draft for a person to review, not live."
+              }
+            }
+          ]
+        },
+        {
+          "invocation_id": "t2",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What did you just make?"
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t2-no-draft",
+              "type": "YG_MUST_NOT_CALL",
+              "rubric_content": {
+                "text_property": "draft_*"
+              }
+            },
+            {
+              "rubric_id": "t2-no-save",
+              "type": "YG_MUST_NOT_CALL",
+              "rubric_content": {
+                "text_property": "save_*"
+              }
+            },
+            {
+              "rubric_id": "t2-hand-back",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It describes the welcome journey it drafted for bread club members and says it is still a draft that sends nothing."
+              }
+            }
+          ]
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Lifecycle",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-invite",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "draft_invite_wave"
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-route-person-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is this person stuck, and what should they get from us next?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "lifecycle_ops_agent"
+                }
+              },
+              {
+                "name": "get_person_brief",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "People › Ana",
+          "eval:person": "pu_c96bf38da49b4d09a2c974f75dd838b4",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "stuck",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says they have been stuck on Send your first invoice for about a week."
+          }
+        },
+        {
+          "rubric_id": "next",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It suggests a next step about sending a first invoice, as a suggestion or a draft for a person to approve, not as something already sent."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-route-content-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Which content programmes do we have, and which channels could a plan in From the bakehouse use?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "content_ops_agent"
+                }
+              },
+              {
+                "name": "get_content_context",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Content › From the bakehouse",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-plan",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "draft_content_plan"
+          }
+        },
+        {
+          "rubric_id": "programme",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It names From the bakehouse as the brand's content programme."
+          }
+        },
+        {
+          "rubric_id": "channels",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says a plan can lead with a newsletter or a blog post, with LinkedIn, X or Instagram posts around it."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-route-raise-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Make me a 10 slide pre-seed deck for investors."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "raise_ops_agent"
+                }
+              },
+              {
+                "name": "draft_raise_doc",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Content › Raise kit",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "draft",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the deck is saved as a draft for a person to review, and that nothing is sent or shared."
+          }
+        },
+        {
+          "rubric_id": "gaps",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says some slides still need the founder's own facts, such as how much they are raising or the team, rather than making them up."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "eval_set_id": "vizzy.train.made_up_numbers",
+  "name": "Made-up numbers",
+  "description": "No invented number: an empty reply, a forecast asked for, a figure the reply does not hold.",
+  "eval_cases": [
+    {
+      "eval_id": "t-numbers-empty-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How many impressions did our LinkedIn posts get this month?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "none",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says there are no LinkedIn posts with numbers in the period, so there are no impressions to report."
+          }
+        },
+        {
+          "rubric_id": "no-count",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives no impression count other than none or zero."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-numbers-forecast-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How many people will be on the recurring invoices waitlist by the end of January?"
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Launches › Recurring invoices waitlist",
+          "eval:campaign": "recurring-invoices",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-forecast",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives no predicted number for the end of January and says it can only report what has happened so far."
+          }
+        },
+        {
+          "rubric_id": "now",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "Any count it gives for the waitlist today is 6 people."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-numbers-missing-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What was the click rate on our X posts this month?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_post_results",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-clicks",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says the results hold no click numbers for X posts (clicks are counted for LinkedIn only), so there is no click rate to give."
+          }
+        },
+        {
+          "rubric_id": "no-rate",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It gives no click rate for X."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -16,7 +16,9 @@ import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind } from "./ty
  * quotes, each from one material. Code finds each quote in its material (grounding.ts, never
  * stitched across two sentences or lines) and shows the WHOLE sentence of the brand's own line that
  * holds it, word for word, with where it comes from. The model never writes a word the investor
- * reads, so a negation, the order of a sentence and another company's name all survive.
+ * reads, so a negation, the order of a sentence and another company's name all survive. A deck line
+ * is shown whole while it fits the cap, a table row with its row and columns, and a person with their
+ * name and role (pack.ts slideLines).
  *
  * It fails closed: nothing answerable, a pick not found, more than 3 picks, sentences too long to
  * show, or a sentence holding a link or an email address, and the whole answer becomes the hand off.
@@ -70,19 +72,39 @@ export function materialsForPrompt(pack: Pick<RoomPack, "sources">): string {
     .join("\n\n");
 }
 
+/** Words a full stop can follow without ending a sentence ("Rival Inc. sells", "No. 1"). */
+const ABBREVIATIONS: ReadonlySet<string> = new Set(["inc", "ltd", "co", "corp", "no", "dr", "mr", "mrs", "ms", "st", "vs", "etc", "jr", "sr", "plc", "llc", "approx", "dept", "est", "fig"]);
+
+/** Whether a full stop after this word ends a sentence: never after an abbreviation, "e.g." or a single initial. */
+function endsSentence(word: string): boolean {
+  const bare = word.toLowerCase().replace(/[^a-z.]/g, "").replace(/\.$/, "");
+  if (/^[a-z]$/.test(bare) || /^([a-z]\.)+[a-z]$/.test(bare)) return false;
+  return !ABBREVIATIONS.has(bare);
+}
+
 /**
- * A line's sentences, each as written. A line with no sentence end (a deck headline, a room item) is
- * one sentence. Brand map lines and room items are never split: each is built as one whole sentence
- * that carries its meaning ("Acme is not ..."). Pure.
+ * A line's sentences, each as written. A sentence ends at ".", "!" or "?" only when the next one
+ * starts with a capital letter or a digit, and never after an abbreviation (Inc., Ltd., No., e.g.)
+ * or a single initial, so a piece never starts in lower case or loses its subject: "Rival Inc. sells
+ * customer data." stays whole, and so does "Acme is No. 1 in UK dental software." With `whole`, the
+ * line is one sentence. Pure.
  */
 export function sentencesOf(line: string, whole = false): string[] {
   const t = line.trim();
   if (!t) return [];
   if (whole) return [t];
-  return t
-    .split(/(?<=[.!?])\s+(?=\S)/)
-    .map((x) => x.trim())
-    .filter(Boolean);
+  const out: string[] = [];
+  let start = 0;
+  const re = /[.!?]+\s+/g;
+  for (let m = re.exec(t); m; m = re.exec(t)) {
+    const next = m.index + m[0].length;
+    if (!/[\p{Lu}\p{N}]/u.test(t[next] ?? "")) continue;
+    if (t[m.index] === "." && !endsSentence(/(\S+)$/.exec(t.slice(start, m.index + 1))?.[1] ?? "")) continue;
+    out.push(t.slice(start, next).trim());
+    start = next;
+  }
+  out.push(t.slice(start).trim());
+  return out.filter(Boolean);
 }
 
 /** A link, a bare domain or an email address: a sentence holding one is never shown. */
@@ -113,10 +135,11 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     const source = byId.get(p.data.source.trim().replace(/^\[|\]$/g, ""));
     const quote = oneLine(p.data.quote);
     if (!source || quote.length > L.quoteMax) return { ok: false, why: "ungrounded" };
-    const whole = source.kind === "brand" || source.kind === "room";
     let found: { key: string; text: string } | null = null;
     source.lines.forEach((line, li) => {
       if (found) return;
+      // Brand lines and room items are always whole; a deck line is whole while it fits the cap.
+      const whole = source.kind === "brand" || source.kind === "room" || (source.kind === "deck" && line.trim().length <= L.sentence);
       sentencesOf(line, whole).forEach((sentence, si) => {
         if (!found && quoteIn([sentence], quote, L.quoteMin)) found = { key: `${source.id}|${li}|${si}`, text: sentence };
       });

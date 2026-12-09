@@ -1,7 +1,7 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { readRaiseDoc } from "@/lib/raise/docs/store";
-import { slideTextParts } from "@/lib/raise/docs/text";
+import { renderText } from "@/lib/raise/docs/text";
 import type { Slide } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { parseDeckSent } from "@/lib/raise/said/deckSent";
@@ -84,6 +84,32 @@ async function deckFor(ctx: TenantContext, personId: string | null, chosen: stri
 
 /** The words of one ticked brand map line, one line each. */
 /**
+ * What a viewer reads on one slide, as lines that each keep their context: the headline, each point,
+ * each comparison row as "<headline>, <left column>: <cell>; <right column>: <cell>", so a cell is
+ * never shown without what it is about, and each person as one line, "<name>, <role>. <line>", so a
+ * role never comes apart from its name. Never the speaker notes. Pure.
+ */
+export function slideLines(slide: Pick<Slide, "headline" | "points" | "compare" | "people" | "blocks">): string[] {
+  const r = (t: string) => renderText(t, slide.blocks).replace(/\s+/g, " ").trim();
+  const headline = r(slide.headline);
+  const out = [headline, ...slide.points.map(r)];
+  if (slide.compare) {
+    const cell = (title: string, value: string) => (value ? (title.trim() ? `${title.trim()}: ${value}` : value) : "");
+    for (const row of slide.compare.rows) {
+      const cells = [cell(slide.compare.leftTitle, r(row.left)), cell(slide.compare.rightTitle, r(row.right))].filter(Boolean).join("; ");
+      if (cells) out.push(headline ? `${headline}, ${cells}` : cells);
+    }
+  }
+  for (const p of slide.people ?? []) {
+    const who = [p.name.trim(), p.role.trim()].filter(Boolean).join(", ");
+    const line = p.line.trim();
+    const text = who && line ? `${who}. ${line}` : who || line;
+    if (text) out.push(text);
+  }
+  return out.filter(Boolean);
+}
+
+/**
  * One ticked brand map line as whole sentences that carry their meaning, each shown as one: the
  * statement as written, "Category: X", "Who <Brand> is for: X", "Products: X", "Used for: X", and
  * "<Brand> is not X" for each thing it is not, so that line can never be shown without its "is not".
@@ -128,7 +154,7 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
     if (lines.length) sources.push({ ...s, lines, id: `S${sources.length + 1}` });
   };
 
-  deck?.slides.forEach((slide, i) => add({ kind: "deck", slide: i + 1, lines: slideTextParts(slide) }));
+  deck?.slides.forEach((slide, i) => add({ kind: "deck", slide: i + 1, lines: slideLines(slide) }));
 
   const approved = faq.filter(approvedAnswer);
   for (const q of approved) add({ kind: "faq", context: q.q, lines: [q.answer!] });

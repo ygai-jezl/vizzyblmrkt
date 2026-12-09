@@ -9,6 +9,7 @@ import { LOOK_RESULTS_WORDS as W } from "@/lib/raise/said/words";
 export function LookResultsCard({ results }: { results: LookResults }) {
   const cols = W.columns[results.kind];
   const anySent = results.rows.some((r) => r.sent > 0);
+  const notCounted = results.handTyped + results.gone;
   return (
     <section aria-labelledby="look-results-title" className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <div className="space-y-1">
@@ -17,7 +18,9 @@ export function LookResultsCard({ results }: { results: LookResults }) {
         </h2>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.intro}</p>
       </div>
-      {anySent ? (
+      {!results.setUp ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.setUp}</p>
+      ) : anySent ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
@@ -49,9 +52,17 @@ export function LookResultsCard({ results }: { results: LookResults }) {
       ) : (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.none}</p>
       )}
-      <p className="text-xs text-neutral-500">{W.rule}</p>
-      {results.notCounted ? <p className="text-xs text-neutral-500">{W.notCounted(results.notCounted)}</p> : null}
-      {results.capped ? <p className="text-xs text-neutral-500">{W.capped}</p> : null}
+      {results.setUp ? (
+        <>
+          <p className="text-xs text-neutral-500">
+            {W.firstSend} {W.rule}
+          </p>
+          {results.beforeFirstSent ? <p className="text-xs text-neutral-500">{W.beforeFirstSent(results.beforeFirstSent)}</p> : null}
+          {notCounted ? <p className="text-xs text-neutral-500">{W.notCounted(notCounted)}</p> : null}
+          {results.unreadable ? <p className="text-xs text-neutral-500">{W.unreadable(results.unreadable)}</p> : null}
+          {results.capped ? <p className="text-xs text-neutral-500">{W.capped}</p> : null}
+        </>
+      ) : null}
     </section>
   );
 }

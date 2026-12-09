@@ -359,7 +359,7 @@ export const LOOPS = {
     LATER,
   ),
   look_results: gap(
-    "Which looks land counts, for your brand only, where the people sent each deck look are now, read from Deck sent and the board, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.",
+    "Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.",
     LATER,
   ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),

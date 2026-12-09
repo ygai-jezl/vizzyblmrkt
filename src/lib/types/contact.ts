@@ -267,6 +267,12 @@ export const ContactSchema = z.object({
   sortKey: z.string().optional(),
   /** When the tags, reach or a product's stage last changed: what segments will listen to. */
   changedAt: z.string().optional(),
+  /**
+   * Raise kit (RAISE_LOOK_RESULTS_ENABLED): the deck and version their first I sent it named, written
+   * once by src/lib/raise/said/sent.ts and never changed, so Which looks land counts each investor
+   * under the deck that opened the door. Internal: never a field on the People list.
+   */
+  raiseFirstSent: z.object({ docId: z.string(), n: z.number().int().min(1), at: z.string() }).optional(),
   /** A write path owes this person a sync; the lifecycle tick drains these. */
   needsSync: z.boolean().optional(),
 

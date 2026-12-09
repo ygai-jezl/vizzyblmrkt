@@ -15,6 +15,7 @@ import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } 
 import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor } from "./api";
 import { LookPanel } from "./LookPanel";
+import { carryLookResults } from "./lookCarry";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
 import { InsertNumberMenu } from "./InsertNumberMenu";
@@ -96,7 +97,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   }, [slides]);
 
   const adopt = useCallback((next: DeckView) => {
-    setView(next);
+    // Which looks land's lines are counted on opening the page only: keep them across saves and look changes.
+    setView((prev) => carryLookResults(prev, next));
     if (next.menu) setMenu(next.menu);
     if (next.evidence) setEvidence(next.evidence);
     setTitle(next.title);

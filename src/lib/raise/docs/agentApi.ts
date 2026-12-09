@@ -168,8 +168,11 @@ function slideOut(s: Slide, n: number, slideChecks: string[], now: Date) {
   };
 }
 
-/** One deck as Vizzy reads it: slides rendered with their numbers, checks, talk time and versions. */
-export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: AgentDeps = {}) {
+/**
+ * One deck as Vizzy reads it: slides rendered with their numbers, checks, talk time and versions.
+ * `lookResults`: get_raise_doc only, so a save, a draft or a copy that shows the deck counts nothing.
+ */
+export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: AgentDeps = {}, opts: { lookResults?: boolean } = {}) {
   const now = deps.now?.() ?? new Date();
   const slides = doc.current.slides;
   const checks = deckChecks({ audience: doc.audience, slides });
@@ -179,7 +182,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
   const real = isRaiseNumbersEnabled() ? await deckEvidence(ctx, doc, reader, deps) : null;
   const options = real ? null : await numberOptions(reader);
   // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, numbers only (null when off or not granted).
-  const looks = isRaiseReasonsEnabled() ? await lookResultsFor(ctx, { db: deps.db }) : null;
+  const looks = opts.lookResults && isRaiseReasonsEnabled() ? await lookResultsFor(ctx, { db: deps.db }) : null;
   return {
     doc: {
       id: doc.id,
@@ -210,7 +213,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
             looks: lookChoices().map((c) => c.key),
             ...(doc.fund ? { fund: doc.fund.name, ...(doc.fund.companyId ? { fundId: doc.fund.companyId } : {}), ...(doc.copyOf ? { madeFrom: { docId: doc.copyOf.docId, version: doc.copyOf.n } } : {}) } : {}),
             sentVersions: doc.sent ?? [],
-            ...(looks ? { lookResults: looksForVizzy(looks) } : {}),
+            ...(looks?.setUp ? { lookResults: looksForVizzy(looks) } : {}),
           }
         : {}),
     },
@@ -264,13 +267,13 @@ export async function agentRaiseDocs(ctx: TenantContext, docId: string | null, d
   if (docId) {
     const doc = isRaiseDocId(docId) ? await readRaiseDoc(ctx, docId, deps) : null;
     if (!doc) return { status: 404, body: { error: "doc_not_found" } };
-    return { status: 200, body: await deckForAgent(ctx, doc, deps) };
+    return { status: 200, body: await deckForAgent(ctx, doc, deps, { lookResults: true }) };
   }
   const docs = await listRaiseDocs(ctx, deps);
   if (!docs.length) return { status: 200, body: { docs: [], note: NONE_NOTE } };
   if (docs.length === 1) {
     const doc = await readRaiseDoc(ctx, docs[0]!.id, deps);
-    if (doc) return { status: 200, body: await deckForAgent(ctx, doc, deps) };
+    if (doc) return { status: 200, body: await deckForAgent(ctx, doc, deps, { lookResults: true }) };
   }
   return {
     status: 200,

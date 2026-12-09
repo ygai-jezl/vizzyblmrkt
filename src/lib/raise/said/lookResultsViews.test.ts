@@ -37,14 +37,14 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const open = async (withMenu: boolean) => (await deckView(w.ctx, (await readRaiseDoc(w.ctx, docId, { db }))!, { db, theme: theme(), metrics, granted: async () => true }, undefined, { withMenu })).look!;
+const open = async (withResults: boolean) => (await deckView(w.ctx, (await readRaiseDoc(w.ctx, docId, { db }))!, { db, theme: theme(), metrics, granted: async () => true }, undefined, { withMenu: true, withResults })).look!;
 
 describe("the Look panel's lines", () => {
-  it("say where the people sent each look are now, on opening the deck only", async () => {
+  it("say where the people sent each look are now, on opening the deck's page only", async () => {
     const look = await open(true);
     expect(look.choices.find((c) => c.key === "clean")!.result).toBe("Sent 3 times · 1 first meeting · Too few to tell: 7 more to send");
     expect(look.choices.find((c) => c.key === "bold")!.result).toBe("Not sent yet");
-    // A save or a refresh reads no more.
+    // Making a deck, a save or a refresh reads no more.
     expect((await open(false)).choices.every((c) => c.result === undefined)).toBe(true);
   });
 
@@ -91,7 +91,7 @@ describe("for Vizzy", () => {
 });
 
 describe("the Raise kit card", () => {
-  const results = (kind: LookResults["kind"], rows: Parameters<typeof callLooks>[0], notCounted = 0): LookResults => ({ kind, rows: callLooks(rows), counted: 1, notCounted, capped: false, minSent: 10 });
+  const results = (kind: LookResults["kind"], rows: Parameters<typeof callLooks>[0], notCounted = 0): LookResults => ({ setUp: true, kind, rows: callLooks(rows), counted: 1, beforeFirstSent: 0, handTyped: notCounted, gone: 0, unreadable: 0, capped: false, minSent: 10 });
   const t = (key: string, sent: number, meetings: number) => ({ key, label: key[0]!.toUpperCase() + key.slice(1), sent, replied: meetings, meetings, passed: 1, reasons: [{ reason: "too_early", label: "Too early", passes: 1 }] });
   const draw = (r: LookResults) => renderToStaticMarkup(createElement(LookResultsCard, { results: r })).replace(/&#x27;/g, "'");
 

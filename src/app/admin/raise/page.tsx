@@ -61,7 +61,8 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
   // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.
   const faq = isRaiseReasonsEnabled() ? ((await faqRead(ctx).catch(() => ({ body: { questions: [] } }))).body as { questions: FaqRow[] }).questions : null;
-  // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board).
+  // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board;
+  // with a board but no Deck sent yet, the card says to press Set up for raising).
   const looks = faq && granted ? await lookResultsFor(ctx).catch(() => null) : null;
   const list = faq ? (
     <div className="space-y-6">

@@ -45,9 +45,9 @@ describe("the claim rule (decision 4)", () => {
     expect(rows.map((r) => r.call.kind)).toEqual(["same", "same"]);
   });
 
-  it("calls none better when the top look still overlaps a third", () => {
+  it("calls none better when the top look still overlaps a third, and the one wholly below behind", () => {
     const rows = callLooks([tally("clean", 30, 2), tally("bold", 30, 25), tally("dark", 12, 9)]);
-    expect(rows.map((r) => r.call.kind)).toEqual(["same", "same", "same"]);
+    expect(rows.map((r) => r.call.kind)).toEqual(["behind", "same", "same"]);
   });
 });
 
@@ -61,7 +61,7 @@ describe("counting per look", () => {
   const person = (deckSent: unknown, stagePreset: string | null, role: LookPerson["role"] = "active", reasonOptionId?: string): LookPerson => ({ deckSent, stagePreset, role, reasonOptionId });
 
   it("reads the look from the version Deck sent names, never its label, and a fund copy under its own look", () => {
-    const { tallies, counted, notCounted } = tallyLooks(
+    const { tallies, counted, handTyped, gone } = tallyLooks(
       [
         person(sent("rd_mainmainmain", 1), "contacted"),
         // The label says Clean, but version 2 was drawn in Bold.
@@ -81,7 +81,7 @@ describe("counting per look", () => {
     expect(by.bold).toMatchObject({ sent: 2, replied: 2, meetings: 1 });
     expect(by.dark).toMatchObject({ sent: 1, passed: 1, reasons: [{ reason: "crowded", label: "Crowded market", passes: 1 }] });
     expect(by.paper).toMatchObject({ sent: 0 });
-    expect({ counted, notCounted }).toEqual({ counted: 4, notCounted: 2 });
+    expect({ counted, handTyped, gone }).toEqual({ counted: 4, handTyped: 1, gone: 2 });
   });
 
   it("counts a team's own stage as sent only, and a loan board's decision and funds in", () => {
@@ -119,14 +119,14 @@ describe("readLookResults", () => {
     const w = await boardWorld(db);
     await seed(w);
     const r = (await readLookResults(w.ctx, { db }))!;
-    expect(r).toMatchObject({ kind: "raising", counted: 3, notCounted: 0, capped: false, minSent: 10 });
+    expect(r).toMatchObject({ setUp: true, kind: "raising", counted: 3, handTyped: 1, gone: 0, unreadable: 0, capped: false, minSent: 10 });
     const by = Object.fromEntries(r.rows.map((row) => [row.key, row]));
     expect(by.clean).toMatchObject({ sent: 1, meetings: 0 });
     expect(by.bold).toMatchObject({ sent: 1, replied: 1, meetings: 1 });
     expect(by.dark).toMatchObject({ sent: 1, passed: 1 });
     const forVizzy = JSON.stringify(looksForVizzy(r));
     for (const s of ["Ana", "Ben", "Cy", "Dee", "example.test", "Meadow"]) expect(forVizzy).not.toContain(s);
-    expect(looksForVizzy(r).looks.find((l) => l.look === "dark")).toMatchObject({ passed: 1, passReasons: [{ reason: "crowded", passes: 1 }], call: "too_few", needMore: 9 });
+    expect(looksForVizzy(r)!.looks.find((l) => l.look === "dark")).toMatchObject({ passed: 1, passReasons: [{ reason: "crowded", passes: 1 }], call: "too_few", needMore: 9 });
   });
 
   it("is null without a board", async () => {

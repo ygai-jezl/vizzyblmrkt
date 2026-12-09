@@ -185,7 +185,7 @@ export interface LookView {
 
 /** Each look's line from Which looks land, when it was counted. */
 function withResults(choices: LookChoice[], results: LookResults | null): LookChoice[] {
-  if (!results) return choices;
+  if (!results?.setUp) return choices;
   return choices.map((c) => {
     const row = results.rows.find((r) => r.key === c.key);
     return row ? { ...c, result: panelLine(row, results.kind) } : c;
@@ -239,8 +239,10 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
 /**
  * The deck as its page and Vizzy's card show it: checks, talk time, versions, numbers it can insert
  * and the look. `withMenu`: on opening or making a deck only, so a save or a refresh reads no more.
+ * `withResults`: on opening the deck's page only (RAISE_LOOK_RESULTS_ENABLED); the studio keeps those
+ * lines across saves (lookCarry.ts).
  */
-export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
+export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean; withResults?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
   const reasonsOn = isRaiseReasonsEnabled();
   const [options, brand, granted, menu, links, results] = await Promise.all([
@@ -250,8 +252,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
     // A fund's deck: whether the deck it was made from is still there (a projection of the brand's decks, never their versions).
     reasonsOn && doc.fund && doc.copyOf ? listDeckLinks(ctx, deps).catch(() => null) : null,
-    // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, on opening the deck only.
-    opts.withMenu ? lookResultsFor(ctx, { db: deps.db, granted: deps.granted }) : null,
+    // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, on opening the deck's page only.
+    opts.withResults ? lookResultsFor(ctx, { db: deps.db, granted: deps.granted }) : null,
   ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));

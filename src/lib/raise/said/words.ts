@@ -119,7 +119,10 @@ export const LOOK_RESULTS_WORDS = {
   },
   none: "No deck sent yet. Press I sent it on an investor, and the look of the deck they were sent counts here.",
   setUp: "Press Set up for raising in Settings › Data model to count looks: it adds Deck sent.",
-  notCounted: (n: number) => `${n} Deck sent ${n === 1 ? "value names" : "values name"} a deck or version that is gone, so ${n === 1 ? "it isn't" : "they aren't"} counted.`,
+  notCounted: (n: number) => `${n} Deck sent ${n === 1 ? "value isn't" : "values aren't"} counted: typed by hand, or naming a deck or version that is gone.`,
+  unreadable: (n: number) => `${n} ${n === 1 ? "send names" : "sends name"} a deck that couldn't be read just now, so ${n === 1 ? "it isn't" : "they aren't"} counted. Reload to try again.`,
+  beforeFirstSent: (n: number) => `${n} ${n === 1 ? "person was" : "people were"} sent a deck before YouGrow kept each first send, so ${n === 1 ? "they count" : "they count"} under the deck they were sent last.`,
+  firstSend: "Each person counts under the deck they were sent first: the one that opened the door.",
   capped: "A stage holds more than 500 people, so this counts the first 500 of each.",
   topReason: (reason: string, n: number) => `${reason} (${n})`,
   calls: {

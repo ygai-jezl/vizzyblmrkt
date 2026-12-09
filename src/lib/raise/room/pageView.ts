@@ -46,6 +46,8 @@ export interface RoomAskView {
   action: string;
   /** The brand's privacy policy. */
   privacy: string;
+  /** How long questions are kept (VIZZY_CHAT_DAYS). */
+  days: number;
   /** What the last post said, when it was refused. */
   note: string | null;
   thread: ThreadItem[];

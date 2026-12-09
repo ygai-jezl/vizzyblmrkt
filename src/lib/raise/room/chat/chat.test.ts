@@ -140,6 +140,7 @@ describe("the word for word check", () => {
 
   it("refuses a made up number, a stitched quote, an unknown source and nothing answerable", () => {
     expect(checkAnswer(JSON.parse(answer([{ text: "200 clinics pay", source: "S1", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer(JSON.parse(answer([{ text: "Since 2019, 61 of them pay", source: "S1", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(JSON.parse(answer([{ text: "Clinics pay", source: "S1", quote: "last 14 days 61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(JSON.parse(answer([{ text: "Clinics pay", source: "S9", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(JSON.parse(answer([], false)), { sources: PACK })).toMatchObject({ ok: false, why: "not_answerable" });

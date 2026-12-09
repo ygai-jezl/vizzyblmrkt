@@ -64,6 +64,8 @@ export function materialsForPrompt(pack: Pick<RoomPack, "sources">): string {
 
 /** A figure as compared: no currency sign, no thousands commas. */
 const figure = (n: string) => n.replace(/[£$€,]/g, "").toLowerCase();
+/** Every figure a sentence states: plain, suffixed ("$50k", "3x") and years, which the deck's own finder leaves out. */
+const figuresOf = (text: string) => [...updateNumbersIn(text), ...(text.match(/(?<![\p{L}\p{N}_])(?:19|20)\d{2}(?![\p{L}\p{N}_])/gu) ?? [])];
 
 /** House style on a sentence: a dash as punctuation becomes a comma, links and email addresses go. Pure. */
 export function tidySentence(text: string): string {
@@ -102,8 +104,8 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     if (!source || quote.length > L.quoteMax || !quoteIn(source.lines, quote, L.quoteMin)) return { ok: false, why: "ungrounded" };
     const text = tidySentence(s.data.text);
     if (quoteKey(text).length < 2) return { ok: false, why: "ungrounded" };
-    const inQuote = new Set(updateNumbersIn(quote).map(figure));
-    if (updateNumbersIn(text).some((n) => !inQuote.has(figure(n)))) return { ok: false, why: "ungrounded" };
+    const inQuote = new Set(figuresOf(quote).map(figure));
+    if (figuresOf(text).some((n) => !inQuote.has(figure(n)))) return { ok: false, why: "ungrounded" };
     if (aiTellsIn(text).length) return { ok: false, why: "ai_tell" };
     texts.push(/[.!?]$/.test(text) ? text : `${text}.`);
     if (!used.includes(source)) used.push(source);

@@ -87,7 +87,7 @@ function askHtml(a: RoomAskView): string {
   const note = a.note ? `<p class="note" role="status">${escapeHtml(a.note)}</p>` : "";
   return `<section id="ask" class="ask" aria-labelledby="ask-h"><h2 id="ask-h">${escapeHtml(A.title(a.brand))}</h2><p class="line">${escapeHtml(A.line(a.brand))}</p>${thread}${note}
 <form method="post" action="${escapeHtml(a.action)}#ask"><label for="q">${escapeHtml(A.label(a.brand))}</label><textarea id="q" name="q" maxlength="500" rows="3" required></textarea><button type="submit">${escapeHtml(A.ask)}</button></form>
-<p class="foot">${escapeHtml(A.notice(a.brand))} <a href="${escapeHtml(a.privacy)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(A.privacy(a.brand))}</a></p></section>`;
+<p class="foot">${escapeHtml(A.notice(a.brand, a.days))} <a href="${escapeHtml(a.privacy)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(A.privacy(a.brand))}</a></p></section>`;
 }
 
 /** The room as the investor sees it. */

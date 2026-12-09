@@ -52,7 +52,7 @@ export const ROOM_ASK_WORDS = {
   line: (brand: string) => `Answers come only from ${brand}'s own materials. Not advice, not an offer.`,
   label: (brand: string) => `Ask a question about ${brand}`,
   ask: "Ask",
-  notice: (brand: string) => `Ask ${brand} is an AI. ${brand} keeps your questions and answers for 180 days and reads them.`,
+  notice: (brand: string, days: number = 180) => `Ask ${brand} is an AI. ${brand} keeps your questions and answers for ${days} days and reads them.`,
   privacy: (brand: string) => `${brand}'s privacy policy`,
   you: "You",
   notAnswered: "Passed on",

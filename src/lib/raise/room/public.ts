@@ -1,6 +1,7 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { getPrimaryLogo } from "@/lib/admin/brandLogos";
 import { brandLogoPublicUrl } from "@/lib/content/brandKit";
+import { vizzyChatDays } from "@/lib/agents/flags";
 import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
@@ -143,6 +144,7 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
       brand,
       action: `/room/${token}`,
       privacy: open.privacy,
+      days: vizzyChatDays(),
       note: (req.note && ROOM_ASK_NOTES[req.note]) || null,
       thread: rows.map((r) => ({ question: r.question, reply: r.reply, outcome: r.outcome, labels: r.sources.map((s) => sourceLabel(s.kind, brand, s.slide)) })),
       who: handoffName(brand, v.room.chat?.name),

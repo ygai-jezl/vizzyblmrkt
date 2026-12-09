@@ -29,6 +29,8 @@ export const ROOM_CHAT_LIMITS = {
   quoteMax: 400,
   /** The name a hand off gives ("That's one for Alex directly"). */
   name: 40,
+  /** People Ask the room can be off for, one by one. */
+  off: 500,
   /** Links the Ask the room panel lists, newest first. */
   panelLinks: 50,
 } as const;
@@ -62,11 +64,35 @@ export const RoomChatSettingsSchema = z.object({
   /** The deck for anyone not sent one, or whose Deck sent names a deck or version that has gone; none: no deck. */
   deckId: z.string().regex(/^rd_[a-z0-9]{12}$/).optional(),
   /** People it is off for, by person id: kept here, not on their link, so Switch off and Make link keep it off. */
-  off: z.array(z.string().regex(/^ct_[0-9a-f]{40}$/)).max(500).optional(),
+  off: z.array(z.string().regex(/^ct_[0-9a-f]{40}$/)).optional(),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
 });
 export type RoomChatSettings = z.infer<typeof RoomChatSettingsSchema>;
+
+const PERSON_ID = /^ct_[0-9a-f]{40}$/;
+
+/**
+ * The settings as read from the room doc: each field on its own, so one bad field never drops the
+ * others (a bad list of lines reads as none, the rest stay). The off list is read whole, however
+ * long, so nobody turned off is ever turned back on by a read; writes keep it to ROOM_CHAT_LIMITS.off.
+ */
+export const RoomChatSettingsReadSchema = z.object({
+  on: z.boolean().catch(false),
+  lines: z
+    .array(z.unknown())
+    .catch([])
+    .transform((a) => BRAND_LINE_KEYS.filter((k) => a.includes(k))),
+  name: z.string().max(ROOM_CHAT_LIMITS.name).optional().catch(undefined),
+  deckId: z.string().regex(/^rd_[a-z0-9]{12}$/).optional().catch(undefined),
+  off: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((a) => (a ? a.filter((x): x is string => typeof x === "string" && PERSON_ID.test(x)) : undefined)),
+  at: z.string().max(40).catch(""),
+  by: z.string().max(128).optional().catch(undefined),
+});
 
 /** Questions sent to the model this month, kept on the room doc and counted in a transaction. */
 export const RoomChatUseSchema = z.object({

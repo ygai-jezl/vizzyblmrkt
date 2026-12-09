@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RoomChatDaySchema, RoomChatSettingsSchema, RoomChatUseSchema } from "./chat/types";
+import { RoomChatDaySchema, RoomChatSettingsReadSchema, RoomChatUseSchema } from "./chat/types";
 
 /**
  * The data room's model (RAISE_ROOM_ENABLED): one checklist per brand, kept as one Raise kit doc of
@@ -177,7 +177,7 @@ export const RoomDocSchema = z.object({
     .refine((m) => Object.keys(m).length <= L.links)
     .optional(),
   /** Ask the room's settings (ROOM_CHAT_ENABLED): on, the brand map lines it may use, the hand off's name. */
-  chat: RoomChatSettingsSchema.optional().catch(undefined),
+  chat: RoomChatSettingsReadSchema.optional().catch(undefined),
   /** Questions sent to the model this month (ROOM_CHAT_ENABLED), counted in a transaction before each call. */
   chatUse: RoomChatUseSchema.optional().catch(undefined),
   /** Questions each link asked today (ROOM_CHAT_ENABLED), counted in a transaction before anything else. */

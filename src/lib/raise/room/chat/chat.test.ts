@@ -23,7 +23,7 @@ import { askTheRoom, cleanRoomQuestion } from "./ask";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type PackSource } from "./pack";
 import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomLinkIdOf, saveRoomQuestion } from "./store";
-import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_REPLY_WORDS } from "./words";
+import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_REPLY_WORDS } from "./words";
 
 /**
  * Ask the room (ROOM_CHAT_ENABLED, PR A): the turned down rules, the word for word check, the caps,
@@ -483,6 +483,26 @@ describe("Room › Ask the room", () => {
     await eraseRoomChatPerson(ACME, jo, { db });
     expect((db.raw("raise_docs", roomDocId("ten_acme"))?.chat as { off?: string[] }).off ?? []).not.toContain(jo);
     expect(await readFile("src/lib/crm/eraseWorker.ts", "utf8")).toContain("await eraseRoomChatPerson(ctx, contactId, { db });");
+  });
+
+  it("reads each setting on its own, and refuses one investor past 500 off with a clear message (round 2, D)", async () => {
+    await chatOn({ name: "Alex", lines: ["category"] });
+    const put = (chat: Record<string, unknown>) => forTenant(ACME, db).raiseDocs.update(roomDocId("ten_acme"), { chat } as never);
+    // A bad field never drops the others.
+    await put({ on: true, lines: "category", name: "Alex", at: NOW.toISOString() });
+    expect(((await roomChatRead(ACME, deps())).body as RoomChatRead).settings).toMatchObject({ on: true, name: "Alex", lines: [] });
+    // 500 people off: every setting still reads, and one more is refused.
+    const off = Array.from({ length: 500 }, (_, i) => `ct_${i.toString(16).padStart(40, "0")}`);
+    await put({ on: true, lines: ["category"], name: "Alex", off, at: NOW.toISOString() });
+    expect(((await roomChatRead(ACME, deps())).body as RoomChatRead).settings).toMatchObject({ on: true, name: "Alex", lines: ["category"] });
+    expect(await roomChatChange(ACME, { op: "link", personId: jo, on: false }, deps())).toMatchObject({ status: 409, body: { error: "off_full" } });
+    expect(ROOM_CHAT_MESSAGES.off_full).toBeTruthy();
+    // Past 500 already (kept by an older copy): nothing vanishes, and turning someone back on still works.
+    await put({ on: true, lines: ["category"], name: "Alex", off: [...off, jo], at: NOW.toISOString() });
+    const read = (await roomChatRead(ACME, deps())).body as RoomChatRead;
+    expect(read.settings).toMatchObject({ on: true, name: "Alex" });
+    expect(read.links.find((l) => l.personId === jo)?.on).toBe(false);
+    expect((await roomChatChange(ACME, { op: "link", personId: jo, on: true }, deps())).status).toBe(200);
   });
 
   it("lists links with their names, turns one off, and reads what it knows", async () => {

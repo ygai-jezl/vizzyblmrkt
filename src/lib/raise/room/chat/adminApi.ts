@@ -176,7 +176,7 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
   if (body.op === "link") {
     if (!(await readRoomLinks(ctx, deps.db))[body.personId]) return { status: 404, body: { error: "none" } };
     const r = await setPersonChat(ctx, body.personId, body.on, deps);
-    if (!r.ok) return { status: 409, body: { error: "room_unreadable" } };
+    if (!r.ok) return { status: 409, body: { error: r.error === "refused" ? "off_full" : "room_unreadable" } };
     return roomChatRead(ctx, deps);
   }
 

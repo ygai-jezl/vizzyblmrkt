@@ -149,6 +149,7 @@ export const ROOM_CHAT_MESSAGES: Readonly<Record<string, string>> = {
   forbidden: "Only admins change Ask the room.",
   none: "This person has no room link any more. Reload the page.",
   deck_gone: "That deck isn't there any more. Reload the page and choose another.",
+  off_full: "Ask the room is already off for 500 investors, as many as it keeps. Turn it back on for someone first, or turn it off for everyone.",
   room_unreadable: "Your data room can't be read right now, so nothing was changed. Try again later.",
   rate_limited: "Too many questions at once. Wait a minute and try again.",
   invalid_input: "That can't be saved. Reload the page and try again.",

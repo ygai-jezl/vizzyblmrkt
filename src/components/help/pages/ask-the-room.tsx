@@ -155,6 +155,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         rows={[
           [ROOM_CHAT_MESSAGES.not_included!, "Ask the room is on Ultra and Enterprise."],
           [ROOM_CHAT_MESSAGES.no_privacy!, "Your room page links to your privacy policy under the box, so it needs one first."],
+          [ROOM_CHAT_MESSAGES.off_full!, "Ask the room can be off for up to 500 investors one by one."],
           [ROOM_ASK_WORDS.long, "What an investor sees when their question is too long."],
           [ROOM_ASK_WORDS.failed, "What an investor sees when their question didn't arrive from their page. Nothing was kept."],
         ]}

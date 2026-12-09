@@ -121,36 +121,51 @@ export function monthUse(room: { chatUse?: { month: string; n: number } } | null
   return room?.chatUse?.month === chatMonth(now) ? room.chatUse.n : 0;
 }
 
-export type ChatSettingsError = "unreadable";
+export type ChatSettingsError = "unreadable" | "refused";
+
+class Refused extends Error {}
 
 /**
  * Change the brand's Ask the room settings in a transaction, making the room the first time (as an
- * empty investor list). Touches nothing else in the room. A kept room that doesn't read is refused.
+ * empty investor list). Touches nothing else in the room. A kept room that doesn't read is refused,
+ * and so is a change that returns null; neither writes anything.
  */
 export async function changeChatSettings(
   ctx: TenantContext,
-  change: (current: RoomChatSettings | undefined) => RoomChatSettings,
+  change: (current: RoomChatSettings | undefined) => RoomChatSettings | null,
   deps: StoreDeps = {},
 ): Promise<{ ok: true; chat: RoomChatSettings } | { ok: false; error: ChatSettingsError }> {
   const at = nowOf(deps).toISOString();
   let out: RoomChatSettings | null = null;
   let unreadable = false;
-  await forTenant(ctx, deps.db).raiseDocs.upsert(
-    roomDocId(ctx.tenantId),
-    () => {
-      out = change(undefined);
-      return { kind: "room", kit: "investor", items: {}, custom: [], chat: out, updatedAt: at } as unknown as Omit<RaiseDoc, "id" | "tenantId">;
-    },
-    (current) => {
-      const p = RoomDocSchema.safeParse(current);
-      if (!p.success) {
-        unreadable = true;
-        return null;
-      }
-      out = change(p.data.chat);
-      return { chat: out } as unknown as Partial<RaiseDoc>;
-    },
-  );
+  let refused = false;
+  try {
+    await forTenant(ctx, deps.db).raiseDocs.upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        out = change(undefined);
+        if (!out) throw new Refused();
+        return { kind: "room", kit: "investor", items: {}, custom: [], chat: out, updatedAt: at } as unknown as Omit<RaiseDoc, "id" | "tenantId">;
+      },
+      (current) => {
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) {
+          unreadable = true;
+          return null;
+        }
+        out = change(p.data.chat);
+        if (!out) {
+          refused = true;
+          return null;
+        }
+        return { chat: out } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (err) {
+    if (!(err instanceof Refused)) throw err;
+    refused = true;
+  }
+  if (refused) return { ok: false, error: "refused" };
   if (unreadable || !out) return { ok: false, error: "unreadable" };
   return { ok: true, chat: out };
 }
@@ -168,7 +183,8 @@ export async function eraseRoomQuestions(ctx: TenantContext, by: { personId: str
 
 /**
  * Ask the room on or off for one investor, kept on the brand's settings by their person id, so it
- * outlives their link: Switch off then Make link keeps it as it was.
+ * outlives their link: Switch off then Make link keeps it as it was. Turning one more off past
+ * ROOM_CHAT_LIMITS.off is refused.
  */
 export async function setPersonChat(ctx: TenantContext, personId: string, on: boolean, deps: StoreDeps = {}): Promise<{ ok: true; chat: RoomChatSettings } | { ok: false; error: ChatSettingsError }> {
   const at = nowOf(deps).toISOString();
@@ -176,6 +192,8 @@ export async function setPersonChat(ctx: TenantContext, personId: string, on: bo
     ctx,
     (current) => {
       const off = (current?.off ?? []).filter((id) => id !== personId);
+      // At most ROOM_CHAT_LIMITS.off people off: one more is refused, never written over the rest.
+      if (!on && off.length >= L.off) return null;
       // Everything else in the settings stays as it is.
       return { ...(current ?? { on: false, lines: [] }), off: on ? off : [...off, personId], at, ...(ctx.userId ? { by: ctx.userId } : {}) };
     },

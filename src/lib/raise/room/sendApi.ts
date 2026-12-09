@@ -46,9 +46,12 @@ export async function roomSendAdmin(req: Request): Promise<AdminGate> {
   return { ok: true, ctx };
 }
 
-/** Where room links are made: the platform's own address, else the address this request came to. */
+/**
+ * Where room links are made: the platform's own address, else the host the admin used. Never the
+ * request's own URL alone: behind App Hosting that is the container's address (0.0.0.0:8080).
+ */
 export function linkOrigin(req: Request): string {
-  return platformOrigin() || new URL(req.url).origin;
+  return linkOriginFromHeaders(req.headers) || new URL(req.url).origin;
 }
 
 /** The same for a page: the platform's own address, else the host the page was asked for on. */

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
+import { day } from "@/components/admin/people/format";
 import { gmailComposeUrl, mailtoUrl } from "@/lib/raise/said/links";
 import { ROOM_HREF, ROOM_LINKS_API, ROOM_SENT_API } from "@/lib/raise/room/paths";
 import { ROOM_SEND_WORDS as W, ROOM_WORDS, roomSendMessage } from "@/lib/raise/room/words";
@@ -146,7 +147,7 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
         </button>
         {ctx.roomShared ? (
           <span className="text-xs text-neutral-500">
-            {W.sharedOn}: {ctx.roomShared}
+            {W.sharedOn}: {day(`${ctx.roomShared}T12:00:00.000Z`, "UTC")}
           </span>
         ) : null}
         {!ctx.setUp ? <span className="text-xs text-neutral-500">{roomSendMessage("setup_needed")}</span> : null}

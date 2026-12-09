@@ -65,6 +65,12 @@ describe("what a newer source is", () => {
     expect(isNewerSource({ url: "https://a.example.org", year: 2026, fact: "In 2023 and 2024, 58% said so." }, own, new Set(), 2027)).toBe(false);
   });
 
+  it("never reads a forecast's year as when the figure is from", () => {
+    expect(figureYear({ year: 2024, fact: "Clinic visits rose 12% and are expected to double by 2027." }, 2027)).toBe(2024);
+    expect(figureYear({ year: 2026, fact: "In our 2025 survey, 38% planned to switch by 2027." }, 2027)).toBe(2025);
+    expect(isNewerSource({ url: "https://a.example.org", year: 2024, fact: "Visits rose 12% and should double by 2027." }, { year: 2025 }, new Set(), 2027)).toBe(false);
+  });
+
   it("is never one the article already cites, on its brief or in its copy, however the address is written", () => {
     const a = live([{ url: "https://www.study.example.org/knees/", year: 2024 }], { published: "2026-11-01" }, "See [the report](https://report.example.org/2026#top).");
     const cited = citedBy(a);

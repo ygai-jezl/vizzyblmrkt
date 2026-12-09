@@ -381,7 +381,8 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               <Open href="/help/your-brand#publishers">Your brand</Open>), a newer source is a strong reason too: a
               publication reports a figure on a question one of your live articles answers, from a source with a later year
               than any your article cites, or, when none of them gives a year, than the year it was last updated. The
-              figure&apos;s year is the latest one its own sentence names, else its source&apos;s, and a publication&apos;s
+              figure&apos;s year is the latest one its own sentence names up to its source&apos;s year (a year it looks
+              ahead to, such as &quot;by 2030&quot;, doesn&apos;t count), else its source&apos;s, and a publication&apos;s
               own research counts only when its article gives a date. YouGrow checks it the way it checks the press&apos;s
               figures for a brief: the original page, read with the figure found on it, or the publication&apos;s own
               research, and never a competitor&apos;s page or a big platform. A source your article already cites never

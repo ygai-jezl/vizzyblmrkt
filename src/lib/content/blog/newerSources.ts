@@ -157,13 +157,14 @@ export function yearsNamed(fact: string, maxYear: number): number[] {
 }
 
 /**
- * The year a source's figure is from: the latest year its fact names when it names any ("In our 2025
- * reader survey" in a 2026 article is a 2025 figure), else the source's own year. Null for a source
- * with no year of its own. Pure.
+ * The year a source's figure is from: the latest year its fact names up to the source's own year
+ * ("In our 2025 reader survey" in a 2026 article is a 2025 figure), else the source's own year. A
+ * year past the source's own is a forecast ("by 2027"), never when the figure is from, so it never
+ * makes a source newer. Null for a source with no year of its own. Pure.
  */
 export function figureYear(source: Pick<PressSource, "year"> & { fact?: string }, maxYear: number): number | null {
   if (typeof source.year !== "number") return null;
-  const named = yearsNamed(source.fact ?? "", maxYear);
+  const named = yearsNamed(source.fact ?? "", Math.min(maxYear, source.year));
   return named.length ? named[named.length - 1]! : source.year;
 }
 

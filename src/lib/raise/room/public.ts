@@ -2,13 +2,12 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { getPrimaryLogo } from "@/lib/admin/brandLogos";
 import { brandLogoPublicUrl } from "@/lib/content/brandKit";
 import { vizzyChatDays } from "@/lib/agents/flags";
-import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { forTenant, getRoomLink, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { roomChatAllowed, type ChatAccessDeps } from "./chat/access";
+import { brandPrivacyUrl, roomChatAllowed, type ChatAccessDeps } from "./chat/access";
 import { askTheRoom, type AskDeps } from "./chat/ask";
 import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
 import { handoffName, ROOM_ASK_NOTES, sourceLabel } from "./chat/words";
@@ -111,8 +110,8 @@ async function visitOf(token: string, req: { ip: string }, deps: RoomPageDeps): 
  */
 async function askOpen(v: Visit, deps: RoomPageDeps): Promise<{ privacy: string } | null> {
   if (!v.room.chat?.on || v.link.chatOff) return null;
-  const privacy = resolvePrivacyUrl(v.tenant);
-  if (!privacy || !/^https?:\/\//i.test(privacy)) return null;
+  const privacy = brandPrivacyUrl(v.tenant);
+  if (!privacy) return null;
   // The kit was checked by the visit already.
   return (await roomChatAllowed(v.ctx, { granted: async () => true, chatGranted: deps.chatGranted })) ? { privacy } : null;
 }

@@ -319,6 +319,9 @@ describe("the room page's box", () => {
     expect(page.html).not.toContain("<script");
     expect((await visit({ chatGranted: no })).html).not.toContain('id="ask"');
     expect((await visit({ loadTenant: async (id) => tenantOf(id, { emailSenderConfig: { domains: [] } }) })).html).not.toContain('id="ask"');
+    // Never the deployment's own default policy, labelled as the brand's.
+    vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "https://host.example.test/privacy");
+    expect((await visit({ loadTenant: async (id) => tenantOf(id, { emailSenderConfig: { domains: [] } }) })).html).not.toContain('id="ask"');
     vi.stubEnv("ROOM_CHAT_ENABLED", "");
     expect((await visit()).html).not.toContain('id="ask"');
     vi.stubEnv("ROOM_CHAT_ENABLED", "true");

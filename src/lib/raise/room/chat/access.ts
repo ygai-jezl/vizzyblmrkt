@@ -1,5 +1,6 @@
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant";
+import type { Tenant } from "@/lib/types/tenant";
 import { isRoomChatEnabled } from "./flags";
 
 /**
@@ -27,4 +28,14 @@ export async function roomChatAllowed(ctx: TenantContext, deps: ChatAccessDeps =
   if (!isRoomChatEnabled()) return false;
   const r = await roomChatIncluded(ctx, deps);
   return r.kit && r.chat;
+}
+
+/**
+ * The brand's own privacy policy, which the room page links to under the box as "<brand>'s privacy
+ * policy": never the deployment's default (EMAIL_DEFAULT_PRIVACY_URL), which is someone else's. Only
+ * an http or https address. Null when the brand has none: the box isn't offered and can't be turned on.
+ */
+export function brandPrivacyUrl(tenant: Pick<Tenant, "emailSenderConfig"> | null | undefined): string | null {
+  const url = tenant?.emailSenderConfig?.privacyPolicyUrl?.trim();
+  return url && /^https?:\/\//i.test(url) ? url : null;
 }

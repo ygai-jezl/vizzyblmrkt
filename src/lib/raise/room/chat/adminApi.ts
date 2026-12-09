@@ -1,14 +1,13 @@
 import { z } from "zod";
 import type { AdminGate } from "@/lib/connect/admin";
 import { getAdminContext } from "@/lib/auth/session";
-import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { readRoomLinks, setRoomLinkChat, type LinkDeps } from "../links";
 import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
-import { roomChatIncluded, type ChatAccessDeps } from "./access";
+import { brandPrivacyUrl, roomChatIncluded, type ChatAccessDeps } from "./access";
 import { askTheRoom, type AskDeps, type AskResult } from "./ask";
 import { isRoomChatEnabled } from "./flags";
 import { brandLinesAvailable, readRoomPack } from "./pack";
@@ -90,7 +89,7 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
   );
   const body: RoomChatRead = {
     included: inc.kit && inc.chat,
-    privacy: !!resolvePrivacyUrl(tenant),
+    privacy: !!brandPrivacyUrl(tenant),
     settings,
     available,
     knows: { slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
@@ -137,7 +136,7 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
   if (body.op === "settings") {
     if (body.on === true) {
       const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
-      if (!resolvePrivacyUrl(tenant)) return { status: 409, body: { error: "no_privacy" } };
+      if (!brandPrivacyUrl(tenant)) return { status: 409, body: { error: "no_privacy" } };
     }
     const at = (deps.now?.() ?? new Date()).toISOString();
     const r = await changeChatSettings(

@@ -43,6 +43,19 @@ export function isPasteKeepAllEnabled(): boolean {
 }
 
 /**
+ * Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED, S2d PR 1), on a keep-all paste:
+ * - rows with more cells than the header has names keep the extra columns as "Column N (no name)",
+ *   left out with a sample, and the card says so (today they are dropped without a word);
+ * - the firm's name and web address show a sample beside how they were read;
+ * - a column going to a firm that a People field already means is asked, starting at the firm;
+ * - a person's place never fills a People field named for a firm (Fund HQ) without asking.
+ * Off unless "true": the card reads every sheet as before.
+ */
+export function isPasteColumnCheckEnabled(): boolean {
+  return isPasteKeepAllActive() && process.env.PASTE_COLUMN_CHECK_ENABLED === "true";
+}
+
+/**
  * Whether a paste really keeps every column: keep-all on with fields on, since it makes and fills
  * fields. The words (the box, Vizzy's tool, help) follow this, so they never say what isn't so.
  */

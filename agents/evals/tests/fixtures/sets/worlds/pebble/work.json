@@ -1,0 +1,13 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/work": {
+      "body": {
+        "tasks": [{"id": "wt_1", "ref": "#12", "title": "Glaze test for the spring mugs", "status": "doing", "brand": "Pebble Pottery"}],
+        "summary": "1 task in flight"
+      }
+    },
+    "POST /api/agent/work #tool=suggest_work_task": {"body": {"ok": true, "id": "wsg_1", "summary": "Suggested for Review."}},
+    "POST /api/agent/work #tool=draft_work_log": {"body": {"ok": true, "card": {"kind": "log"}}}
+  }
+}

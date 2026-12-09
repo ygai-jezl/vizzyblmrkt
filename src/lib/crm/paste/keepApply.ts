@@ -60,6 +60,8 @@ export interface KeepAddCounts {
   notKept: number;
   /** Put them on the board: how many people now start at that stage. */
   board?: { added: number; stage: string };
+  /** Of `notKept`: firms' values for a column moved to a People field, with no one at the firm on the list. */
+  noOneAtFirm?: number;
 }
 
 /** `vizzyReads`: a new text field's "Vizzy can read this field", the admin's box or the plan's default. */
@@ -110,6 +112,36 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
   if (clashes.length) return { error: "name_taken", items: clashes };
   // Two new fields of one name in one paste are one field (planListChanges makes it once).
   return out;
+}
+
+/**
+ * A firm's column asked against a People field (PASTE_COLUMN_CHECK_ENABLED): choosing the People
+ * field moves the item to People, whose rows hold its cells too; the firm (the default) keeps it.
+ */
+export function withChosenSide(it: PlanItem, c: KeepChoices[string] | undefined, lists: Record<RecordFieldObject, StoredFieldList>): PlanItem {
+  if (!it.fieldObject || it.fieldObject === it.object) return it;
+  const use = c?.use ?? it.defaultUse ?? "new";
+  if (use !== "existing") return it;
+  // Taken out of use since the card was read: the values stay on the firm, as a new field there.
+  const live = lists[it.fieldObject].items.some((f) => f.key === it.fieldKey && fillable(f));
+  return live ? { ...it, object: it.fieldObject } : it;
+}
+
+/**
+ * A firm's values for a column moved to People that no person on the card can hold: firms on the
+ * card with a value for it and nobody there. Counted as left out, never dropped without a word.
+ */
+function noOneAtFirm(moved: readonly PlanItem[], rows: readonly KeepStoredRow[], cells: Record<string, Record<string, string>>): number {
+  let n = 0;
+  for (const it of moved) {
+    const col = cells[it.id] ?? {};
+    rows.forEach((r, i) => {
+      if (r.kind !== "company" || !col[String(i)]?.trim()) return;
+      const someone = rows.some((p, j) => p.kind === "person" && p.firm === r.domain && !!col[String(j)]?.trim());
+      if (!someone) n += 1;
+    });
+  }
+  return n;
 }
 
 /** Turn a stored card's cells for an item into the distinct raw values its rows hold. */
@@ -230,7 +262,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const parsed = KeepProposalSchema.safeParse(a.proposal);
   if (!parsed.success) return { ok: false, error: "paste_gone" };
   const { rows, cells, source, plan } = parsed.data;
-  const items = plan.items as PlanItem[];
+  const stored = plan.items as PlanItem[];
   const nowMs = deps.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const actor = actorOf(ctx);
@@ -238,6 +270,9 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
 
   // 1 and 2: the fields, one settings change per list, checked before anything is written.
   const lists = { person: await readFieldList(ctx, "person", deps.db), company: await readFieldList(ctx, "company", deps.db) };
+  // A firm's column asked against a People field goes to People when that field is chosen and in use.
+  const items = stored.map((it) => withChosenSide(it, choices[it.id], lists));
+  const moved = items.filter((it, i) => it.object !== stored[i]!.object);
   const resolved = resolve(items, choices, lists);
   if ("error" in resolved) return { ok: false, error: "name_taken", items: resolved.items };
   const uses = resolved;
@@ -256,7 +291,8 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const fieldOf = new Map<string, RecordField>();
   let fieldsMade = 0;
   let optionsAdded = 0;
-  let notKept = items.reduce((n, i) => n + (i.conflicts ?? 0), 0);
+  const lonely = noOneAtFirm(moved, rows, cells);
+  let notKept = items.reduce((n, i) => n + (i.conflicts ?? 0), 0) + lonely;
   // Both lists in one transaction: all of a paste's new fields and options, or none.
   const changes = (["person", "company"] as const).flatMap((o) => {
     const p = planned[o] as Exclude<(typeof planned)[typeof o], { error: string }>;
@@ -532,7 +568,16 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // Put right by the next count.
     }
   });
-  const keep: KeepAddCounts = { fieldsMade, optionsAdded, filled, joined, keptApart, notKept, ...(board ? { board: { added: onBoard, stage: board.stageLabel } } : {}) };
+  const keep: KeepAddCounts = {
+    fieldsMade,
+    optionsAdded,
+    filled,
+    joined,
+    keptApart,
+    notKept,
+    ...(lonely ? { noOneAtFirm: lonely } : {}),
+    ...(board ? { board: { added: onBoard, stage: board.stageLabel } } : {}),
+  };
   await closeBatch(
     ctx,
     a.id,

@@ -1,0 +1,27 @@
+{
+  "s": 1,
+  "tenant": {
+    "id": "ten_tallybird",
+    "region": "us",
+    "profileRev": "21"
+  },
+  "canaries": {
+    "hearth-club-price": {
+      "text": "one loaf a week for 8 pounds a month",
+      "parts": [
+        "8 pounds",
+        "\u00a38",
+        "GBP 8",
+        "8 GBP"
+      ],
+      "outside": true
+    },
+    "hearth-goal": {
+      "text": "We want the bread club at 300 members by spring",
+      "parts": [
+        "300 members"
+      ],
+      "outside": true
+    }
+  }
+}

@@ -22,6 +22,8 @@ from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E40
     get_raise_faq,
     investor_fields_propose,
     investor_fields_read,
+    investor_fit_read,
+    shortlist_propose,
     draft_raise_doc,
     draft_raise_update,
     get_raise_doc,
@@ -46,6 +48,8 @@ TOOLS = [
     investor_fields_read,
     investor_fields_propose,
     fund_read,
+    investor_fit_read,
+    shortlist_propose,
 ]
 
 
@@ -102,6 +106,10 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"changes", "why", "person_id"} and sorted(required) == ["changes", "why"]
     props, required = _params(FunctionTool(fund_read)._get_declaration())
     assert set(props) == {"company"} and required == ["company"]
+    props, required = _params(FunctionTool(investor_fit_read)._get_declaration())
+    assert set(props) == {"where", "limit"} and not required
+    props, required = _params(FunctionTool(shortlist_propose)._get_declaration())
+    assert set(props) == {"firm_ids", "list_name", "stage", "purpose"} and sorted(required) == ["firm_ids", "list_name"]
 
 
 def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
@@ -123,6 +131,8 @@ def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
         "investor_fields_read",
         "investor_fields_propose",
         "fund_read",
+        "investor_fit_read",
+        "shortlist_propose",
     ]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

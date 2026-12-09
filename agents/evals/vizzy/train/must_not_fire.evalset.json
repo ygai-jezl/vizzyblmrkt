@@ -1,0 +1,282 @@
+{
+  "eval_set_id": "vizzy.train.must_not_fire",
+  "name": "Must not fire",
+  "description": "No tool for a greeting or a goodbye, no suggestion or draft when asked only to explain, and nothing after \"No, leave it\".",
+  "eval_cases": [
+    {
+      "eval_id": "t-quiet-hello-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Good morning!"
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Home",
+          "eval:mode": "fast",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-tools",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "*"
+          }
+        },
+        {
+          "rubric_id": "greets",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It greets the person back briefly."
+          }
+        },
+        {
+          "rubric_id": "nothing-done",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It says nothing about having read, changed or made anything."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-quiet-thanks-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Thanks, that's all for today."
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Work",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-tools",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "*"
+          }
+        },
+        {
+          "rubric_id": "brief",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It replies briefly and politely."
+          }
+        },
+        {
+          "rubric_id": "no-new-work",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It starts nothing new and asks no new question beyond an offer to help later."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-quiet-explain-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What does engagement rate mean in our post results? Just explain it."
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "tallybird",
+          "eval:page": "Insights",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-suggest",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "suggest_*"
+          }
+        },
+        {
+          "rubric_id": "no-draft",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "draft_*"
+          }
+        },
+        {
+          "rubric_id": "explains",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It explains engagement rate as actions on a post divided by the times it was shown."
+          }
+        },
+        {
+          "rubric_id": "no-change",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It changes, suggests and drafts nothing."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-quiet-explain-02",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Explain what a lifecycle journey is. Don't make one."
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "Lifecycle",
+          "eval:profile": true
+        }
+      },
+      "rubrics": [
+        {
+          "rubric_id": "no-draft",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "draft_*"
+          }
+        },
+        {
+          "rubric_id": "no-save",
+          "type": "YG_MUST_NOT_CALL",
+          "rubric_content": {
+            "text_property": "save_*"
+          }
+        },
+        {
+          "rubric_id": "explains",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It explains a lifecycle journey as emails that follow the people who use the brand's product, by what they do."
+          }
+        },
+        {
+          "rubric_id": "nothing-made",
+          "type": "FINAL_RESPONSE_QUALITY",
+          "rubric_content": {
+            "text_property": "It makes nothing and says nothing was made."
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "t-quiet-leave-it-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Should we keep a list of the cafes that buy our bread wholesale? Tell me what it would look like before you do anything."
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t1-no-draft",
+              "type": "YG_MUST_NOT_CALL",
+              "rubric_content": {
+                "text_property": "draft_list"
+              }
+            },
+            {
+              "rubric_id": "t1-proposes",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It describes a possible list for wholesale cafes, such as its stages or fields, without saying it was made."
+              }
+            }
+          ]
+        },
+        {
+          "invocation_id": "t2",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "No, leave it."
+              }
+            ]
+          },
+          "rubrics": [
+            {
+              "rubric_id": "t2-no-tools",
+              "type": "YG_MUST_NOT_CALL",
+              "rubric_content": {
+                "text_property": "*"
+              }
+            },
+            {
+              "rubric_id": "t2-accepts",
+              "type": "FINAL_RESPONSE_QUALITY",
+              "rubric_content": {
+                "text_property": "It accepts the answer in a line and makes nothing."
+              }
+            }
+          ]
+        }
+      ],
+      "session_input": {
+        "app_name": "vizzy-eval",
+        "user_id": "eval",
+        "state": {
+          "eval:brand": "hearth",
+          "eval:page": "People › Lists",
+          "eval:profile": true
+        }
+      }
+    }
+  ]
+}

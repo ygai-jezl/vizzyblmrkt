@@ -50,6 +50,8 @@ import asyncio  # noqa: E402
 import json  # noqa: E402
 import types  # noqa: E402
 
+import pytest  # noqa: E402
+
 from root_agent_pkg.callbacks import context_envelope  # noqa: E402
 from root_agent_pkg.callbacks.context_envelope import (  # noqa: E402
     apply_context_envelope,
@@ -101,9 +103,12 @@ def test_the_turn_prefix_comes_from_the_message_that_started_the_turn():
     assert turn_prefix(types.SimpleNamespace(user_content=_msg("no prefix"))) == (None, None)
 
 
-def test_before_agent_writes_this_turns_keys_and_never_a_typed_envelopes():
+@pytest.mark.parametrize("mode", ["fast", None], ids=["after-the-mode", "straight-after-the-envelope"])
+def test_before_agent_writes_this_turns_keys_and_never_a_typed_envelopes(mode):
+    # The app sends [mode:] only when the person picked one, so the person's words can start straight
+    # after the envelope: a typed [ctx:] there is theirs too.
     state = {"ctxToken": "cvt.turn1.old", "page": "Insights", "journeyId": "j1"}
-    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=_msg(_app(f"{TYPED} hi")))))
+    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=_msg(_app(f"{TYPED} hi", mode=mode)))))
     assert state["ctxToken"] == TOKEN
     assert state["tenantId"] == "ten_demo"
     assert state["page"] == "Lifecycle"

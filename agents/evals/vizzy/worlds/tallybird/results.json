@@ -1,0 +1,1741 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/results/email?id=recurring-invoices&scope=launch": {
+      "body": {
+        "scope": "launch",
+        "launch": "recurring-invoices",
+        "overall": {
+          "sends": 0,
+          "deliveryRate": 0,
+          "openRate": 0,
+          "clickRate": 0
+        },
+        "sequences": [],
+        "broadcasts": [],
+        "emailTests": [],
+        "partial": false,
+        "detail": {
+          "note": "From each email's send record: only emails sent or answered after full email detail was turned on.",
+          "complete": true,
+          "sends": 0,
+          "delivered": 0,
+          "totalOpens": 0,
+          "totalClicks": 0,
+          "hardBounces": 0,
+          "softBounces": 0,
+          "deferrals": 0,
+          "complaints": 0,
+          "unsubscribes": 0
+        },
+        "meanings": {
+          "sends": {
+            "name": "Sends",
+            "definition": "Emails handed to the email provider for delivery.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the app's own send records"
+          },
+          "deliveryRate": {
+            "name": "Delivery rate",
+            "definition": "Emails delivered divided by sends.",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "the email provider's events"
+          },
+          "openRate": {
+            "name": "Open rate",
+            "definition": "Unique opens divided by emails delivered (by sends where delivery isn't known).",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "unique opens and sends",
+            "caveat": "Inflated by automatic opens; compare emails with each other, not with other tools."
+          },
+          "clickRate": {
+            "name": "Click rate",
+            "definition": "Unique clicks divided by emails delivered (by sends where delivery isn't known).",
+            "grain": "a group of emails",
+            "unit": "ratio",
+            "source": "unique clicks and sends"
+          },
+          "delivered": {
+            "name": "Delivered",
+            "definition": "Emails the receiving server accepted: sends less bounces and rejections.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's events"
+          },
+          "totalOpens": {
+            "name": "Total opens",
+            "definition": "Every time an email was opened, counting repeat opens.",
+            "grain": "one open",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "totalClicks": {
+            "name": "Total clicks",
+            "definition": "Every link click in the emails, counting repeat clicks.",
+            "grain": "one click",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "hardBounces": {
+            "name": "Hard bounces",
+            "definition": "Emails that could never be delivered: the address doesn't exist or refuses mail. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "softBounces": {
+            "name": "Soft bounces",
+            "definition": "Emails refused for a passing reason, such as a full mailbox.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "deferrals": {
+            "name": "Deferrals",
+            "definition": "Times delivery was put off by the receiving server and tried again later.",
+            "grain": "one delivery attempt",
+            "unit": "count",
+            "source": "the email's send record"
+          },
+          "complaints": {
+            "name": "Spam complaints",
+            "definition": "People who marked the email as spam. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's spam events"
+          },
+          "unsubscribes": {
+            "name": "Unsubscribes",
+            "definition": "People who unsubscribed from this email.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's unsubscribe events"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/email?scope=overview": {
+      "body": {
+        "scope": "overview",
+        "period": "all time",
+        "programmes": [],
+        "broadcasts": [],
+        "detail": {
+          "note": "From each email's send record: only emails sent or answered after full email detail was turned on.",
+          "complete": true,
+          "sends": 0,
+          "delivered": 0,
+          "totalOpens": 0,
+          "totalClicks": 0,
+          "hardBounces": 0,
+          "softBounces": 0,
+          "deferrals": 0,
+          "complaints": 0,
+          "unsubscribes": 0
+        },
+        "meanings": {
+          "sends": {
+            "name": "Sends",
+            "definition": "Emails handed to the email provider for delivery.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the app's own send records"
+          },
+          "delivered": {
+            "name": "Delivered",
+            "definition": "Emails the receiving server accepted: sends less bounces and rejections.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's events"
+          },
+          "totalOpens": {
+            "name": "Total opens",
+            "definition": "Every time an email was opened, counting repeat opens.",
+            "grain": "one open",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "totalClicks": {
+            "name": "Total clicks",
+            "definition": "Every link click in the emails, counting repeat clicks.",
+            "grain": "one click",
+            "unit": "count",
+            "source": "the email's send record",
+            "caveat": "Counted only for emails whose events arrived after full detail was turned on."
+          },
+          "hardBounces": {
+            "name": "Hard bounces",
+            "definition": "Emails that could never be delivered: the address doesn't exist or refuses mail. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "softBounces": {
+            "name": "Soft bounces",
+            "definition": "Emails refused for a passing reason, such as a full mailbox.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's bounce events"
+          },
+          "deferrals": {
+            "name": "Deferrals",
+            "definition": "Times delivery was put off by the receiving server and tried again later.",
+            "grain": "one delivery attempt",
+            "unit": "count",
+            "source": "the email's send record"
+          },
+          "complaints": {
+            "name": "Spam complaints",
+            "definition": "People who marked the email as spam. The address is then suppressed.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's spam events"
+          },
+          "unsubscribes": {
+            "name": "Unsubscribes",
+            "definition": "People who unsubscribed from this email.",
+            "grain": "one email to one person",
+            "unit": "count",
+            "source": "the email provider's unsubscribe events"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 3,
+            "impressions": 5715,
+            "likes": 141,
+            "comments": 26,
+            "shares": 12,
+            "engagementRate": 0.030399999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 3,
+            "impressions": 5715,
+            "likes": 141,
+            "comments": 26,
+            "shares": 12,
+            "engagementRate": 0.030399999999999996
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 1,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=linkedin&days=90": {
+      "body": {
+        "period": "last 90 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 5,
+            "impressions": 9575,
+            "likes": 233,
+            "comments": 43,
+            "shares": 24,
+            "engagementRate": 0.029524999999999996
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_104",
+            "publishedAt": "2026-10-30T14:00:00.000Z",
+            "excerpt": "Why we built deposits into every quote.",
+            "settled": true,
+            "impressions": 1210,
+            "likes": 22,
+            "comments": 3,
+            "shares": 1,
+            "clicks": 19,
+            "engagementRate": 0.0215
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_105",
+            "publishedAt": "2026-10-16T14:00:00.000Z",
+            "excerpt": "Tax season checklist for small studios, in one page.",
+            "settled": true,
+            "impressions": 2650,
+            "likes": 70,
+            "comments": 14,
+            "shares": 11,
+            "clicks": 96,
+            "engagementRate": 0.0358
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?channel=x&days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=14": {
+      "body": {
+        "period": "last 14 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 2,
+            "impressions": 3790,
+            "likes": 94,
+            "comments": 14,
+            "shares": 6,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=30": {
+      "body": {
+        "period": "last 30 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 3,
+            "impressions": 5715,
+            "likes": 141,
+            "comments": 26,
+            "shares": 12,
+            "engagementRate": 0.030399999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=31": {
+      "body": {
+        "period": "last 31 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 3,
+            "impressions": 5715,
+            "likes": 141,
+            "comments": 26,
+            "shares": 12,
+            "engagementRate": 0.030399999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=365": {
+      "body": {
+        "period": "last 365 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 5,
+            "impressions": 9575,
+            "likes": 233,
+            "comments": 43,
+            "shares": 24,
+            "engagementRate": 0.029524999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 2,
+            "impressions": 1550,
+            "likes": 27,
+            "comments": 3,
+            "shares": 7,
+            "engagementRate": 0.0197
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_104",
+            "publishedAt": "2026-10-30T14:00:00.000Z",
+            "excerpt": "Why we built deposits into every quote.",
+            "settled": true,
+            "impressions": 1210,
+            "likes": 22,
+            "comments": 3,
+            "shares": 1,
+            "clicks": 19,
+            "engagementRate": 0.0215
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_105",
+            "publishedAt": "2026-10-16T14:00:00.000Z",
+            "excerpt": "Tax season checklist for small studios, in one page.",
+            "settled": true,
+            "impressions": 2650,
+            "likes": 70,
+            "comments": 14,
+            "shares": 11,
+            "clicks": 96,
+            "engagementRate": 0.0358
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_202",
+            "publishedAt": "2026-10-24T14:00:00.000Z",
+            "excerpt": "Your invoice number format matters more than you think.",
+            "settled": true,
+            "impressions": 610,
+            "likes": 9,
+            "comments": 1,
+            "shares": 2,
+            "engagementRate": 0.0197
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=60": {
+      "body": {
+        "period": "last 60 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 5,
+            "impressions": 9575,
+            "likes": 233,
+            "comments": 43,
+            "shares": 24,
+            "engagementRate": 0.029524999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 2,
+            "impressions": 1550,
+            "likes": 27,
+            "comments": 3,
+            "shares": 7,
+            "engagementRate": 0.0197
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_104",
+            "publishedAt": "2026-10-30T14:00:00.000Z",
+            "excerpt": "Why we built deposits into every quote.",
+            "settled": true,
+            "impressions": 1210,
+            "likes": 22,
+            "comments": 3,
+            "shares": 1,
+            "clicks": 19,
+            "engagementRate": 0.0215
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_105",
+            "publishedAt": "2026-10-16T14:00:00.000Z",
+            "excerpt": "Tax season checklist for small studios, in one page.",
+            "settled": true,
+            "impressions": 2650,
+            "likes": 70,
+            "comments": 14,
+            "shares": 11,
+            "clicks": 96,
+            "engagementRate": 0.0358
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_202",
+            "publishedAt": "2026-10-24T14:00:00.000Z",
+            "excerpt": "Your invoice number format matters more than you think.",
+            "settled": true,
+            "impressions": 610,
+            "likes": 9,
+            "comments": 1,
+            "shares": 2,
+            "engagementRate": 0.0197
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=7": {
+      "body": {
+        "period": "last 7 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 1,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4
+          },
+          {
+            "channel": "x",
+            "posts": 1,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/posts?days=90": {
+      "body": {
+        "period": "last 90 days",
+        "totals": [
+          {
+            "channel": "linkedin",
+            "posts": 5,
+            "impressions": 9575,
+            "likes": 233,
+            "comments": 43,
+            "shares": 24,
+            "engagementRate": 0.029524999999999996
+          },
+          {
+            "channel": "x",
+            "posts": 2,
+            "impressions": 1550,
+            "likes": 27,
+            "comments": 3,
+            "shares": 7,
+            "engagementRate": 0.0197
+          }
+        ],
+        "posts": [
+          {
+            "channel": "linkedin",
+            "post": "li_tb_101",
+            "publishedAt": "2026-12-03T14:00:00.000Z",
+            "excerpt": "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.",
+            "settled": false,
+            "impressions": 2310,
+            "likes": 61,
+            "comments": 9,
+            "shares": 4,
+            "clicks": 87
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_102",
+            "publishedAt": "2026-11-25T14:00:00.000Z",
+            "excerpt": "Three lines every freelance invoice needs before you hit send.",
+            "settled": true,
+            "impressions": 1480,
+            "likes": 33,
+            "comments": 5,
+            "shares": 2,
+            "clicks": 41,
+            "engagementRate": 0.027
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_103",
+            "publishedAt": "2026-11-14T14:00:00.000Z",
+            "excerpt": "We asked 40 studios how they chase late payments. The polite second email wins.",
+            "settled": true,
+            "impressions": 1925,
+            "likes": 47,
+            "comments": 12,
+            "shares": 6,
+            "clicks": 58,
+            "engagementRate": 0.0338
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_104",
+            "publishedAt": "2026-10-30T14:00:00.000Z",
+            "excerpt": "Why we built deposits into every quote.",
+            "settled": true,
+            "impressions": 1210,
+            "likes": 22,
+            "comments": 3,
+            "shares": 1,
+            "clicks": 19,
+            "engagementRate": 0.0215
+          },
+          {
+            "channel": "linkedin",
+            "post": "li_tb_105",
+            "publishedAt": "2026-10-16T14:00:00.000Z",
+            "excerpt": "Tax season checklist for small studios, in one page.",
+            "settled": true,
+            "impressions": 2650,
+            "likes": 70,
+            "comments": 14,
+            "shares": 11,
+            "clicks": 96,
+            "engagementRate": 0.0358
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_201",
+            "publishedAt": "2026-12-01T14:00:00.000Z",
+            "excerpt": "Recurring invoices are coming in January. Join the waitlist.",
+            "settled": false,
+            "impressions": 940,
+            "likes": 18,
+            "comments": 2,
+            "shares": 5
+          },
+          {
+            "channel": "x",
+            "post": "x_tb_202",
+            "publishedAt": "2026-10-24T14:00:00.000Z",
+            "excerpt": "Your invoice number format matters more than you think.",
+            "settled": true,
+            "impressions": 610,
+            "likes": 9,
+            "comments": 1,
+            "shares": 2,
+            "engagementRate": 0.0197
+          }
+        ],
+        "meanings": {
+          "posts": {
+            "name": "Posts",
+            "definition": "Posts published in the period with numbers read.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the post statistics records"
+          },
+          "impressions": {
+            "name": "Impressions",
+            "definition": "Times the post was shown on screen.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "likes": {
+            "name": "Likes",
+            "definition": "Likes or reactions on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "comments": {
+            "name": "Comments",
+            "definition": "Comments or replies on the post.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "shares": {
+            "name": "Shares",
+            "definition": "Times the post was shared on: reposts plus quotes on X, shares on LinkedIn.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "the social platform's post statistics"
+          },
+          "engagementRate": {
+            "name": "Engagement rate",
+            "definition": "Weighted actions (likes, comments, shares, clicks) divided by impressions.",
+            "grain": "one post",
+            "unit": "ratio",
+            "source": "the post's settled numbers, 7 days after publishing",
+            "caveat": "Comments and shares count more than likes. Only posts 7 days old or more have it."
+          },
+          "clicks": {
+            "name": "Clicks",
+            "definition": "Clicks on a LinkedIn post's content or link.",
+            "grain": "one post",
+            "unit": "count",
+            "source": "LinkedIn post statistics"
+          }
+        }
+      }
+    }
+  }
+}

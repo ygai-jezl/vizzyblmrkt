@@ -1,0 +1,13 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/articles-due": {
+      "body": {
+        "lookedAt": null,
+        "articles": [],
+        "note": "YouGrow looks at each live blog article once a day. An article is due a refresh when it passes its clock (20, 30 or 45 days since it went live, was updated or was last checked) or has a strong reason, such as falling Google clicks, a dead link or an old figure; review soon means within 5 days of its clock, or a weaker reason. Clocks are spread across 20, 30 and 45 days to learn which works for the brand, unless an admin chose one on Brand map. A person opens the article to refresh it, or marks it checked. The watch hasn't looked at this brand's live articles yet.",
+        "meanings": {}
+      }
+    }
+  }
+}

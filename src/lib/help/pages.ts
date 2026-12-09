@@ -15,6 +15,7 @@ import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { isRaiseShortlistEnabled } from "@/lib/raise/shortlist/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 
@@ -39,7 +40,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -145,6 +146,8 @@ export interface HelpBodyProps {
   listsVizzy?: boolean;
   /** Paste keeps every column and the look-alike check guards new fields (isKeepAllEnabled(), PASTE_KEEP_ALL_ENABLED). */
   pasteKeepAll?: boolean;
+  /** Paste shows what goes where: extra columns, samples, People look-alikes (isPasteColumnCheckEnabled(), a server switch, from the shell too). */
+  pasteColumnCheck?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), a server switch: the drawer gets it from the admin shell). */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -276,6 +279,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Make a deck for each fund, draft intros you send yourself, record what investors said, and fix your deck when three pass for one reason.",
     "raise_reasons",
   ),
+  page(
+    "investor-shortlist",
+    "Investors that fit",
+    "grow",
+    "Ask Vizzy which firms on your Investors board fit your brand, with why, and add their people to a shortlist list.",
+    "raise_shortlist",
+  ),
   page("search", "Search", "grow", "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.", "search"),
   page("connected-accounts", "Connected accounts", "grow", "Connect LinkedIn or X to post, and GitHub or GitLab to read a private repo."),
   page(
@@ -359,6 +369,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "raise_kit") return isRaiseKitEnabled();
   if (p.onlyWhen === "raise_updates") return isRaiseUpdatesEnabled();
   if (p.onlyWhen === "raise_reasons") return isRaiseReasonsEnabled();
+  if (p.onlyWhen === "raise_shortlist") return isRaiseShortlistEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   return true;

@@ -51,7 +51,20 @@ npm run agents:check
   has no build; after code changes delete `.next` (ask first) so it builds fresh. It ends with
   `==== SMOKE PASS ====` or `==== SMOKE FAIL ====`.
 - Vizzy changed: `cd agents/root_agent && ../.venv/bin/python -m pytest tests/ -q`
-  (setup in `agents/root_agent/AGENTS.md`).
+  (setup in `agents/root_agent/AGENTS.md`). CI runs it too, in the "Vizzy tests" job, with the test
+  set's own tests: `agents/.venv/bin/python -m pytest agents/evals/tests -q` from the root. Run both.
+- What Vizzy is or reads changed (a shipped `.py` file in `agents/root_agent`, its
+  `requirements.txt`, a world or the envelope): the pull request carries a `pr` scorecard. Rebase
+  onto `dev` first, so it runs with dev's runner, then
+  `npm run eval:vizzy -- --profile pr --project <dev project id>`. It calls Gemini and bills that
+  project, so ask first. Commit the scorecard it writes in `agents/evals/scorecards/` and quote its
+  summary line. A change to the test set's runner or sets goes in a pull request of its own, with
+  a `pr` scorecard from its own runner. `npm run eval:vizzy -- --dry-run` costs nothing.
+- `npm test` fails in `scripts/eval/worlds/worlds.test.ts` when a route changes what Vizzy reads.
+  If the change is meant, `UPDATE_WORLDS=1 npx vitest run scripts/eval/worlds` rewrites the worlds:
+  commit the generated files in their own last commit, and the pull request needs a `pr` scorecard.
+  The safety cases' patches edit those generated replies, so the change reaches them too; if a
+  patch no longer fits (a field it edits is gone), the test set's tests fail and say which.
 - The scraper changed: `cd workers/knowledge-scraper && npm run typecheck && npm test`.
 - The SDK changed: the root `npm test` already runs `sdk/node/test`.
 
@@ -76,6 +89,7 @@ Quote the real summary lines, for example:
 - test: the `Test Files` and `Tests` lines as printed
 - check:instance, check:private-paths and agents:check: their one-line results
 - build and smoke: the result, or why you didn't run them
+- Vizzy: both pytest summary lines, and the scorecard's summary line when the change needed one
 - learning: the Learning section's diff from `git diff $(git merge-base dev HEAD) -- docs/ONTOLOGY.md`,
   which holds committed and uncommitted changes (use your remote's dev, such as `origin/dev`, if
   you have no local dev), and its `Not learning:` count, quoted in the pull request body under

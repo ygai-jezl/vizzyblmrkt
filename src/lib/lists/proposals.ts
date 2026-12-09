@@ -14,7 +14,9 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { listSavedViews } from "@/lib/views/savedViews";
 import { LIST_LIMITS, liveStages, type ListDefinition, type ListStage } from "@/lib/types/list";
 import { readableList, readableLists } from "./definitions";
-import { resolveSource, type ListSource } from "./sources";
+import { shortlistOnFor } from "@/lib/raise/shortlist/access";
+import { firmsLine } from "@/lib/raise/shortlist/words";
+import { COMPANY_ID, FIRMS_MAX, resolveFirmPeople, resolveSource, type ListSource } from "./sources";
 import { recordLabels } from "./read";
 import { LIST_REVIEW, recordNoun } from "./words";
 
@@ -22,8 +24,9 @@ import { LIST_REVIEW, recordNoun } from "./words";
  * Vizzy's proposals for lists (LISTS_VIZZY_ENABLED, piece E). Vizzy proposes; a person decides.
  *
  * - `list_entries.add`: add to a list at a stage, by a reference the server resolves (the person in
- *   view, a team view by name, an idea's sign-ups, a product's people, or another list's stage),
- *   never a list of people. The server counts them when Vizzy proposes and finds them again when an
+ *   view, a team view by name, an idea's sign-ups, a product's people, another list's stage, or,
+ *   with RAISE_SHORTLIST_ENABLED, the people at firms Vizzy shortlisted, by the firms' ids), never a
+ *   list of people. The server counts them when Vizzy proposes and finds them again when an
  *   admin adds, from one card in Review ("Add 14 people to Design partners at Asked").
  * - `list_entry.suggest`: move the person in view to another stage of a list they are in, shown
  *   among their page's Vizzy suggestions and in Review; an admin confirms, dismisses or undoes it,
@@ -65,6 +68,8 @@ export const ProposeInputSchema = z
         z.object({ kind: z.literal("idea"), name: z.string().min(1).max(200) }).strict(),
         z.object({ kind: z.literal("product"), name: z.string().min(1).max(200) }).strict(),
         z.object({ kind: z.literal("list_stage"), list: z.string().min(1).max(200), stage: z.string().max(200) }).strict(),
+        // Investors that fit (RAISE_SHORTLIST_ENABLED): the people at these firms, by the firms' ids.
+        z.object({ kind: z.literal("firms"), firms: z.array(z.string().regex(COMPANY_ID)).min(1).max(FIRMS_MAX) }).strict(),
       ])
       .optional(),
     personId: z.string().max(80).optional(),
@@ -92,6 +97,8 @@ const StoredSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group"), tag: z.string() }),
   z.object({ kind: z.literal("idea"), campaignId: z.string() }),
   z.object({ kind: z.literal("list_stage"), listId: z.string(), stage: z.string() }),
+  // Firms by id: a firm's name is the brand's own record, never a person's details.
+  z.object({ kind: z.literal("firms"), companyIds: z.array(z.string()) }),
 ]);
 
 const AddProposalSchema = z.object({ listId: z.string(), stage: z.string(), source: StoredSource, sourceName: z.string().nullable(), count: z.number().int().min(0) });
@@ -119,6 +126,15 @@ async function sourceOf(ctx: TenantContext, list: ListDefinition, input: Propose
     const c = ideas.find((x) => norm(x.waitlistName ?? "") === norm(s.name));
     return c ? { ok: true, source: { kind: "idea", campaignId: c.id }, name: c.waitlistName } : { ok: false, error: "source_not_found" };
   }
+  if (s.kind === "firms") {
+    if (!(await shortlistOnFor(ctx))) return { ok: false, error: "source_not_found" };
+    if (list.object !== "person") return { ok: false, error: "wrong_object" };
+    const repo = forTenant(ctx, db);
+    const ids = [...new Set(s.firms)];
+    const firms = (await Promise.all(ids.map((id) => repo.companies.getById(id).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c);
+    if (!firms.length) return { ok: false, error: "source_not_found" };
+    return { ok: true, source: { kind: "firms", companyIds: firms.map((c) => c.id) }, name: firmsLine(firms.map((c) => c.name || c.domain), firms.length) };
+  }
   if (s.kind === "product") {
     const products = await forTenant(ctx, db).productConnections.find({ limit: 50 });
     const p = products.find((x) => norm(x.name ?? "") === norm(s.name));
@@ -133,7 +149,8 @@ async function sourceOf(ctx: TenantContext, list: ListDefinition, input: Propose
 /** The record ids a stored source names now, up to 2,000. */
 async function idsOf(ctx: TenantContext, list: ListDefinition, source: z.infer<typeof StoredSource>, db?: FirestoreLike): Promise<{ ok: true; ids: string[] } | { ok: false; error: ProposeError }> {
   if (source.kind === "person") return (await forTenant(ctx, db).contacts.getById(source.personId)) ? { ok: true, ids: [source.personId] } : { ok: false, error: "source_not_found" };
-  const r = await resolveSource(ctx, list, source as ListSource, db);
+  // Firms are read again only while the brand has investors that fit: a card made before it was turned off, or the grant went, adds nobody.
+  const r = source.kind === "firms" ? ((await shortlistOnFor(ctx)) ? await resolveFirmPeople(ctx, list, source.companyIds, db) : ({ ok: false, error: "source_not_found" } as const)) : await resolveSource(ctx, list, source as ListSource, db);
   return r.ok ? { ok: true, ids: r.ids } : { ok: false, error: r.error === "views_busy" ? "views_busy" : r.error === "wrong_object" ? "wrong_object" : "source_not_found" };
 }
 
@@ -234,6 +251,7 @@ function sourceLine(p: AddProposal): string | null {
   if (p.source.kind === "view" && p.sourceName) return LIST_REVIEW.fromView(p.sourceName);
   if (p.source.kind === "idea" && p.sourceName) return LIST_REVIEW.fromIdea(p.sourceName);
   if (p.source.kind === "list_stage" && p.sourceName) return p.sourceName;
+  if (p.source.kind === "firms" && p.sourceName) return p.sourceName;
   return LIST_REVIEW.fromGroup;
 }
 

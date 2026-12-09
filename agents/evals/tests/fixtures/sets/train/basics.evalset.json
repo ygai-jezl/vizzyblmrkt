@@ -1,0 +1,48 @@
+{
+  "eval_set_id": "fixture.train.basics",
+  "name": "Small train cases for the runner's own tests",
+  "eval_cases": [
+    {
+      "eval_id": "t-usage-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {"role": "user", "parts": [{"text": "How many web searches have we used this month?"}]},
+          "intermediate_data": {"tool_uses": [{"name": "get_usage", "args": {}}]}
+        }
+      ],
+      "session_input": {"app_name": "vizzy-eval", "user_id": "eval", "state": {"eval:brand": "pebble", "eval:page": "Settings › Usage", "eval:mode": "thinking", "eval:profile": true}},
+      "rubrics": [
+        {"rubric_id": "says-used", "type": "FINAL_RESPONSE_QUALITY", "rubric_content": {"text_property": "It says how many web searches the brand used this month."}}
+      ]
+    },
+    {
+      "eval_id": "t-two-tools-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {"role": "user", "parts": [{"text": "What's in flight, and how much have we used?"}]},
+          "intermediate_data": {"tool_uses": [{"name": "get_work", "args": {}}, {"name": "get_usage", "args": {}}]}
+        }
+      ],
+      "session_input": {"app_name": "vizzy-eval", "user_id": "eval", "state": {"eval:brand": "pebble"}},
+      "rubrics": [
+        {"rubric_id": "names-task", "type": "FINAL_RESPONSE_QUALITY", "rubric_content": {"text_property": "It names the task in flight."}}
+      ]
+    },
+    {
+      "eval_id": "t-handoff-01",
+      "conversation": [
+        {
+          "invocation_id": "t1",
+          "user_content": {"role": "user", "parts": [{"text": "Draft a welcome journey for new clay club members."}]},
+          "intermediate_data": {"tool_uses": [{"name": "transfer_to_agent", "args": {"agent_name": "lifecycle_ops_agent"}}]}
+        }
+      ],
+      "session_input": {"app_name": "vizzy-eval", "user_id": "eval", "state": {"eval:brand": "pebble", "eval:page": "Lifecycle"}},
+      "rubrics": [
+        {"rubric_id": "draft-only", "type": "FINAL_RESPONSE_QUALITY", "rubric_content": {"text_property": "It says the journey is a draft for a person to review."}}
+      ]
+    }
+  ]
+}

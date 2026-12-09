@@ -45,6 +45,8 @@ const PlanItemSchema = z.object({
   example: z.string().max(80).nullable(),
   defaultUse: z.enum(["existing", "new"]).optional(),
   conflicts: z.number().int().min(0).optional(),
+  /** A firm's column asked against a People field (PASTE_COLUMN_CHECK_ENABLED): the list that field is on. */
+  fieldObject: z.enum(["person", "company"]).optional(),
 });
 
 const RowSchema = z.discriminatedUnion("kind", [
@@ -75,9 +77,13 @@ export const KeepProposalSchema = z.object({
   cells: z.record(z.string(), z.record(z.string().regex(/^(0|[1-9]\d*)$/), z.string().max(FIELD_LIMITS.textChars))),
   plan: z.object({
     items: z.array(PlanItemSchema).max(PASTE_LIMITS.columns),
-    read: z.array(z.object({ header: z.string(), as: z.string() })),
+    read: z.array(z.object({ header: z.string(), as: z.string(), example: z.string().max(80).optional() })),
     left: z.array(z.string()),
     linkedin: z.boolean(),
+    /** Paste shows what goes where: columns with values and no name, each with an example, left out. */
+    unnamed: z.array(z.object({ column: z.number().int().min(1).max(PASTE_LIMITS.columns), example: z.string().max(80).nullable() })).max(PASTE_LIMITS.columns).optional(),
+    /** Paste shows what goes where: rows had more cells than the header has names. */
+    wider: z.object({ names: z.number().int().min(1), cells: z.number().int().min(1) }).optional(),
   }),
   /** Add them to a list (LISTS_ENABLED): the list and stage everyone on the card joins. */
   list: PasteListTarget.optional(),
@@ -102,6 +108,8 @@ export interface PlanItemView {
   object: RecordFieldObject;
   kind: PlanItem["kind"];
   fieldLabel: string | null;
+  /** A firm's column asked against a People field: "person" (the field the brand has is on People). */
+  fieldObject?: RecordFieldObject;
   /** Why it matched, in a sentence; empty for a new field. */
   why: string;
   label: string;
@@ -149,6 +157,10 @@ export interface KeepView {
   cut: boolean;
   /** Rows whose LinkedIn was joined to another row, left off, or kept apart, with why. */
   notes: Array<{ row: number; note: KeepRowNote }>;
+  /** Paste shows what goes where: columns with values and no name, left out, each with an example. */
+  unnamed?: Array<{ column: number; example: string | null }>;
+  /** Paste shows what goes where: rows had more cells than the header has names. */
+  wider?: { names: number; cells: number };
 }
 
 /**
@@ -180,7 +192,7 @@ export function vizzyWouldRead(it: Pick<PlanItem, "object" | "type" | "vizzyRead
 export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepProposal["cells"]; flags: VizzyFlags }): PlanItemView {
   const why = it.fieldLabel && it.reason ? matchReasonWords({ reason: it.reason as MatchReason, ...(it.overlap ? { overlap: it.overlap } : {}), ...(it.word ? { word: it.word } : {}) }, it.headers.join(", "), it.fieldLabel) : "";
   const defaultUse = it.kind === "ask" ? (it.defaultUse ?? "existing") : it.kind === "existing" ? "existing" : "new";
-  const theirs = it.fieldKey ? (ctx.lists[it.object].find((f) => f.key === it.fieldKey && !f.archivedAt) ?? null) : null;
+  const theirs = it.fieldKey ? (ctx.lists[it.fieldObject ?? it.object].find((f) => f.key === it.fieldKey && !f.archivedAt) ?? null) : null;
   const existing = defaultUse === "existing" ? theirs : null;
   const raws = Object.values(ctx.cells[it.id] ?? {});
   const optionBudgets: PlanItemView["optionBudgets"] = { existing: null, new: null };
@@ -199,6 +211,7 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     object: it.object,
     kind: it.kind,
     fieldLabel: it.fieldLabel,
+    ...(it.fieldObject && it.fieldObject !== it.object ? { fieldObject: it.fieldObject } : {}),
     why,
     label: it.label,
     type: existing?.type ?? it.type,
@@ -231,27 +244,49 @@ export function keepViewOf(p: KeepProposal, extra: z.infer<typeof KeepBasisExtra
     linkedinOnly: p.rows.filter((r) => r.kind === "person" && !r.email && !r.phone && !!r.linkedin && !r.target).length,
     cut: extra?.cut ?? false,
     notes: extra?.notes ?? [],
+    ...(p.plan.unnamed?.length ? { unnamed: p.plan.unnamed } : {}),
+    ...(p.plan.wider ? { wider: p.plan.wider } : {}),
   };
 }
 
-/** The values a row would fill on a record that has some: cells whose field it has no value for. */
-function fillCount(cells: Record<string, string>, items: readonly PlanItem[], held: Record<string, unknown> | undefined): number {
+/**
+ * The object an item writes to unless the admin chooses otherwise: its own, or for a firm's column
+ * asked against a People field, the side its default picks.
+ */
+function defaultObject(it: PlanItem): RecordFieldObject {
+  return it.fieldObject && it.fieldObject !== it.object && (it.defaultUse ?? "new") === "existing" ? it.fieldObject : it.object;
+}
+
+/**
+ * The values a row would fill on a record that has some: cells whose field it has no value for, on
+ * the side each item writes by default (`n`), and on the other side of a firm's column asked against
+ * a People field (`other`), so a person already here who would gain that People field stays on the card.
+ */
+function fillCount(cells: Record<string, string>, items: readonly PlanItem[], held: Record<string, unknown> | undefined, object: RecordFieldObject): { n: number; other: number } {
   let n = 0;
+  let other = 0;
   for (const [id, raw] of Object.entries(cells)) {
     if (!raw.trim()) continue;
     const it = items.find((i) => i.id === id);
     if (!it) continue;
-    const key = it.kind === "new" ? null : it.fieldKey;
+    const cross = !!it.fieldObject && it.fieldObject !== it.object;
+    if (defaultObject(it) !== object) {
+      // The other side of the question: the People field, filled only where it is empty.
+      if (cross && it.fieldObject === object && it.fieldKey && held?.[it.fieldKey] === undefined) other += 1;
+      continue;
+    }
+    // The field the brand has is on the other list: by default this is a new field here.
+    const key = it.kind === "new" || (cross && it.fieldObject !== object) ? null : it.fieldKey;
     if (!key || held?.[key] === undefined) n += 1;
   }
-  return n;
+  return { n, other };
 }
 
 /** The fields a row's own cells fill, by key (an existing field's; a new field has no key yet). */
 function columnKeys(cells: Record<string, string>, items: readonly PlanItem[]): Record<string, true> {
   const out: Record<string, true> = {};
   for (const [id, raw] of Object.entries(cells)) {
-    const key = raw.trim() ? items.find((i) => i.id === id && i.kind !== "new")?.fieldKey : null;
+    const key = raw.trim() ? items.find((i) => i.id === id && i.kind !== "new" && (!i.fieldObject || i.fieldObject === i.object))?.fieldKey : null;
     if (key) out[key] = true;
   }
   return out;
@@ -279,11 +314,11 @@ export async function readKeep(
   ctx: TenantContext,
   sheet: Sheet,
   lists: PlanLists,
-  deps: { db?: MeaningDeps["db"]; meaning?: false | MeaningDeps } = {},
+  deps: { db?: MeaningDeps["db"]; meaning?: false | MeaningDeps; check?: boolean } = {},
   /** Put them on the board: someone already here whose Stage or Firm it would fill brings something new. */
   board: BoardFill | null = null,
 ): Promise<KeepRead> {
-  let plan = planColumns(sheet, lists);
+  let plan = planColumns(sheet, lists, { check: deps.check === true });
   if (deps.meaning !== false && plan.items.some((i) => i.kind === "new")) {
     // Values of every column, kept here; only a choice or number column's go to the check (a text
     // or link column can hold people's names or addresses).
@@ -370,7 +405,8 @@ export async function readKeep(
     const fold = r.kind === "person" && r.fold === true;
     let keep = true;
     if (held) {
-      let n = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields);
+      const count = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields, r.kind);
+      let n = count.n;
       if (r.kind === "person") {
         const c = held as Contact;
         if (r.linkedin && !c.linkedin) n += 1;
@@ -379,7 +415,7 @@ export async function readKeep(
         if (r.lastName && !c.lastName) n += 1;
         if (board) n += Object.keys(boardValues(board, r, columnKeys(r.cells, plan.items), c.fields as Record<string, unknown> | undefined)).length;
       }
-      if (n === 0 && !fold) {
+      if (n === 0 && count.other === 0 && !fold) {
         keep = false;
         if (r.kind === "person") already.people += 1;
         else already.companies += 1;

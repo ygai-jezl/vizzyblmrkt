@@ -65,6 +65,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Vizzy's test set: ADK's eval history (whole sessions) and each run's per case detail
+.adk/
+agents/evals/out/
+
 # SDK build output (built by `npm pack` / the publish workflow)
 sdk/node/dist/
 

@@ -66,6 +66,7 @@
       "Bash(npm run selfhost *)",
       "Bash(node scripts/selfhost.mjs *)",
       "Bash(npx tsx scripts/*)",
+      "Bash(npm run eval:vizzy *--private*)",
       "Bash(npm install *)",
       "Bash(npm i *)",
       "Bash(npm add *)",

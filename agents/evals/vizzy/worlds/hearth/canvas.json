@@ -1,0 +1,206 @@
+{
+  "s": 1,
+  "routes": {
+    "POST /api/agent/canvas #kind=invite_wave": {
+      "status": 409,
+      "body": {
+        "error": "invites_locked",
+        "issues": [
+          "Add your app's sign-up link in Products \u203a Settings."
+        ]
+      }
+    },
+    "POST /api/agent/canvas #kind=journey": {
+      "body": {
+        "ok": true,
+        "kind": "journey",
+        "id": "journey_bread-club",
+        "journeyId": "journey_bread-club",
+        "status": "draft",
+        "url": "/admin/launches/bread-club/journey",
+        "warnings": [],
+        "summary": "I built the email journey and saved it as a draft. Open the Journey Canvas to review the copy, then click Activate when you're happy \u2014 I won't send anything to your subscribers until you do.",
+        "card": {
+          "kind": "journey",
+          "id": "journey_bread-club",
+          "title": "Bread club: email journey",
+          "url": "/admin/launches/bread-club/journey",
+          "stats": [
+            {
+              "label": "emails",
+              "value": 2
+            }
+          ],
+          "warnings": 0
+        }
+      }
+    },
+    "POST /api/agent/canvas #kind=lifecycle": {
+      "body": {
+        "ok": true,
+        "kind": "lifecycle",
+        "id": "lcj_hmkavlr6yvplqkkebui4",
+        "journeyId": "lcj_hmkavlr6yvplqkkebui4",
+        "status": "draft",
+        "url": "/admin/lifecycle/lcj_hmkavlr6yvplqkkebui4",
+        "warnings": [
+          "kept template copy for \"W \u00b7 Welcome\"",
+          "kept template copy for \"R1 \u00b7 Next step\"",
+          "kept template copy for \"R2 \u00b7 Almost there\"",
+          "kept template copy for \"Q \u00b7 Quick question\"",
+          "kept template copy for \"E1 \u00b7 Reading your results\"",
+          "kept template copy for \"E2 \u00b7 Where the data comes from\"",
+          "kept template copy for \"E3 \u00b7 Your first fix\"",
+          "kept template copy for \"E4 \u00b7 Your first week\"",
+          "kept template copy for \"L \u00b7 Last note\""
+        ],
+        "summary": "I drafted \"Welcome, second try\" for Bread club orders: 9 emails across 4 splits on onboarding progress, saved as a draft in test mode. Open the canvas to review the copy and timing, then publish when you're happy \u2014 nothing sends until you do.",
+        "card": {
+          "kind": "lifecycle",
+          "id": "lcj_hmkavlr6yvplqkkebui4",
+          "title": "Welcome, second try",
+          "subtitle": "Bread club orders",
+          "url": "/admin/lifecycle/lcj_hmkavlr6yvplqkkebui4",
+          "stats": [
+            {
+              "label": "emails",
+              "value": 9
+            },
+            {
+              "label": "splits",
+              "value": 4
+            },
+            {
+              "label": "waits",
+              "value": 5
+            }
+          ],
+          "warnings": 0
+        }
+      }
+    },
+    "POST /api/agent/canvas #kind=list_draft": {
+      "body": {
+        "ok": true,
+        "kind": "list_draft",
+        "id": "aa_5fe6527df4e8e7f5cea21aa2d829a69193520d2a",
+        "journeyId": "aa_5fe6527df4e8e7f5cea21aa2d829a69193520d2a",
+        "status": "draft",
+        "url": "/admin/crm?tab=lists&draft=aa_5fe6527df4e8e7f5cea21aa2d829a69193520d2a",
+        "warnings": [],
+        "summary": "Filled in the form. Nothing is made or changed until an admin opens it and saves it. It is kept for 7 days.",
+        "card": {
+          "kind": "list_draft",
+          "id": "aa_5fe6527df4e8e7f5cea21aa2d829a69193520d2a",
+          "title": "A list Vizzy filled in",
+          "subtitle": "Spring pilots \u00b7 People",
+          "url": "/admin/crm?tab=lists&draft=aa_5fe6527df4e8e7f5cea21aa2d829a69193520d2a",
+          "stats": [
+            {
+              "label": "stages",
+              "value": 0
+            },
+            {
+              "label": "fields",
+              "value": 0
+            }
+          ],
+          "warnings": 0,
+          "note": "Nothing is made until you save it.",
+          "cta": "Open the form"
+        }
+      }
+    },
+    "POST /api/agent/canvas #kind=list_entries": {
+      "body": {
+        "ok": true,
+        "kind": "list_entries",
+        "id": "aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
+        "journeyId": "aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
+        "status": "proposed",
+        "url": "/admin/crm/lists/lst_p4b84dyyfakc?add=aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
+        "warnings": [],
+        "summary": "That is 2 people not yet in Bread club tasting panel. I put one card in Review for an admin to add them. Nobody is added until then.",
+        "card": {
+          "kind": "list_entries",
+          "id": "aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
+          "title": "Add 2 people to Bread club tasting panel at Invited",
+          "subtitle": "Bread club orders",
+          "url": "/admin/crm/lists/lst_p4b84dyyfakc?add=aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
+          "stats": [
+            {
+              "label": "people",
+              "value": 2
+            }
+          ],
+          "warnings": 0,
+          "note": "Waits in Review for an admin.",
+          "cta": "Open on the list"
+        }
+      }
+    },
+    "POST /api/agent/canvas #kind=new_person": {
+      "body": {
+        "ok": true,
+        "kind": "new_person",
+        "id": "aa_1adeeae8f289c2652ea62a5cb3998f856023218f",
+        "journeyId": "aa_1adeeae8f289c2652ea62a5cb3998f856023218f",
+        "status": "draft",
+        "url": "/admin/crm?draft=aa_1adeeae8f289c2652ea62a5cb3998f856023218f",
+        "warnings": [],
+        "summary": "Filled in the New person form. Nobody is added until an admin opens it, says how they agreed, and confirms. It is kept for 7 days.",
+        "card": {
+          "kind": "new_person",
+          "id": "aa_1adeeae8f289c2652ea62a5cb3998f856023218f",
+          "title": "New person, filled in",
+          "url": "/admin/crm?draft=aa_1adeeae8f289c2652ea62a5cb3998f856023218f",
+          "stats": [
+            {
+              "label": "fields",
+              "value": 0
+            }
+          ],
+          "warnings": 0,
+          "note": "Nobody is added until you confirm it and say how they agreed.",
+          "cta": "Open the form"
+        }
+      }
+    },
+    "POST /api/agent/canvas #kind=raise_deck": {
+      "body": {
+        "ok": true,
+        "kind": "raise_deck",
+        "id": "rd_y656vnfs039o",
+        "journeyId": "rd_y656vnfs039o",
+        "status": "draft",
+        "url": "/admin/raise/rd_y656vnfs039o",
+        "warnings": [],
+        "summary": "Saved a first draft of 10 slides as version 1 (Investor deck, pre-seed). I couldn't write the words just now, so each slide says what goes there. Ask me to draft it again later. 10 slides still need something: the point of this slide, what your website says you do, how many could buy, team bios, how much you're raising. 9 checks to look at on the deck's page. It's a draft: nothing is sent or shared.",
+        "card": {
+          "kind": "raise_deck",
+          "id": "rd_y656vnfs039o",
+          "title": "Hearth and Crumb",
+          "subtitle": "Investor deck, pre-seed",
+          "url": "/admin/raise/rd_y656vnfs039o",
+          "stats": [
+            {
+              "label": "slides",
+              "value": 10
+            },
+            {
+              "label": "version",
+              "value": 1
+            },
+            {
+              "label": "needs",
+              "value": 10
+            }
+          ],
+          "warnings": 9,
+          "note": "A draft. Nothing is sent or shared.",
+          "cta": "Open deck"
+        }
+      }
+    }
+  }
+}

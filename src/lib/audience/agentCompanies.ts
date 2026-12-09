@@ -192,8 +192,8 @@ function optionIdOf(field: RecordField, ref: string): string | null {
   return matchOption(ref, live)?.id ?? null;
 }
 
-/** One condition as a test on a stored value, checked against the field as it is now. */
-function buildTest(c: CompanyCondition, fields: readonly RecordField[]): Built {
+/** One condition as a test on a stored value, checked against the field as it is now. Raise Ops' investor fit reads it too. */
+export function buildTest(c: CompanyCondition, fields: readonly RecordField[]): Built {
   const field = fields.find((f) => f.key === c.field);
   if (!field) return { ok: false, error: "field_not_allowed", field: c.field };
   const tests = ["is", "has", "any", "min", "max", "set"].filter((k) => c[k as keyof CompanyCondition] !== undefined);

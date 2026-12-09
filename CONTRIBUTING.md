@@ -19,6 +19,31 @@ The full list, with the public repo checks, is in
 [.claude/skills/check-my-change/SKILL.md](.claude/skills/check-my-change/SKILL.md), which
 coding agents follow too.
 
+## Changed Vizzy? Run its test set
+
+Vizzy, the chat agent in `agents/root_agent`, has Python tests that CI runs in the "Vizzy tests"
+job. Run them yourself too, from the repo's root (setup in
+[agents/root_agent/AGENTS.md](agents/root_agent/AGENTS.md)):
+
+```bash
+(cd agents/root_agent && ../.venv/bin/python -m pytest tests/ -q)
+agents/.venv/bin/python -m pytest agents/evals/tests -q
+```
+
+A pull request that changes what Vizzy is or reads (its code, its `requirements.txt`, a world in
+`agents/evals/vizzy/worlds` or the envelope) also carries a scorecard from Vizzy's test set
+([agents/evals/README.md](agents/evals/README.md)):
+
+- Rebase onto `dev`, then run `npm run eval:vizzy -- --profile pr` with your own Gemini access:
+  `GEMINI_API_KEY` set in your own shell, which pays for the run. First run
+  `npm run eval:vizzy -- --profile pr --dry-run`, which costs nothing and prints the estimate.
+- Commit the scorecard it writes in `agents/evals/scorecards/` and paste its summary line in the
+  pull request. The "Vizzy test set gate" job checks it.
+- Keep a change to the test set itself (its runner or its cases) in a pull request of its own.
+- A maintainer reads your diff first, then runs the same profile again in a container that holds
+  nothing but a short-lived token for an account that can only call Gemini, and compares the two.
+  Code from outside contributors never runs on a maintainer's machine before that.
+
 ## New features sit behind a switch
 
 New features ship turned off. Read the switch like this, so anything other than

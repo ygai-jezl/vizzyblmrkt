@@ -42,6 +42,8 @@ export interface AddAnswer {
     joined: number;
     keptApart: number;
     notKept: number;
+    /** Of notKept: firms' values for a column put in a People field, with no one at the firm on the list. */
+    noOneAtFirm?: number;
     /** Put them on the board: how many now start at that stage. */
     board?: { added: number; stage: string };
   };

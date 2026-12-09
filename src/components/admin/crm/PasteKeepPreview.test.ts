@@ -13,6 +13,11 @@ import {
   linkedinOnlyWords,
   optionBudgetWords,
   overflowWords,
+  firmFieldWords,
+  PASTE_COLUMN_WORDS,
+  peopleFieldWords,
+  unnamedColumnWords,
+  widerWords,
 } from "@/lib/crm/paste/words";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
@@ -176,5 +181,37 @@ describe("PasteKeepPreview, Vizzy reads on a new text field", () => {
     expect(choicesToSend(view.keep, choices).c9).toEqual({ use: "new" });
     expect(choicesToSend(view.keep, { c9: { ...choices.c9!, vizzyReads: true } }).c9).toEqual({ use: "new", vizzyReads: true });
   });
-});
 
+  it("with the column check, warns of a missing name, shows the column with no name and asks about a People field (PASTE_COLUMN_CHECK_ENABLED)", () => {
+    const view = {
+      ...VIEW,
+      columns: { read: [{ header: "Company Name", as: "Firm name", example: "Meadow Seed Fund" }, { header: "First Name", as: "First name" }], left: [] },
+      keep: {
+        ...VIEW.keep,
+        items: [
+          item({ id: "c0", headers: ["Total Number of Investments"], object: "company", kind: "ask", fieldObject: "person", fieldLabel: "Total Number of Investments", label: "Investments made", type: "number", typeLabel: "number", defaultUse: "new", example: "155" }),
+        ],
+        unnamed: [{ column: 16, example: "SaaS, Software" }],
+        wider: { names: 15, cells: 16 },
+      },
+    };
+    const out = html(createElement(PasteKeepPreview, { view, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    for (const w of [PASTE_COLUMN_WORDS.checkTitle, widerWords(16, 15, [16]), unnamedColumnWords(16), "SaaS, Software", PASTE_COLUMN_WORDS.leftUntilNamed, PASTE_COLUMN_WORDS.peopleQuestion, firmFieldWords("Investments made"), peopleFieldWords("Total Number of Investments"), "Meadow Seed Fund"]) {
+      expect(out).toContain(w);
+    }
+    // The firm is picked to start with, and nothing new is made on People.
+    expect(initialChoices(view.keep).c0?.use).toBe("new");
+    expect(newFieldCounts(view.keep, initialChoices(view.keep))).toEqual({ person: 0, company: 1 });
+    expect(newFieldCounts(view.keep, { c0: { use: "existing", label: "Investments made" } })).toEqual({ person: 0, company: 0 });
+    // The People radio reaches the route as use "existing"; the firm, as the card started.
+    expect(choicesToSend(view.keep, { c0: { use: "existing", label: "Investments made" } }).c0).toEqual({ use: "existing" });
+    expect(choicesToSend(view.keep, initialChoices(view.keep)).c0).toEqual({ use: "new" });
+  });
+
+  it("without the column check, shows none of it", () => {
+    const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).not.toContain(PASTE_COLUMN_WORDS.checkTitle);
+    expect(out).not.toContain(PASTE_COLUMN_WORDS.leftUntilNamed);
+    expect(out).not.toContain(PASTE_COLUMN_WORDS.peopleQuestion);
+  });
+});

@@ -124,7 +124,7 @@ export interface PasteBatchView {
     reach?: "email" | "phone" | "linkedin";
   }>;
   counts: { read: number; people: number; companies: number; left: number; already: number };
-  columns: { read: Array<{ header: string; as: string }>; left: string[] };
+  columns: { read: Array<{ header: string; as: string; example?: string }>; left: string[] };
   notes: PasteNote[];
   /** Version 2: the list the rows join, by id, and how many already here join it too. Names are read when shown. */
   list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
@@ -155,6 +155,8 @@ export interface PasteDeps {
   fields?: boolean;
   /** Keep every column (PASTE_KEEP_ALL_ENABLED unless said). */
   keepAll?: boolean;
+  /** Paste shows what goes where, on a keep-all paste (PASTE_COLUMN_CHECK_ENABLED unless said). */
+  columnCheck?: boolean;
   /** Vizzy's meaning check: false skips it (tests), or a stub for the model. */
   meaning?: false | MeaningDeps;
 }
@@ -174,6 +176,11 @@ export function cleanSource(raw: unknown): string | null {
  */
 export function keepAllOn(deps: Pick<PasteDeps, "keepAll" | "fields">): boolean {
   return (deps.keepAll ?? isPasteKeepAllEnabled()) && (deps.fields ?? isFieldsEnabled());
+}
+
+/** Paste shows what goes where: only on a keep-all paste, with PASTE_COLUMN_CHECK_ENABLED (unless said). */
+export function columnCheckOn(deps: Pick<PasteDeps, "keepAll" | "fields" | "columnCheck">): boolean {
+  return keepAllOn(deps) && (deps.columnCheck ?? process.env.PASTE_COLUMN_CHECK_ENABLED === "true");
 }
 
 /** Both field lists, or none while fields are off. */
@@ -326,7 +333,8 @@ export async function readPaste(
     if (input.list.stage && !list.stage.options.some((s) => s.id === input.list!.stage && !s.archivedAt)) return { ok: false, error: "list_not_found" };
     target = { listId: list.key, stage: input.list.stage ?? null, object: list.object };
   }
-  const parsed = parseSheet(input.text);
+  // With the column check, cells past the header's last name are kept (Column N on the card).
+  const parsed = parseSheet(input.text, { wide: columnCheckOn(deps) });
   if (!parsed.ok) {
     // One line of values and nothing else: it is the header that's missing.
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
@@ -462,7 +470,7 @@ async function readPasteKeepAll(
   // Put them on the board (RAISE_REASONS_ENABLED): a Stage option in use on the board, or nothing is read.
   const board = input.board && isRaiseReasonsEnabled() ? boardFillOf(lists.person, input.board.stage) : null;
   if (input.board && isRaiseReasonsEnabled() && !board) return { ok: false, error: "board_stage_gone" };
-  const k = await readKeep(ctx, sheet, lists, { db: deps.db, ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) }, board);
+  const k = await readKeep(ctx, sheet, lists, { db: deps.db, check: columnCheckOn(deps), ...(deps.meaning !== undefined ? { meaning: deps.meaning } : {}) }, board);
   if (!k.plan.isHeader) return { ok: false, error: "no_header" };
   const skipped: Skipped[] = [...k.left].sort((a, b) => a.row - b.row);
   const leftOnly = k.left.filter((l): l is { row: number; reason: LeftReason } => l.reason !== "in_people" && l.reason !== "in_companies");
@@ -486,7 +494,14 @@ async function readPasteKeepAll(
     source: input.source,
     rows: k.rows,
     cells: k.cells,
-    plan: { items: k.plan.items, read: k.plan.read, left: k.plan.left, linkedin: k.plan.linkedin },
+    plan: {
+      items: k.plan.items,
+      read: k.plan.read,
+      left: k.plan.left,
+      linkedin: k.plan.linkedin,
+      ...(k.plan.unnamed ? { unnamed: k.plan.unnamed } : {}),
+      ...(k.plan.wider ? { wider: k.plan.wider } : {}),
+    },
     ...(target ? { list: { listId: target.listId, stage: target.stage }, existing } : {}),
     ...(board ? { board: { stage: board.stage } } : {}),
   };

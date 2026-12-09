@@ -797,6 +797,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Paste shows what goes where (S2d PR 1): rows wider than the header keep their extra columns as
+  # Column N (left out, with a sample, and a warning), the firm's name and web address show a sample,
+  # a firm column with a People look-alike is asked, and a person's place never fills a People field
+  # named for a firm without asking (needs PASTE_KEEP_ALL_ENABLED).
+  - variable: PASTE_COLUMN_CHECK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Email style ==
   # A logo, name and colours on branded emails, then header options, themes, web fonts
@@ -1217,6 +1225,14 @@ env:
   # Review card when three funds pass for one reason on one version (needs RAISE_KIT_ENABLED and
   # RAISE_PIPELINE_ENABLED; Vizzy's tools also need VIZZY_RAISE_ENABLED).
   - variable: RAISE_REASONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
+  # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
+  # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED
+  # and LISTS_VIZZY_ENABLED; each call needs the brand's Raise kit grant).
+  - variable: RAISE_SHORTLIST_ENABLED
     value: "false"
     availability:
       - RUNTIME

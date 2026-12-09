@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { EvidenceAction, EvidenceViewRow } from "@/lib/raise/docs/evidenceView";
 import { SLIDE_SIZE } from "@/lib/raise/docs/layouts";
+import { slideTheme } from "@/lib/raise/docs/slideTheme";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { dayWords } from "@/lib/raise/docs/text";
 import type { DeckAudience, DeckStage, LayoutKey, Slide, SlideNeed } from "@/lib/raise/docs/types";
@@ -10,7 +11,7 @@ import { BigNumber } from "./layouts/BigNumber";
 import { Chart } from "./layouts/Chart";
 import { Compare } from "./layouts/Compare";
 import { Cover } from "./layouts/Cover";
-import { bodyStyle, type LayoutProps, type SlideMode } from "./layouts/parts";
+import { bodyStyle, Logo, type LayoutProps, type SlideMode } from "./layouts/parts";
 import { Statement } from "./layouts/Statement";
 import { Team } from "./layouts/Team";
 import { ThreePoints } from "./layouts/ThreePoints";
@@ -74,8 +75,10 @@ export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience
  * studio only, never in Present, the PDF or a thumbnail. No hooks, so it renders anywhere (the
  * print root, tests).
  */
-export function SlideView({ slide, theme, n, total, title, audience, stage, mode, version, now = new Date(), onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
+export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
   const Layout = LAYOUT[slide.layout] ?? Statement;
+  // A look may fill some layouts with the accent (Bold); Clean draws every slide in its own theme.
+  const theme = slideTheme(deckTheme, slide.layout);
   const last = n === total;
   return (
     <div
@@ -147,8 +150,7 @@ function Corner({ theme }: { theme: DeckTheme }) {
   if (theme.logoUrl) {
     return (
       <div style={box}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={theme.logoUrl} alt={theme.brandName} style={{ height: 34, maxWidth: 180, objectFit: "contain" }} />
+        <Logo theme={theme} alt={theme.brandName} style={{ height: 34, maxWidth: 180, objectFit: "contain" }} />
       </div>
     );
   }

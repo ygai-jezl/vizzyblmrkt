@@ -10,6 +10,9 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importO
 const limits = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), isRateLimited: limits.isRateLimited }));
 
+const access = vi.hoisted(() => ({ brandCanUse: vi.fn(async () => true) }));
+vi.mock("@/lib/plans/brandAccess", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/plans/brandAccess")>()), brandCanUse: access.brandCanUse }));
+
 const { GET, PUT, DELETE } = await import("./route");
 const { createRaiseDoc } = await import("@/lib/raise/docs/store");
 const { preSeedSlides } = await import("@/lib/raise/docs/testing/fixtures");
@@ -38,6 +41,14 @@ afterEach(() => vi.unstubAllEnvs());
 const slidesInput = async () => ((await (await GET(req("GET"), at(id))).json()).doc.slides as Array<Record<string, unknown>>).map(({ ai: _ai, ...s }) => s);
 
 describe("/api/admin/raise/docs/[docId]", () => {
+  it("refuses a change from a brand without the Raise kit", async () => {
+    const slides = await slidesInput();
+    access.brandCanUse.mockResolvedValueOnce(false);
+    const res = await PUT(req("PUT", { baseVersion: 1, slides }), at(id));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_included" });
+  });
+
   it("503s off, 401s signed out, and lets a member read but not change", async () => {
     vi.stubEnv("RAISE_KIT_ENABLED", "false");
     for (const res of [await GET(req("GET"), at(id)), await PUT(req("PUT", {}), at(id)), await DELETE(req("DELETE"), at(id))]) expect(res.status).toBe(503);

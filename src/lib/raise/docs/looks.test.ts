@@ -3,23 +3,40 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { CLEAN_LOOK, DECK_LOOKS, defaultLookOf, isLookKey, lookChoices, lookKeyOf, lookOf, lookTheme, type DeckLook } from "./looks";
 import { copyRaiseDoc, createRaiseDoc, markVersionSent, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, trimVersions, withVersion, type NewDeck } from "./store";
 import { ACME, FERNHILL, NOW, preSeedSlides } from "./testing/fixtures";
-import { deckThemeFor, type ThemeInput } from "./theme";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
+import { boldThemeFor, deckThemeFor, type ThemeInput } from "./theme";
 import { RAISE_DOC_LIMITS, type DeckVersion, type RaiseDoc } from "./types";
 
 /** Deck looks (RAISE_REASONS_ENABLED, decision 9): a registry, a look on each deck and version, sent versions kept. */
 
 const INPUT: ThemeInput = { tenantId: "ten_acme", brandName: "Acme", brandKit: { palette: [{ hex: "#0055AA", role: "primary" }] } };
 
-/** A second look, for tests only: a later look plugs in as one entry like this. */
-const BOLD: DeckLook = { key: "bold", label: "Bold", line: "Dark slides.", theme: (i) => ({ ...deckThemeFor(i), ground: "#141414", ink: "#FFFFFF" }) };
-const TWO = [...DECK_LOOKS, BOLD];
+/** A look for tests only: a later look still plugs in as one entry like this. */
+const NEON: DeckLook = { key: "neon", label: "Neon", line: "Test only.", theme: (i) => ({ ...deckThemeFor(i), ground: "#000000", ink: "#FFFFFF" }) };
+const FIVE = [...DECK_LOOKS, NEON];
 
 describe("the looks registry", () => {
-  it("has Clean today, drawn exactly as the starter look", () => {
-    expect(DECK_LOOKS.map((l) => l.key)).toEqual([CLEAN_LOOK]);
+  it("draws Clean first, exactly as the starter look, and every shipped look whatever the switches", () => {
+    expect(DECK_LOOKS.map((l) => l.key)).toEqual([CLEAN_LOOK, "bold", "dark", "paper"]);
     expect(lookTheme(CLEAN_LOOK, INPUT)).toEqual(deckThemeFor(INPUT));
     expect(lookTheme(undefined, INPUT)).toEqual(deckThemeFor(INPUT));
+    // Off, a deck or version already in Bold still draws in Bold.
+    expect(lookTheme("bold", INPUT)).toEqual(boldThemeFor(INPUT));
+    expect(lookKeyOf("paper")).toBe("paper");
+  });
+
+  it("offers only Clean with RAISE_DECK_LOOKS_ENABLED off: the panel, the brand's default and a change", () => {
+    reasonsOn();
     expect(lookChoices()).toEqual([{ key: "clean", label: "Clean", line: expect.any(String) }]);
+    expect(isLookKey("bold")).toBe(false);
+    expect(defaultLookOf({ raiseDeckLook: "dark" })).toBe(CLEAN_LOOK);
+  });
+
+  it("offers all four with RAISE_DECK_LOOKS_ENABLED on", () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    expect(lookChoices().map((c) => c.key)).toEqual(["clean", "bold", "dark", "paper"]);
+    expect(isLookKey("dark")).toBe(true);
+    expect(defaultLookOf({ raiseDeckLook: "paper" })).toBe("paper");
   });
 
   it("draws a key it doesn't know, or none, as Clean", () => {
@@ -30,14 +47,14 @@ describe("the looks registry", () => {
     expect(defaultLookOf(null)).toBe(CLEAN_LOOK);
   });
 
-  it("takes a second look as one more entry: its theme, its choice and the brand's default", () => {
-    expect(lookTheme("bold", INPUT, TWO).ground).toBe("#141414");
-    expect(lookTheme("bold", INPUT, TWO).accent).toBe(deckThemeFor(INPUT).accent);
-    expect(lookChoices(TWO).map((c) => c.key)).toEqual(["clean", "bold"]);
-    expect(isLookKey("bold", TWO)).toBe(true);
-    expect(defaultLookOf({ raiseDeckLook: "bold" }, TWO)).toBe("bold");
+  it("takes a later look as one more entry: its theme, its choice and the brand's default", () => {
+    expect(lookTheme("neon", INPUT, FIVE).ground).toBe("#000000");
+    expect(lookTheme("neon", INPUT, FIVE).accent).toBe(deckThemeFor(INPUT).accent);
+    expect(lookChoices(FIVE).map((c) => c.key)).toEqual(["clean", "bold", "dark", "paper", "neon"]);
+    expect(isLookKey("neon", FIVE)).toBe(true);
+    expect(defaultLookOf({ raiseDeckLook: "neon" }, FIVE)).toBe("neon");
     // This build without the entry: Clean.
-    expect(lookTheme("bold", INPUT)).toEqual(deckThemeFor(INPUT));
+    expect(lookTheme("neon", INPUT)).toEqual(deckThemeFor(INPUT));
   });
 });
 

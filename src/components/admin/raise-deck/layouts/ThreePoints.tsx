@@ -13,7 +13,7 @@ export function ThreePoints({ slide, theme, stage }: LayoutProps) {
       {points.length ? (
         <div style={{ display: "flex", flexDirection: "row", gap: 32 }}>
           {points.map((p, i) => (
-            <div key={i} style={{ display: "flex", flexDirection: "column", flex: 1, gap: 16, borderTop: `4px solid ${theme.accent}`, paddingTop: 22 }}>
+            <div key={i} style={{ display: "flex", flexDirection: "column", flex: 1, gap: 16, borderTop: `4px solid ${theme.mark}`, paddingTop: 22 }}>
               <span style={{ ...bodyStyle(theme, 20), color: theme.accentText, fontWeight: 700 }}>{String(i + 1).padStart(2, "0")}</span>
               <span style={bodyStyle(theme, points.length > 3 ? 24 : 27)}>{p}</span>
             </div>

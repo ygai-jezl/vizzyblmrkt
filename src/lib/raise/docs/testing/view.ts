@@ -23,6 +23,14 @@ export const THEME: DeckTheme = {
   logoUrl: "/api/brand-logo/ten_acme/logo-0001.png",
   brandName: "Acme",
   maxWords: 30,
+  headingWeight: 700,
+  headlineUpper: false,
+  mark: "#2F5BEA",
+  rule: { width: 56, height: 6, radius: 3 },
+  hairline: "#E4E4E0",
+  logoPlate: false,
+  fill: [],
+  filled: null,
 };
 
 const weekly: MetricBlock = block({

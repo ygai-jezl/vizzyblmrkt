@@ -35,7 +35,7 @@ export function DeckChart({ block, theme, width, height }: { block: MetricBlock;
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chartSource(block)} style={{ display: "block" }}>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={axisW} x2={axisW + plotW} y1={y(t)} y2={y(t)} stroke="#E4E4E0" strokeWidth={t === 0 ? 2 : 1} />
+          <line x1={axisW} x2={axisW + plotW} y1={y(t)} y2={y(t)} stroke={theme.hairline} strokeWidth={t === 0 ? 2 : 1} />
           <text x={axisW - 12} y={y(t) + 6} textAnchor="end" fontSize={17} {...font}>
             {formatNumber(t)}
           </text>

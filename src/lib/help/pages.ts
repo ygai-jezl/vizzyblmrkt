@@ -61,6 +61,8 @@ export interface HelpBodyProps {
   consentRecord?: boolean;
   /** A person's page shows their firm, and Companies links each person (isPersonFirmPanelEnabled()). */
   personFirm?: boolean;
+  /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
+  deckLooks?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

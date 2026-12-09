@@ -114,9 +114,9 @@ describe("a save", () => {
 
   it("archives instead of removing, and keeps the box's row to hold on", () => {
     const first = applyWordingSave(null, { key: "signup", baseRev: 0, text: "One" }, 1, "", NOW);
-    expect(first).toEqual({ items: [{ key: "signup", label: "Idea sign-up", text: "One", version: 1, archivedAt: null }] });
+    expect(first).toEqual({ items: [{ key: "signup", label: "Idea sign-up", text: "One", version: 1, since: NOW, archivedAt: null }] });
     const reset = applyWordingSave(first as WordingSetting, { key: "signup", baseRev: 1, reset: true }, 2, "", NOW);
-    expect(reset).toEqual({ items: [{ key: "signup", label: "Idea sign-up", text: "One", version: 1, archivedAt: NOW }] });
+    expect(reset).toEqual({ items: [{ key: "signup", label: "Idea sign-up", text: "One", version: 1, since: NOW, archivedAt: NOW }] });
     expect(applyWordingSave(reset as WordingSetting, { key: "signup", baseRev: 2, reset: true }, 3, "", NOW)).toBe("unchanged");
     const box = applyWordingSave(null, { key: "offers", baseRev: 0, on: true }, 1, "", NOW) as WordingSetting;
     expect(box.items[0]).toMatchObject({ key: "offers", on: true, text: null, version: null });

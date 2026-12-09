@@ -10,6 +10,8 @@ import { isLanguageReadersEnabled } from "@/lib/i18n/flags";
 import { brandLanguages } from "@/lib/i18n/languageReaders";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { isNavV2Enabled } from "@/lib/nav/flags";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +61,7 @@ export default async function CampaignSettingsPage({
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
       />
+      {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
     </div>
   );
 }

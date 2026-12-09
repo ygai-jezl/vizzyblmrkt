@@ -19,6 +19,8 @@ import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
 import { countHeldJourneySteps } from "@/lib/journey/hold";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +68,7 @@ export default async function LaunchSettingsPage({
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
       />
+      {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
       {ctx.role === "admin" ? (
         <>
           {isWaitlistEngineUiEnabled() ? <EngineSection campaignId={campaign.id} /> : null}

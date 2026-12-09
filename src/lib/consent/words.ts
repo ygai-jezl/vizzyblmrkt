@@ -201,3 +201,49 @@ export function stopStandsText(kind: "unsubscribed" | "spam", day: string): stri
     ? `They marked an email as spam on ${day}. Nothing more goes to them, whatever you record.`
     : `They unsubscribed from everything on ${day}. Record only if they told you they want email again.`;
 }
+
+// --- What people agree to (F3, CONSENT_WORDING_ENABLED) --------------------------------------------
+
+/** Settings › Sending › What people agree to, an idea's own words and the Proof's words. Help pages quote them. */
+export const WORDING_WORDS = {
+  title: "What people agree to",
+  lead: "The words under every sign-up form and on the Confirm page, beside a link to your privacy policy.",
+  versions: "A change makes a new version. Everyone keeps the version they saw as their proof.",
+  names: "{brand} and {idea} are filled in with the names.",
+  defaultWords: "YouGrow's words",
+  edit: "Edit",
+  save: "Save",
+  saving: "Saving…",
+  cancel: "Cancel",
+  useDefault: "Use YouGrow's words",
+  useBrand: "Use your brand's words",
+  offersOn: "Show this box on your forms",
+  offersHint: "A second box, never ticked for them, for all of your marketing email. It stays off unless you turn it on.",
+  handLabel: "Added by hand",
+  handFixed: "fixed list",
+  privacyLine: "Forms link to your privacy policy:",
+  noPrivacy: "Add your privacy policy above, so forms can link to it.",
+  adminsOnly: "Only admins can change these.",
+  changed: "Someone changed these since you opened them. Look again.",
+  failed: "That didn't save. Try again in a moment.",
+  loadFailed: "Couldn't load what people agree to. Reload the page.",
+  saved: "Saved as a new version.",
+  ideaLead: "What this idea's forms and its Confirm page show, beside your privacy policy.",
+  byDefault: "YouGrow's words, until you set your brand's in Settings › Sending.",
+  byBrand: "Your brand's words, from Settings › Sending.",
+  byIdea: "This idea's own words.",
+  ownWords: "Use words of its own",
+  /** Decision 9, on an idea's settings while its confirming is on in an EU brand. */
+  confirmWhyEu:
+    "New ideas start with this on, because your brand's data is kept in the EU, where people must clearly agree before you email them. You can turn it off.",
+  /** The Proof sheet, for a sign-up on the brand's own form (site sign-ups). */
+  ownForm: "On your own form",
+  ownFormNotSent: "Your own form, words not sent.",
+  ownFormUnknown: (version: string) => `Version ${version}, which YouGrow doesn't have the words for.`,
+} as const;
+
+/** "version 4 · 1 Dec", or YouGrow's words with their id, as the card and the Proof say a version. */
+export function versionLine(version: string, since: string | null, day: (iso: string) => string): string {
+  if (/^d\d+\./.test(version)) return `${WORDING_WORDS.defaultWords} · ${version}`;
+  return since ? `version ${version} · ${day(since)}` : `version ${version}`;
+}

@@ -53,6 +53,8 @@ export const WORDING_LABELS: Record<WordingKind, string> = {
 export interface WordingItem extends SettingsItem {
   text: string | null;
   version: number | null;
+  /** When these words were saved (the version's time), for "version 4 · 1 Dec". */
+  since?: string | null;
   /** The offers box only: shown on forms. Off unless the brand turns it on (decision 6). */
   on?: boolean;
 }
@@ -164,7 +166,7 @@ export function applyWordingSave(setting: WordingSetting | null, save: WordingSa
   if (save.reset) {
     if (!was || was.archivedAt || (save.key === "offers" && was.text === null)) return "unchanged";
     // The offers box keeps its row (it holds on): its words go back to YouGrow's.
-    items[at] = save.key === "offers" ? { ...was, text: null, version: null } : { ...was, archivedAt: nowIso };
+    items[at] = save.key === "offers" ? { ...was, text: null, version: null, since: null } : { ...was, archivedAt: nowIso };
     return { items };
   }
   if (save.on !== undefined) {
@@ -180,7 +182,7 @@ export function applyWordingSave(setting: WordingSetting | null, save: WordingSa
   const named = own ? label : WORDING_LABELS[save.key as WordingKind];
   const base: WordingItem = was ?? { key: save.key, label: named, text: null, version: null, ...(save.key === "offers" ? { on: false } : {}) };
   // An idea's own words take its name as it is now; the brand's keep their fixed labels.
-  const next: WordingItem = { ...base, label: own ? label : base.label, text, version: rev, archivedAt: null };
+  const next: WordingItem = { ...base, label: own ? label : base.label, text, version: rev, since: nowIso, archivedAt: null };
   if (at >= 0) items[at] = next;
   else items.push(next);
   return { items };

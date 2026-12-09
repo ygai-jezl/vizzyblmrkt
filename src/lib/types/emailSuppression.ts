@@ -43,5 +43,11 @@ export const EmailSuppressionSchema = z.object({
   connectionId: z.string().nullable().optional(),
   recipientId: z.string().nullable().optional(),
   createdAt: z.string(),
+  /**
+   * With the consent check on: when the latest unsubscribe on this row happened, if after the first.
+   * The row is kept when someone confirms again, so a later unsubscribe moves this on and the check
+   * reads it as the stop's time.
+   */
+  latestAt: z.string().nullable().optional(),
 });
 export type EmailSuppression = z.infer<typeof EmailSuppressionSchema>;

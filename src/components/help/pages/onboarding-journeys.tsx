@@ -1,8 +1,16 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isEditModeEmailsEnabled, isEditModeVizzyEnabled } from "@/lib/content/editor/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { WHY_SENTENCE } from "@/lib/consent/words";
+import type { HelpBodyProps } from "@/lib/help/pages";
 
-export default function OnboardingJourneysHelp() {
+/**
+ * With every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
+ * F2) it says which of a journey's emails need agreement on the record, and what a skip says.
+ */
+export default function OnboardingJourneysHelp({ consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
+  const live = consentRecord && consentCheck;
   return (
     <article>
       <H1>Build an onboarding journey</H1>
@@ -157,6 +165,35 @@ export default function OnboardingJourneysHelp() {
         A daily check from 07:00 UTC lets people in. <strong>Check now</strong> on the <strong>People</strong> tab runs it at
         once. In a sandbox, try it with <strong>Went quiet 15 days ago</strong> on the <strong>Sandbox</strong> tab.
       </P>
+
+      {live ? (
+        <>
+          <H2 id="consent">Consent before each email</H2>
+          <P>
+            Each email asks the person&apos;s <Open href="/help/your-audience#consent">consent record</Open> as well as your product:
+          </P>
+          <UL>
+            <li>
+              Marketing emails go when your product says they may, as before, unless the record stops them. What your product says
+              is kept on the record. A marketing email the record stops is skipped and the journey goes on.
+            </li>
+            <li>
+              Service emails (help with getting started) need no agreement. They stop only when the person unsubscribed from
+              everything, marked an email as spam, their address bounced, turned this kind of email off, or your product says they
+              unsubscribed in it.
+            </li>
+            <li>When your team withdraws someone&apos;s agreement, their marketing emails stop and their service emails keep going.</li>
+            <li>
+              Their own unsubscribe from everything stops both, and your product can&apos;t turn it back on: only they can, by
+              confirming one of your waitlists or newsletters again.
+            </li>
+          </UL>
+          <P>
+            A skipped email shows on the person&apos;s page with why, such as &quot;{WHY_SENTENCE.withdrew}&quot; A journey the record
+            stops for good ends with its reason, such as &quot;{WHY_SENTENCE.unsubscribed}&quot;
+          </P>
+        </>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>

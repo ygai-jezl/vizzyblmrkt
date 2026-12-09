@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CONSENT_WHY } from "@/lib/ontology/consent";
 
 /**
  * Signup (a waitlist member). Lives in the root-level `signups` collection,
@@ -151,6 +152,11 @@ export const SignupSchema = z.object({
   confirmationSentAt: z.string().nullable().optional(),
   /** When they confirmed again after unsubscribing, which lifted the unsubscribe. */
   resubscribedAt: z.string().nullable().optional(),
+  /**
+   * Why their confirmation email didn't go (CONSENT_CHECK_ENABLED): their address reported spam
+   * or hard bounced. The answer to the form is the same as anyone's.
+   */
+  confirmationSkip: z.enum(CONSENT_WHY).nullable().optional(),
 
   // Arbitrary developer payload + form answers
   metadata: z.record(z.string(), z.unknown()).optional(),

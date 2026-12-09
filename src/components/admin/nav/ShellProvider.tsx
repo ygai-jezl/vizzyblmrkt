@@ -47,6 +47,8 @@ interface Shell {
   consentRecord: boolean;
   /** The firm on a person's page is on (isPersonFirmPanelEnabled(), from the server), for the How to drawer. */
   personFirm: boolean;
+  /** Every send asks the consent record (isConsentCheckEnabled(), from the server), for the How to drawer. */
+  consentCheck: boolean;
   /** More deck looks are on (isRaiseDeckLooksEnabled(), from the server), for the How to drawer. */
   deckLooks: boolean;
   /** Views on People are on (isViewsEnabled(), from the server), for the How to drawer. */
@@ -180,6 +182,7 @@ export function ShellProvider({
   vizzyAddPerson = false,
   consentRecord = false,
   personFirm = false,
+  consentCheck = false,
   deckLooks = false,
   views = false,
   catalogHistory = false,
@@ -257,6 +260,8 @@ export function ShellProvider({
   consentRecord?: boolean;
   /** The firm on a person's page is on (isPersonFirmPanelEnabled(), from the server): the How to drawer says so. */
   personFirm?: boolean;
+  /** Every send asks the consent record (isConsentCheckEnabled(), from the server): the How to drawer says so. */
+  consentCheck?: boolean;
   /** More deck looks are on (isRaiseDeckLooksEnabled(), from the server): the How to drawer lists them. */
   deckLooks?: boolean;
   /** Views on People are on (isViewsEnabled(), from the server): the How to drawer shows their help. */
@@ -424,6 +429,7 @@ export function ShellProvider({
       vizzyAddPerson,
       consentRecord,
       personFirm,
+      consentCheck,
       deckLooks,
       views,
       catalogHistory,
@@ -467,7 +473,7 @@ export function ShellProvider({
       loopsRetro,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

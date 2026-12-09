@@ -17,6 +17,9 @@ def get_audience_counts(tool_context: ToolContext) -> dict:
 
     - everyone, and how many we can email;
     - how many are on each launch, and how many joined from the brand's own site;
+    - when the app checks consent before every send, how many of each launch's
+      confirmed people its emails can reach (a launch's "canEmail"; with
+      "canEmailAtLeast" it is a floor, and null means it wasn't counted);
     - how many use each product, and how many are at each stage in it (new,
       onboarding, stuck, activated, and quiet, which overlaps the others).
 
@@ -27,7 +30,8 @@ def get_audience_counts(tool_context: ToolContext) -> dict:
 
     Returns:
         {"status": "success", "people": n, "canEmail": n, "fromYourSite": n,
-         "launches": [{"name", "people"}], "products": [{"name", "people", "stages"}],
+         "launches": [{"name", "people", "canEmail"?, "canEmailAtLeast"?}],
+         "products": [{"name", "people", "stages"}],
          "note": "..."}, or a status dict to relay.
     """
     state = getattr(tool_context, "state", None) or {}

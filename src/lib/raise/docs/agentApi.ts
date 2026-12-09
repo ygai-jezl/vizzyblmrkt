@@ -13,6 +13,7 @@ import { blockName, businessKind, metricReader, numberMenu, numberOptions, outli
 import { KIND_LABEL } from "./words";
 import { lookChoices, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { lookResultsFor, looksForVizzy } from "@/lib/raise/said/lookResults";
 import { kindLabel } from "./outlines";
 import { raiseDocHref } from "./paths";
 import { deckTotals, listRaiseDocs, readRaiseDoc, type StoreDeps } from "./store";
@@ -177,6 +178,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
   // RAISE_NUMBERS_ENABLED: the menu a slide can ask for, and what this deck's readers look for.
   const real = isRaiseNumbersEnabled() ? await deckEvidence(ctx, doc, reader, deps) : null;
   const options = real ? null : await numberOptions(reader);
+  // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, numbers only (null when off or not granted).
+  const looks = isRaiseReasonsEnabled() ? await lookResultsFor(ctx, { db: deps.db }) : null;
   return {
     doc: {
       id: doc.id,
@@ -207,6 +210,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
             looks: lookChoices().map((c) => c.key),
             ...(doc.fund ? { fund: doc.fund.name, ...(doc.fund.companyId ? { fundId: doc.fund.companyId } : {}), ...(doc.copyOf ? { madeFrom: { docId: doc.copyOf.docId, version: doc.copyOf.n } } : {}) } : {}),
             sentVersions: doc.sent ?? [],
+            ...(looks ? { lookResults: looksForVizzy(looks) } : {}),
           }
         : {}),
     },

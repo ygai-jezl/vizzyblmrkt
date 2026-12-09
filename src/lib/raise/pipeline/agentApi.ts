@@ -10,13 +10,15 @@ import { QUIET_AFTER_DAYS } from "./due";
 import { isRaiseFollowupsEnabled, isRaisePipelineEnabled } from "./flags";
 import { RAISE_FOLLOWUP_ACTION } from "./followups";
 import { AGENT_NOT_SET_UP, AGENT_NOTE, NOUNS, ROLE_WORDS } from "./words";
+import { lookResultsFor, looksForVizzy } from "@/lib/raise/said/lookResults";
 
 /**
  * For Vizzy's get_raise_pipeline (/api/agent/raise/pipeline, RAISE_PIPELINE_ENABLED): the brand's
  * investor or funding board, as counts only. People by stage, why the ones in Passed passed, and how
  * many are quiet or past their next step date, each with its meaning. Never a name, an address, a
- * firm or a value: only the team's own stage and reason names, which Vizzy treats as data. Read
- * only. The brand and the member come from the signed canvas token. 6 a minute and 60 an hour per
+ * firm or a value: only the team's own stage and reason names, which Vizzy treats as data. With
+ * RAISE_LOOK_RESULTS_ENABLED, `looks` counts the people sent each deck look and where they are now
+ * (lookResults.ts), numbers only. Read only. The brand and the member come from the signed canvas token. 6 a minute and 60 an hour per
  * brand.
  */
 
@@ -70,6 +72,8 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
   }
   const byCount = <T extends { reasonPasses: number }>(rows: T[], rank: (r: T) => number) => rows.sort((a, b) => b.reasonPasses - a.reasonPasses || rank(a) - rank(b));
   const openFollowUps = isRaiseFollowupsEnabled() ? (await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, db: deps.db })).length : null;
+  // RAISE_LOOK_RESULTS_ENABLED: where the people sent each deck look are now, numbers only (null when off or not granted).
+  const looks = await lookResultsFor(ctx, { db: deps.db });
 
   const counts = {
     pipelinePeople: board.totals.people,
@@ -97,6 +101,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       today: board.today,
       ...counts,
       capped: board.totals.capped,
+      ...(looks ? { looks: looksForVizzy(looks) } : {}),
       meanings: meaningsOf(numberKeys(counts)),
       note: AGENT_NOTE,
     },

@@ -157,12 +157,21 @@ export const questionOf = (a: LiveArticle): string => (a.plan.blog?.primaryQuest
 
 /**
  * The live articles worth asking about: those with a clock on a subject one of the new competitor
- * articles is on (a cheap first cut, read from the records already in hand), MAX_OURS at most, in
- * the order their articles came. Pure.
+ * articles is on (a cheap first cut, read from the records already in hand) and not yet compared
+ * with that article (`isSeen`); then MAX_OURS of them, in the order their articles came, so those
+ * already compared with all of them never take the place of one that isn't. Pure.
  */
-export function candidateArticles(fresh: readonly Pick<TheirNewArticle, "subjectIds">[], ours: readonly LiveArticle[]): LiveArticle[] {
-  const subjects = new Set(fresh.flatMap((t) => t.subjectIds));
-  return ours.filter((a) => a.hub.blog?.freshness && a.plan.blog?.subjectId && subjects.has(a.plan.blog.subjectId)).slice(0, KEEP_UP.MAX_OURS);
+export function candidateArticles<T extends Pick<TheirNewArticle, "subjectIds">>(
+  fresh: readonly T[],
+  ours: readonly LiveArticle[],
+  isSeen: (a: LiveArticle, t: T) => boolean = () => false,
+): LiveArticle[] {
+  return ours
+    .filter((a) => {
+      const subject = a.plan.blog?.subjectId;
+      return Boolean(a.hub.blog?.freshness && subject && fresh.some((t) => t.subjectIds.includes(subject) && !isSeen(a, t)));
+    })
+    .slice(0, KEEP_UP.MAX_OURS);
 }
 
 export interface KeepUpDeps {
@@ -217,7 +226,7 @@ export async function lookAtTheirs(
 
   const isSeen = (a: LiveArticle, t: TheirNewArticle) => done.has(pairKey(a.plan.id, t.id));
   const fresh = await newCompetitorArticles(ctx, since, now, deps);
-  const candidates = candidateArticles(fresh, articles).filter((a) => fresh.some((t) => t.subjectIds.includes(a.plan.blog!.subjectId!) && !isSeen(a, t)));
+  const candidates = candidateArticles(fresh, articles, isSeen);
   if (!candidates.length) return { look: looked(), found };
   // Which of their articles answer each candidate's question: no answer, no compare.
   const questionMs = Math.min(KEEP_UP.QUESTION_MS, (opts.deadlineMs ?? Date.now() + KEEP_UP.QUESTION_MS + KEEP_UP.SPARE_MS) - Date.now() - KEEP_UP.SPARE_MS);

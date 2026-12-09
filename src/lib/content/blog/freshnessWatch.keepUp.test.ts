@@ -9,6 +9,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { monitorCompetitor } from "@/lib/competitors/store";
 import { refreshCandidates, refreshLinesFor } from "@/lib/nextUp/pick";
 import { refreshItems } from "@/lib/review/summary";
+import { liveArticles } from "./freshnessPages";
 import { freshnessWatchId, runFreshness, sweepBrand } from "./freshnessWatch";
 import { KEEP_UP } from "./keepUp";
 import { markChecked } from "./refreshAdmin";
@@ -177,6 +178,25 @@ describe("keeping up with them in the freshness watch", () => {
     expect(stairs).not.toHaveProperty("theirPoints");
     // The running article's points are never even embedded.
     expect(embed.mock.calls.flatMap((c) => (c[0] as Array<{ content: string }>).map((i) => i.content))).not.toContain("Run on soft ground");
+  });
+
+  it("looks at a live article past the 6th on a subject when those before it have all been compared", async () => {
+    const { db, heel } = await world();
+    for (let i = 1; i <= 7; i++) seedLive(db, A, `plan_k${i}`);
+    await forTenant(A, db).competitorArticles.create("p_heel", theirs(heel));
+    const order = (await liveArticles(A, db)).map((a) => a.plan.id);
+    expect(order).toHaveLength(8);
+    const last = order.at(-1)!;
+    // Every live article but the last in the watch's order has been compared with it.
+    db.seed("freshness_watch", freshnessWatchId("ten_A"), {
+      ...(db.raw("freshness_watch", freshnessWatchId("ten_A")) as object),
+      theirPoints: { from: "2026-11-20T09:00:00.000Z", lookedAt: "2026-11-29T09:00:00.000Z", compared: order.slice(0, -1).map((p) => `${p}/p_heel`) },
+    });
+    const asked = vi.fn(async (_c: unknown, qs: string[]) => qs.map(() => new Set(["p_heel"])));
+    await sweep(db, embedder(), { answering: asked });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect((asked.mock.calls[0] as unknown[])[1]).toHaveLength(1);
+    expect((await watchOf(db)).theirPoints?.compared?.[0]).toBe(`${last}/p_heel`);
   });
 
   it("asks nothing, and compares nothing, when which of their articles answer our questions can't be told in time", async () => {

@@ -7,7 +7,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { declineOf } from "./declines";
+import { answerDeclineOf } from "./declines";
 import { figuresFromQuote, wordsFromQuote } from "./figures";
 import type { PackSource, RoomPack } from "./pack";
 import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind } from "./types";
@@ -111,7 +111,7 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">, brand
   }
   const reply = texts.join(" ");
   if (reply.length > L.reply) return { ok: false, why: "too_long" };
-  const declined = declineOf(reply);
+  const declined = answerDeclineOf(reply);
   if (declined) return { ok: false, why: "declined", declineKind: declined };
   return { ok: true, reply, sources: used.map((s) => (s.kind === "deck" && s.slide ? { kind: s.kind, slide: s.slide } : { kind: s.kind })) };
 }

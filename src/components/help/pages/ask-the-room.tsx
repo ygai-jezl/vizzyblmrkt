@@ -78,10 +78,12 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="how-it-answers">How each answer is made</H2>
       <UL>
         <li>
-          Turned down first, by fixed rules, in questions and again in answers: terms and valuation (any raise, round, note, SAFE, cap or
-          discount), other investors and the cap table, a lender&apos;s rates, interest, security and repayment, returns and exits, legal,
-          tax or investment advice, and promises about the future. For example &quot;
-          {ROOM_REPLY_WORDS.declined.terms("Alex")}&quot; No AI runs and no credits are used.
+          Turned down first, by fixed rules: questions about the deal, never words you use about your own business. Other investors (who
+          else is in, who is leading, the cap table), terms (the valuation or pre, a cap, a SAFE or note, price per share, ownership, a
+          discount for the investor), a lender&apos;s terms (interest rate, repayment terms, collateral), returns (money back, a multiple,
+          an exit or a sale), legal, tax or investment advice, and forecasts. For example &quot;
+          {ROOM_REPLY_WORDS.declined.terms("Alex")}&quot; No AI runs and no credits are used. A lender can still be asked about its own
+          loans, and a shop about its returns policy.
         </li>
         <li>Then one answer from AI, in your brand&apos;s own region, with the question treated as words to answer, never as orders.</li>
         <li>

@@ -65,6 +65,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   publishers: "Publishers already watched are kept, but the Publishers tab shows none and their daily checks stop.",
   // src/lib/publishers/reads.ts (reads), src/lib/publishers/read.ts (What they wrote)
   publisher_articles: "Publisher articles already read are kept, and no new ones are read.",
+  // src/lib/raise/room/chat/access.ts (the room page box and Try it ask on every question)
+  room_chat: "Ask the room is hidden on room pages and new questions are refused. Questions already kept stay for their 180 days.",
 };
 
 export interface FeatureChange {

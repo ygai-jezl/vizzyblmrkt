@@ -130,6 +130,8 @@ describe("plan catalog", () => {
       ["article_autopilot", "next_up"],
       // Publisher articles are read only from the publishers a brand watches.
       ["publisher_articles", "publishers"],
+      // Ask the room answers only on a data room page, which is part of the Raise kit.
+      ["room_chat", "raise_kit"],
     ];
     for (const [f, base] of Object.entries(FEATURE_NEEDS)) expect(needs).toContainEqual([f, base]);
     for (const p of PLANS) for (const [f, base] of needs) if (p.features.includes(f)) expect(p.features, `${p.id}: ${f}`).toContain(base);

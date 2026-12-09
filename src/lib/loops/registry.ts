@@ -68,6 +68,7 @@ export const RULE_DECISIONS = {
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
+  room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
@@ -289,6 +290,9 @@ export const LOOPS = {
     LATER,
   ),
   waitlist_voice: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
+  room_chat: none(
+    "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer.",
+  ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),
@@ -363,6 +367,7 @@ export const LOOPS = {
     "Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.",
     LATER,
   ),
+  room_decline: none("Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking."),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),

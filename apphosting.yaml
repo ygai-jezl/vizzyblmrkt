@@ -1235,6 +1235,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Which looks land: per look, where the people sent it are now (replied, a first meeting, passed
+  # and why), with "Too few to tell" until each look was sent 10 times and the ranges don't overlap
+  # (needs RAISE_DECK_LOOKS_ENABLED). Read when asked, nothing new stored. Off, no counts anywhere.
+  - variable: RAISE_LOOK_RESULTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
   # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
   # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED

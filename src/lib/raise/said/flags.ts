@@ -29,3 +29,12 @@ export function isVizzyRaiseReasonsEnabled(): boolean {
 export function isRaiseDeckLooksEnabled(): boolean {
   return isRaiseReasonsEnabled() && process.env.RAISE_DECK_LOOKS_ENABLED === "true";
 }
+
+/**
+ * Which looks land (RAISE_LOOK_RESULTS_ENABLED, S2e PR 2; needs RAISE_DECK_LOOKS_ENABLED): per look,
+ * where the people sent it are now, counted from Deck sent and the board when asked, on the Raise kit
+ * page, the Look panel and for Vizzy. Off, no counts anywhere; nothing is stored either way.
+ */
+export function isRaiseLookResultsEnabled(): boolean {
+  return isRaiseDeckLooksEnabled() && process.env.RAISE_LOOK_RESULTS_ENABLED === "true";
+}

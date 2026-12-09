@@ -1304,6 +1304,7 @@ describe("Search", () => {
     // The reason's own words, quoted exactly.
     expect(freshness).toContain(`**${newerSourceDetail(NEWER_SOURCE_EXAMPLE)}**`);
     expect(freshness).toContain("a newer source is a strong reason too");
+    expect(freshness).toContain("first look after it was off for more than 2 days: what they published before then never counts");
     expect(freshness).toContain("the publishers it watches ([Your brand](https://app.example.com/help/your-brand.md))");
     expect(section(md(), "## Refresh an article")).toContain("It also weighs newer sources the press led to");
     vi.stubEnv("PUBLISHER_REFRESH_ENABLED", "");

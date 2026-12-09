@@ -487,6 +487,8 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
 export async function saveFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps = {}): Promise<Response> {
   const parsed = SaveBody.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
@@ -548,10 +550,10 @@ export async function versionFromRequest(ctx: TenantContext, docId: string, rawN
   const v = n === null ? undefined : doc.versions.find((x) => x.n === n);
   if (!v) return json({ error: "version_not_kept" }, 404);
   const base = { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }) };
-  // Off, as before: the drawer draws it in the deck's own theme, and nothing more is read.
-  if (!isRaiseReasonsEnabled()) return json({ version: base });
-  // Drawn in its own look, so a sent version shows as they saw it.
+  // Always drawn in its own look, so a sent version shows as they saw it: with the switches off too, an
+  // old Clean version never draws in a newer look the deck moved to (a version with none is Clean).
   const theme = lookTheme(v.look, (await themeInputOf(ctx, deps)).input);
+  if (!isRaiseReasonsEnabled()) return json({ version: { ...base, theme } });
   return json({ version: { ...base, look: lookKeyOf(v.look), theme } });
 }
 
@@ -561,6 +563,8 @@ export async function restoreFromRequest(ctx: TenantContext, docId: string, rawN
   if (!parsed.success) return invalid(parsed.error.issues);
   const n = versionNumber(rawN);
   if (n === null) return json({ error: "version_not_kept" }, 404);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const saved = await restoreRaiseVersion(ctx, docId, { n, baseVersion: parsed.data.baseVersion, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
@@ -593,6 +597,8 @@ export async function lookFromRequest(ctx: TenantContext, docId: string, body: u
   const parsed = LookBody.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
   if (!isLookKey(parsed.data.look)) return json({ error: "unknown_look" }, 400);
+  // The brand's Raise kit grant on every change, as create and copy check it.
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);

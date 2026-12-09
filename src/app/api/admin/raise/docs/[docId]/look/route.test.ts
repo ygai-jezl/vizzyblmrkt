@@ -66,6 +66,14 @@ describe("/api/admin/raise/docs/[docId]/look", () => {
 });
 
 describe("/api/admin/raise/docs/[docId]/look with more looks (RAISE_DECK_LOOKS_ENABLED)", () => {
+  it("refuses a look change from a brand without the Raise kit", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    access.brandCanUse.mockResolvedValueOnce(false);
+    const res = await LOOK(req({ look: "dark", baseVersion: 1 }), at(id));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_included" });
+  });
+
   it("refuses Bold, Dark and Paper with the switch off", async () => {
     for (const look of ["bold", "dark", "paper"]) expect((await LOOK(req({ look, baseVersion: 1 }), at(id))).status).toBe(400);
   });

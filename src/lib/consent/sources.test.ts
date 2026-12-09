@@ -241,6 +241,15 @@ describe("a sign-up's words (CONSENT_WORDING_ENABLED, F3)", () => {
     ]);
   });
 
+  it("an agreement written again from the sign-up (F2's hold) keeps its words' version", async () => {
+    const { regrantFromSignup } = await import("./record");
+    const db = new FakeFirestore();
+    seedAda(db);
+    const confirmed = { ...signup, status: "verified_active" as const, joinedVia: "site" as const, createdAt: "2026-12-01T10:00:00.000Z", consentTextVersion: "d1.newsletter", consentFormVersion: null };
+    expect(await regrantFromSignup(ctx, confirmed, { usesSignupVerification: true }, { db })).toBe(true);
+    expect(consentEvents(db)[0]!.properties).toMatchObject({ source: "site_confirm", textVersion: "d1.newsletter", formVersion: null });
+  });
+
   it("never keeps something that isn't a version id", async () => {
     const db = new FakeFirestore();
     seedAda(db);

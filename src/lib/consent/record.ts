@@ -126,7 +126,7 @@ export async function consentOnSignup(
  */
 export async function regrantFromSignup(
   ctx: TenantContext,
-  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt"> & Partial<Pick<Signup, "consentTextVersion" | "consentFormVersion">>,
   campaign: Pick<Campaign, "usesSignupVerification" | "linkOnly"> | null,
   /** `operator`: an operator's script (the Mailchimp re-tag), run where the record is on, whatever its own environment says. */
   deps: Deps & { operator?: boolean } = {},
@@ -142,7 +142,21 @@ export async function regrantFromSignup(
   try {
     const r = await recordConsent(
       ctx,
-      { personId, purpose: "marketing_email", scope, state: "granted", basis: "consent", how: SIGNUP_HOW[source], source, at, refs: { signupId: signup.id }, keyPart: `${source}:${signup.id}` },
+      {
+        personId,
+        purpose: "marketing_email",
+        scope,
+        state: "granted",
+        basis: "consent",
+        how: SIGNUP_HOW[source],
+        source,
+        at,
+        refs: { signupId: signup.id },
+        keyPart: `${source}:${signup.id}`,
+        // F3: the words their sign-up kept, as the lost write would have recorded them.
+        ...(isConsentWordingEnabled() ? { textVersion: version(signup.consentTextVersion) } : {}),
+        ...(isConsentWordingEnabled() && source === "site_confirm" ? { formVersion: version(signup.consentFormVersion) } : {}),
+      },
       { db: deps.db, nowIso: deps.nowIso, recordOnDuplicate: true },
     );
     return r.outcome === "recorded" ? r.onRecord : r.outcome === "duplicate" ? r.onRecord : false;

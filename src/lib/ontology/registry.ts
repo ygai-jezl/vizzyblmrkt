@@ -1905,7 +1905,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "raise_docs",
-        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id",
       ),
     ],
     links: [
@@ -1918,7 +1918,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [brandPath("deleteRaiseDoc", "src/lib/raise/docs/store.ts", "an admin deletes the deck on Content › Raise kit")],
-      gaps: ["no path deletes a whole brand and everything it holds", "a team member's erase does not find a team slide that names them: it is free text"],
+      gaps: [
+        "no path deletes a whole brand and everything it holds",
+        "a team member's erase does not find a team slide that names them: it is free text",
+        "the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`",
+      ],
     },
     export: { paths: [{ fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" }] },
     search: { kinds: ["raise_doc"] },

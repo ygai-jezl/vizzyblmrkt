@@ -1,0 +1,288 @@
+"use client";
+
+import { useState } from "react";
+import { ROOM_API } from "@/lib/raise/room/paths";
+import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
+import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, ROOM_WHERE_WORDS as WH, ROOM_WORDS as W, roomMessage } from "@/lib/raise/room/words";
+
+/**
+ * Content › Raise kit › Room (RAISE_ROOM_ENABLED): the brand's data room checklist, grouped, with how
+ * many items are ready. An admin sets each item's status, link, where it lives and a note, switches
+ * the list between an investor round and a loan or grant, hides starter items and adds their own.
+ * Members read it. Files stay in the brand's own tool: Open goes to the link.
+ */
+
+type Draft = { status: RoomStatus; link: string; where: RoomWhere | ""; note: string };
+
+/** The fields a Save changes: only those that differ from the item as the page last read it. */
+export function itemChanges(item: Pick<RoomItemView, "status" | "link" | "where" | "note">, draft: Draft): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  if (draft.status !== item.status) out.status = draft.status;
+  if (draft.link.trim() !== (item.link ?? "")) out.link = draft.link.trim();
+  if ((draft.where || null) !== item.where) out.where = draft.where || null;
+  if (draft.note.trim() !== (item.note ?? "")) out.note = draft.note.trim();
+  return out;
+}
+
+async function post(body: unknown): Promise<{ ok: boolean; room?: Room; error?: string }> {
+  try {
+    const res = await fetch(ROOM_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({}))) as { room?: Room; error?: string };
+    return { ok: res.ok, room: data.room, error: data.error };
+  } catch {
+    return { ok: false, error: "network" };
+  }
+}
+
+const pill: Record<RoomStatus, string> = {
+  ready: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
+  missing: "border border-dashed border-amber-600 text-amber-800 dark:text-amber-300",
+  not_needed: "text-neutral-500",
+};
+
+export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted: boolean; isAdmin: boolean }) {
+  const [room, setRoom] = useState(initial);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addGroup, setAddGroup] = useState<RoomGroup>("other");
+  const canEdit = isAdmin && granted;
+
+  async function change(body: Record<string, unknown>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    const r = await post(body);
+    setBusy(false);
+    if (r.ok && r.room) {
+      setRoom(r.room);
+      return true;
+    }
+    setError(roomMessage(r.error));
+    return false;
+  }
+
+  function startEdit(item: RoomItemView) {
+    setEditing(item.id);
+    setDraft({ status: item.status, link: item.link ?? "", where: item.where ?? "", note: item.note ?? "" });
+    setError(null);
+  }
+
+  async function saveEdit(item: RoomItemView) {
+    if (!draft) return;
+    // Only what was changed, so two admins editing one item don't undo each other's other fields.
+    const body = itemChanges(item, draft);
+    const ok = Object.keys(body).length ? await change({ op: "item", id: item.id, ...body }) : true;
+    if (ok) {
+      setEditing(null);
+      setDraft(null);
+    }
+  }
+
+  async function add() {
+    if (!addName.trim()) return;
+    if (await change({ op: "add", name: addName, group: addGroup })) setAddName("");
+  }
+
+  const groups = ROOM_GROUPS.map((g) => ({ g, items: room.items.filter((i) => i.group === g) })).filter((x) => x.items.length);
+
+  return (
+    <section aria-labelledby="room-h" className="space-y-4">
+      <div className="space-y-1">
+        <h2 id="room-h" className="text-lg font-semibold">
+          {W.title}
+        </h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.line}</p>
+      </div>
+      {!granted ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{W.notIncluded}</p> : null}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <b className="tabular-nums">{W.progress(room.ready, room.counted)}</b>
+        <span className="h-1.5 min-w-[120px] flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800" aria-hidden="true">
+          <span className="block h-full rounded-full bg-blue-600" style={{ width: `${room.counted ? Math.round((room.ready / room.counted) * 100) : 0}%` }} />
+        </span>
+        <label className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
+          {W.kitLabel}
+          {canEdit ? (
+            <select
+              className="rounded-md border border-neutral-300 px-2 py-1 text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100"
+              value={room.kit}
+              disabled={busy}
+              onChange={(e) => void change({ op: "kit", kit: e.target.value as RoomKit })}
+            >
+              {ROOM_KITS.map((k) => (
+                <option key={k} value={k}>
+                  {K[k]}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-neutral-900 dark:text-neutral-100">{K[room.kit]}</span>
+          )}
+        </label>
+      </div>
+
+      <div className="rounded-md border border-neutral-200 dark:border-neutral-800">
+        {groups.map(({ g, items }) => (
+          <div key={g}>
+            <h3 className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">{G[g]}</h3>
+            <ul>
+              {items.map((item) => (
+                <li key={item.id} className="border-t border-neutral-100 px-3 py-2 text-sm first:border-0 dark:border-neutral-900">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="min-w-0 flex-1">
+                      <b className="font-medium">{item.name}</b>
+                      {item.hint ? <span className="block text-xs text-neutral-500">{item.hint}</span> : null}
+                      {item.note ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{item.note}</span> : null}
+                    </span>
+                    <span className={`rounded-full px-2 text-xs ${pill[item.status]}`}>{ST[item.status]}</span>
+                    {item.where ? <span className="text-xs text-neutral-500">{WH[item.where]}</span> : null}
+                    {opensFile(item) ? (
+                      <a href={item.link ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 underline dark:text-blue-300">
+                        {W.open}
+                      </a>
+                    ) : null}
+                    {canEdit && editing !== item.id ? (
+                      <button type="button" className="text-xs text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy} onClick={() => startEdit(item)}>
+                        {W.edit}
+                      </button>
+                    ) : null}
+                  </div>
+                  {canEdit && editing === item.id && draft ? (
+                    <div className="mt-2 space-y-2 rounded-md border border-blue-300 p-3 dark:border-blue-800">
+                      <fieldset className="flex flex-wrap items-center gap-3">
+                        <legend className="sr-only">{W.status}</legend>
+                        {ROOM_STATUSES.map((s) => (
+                          <label key={s} className="flex items-center gap-1">
+                            <input type="radio" name={`status-${item.id}`} checked={draft.status === s} onChange={() => setDraft({ ...draft, status: s })} />
+                            {ST[s]}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <label className="block">
+                        <span className="text-xs text-neutral-500">{W.link}</span>
+                        <input
+                          type="url"
+                          inputMode="url"
+                          className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
+                          placeholder={W.linkPlaceholder}
+                          value={draft.link}
+                          onChange={(e) => setDraft({ ...draft, link: e.target.value })}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs text-neutral-500">{W.where}</span>
+                        <select
+                          className="mt-1 block rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
+                          value={draft.where}
+                          onChange={(e) => setDraft({ ...draft, where: e.target.value as RoomWhere | "" })}
+                        >
+                          <option value="">{W.wherePick}</option>
+                          {ROOM_WHERE.map((w) => (
+                            <option key={w} value={w}>
+                              {WH[w]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-xs text-neutral-500">{W.note}</span>
+                        <input
+                          className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
+                          placeholder={W.notePlaceholder}
+                          maxLength={200}
+                          value={draft.note}
+                          onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <button type="button" className="rounded-md bg-blue-600 px-3 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void saveEdit(item)}>
+                          {W.save}
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-md border border-neutral-300 px-3 py-1 dark:border-neutral-700"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditing(null);
+                            setDraft(null);
+                          }}
+                        >
+                          {W.cancel}
+                        </button>
+                        {item.custom ? (
+                          <button type="button" className="ml-auto text-red-700 underline disabled:opacity-50 dark:text-red-400" disabled={busy} onClick={() => void change({ op: "remove", id: item.id }).then((ok) => ok && setEditing(null))}>
+                            {W.remove}
+                          </button>
+                        ) : (
+                          <button type="button" className="ml-auto text-neutral-600 underline disabled:opacity-50 dark:text-neutral-400" disabled={busy} onClick={() => void change({ op: "hide", id: item.id }).then((ok) => ok && setEditing(null))}>
+                            {W.hide}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      {room.hidden.length ? (
+        <div className="text-sm">
+          <button type="button" className="text-neutral-600 underline dark:text-neutral-400" aria-expanded={showHidden} onClick={() => setShowHidden((v) => !v)}>
+            {W.hidden(room.hidden.length)}
+          </button>
+          {showHidden ? (
+            <ul className="mt-2 space-y-1">
+              {room.hidden.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center gap-2">
+                  <span>{item.name}</span>
+                  {canEdit ? (
+                    <button type="button" className="text-xs text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy} onClick={() => void change({ op: "show", id: item.id })}>
+                      {W.show}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      {canEdit ? (
+        <div className="flex flex-wrap items-end gap-2 text-sm">
+          <label className="flex min-w-[200px] flex-1 flex-col">
+            <span className="text-xs text-neutral-500">{W.addName}</span>
+            <input className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" maxLength={80} value={addName} onChange={(e) => setAddName(e.target.value)} />
+          </label>
+          <label className="flex flex-col">
+            <span className="text-xs text-neutral-500">{W.addGroup}</span>
+            <select className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" value={addGroup} onChange={(e) => setAddGroup(e.target.value as RoomGroup)}>
+              {ROOM_GROUPS.map((g) => (
+                <option key={g} value={g}>
+                  {G[g]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 disabled:opacity-50 dark:border-neutral-700" disabled={busy || !addName.trim()} onClick={() => void add()}>
+            {W.add}
+          </button>
+        </div>
+      ) : !isAdmin ? (
+        <p className="text-xs text-neutral-500">{W.memberNote}</p>
+      ) : null}
+
+      <p className="text-xs text-neutral-500">{W.filesStay}</p>
+      {error ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

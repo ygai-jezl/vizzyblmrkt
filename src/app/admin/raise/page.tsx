@@ -13,6 +13,10 @@ import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
+import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
+import { roomRead, type RoomRead } from "@/lib/raise/room/api";
+import { roomView } from "@/lib/raise/room/types";
+import { RoomView } from "@/components/admin/raise-room/RoomView";
 
 export const dynamic = "force-dynamic";
 
@@ -22,19 +26,30 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * Content › Raise kit (RAISE_KIT_ENABLED): the brand's decks and New deck. Not found while the switch
  * is off. With RAISE_NUMBERS_ENABLED, New deck shows what each kind of deck's readers look for, read
  * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
- * tab (?tab=updates) holds investor updates.
+ * tab (?tab=updates) holds investor updates; with RAISE_ROOM_ENABLED, a Room tab (?tab=room) holds
+ * the data room.
  */
 export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
   const ctx = await requireAdminContext();
   const updates = isRaiseUpdatesEnabled();
+  const room = isRaiseRoomEnabled();
   const tab = (await searchParams).tab;
   if (updates && tab === "updates") {
     const [overview, granted] = await Promise.all([loadOverview(ctx), canUseRaiseKit(ctx).catch(() => false)]);
     return (
       <div className="max-w-4xl space-y-6">
-        <RaiseTabs on="updates" />
+        <RaiseTabs on="updates" room={room} />
         <UpdatesView initial={overview} granted={granted} />
+      </div>
+    );
+  }
+  if (room && tab === "room") {
+    const read = ((await roomRead(ctx).catch(() => null))?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false };
+    return (
+      <div className="max-w-4xl space-y-6">
+        <RaiseTabs on="room" updates={updates} room />
+        <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} />
       </div>
     );
   }
@@ -54,10 +69,10 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   ) : (
     kit
   );
-  if (!updates) return list;
+  if (!updates && !room) return list;
   return (
     <div className="max-w-4xl space-y-6">
-      <RaiseTabs on="decks" />
+      <RaiseTabs on="decks" updates={updates} room={room} />
       {list}
     </div>
   );

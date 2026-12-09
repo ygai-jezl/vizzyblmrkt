@@ -1243,11 +1243,25 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Deck looks: Bold, Dark and Paper beside Clean, each drawn from the brand's own colours, fonts and
+  # logo (needs RAISE_REASONS_ENABLED). Off, only Clean is offered; a deck already in another look
+  # still draws in it.
+  - variable: RAISE_DECK_LOOKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
   # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
   # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED
   # and LISTS_VIZZY_ENABLED; each call needs the brand's Raise kit grant).
   - variable: RAISE_SHORTLIST_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Data room: a checklist on Content › Raise kit of what investors or lenders ask for, each item
+  # pointing at where the file already lives in the brand's own tool (links only, YouGrow stores no
+  # file). Needs RAISE_KIT_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_ROOM_ENABLED
     value: "false"
     availability:
       - RUNTIME

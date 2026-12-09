@@ -217,6 +217,8 @@ vi.hoisted(() => {
   process.env.LISTS_VIZZY_ENABLED = "true";
   // Investors that fit (S2d), with its help page: it needs Vizzy on decks, Vizzy reading firms and lists from chat.
   for (const k of ["VIZZY_RAISE_ENABLED", "VIZZY_COMPANY_FIELDS_ENABLED", "RAISE_SHORTLIST_ENABLED"]) process.env[k] ??= "true";
+  // The data room (RAISE_ROOM_ENABLED), with its help page.
+  process.env.RAISE_ROOM_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

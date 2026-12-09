@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 import { deckView, versionFromRequest } from "./adminApi";
-import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, readRaiseDoc } from "./store";
+import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, readRaiseDoc, saveRaiseVersion } from "./store";
 import { ACME, NOW, preSeedSlides, weeksOf } from "./testing/fixtures";
 
 // The deck APIs with What investors said (RAISE_REASONS_ENABLED) off and on.
@@ -31,12 +31,25 @@ async function deck() {
 }
 
 describe("one kept version", () => {
-  it("reads nothing from Brand with the switch off, as before", async () => {
+  it("comes with its own look's theme with the switch off too, so an old version never draws in the deck's newer look", async () => {
     const doc = await deck();
     const body = (await (await versionFromRequest(ACME, doc.id, "1", { db, theme: theme() })).json()) as { version: Record<string, unknown> };
-    expect(body.version).not.toHaveProperty("theme");
+    expect(body.version).toMatchObject({ theme: expect.objectContaining({ ground: "#FFFFFF" }) });
     expect(body.version).not.toHaveProperty("look");
-    expect(reads).toBe(0);
+    // Brand is read once, to draw it in its own look.
+    expect(reads).toBe(1);
+  });
+
+  it("draws a version kept in Clean as Clean after the deck moved to Dark and the switches went off", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    const doc = await deck();
+    const moved = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides: doc.current.slides, by: "usr_admin", keepAi: false, look: "dark", note: "Look changed to Dark." }, { db });
+    expect(moved.ok).toBe(true);
+    vi.stubEnv("RAISE_REASONS_ENABLED", "false");
+    const one = (await (await versionFromRequest(ACME, doc.id, "1", { db, theme: theme() })).json()) as { version: { theme: { ground: string } } };
+    const two = (await (await versionFromRequest(ACME, doc.id, "2", { db, theme: theme() })).json()) as { version: { theme: { ground: string } } };
+    expect(one.version.theme.ground).toBe("#FFFFFF");
+    expect(two.version.theme.ground).toBe("#111318");
   });
 
   it("comes with its own look and theme with the switch on", async () => {

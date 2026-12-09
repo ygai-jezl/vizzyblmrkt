@@ -59,4 +59,15 @@ describe("raise_deck copy and look", () => {
     expect(same.ok).toBe(true);
     expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(1);
   });
+
+  it("puts a deck in Paper as a new version only while RAISE_DECK_LOOKS_ENABLED is on", async () => {
+    const doc = await main();
+    expect(await author({ mode: "revise", baseVersion: 1, scope: { docId: doc.id }, ops: [{ change: "look", look: "paper" }] })).toMatchObject({ ok: false, status: 422 });
+    reasonsOn(["VIZZY_RAISE_ENABLED", "RAISE_DECK_LOOKS_ENABLED"]);
+    const out = await author({ mode: "revise", baseVersion: 1, scope: { docId: doc.id }, ops: [{ change: "look", look: "paper" }] });
+    expect(out.ok).toBe(true);
+    const after = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(after.version).toBe(2);
+    expect(after.look).toBe("paper");
+  });
 });

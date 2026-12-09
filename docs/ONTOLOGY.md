@@ -1490,12 +1490,13 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked.
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - Gap: no path deletes a whole brand and everything it holds
   - Gap: a team member's erase does not find a team slide that names them: it is free text
+  - Gap: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
 - Search: `raise_doc`
@@ -2306,6 +2307,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Raise document (`raise_doc`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a team member's erase does not find a team slide that names them: it is free text
+  - Erase: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
 - Investor update (`raise_update`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a sent update is kept, as what its readers were told

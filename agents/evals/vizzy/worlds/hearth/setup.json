@@ -427,6 +427,12 @@
             "url": "http://localhost:3002/help/investor-shortlist"
           },
           {
+            "page": "data-room",
+            "title": "Data room",
+            "summary": "Keep one checklist of what investors or lenders ask for in diligence, each item linking to the file in your own tool.",
+            "url": "http://localhost:3002/help/data-room"
+          },
+          {
             "page": "search",
             "title": "Search",
             "summary": "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.",

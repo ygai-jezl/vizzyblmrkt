@@ -17,7 +17,8 @@ import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
-import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
+import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -374,6 +375,20 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               Checking the article, or updating it, lets the reason go.
             </P>
           ) : null}
+          {isPublisherRefreshEnabled() ? (
+            <P>
+              When your brand reads the articles of the publishers it watches (
+              <Open href="/help/your-brand#publishers">Your brand</Open>), a newer source is a strong reason too: a
+              publication reports a figure on a question one of your live articles answers, from a source with a later year
+              than any your article cites, or, when none of them gives a year, than the year it was last updated. YouGrow
+              checks it the way it checks the press&apos;s figures for a brief: the original page, read with the figure found
+              on it, or the publication&apos;s own research, and never a competitor&apos;s page or a big platform. A source
+              your article already cites never counts. The reason quotes the original, such as{" "}
+              <strong>{newerSourceDetail(NEWER_SOURCE_EXAMPLE)}</strong> YouGrow looks once a day at up to 5 of their new
+              articles and checks each one once. Their articles published before this was turned on, or while it was off,
+              never count. Checking the article, or updating it, lets the reason go.
+            </P>
+          ) : null}
           <P>
             Due articles show in <Open href="/admin/approvals">Review</Open> under <strong>Articles due a refresh</strong>, and
             with a pill in the programme&apos;s list of articles. Next up can offer one as a pick, and a Search Console
@@ -414,6 +429,15 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               It also weighs the points competitors&apos; articles on the question make that your article doesn&apos;t cover,
               checked against the article as it is now, and names who makes each. A change standing on one covers it in your own
               words: it never takes their wording, a figure from them, their name or a link to their page.
+            </P>
+          ) : null}
+          {isPublisherRefreshEnabled() ? (
+            <P>
+              It also weighs newer sources the press led to: the one that made the article due, and those its look for newer
+              research finds in what the publishers you watch reported, each the original, checked, and newer than the
+              sources your article cites. A change standing on one updates the figure and cites the original, never the
+              publication that reported it. Apply adds that source to the article&apos;s brief, so the fact check keeps its
+              link.
             </P>
           ) : null}
           <P>

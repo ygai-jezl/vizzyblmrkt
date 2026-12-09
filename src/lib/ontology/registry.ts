@@ -1704,7 +1704,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "freshness_watch",
     name: "Freshness watch",
     description:
-      "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. Each article's own clock and state live on the article, with the competitor articles compared with it and the one that raised it.",
+      "Article freshness's daily record per brand: its live articles' counts by state and by clock, their pages, and the articles due a refresh. With REFRESH_THEIR_POINTS_ENABLED, also when it first and last looked at what competitors published since. With PUBLISHER_REFRESH_ENABLED, also when it first and last looked at what the publishers it watches published since, and which publisher article was compared with which live article. Each article's own clock and state live on the article, with the competitor article that raised it and the newer source the press led to (the original, checked, with the publisher article that led to it).",
     place: "content",
     status: "built",
     madeBy: ["refresh_due", "freshness_clock"],
@@ -1758,7 +1758,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "article_review",
     name: "Article refresh review",
-    description: "A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page) and the changes it proposes for a person to apply. One record per article.",
+    description: "A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page, and with PUBLISHER_REFRESH_ENABLED the newer sources the press led to, each the original) and the changes it proposes for a person to apply. One record per article.",
     place: "content",
     status: "built",
     madeBy: ["blog_refresh"],

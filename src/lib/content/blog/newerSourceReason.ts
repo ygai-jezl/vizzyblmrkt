@@ -45,6 +45,23 @@ export function newerSourceDetail(raised: NonNullable<FreshnessNewerSource["rais
   return fact && room >= 12 ? `${head}: "${cutWords(fact, room)}"` : head.slice(0, DETAIL_MAX);
 }
 
+/** A made-up raise, for the help page's example of the reason's words. */
+export const NEWER_SOURCE_EXAMPLE: NonNullable<FreshnessNewerSource["raised"]> = {
+  articleId: "pa_pub_example0000_0000000000000000",
+  source: {
+    url: "https://research.example.org/knees-2026",
+    title: "Knee sounds study",
+    publisher: "Example Research",
+    year: 2026,
+    fact: "Of them, 62% of people with clicking knees reported no pain at all.",
+    figure: "62%",
+    kind: "named",
+    via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees" },
+  },
+  than: "sources",
+  at: "2026-12-01T09:00:00.000Z",
+};
+
 /** The reason a record's `newerSource` gives, or null: only with a dated source raised. Pure. */
 export function newerSourceReason(ns: FreshnessNewerSource | undefined | null): FreshnessReason | null {
   const raised = ns?.raised;

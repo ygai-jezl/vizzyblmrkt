@@ -465,6 +465,8 @@ export const STUDIO_WORDS = {
   lookSaved: (label: string, n: number) => `Look changed to ${label}. Saved as version ${n}.`,
   lookDefaultSaved: (label: string) => `${label} is now your default for new decks and fund copies.`,
   lookSaveFirst: "Save your changes first, then change the look.",
+  /** RAISE_DECK_LOOKS_ENABLED off, on a deck already in a look it hides. */
+  lookHidden: "This deck keeps this look, but it isn't offered now. Pick another to change it.",
   fundDeck: (fund: string) => `For ${fund}`,
   /** A fund's deck: the deck and version it was made from, linked. */
   fundFrom: (title: string | null, n: number) => (title ? `Made from ${title}, version ${n}` : `Made from version ${n}`),

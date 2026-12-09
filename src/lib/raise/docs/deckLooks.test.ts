@@ -16,7 +16,7 @@ const kit = (hex: string): ThemeInput => ({
   logo: { filename: "logo-0001.png" },
   fonts: [{ family: "Lora", filename: "lora.woff2" }],
 });
-const ACCENTS = ["#2F5BEA", "#123456", "#FFD54F", "#E11D48", "#16A34A", "#111111", "#FAFAFA"];
+const ACCENTS = ["#2F5BEA", "#123456", "#FFD54F", "#E11D48", "#16A34A", "#111111", "#FAFAFA", "#9B59B6", "#FF0000", "#777777"];
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -65,8 +65,18 @@ describe("every look", () => {
           const t = slideTheme(look.theme(kit(hex)), layout);
           expect(contrastBetween(t.accentText, t.ground), `${look.key} ${hex} ${layout}`).toBeGreaterThanOrEqual(2.95);
           expect(contrastBetween(t.ink, t.ground), `${look.key} ${hex} ${layout} ink`).toBeGreaterThanOrEqual(4.5);
-          expect(contrastBetween(t.muted, t.ground), `${look.key} ${hex} ${layout} muted`).toBeGreaterThanOrEqual(3);
+          // Muted words include the brand's name in the corner (18px) and the version footer (14px): small text, 4.5 to 1.
+          expect(contrastBetween(t.muted, t.ground), `${look.key} ${hex} ${layout} muted`).toBeGreaterThanOrEqual(4.5);
         }
+      }
+    }
+  });
+
+  it("draws numbers in a colour that also reads on its surface (a strong column's title), on Dark and Paper", () => {
+    for (const hex of ACCENTS) {
+      for (const look of DECK_LOOKS.filter((l) => l.key === "dark" || l.key === "paper")) {
+        const t = look.theme(kit(hex));
+        expect(contrastBetween(t.accentText, t.surface), `${look.key} ${hex} surface`).toBeGreaterThanOrEqual(3);
       }
     }
   });
@@ -134,18 +144,22 @@ describe("Paper", () => {
 describe("the Look panel's choices", () => {
   it("are Clean alone with no preview while RAISE_DECK_LOOKS_ENABLED is off, as before", () => {
     reasonsOn();
-    expect(lookPanelChoices("clean", kit("#2F5BEA"))).toEqual([{ key: "clean", label: "Clean", line: LOOK_WORDS.clean.line }]);
+    expect(lookPanelChoices("clean", kit("#2F5BEA"))).toEqual([{ key: "clean", label: "Clean", line: LOOK_WORDS.clean.line, offered: true }]);
   });
 
   it("still show the deck's own look when the switch hides it, so it reads what it is in", () => {
     reasonsOn();
-    expect(lookPanelChoices("bold", kit("#2F5BEA")).map((c) => c.key)).toEqual(["clean", "bold"]);
+    expect(lookPanelChoices("bold", kit("#2F5BEA")).map((c) => [c.key, c.offered])).toEqual([
+      ["clean", true],
+      ["bold", false],
+    ]);
   });
 
   it("are all four with a cover preview in the brand's colours and fonts when it is on", () => {
     reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
     const choices = lookPanelChoices("clean", kit("#2F5BEA"));
     expect(choices.map((c) => c.key)).toEqual(["clean", "bold", "dark", "paper"]);
+    expect(choices.every((c) => c.offered)).toBe(true);
     const bold = choices.find((c) => c.key === "bold")!.preview!;
     expect(bold).toMatchObject({ ground: "#2F5BEA", upper: true, headingWeight: 800 });
     expect(bold.headingFont).toBe(deckThemeFor(kit("#2F5BEA")).headingFont);

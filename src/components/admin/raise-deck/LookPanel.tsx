@@ -29,27 +29,30 @@ export function LookPanel({
 }) {
   const [picked, setPicked] = useState(look.key);
   const [makeDefault, setMakeDefault] = useState(false);
-  const changed = picked !== look.key || (makeDefault && picked !== look.defaultKey);
+  // A look the switch hides shows when it is the deck's own, but can't be picked, used or made the default.
+  const offered = (key: string) => look.choices.find((c) => c.key === key)?.offered ?? false;
+  const changed = offered(picked) && (picked !== look.key || (makeDefault && picked !== look.defaultKey));
   return (
     <div className="space-y-2">
       <fieldset className="space-y-2" disabled={!canEdit || busy}>
         <legend className="text-xs font-medium uppercase tracking-wide text-neutral-500">{STUDIO_WORDS.lookChoice}</legend>
         {look.choices.map((c) => (
           <label key={c.key} className="flex items-start gap-2">
-            <input type="radio" name="deck-look" value={c.key} checked={picked === c.key} onChange={() => setPicked(c.key)} className="mt-1" />
+            <input type="radio" name="deck-look" value={c.key} checked={picked === c.key} disabled={!c.offered} onChange={() => setPicked(c.key)} className="mt-1" />
             {c.preview ? <LookSwatch preview={c.preview} /> : null}
             <span>
               <span className="font-medium">{c.label}</span>
               <span className="block text-xs text-neutral-500">
                 {c.line}
                 {c.key === look.defaultKey ? ` ${STUDIO_WORDS.lookDefault}.` : ""}
+                {c.offered ? "" : ` ${STUDIO_WORDS.lookHidden}`}
               </span>
             </span>
           </label>
         ))}
         {canEdit ? (
           <label className="flex items-start gap-2">
-            <input type="checkbox" checked={makeDefault || picked === look.defaultKey} disabled={picked === look.defaultKey} onChange={(e) => setMakeDefault(e.target.checked)} className="mt-1" />
+            <input type="checkbox" checked={makeDefault || picked === look.defaultKey} disabled={picked === look.defaultKey || !offered(picked)} onChange={(e) => setMakeDefault(e.target.checked)} className="mt-1" />
             <span>{STUDIO_WORDS.lookMakeDefault}</span>
           </label>
         ) : null}

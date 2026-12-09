@@ -86,21 +86,41 @@ export function readableOnWhite(accent: string): string {
   return c;
 }
 
+/** The weakest contrast a colour has on any of these grounds (a slide's ground and its surface). */
+const weakest = (c: string, grounds: readonly string[]) => Math.min(...grounds.map((g) => contrastBetween(c, g)));
+
 /**
- * The accent moved toward white, a step at a time, until it is at least 3 to 1 on a dark ground:
- * readableOnWhite's mirror, for the Dark look.
+ * The accent moved toward white, a step at a time, until it is at least 3 to 1 on a dark ground and
+ * on every other one given (its surface, where a strong column's title sits): readableOnWhite's
+ * mirror, for the Dark look.
  */
-export function readableOnDark(accent: string, ground: string): string {
+export function readableOnDark(accent: string, ground: string, ...more: string[]): string {
+  const grounds = [ground, ...more];
   let c = accent.toUpperCase();
-  for (let t = 0.1; contrastBetween(c, ground) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, "#FFFFFF", Math.min(1, t));
+  for (let t = 0.1; weakest(c, grounds) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, "#FFFFFF", Math.min(1, t));
   return c;
 }
 
-/** The accent moved toward ink until it is at least 3 to 1 on a light ground that isn't white (Paper). */
-export function readableOnLight(accent: string, ground: string): string {
+/** The accent moved toward ink until it is at least 3 to 1 on a light ground that isn't white, and its surface (Paper). */
+export function readableOnLight(accent: string, ground: string, ...more: string[]): string {
+  const grounds = [ground, ...more];
   let c = accent.toUpperCase();
-  for (let t = 0.1; contrastBetween(c, ground) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, INK, Math.min(1, t));
+  for (let t = 0.1; weakest(c, grounds) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, INK, Math.min(1, t));
   return c;
+}
+
+/**
+ * Muted words on a filled slide (the brand's name in the corner, the version footer: small text):
+ * the ink moved toward the fill only while it still reads at least 4.5 to 1, else the ink itself.
+ */
+export function mutedOn(ink: string, ground: string): string {
+  let muted = ink.toUpperCase();
+  for (let t = 0.05; t <= 0.3001; t += 0.05) {
+    const next = mixHex(ink, ground, t);
+    if (contrastBetween(next, ground) < 4.5) break;
+    muted = next;
+  }
+  return muted;
 }
 
 function accentOf(kit: BrandKit | null | undefined): string {
@@ -193,7 +213,7 @@ export function boldThemeFor(input: ThemeInput): DeckTheme {
       ground,
       surface: mixHex(ground, ink, 0.12),
       ink,
-      muted: mixHex(ink, ground, 0.2),
+      muted: mutedOn(ink, ground),
       accentText: ink,
       mark: ink,
       hairline: mixHex(ground, ink, 0.3),
@@ -208,7 +228,7 @@ const DARK = { ground: "#111318", surface: "#1C1F26", ink: "#F2F3F5", muted: "#A
 /** Dark: near black slides, the accent lightened until it reads, the logo on a white plate. */
 export function darkThemeFor(input: ThemeInput): DeckTheme {
   const clean = deckThemeFor(input);
-  const accentText = readableOnDark(clean.accent, DARK.ground);
+  const accentText = readableOnDark(clean.accent, DARK.ground, DARK.surface);
   return {
     ...clean,
     ground: DARK.ground,
@@ -228,7 +248,7 @@ const PAPER = { ground: "#F4F4F1", surface: "#EAEAE5", ink: "#1E1E1E", muted: "#
 /** Paper: soft grey paper, thin ink rules, lighter headlines, the accent on numbers only. */
 export function paperThemeFor(input: ThemeInput): DeckTheme {
   const clean = deckThemeFor(input);
-  const accentText = readableOnLight(clean.accent, PAPER.ground);
+  const accentText = readableOnLight(clean.accent, PAPER.ground, PAPER.surface);
   return {
     ...clean,
     ground: PAPER.ground,

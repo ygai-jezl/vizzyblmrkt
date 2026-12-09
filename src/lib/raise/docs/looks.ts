@@ -90,6 +90,8 @@ export interface LookChoice {
   key: string;
   label: string;
   line: string;
+  /** Whether a deck can change to it now. A look the switch hides is listed only when it is the deck's own, never offered. */
+  offered: boolean;
   /** With RAISE_DECK_LOOKS_ENABLED: how its cover draws in this brand's colours and fonts. */
   preview?: LookPreview;
 }
@@ -103,7 +105,7 @@ export function lookPanelChoices(current: string, input: ThemeInput): LookChoice
   const list = offered.some((l) => l.key === current) ? offered : [...offered, lookOf(current)];
   const withPreview = isRaiseDeckLooksEnabled();
   return list.map((l) => {
-    const choice: LookChoice = { key: l.key, label: l.label, line: l.line };
+    const choice: LookChoice = { key: l.key, label: l.label, line: l.line, offered: offered.includes(l) };
     if (!withPreview) return choice;
     const t = slideTheme(l.theme(input), "cover");
     return { ...choice, preview: { ground: t.ground, ink: t.ink, mark: t.mark, headingFont: t.headingFont, headingWeight: t.headingWeight, upper: t.headlineUpper, rule: t.rule } };

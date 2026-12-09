@@ -107,10 +107,11 @@ jobs:
   # It runs beside verify, so a result takes no longer. agents:check and the check:* steps stay in
   # verify, since the guides name files in src/ee on purpose. Until Enterprise code lands there,
   # this proves the steps work; from then on it is the guard.
+  # The limit stops a job that hangs, about twice the slowest run seen (24 minutes in Dec 2026).
   without-enterprise:
     name: Builds without Enterprise code
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 

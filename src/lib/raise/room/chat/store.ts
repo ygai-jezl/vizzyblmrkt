@@ -3,7 +3,7 @@ import { vizzyChatDays } from "@/lib/agents/flags";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { roomTokenHash } from "../links";
+import { readRoomLinks, roomTokenHash } from "../links";
 import { roomDocId } from "../store";
 import { RoomDocSchema } from "../types";
 import { ROOM_CHAT_LIMITS as L, ROOM_LINK_ID, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome, type RoomQuestion } from "./types";
@@ -197,4 +197,16 @@ export async function eraseRoomChatPerson(ctx: TenantContext, personId: string, 
     });
   }
   return deleted;
+}
+
+/**
+ * Whether a question may still be kept: the brand's room still names a link for this person whose id
+ * is this one, and the person is still in its People. Checked just before a question is saved, so
+ * one waiting on the model while they were erased, or their link switched off or replaced, is never
+ * kept.
+ */
+export async function questionStillWanted(ctx: TenantContext, personId: string, roomLinkId: string, deps: StoreDeps = {}): Promise<boolean> {
+  const [links, person] = await Promise.all([readRoomLinks(ctx, deps.db).catch(() => ({}) as Record<string, { token: string }>), forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null)]);
+  const link = links[personId];
+  return !!person && !!link && roomLinkIdOf(link.token) === roomLinkId;
 }

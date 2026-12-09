@@ -13,7 +13,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { roomAdminChange } from "../api";
-import { readRoomLinks } from "../links";
+import { eraseRoomLinks, readRoomLinks } from "../links";
 import { roomAsk, roomPage, roomPostAllowed, type RoomPageDeps } from "../public";
 import { roomLinkRequest } from "../sendApi";
 import { roomDocId } from "../store";
@@ -204,6 +204,26 @@ describe("one question", () => {
     expect(outcomes.filter((o) => o === "capped")).toHaveLength(3);
     // A new day starts again.
     expect(await go("Who else is investing?", {}, { now: () => new Date("2026-12-10T00:00:01.000Z") })).toMatchObject({ ok: true, result: { outcome: "declined" } });
+  });
+
+  it("keeps nothing when the person is erased, or their link replaced, while the model answers (review fix 8)", async () => {
+    const erasing = vi.fn(async () => {
+      await eraseRoomLinks(ACME, jo, { db });
+      await eraseRoomChatPerson(ACME, jo, { db });
+      await forTenant(ACME, db).contacts.delete(jo);
+      return answer([{ text: "61 of them pay.", source: "S1", quote: "61 of them pay" }]);
+    });
+    expect(await go("How many clinics use Acme?", {}, { generate: erasing })).toMatchObject({ ok: true, result: { outcome: "answered" } });
+    expect(await questions()).toEqual([]);
+  });
+
+  it("keeps nothing when the link is replaced while the model answers (review fix 8)", async () => {
+    const replacing = vi.fn(async () => {
+      await roomLinkRequest(ACME, { op: "new", personId: jo }, { db, granted: yes, origin: "https://app.example.test" });
+      return answer([], false);
+    });
+    await go("How many clinics use Acme?", {}, { generate: replacing });
+    expect(await questions()).toEqual([]);
   });
 
   it("caps a link at 20 questions a day, still keeping the question, with no call", async () => {

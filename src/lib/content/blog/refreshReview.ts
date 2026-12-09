@@ -4,6 +4,9 @@ import type { AiUsage, generateTextWithDeadline } from "@/lib/agents/gemini";
 import { isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { coveredIn, inTime } from "@/lib/competitors/points";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
+import { watchedCompetitorSites, type WatchedCompetitorSite } from "@/lib/publishers/competitorNames";
+import { siteOf } from "@/lib/knowledge/site";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
 import { subjectCoverage } from "@/lib/brandMap/recount";
 import { readBrandMap } from "@/lib/brandMap/store";
@@ -19,7 +22,7 @@ import type { ArticleReviewDoc, ReviewBy, ReviewEvidence, ReviewStep } from "@/l
 import { REVIEW_STEPS } from "@/lib/types/articleRefresh";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { Tenant } from "@/lib/types/tenant";
-import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { BlogPress, ContentNode, ContentPlan, PressSource } from "@/lib/types/contentPlan";
 import { askOfPlan, loadArticleMap } from "./mapActions";
 import { briefTexts, textKey } from "./brief";
 import { isTheirFiguresEnabled } from "./flags";
@@ -34,6 +37,8 @@ import { matchSeen } from "./seen";
 import { recordDecision, recordProposals, recordStart } from "./refreshRecords";
 import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
+import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
+import { newerSourceNow } from "./newerSourceReason";
 
 /**
  * A refresh review of a live blog article (BLOG_REFRESH_ENABLED): five short stored steps, moved
@@ -66,6 +71,8 @@ export const REVIEW = {
   MAX_LINKS: 12,
   MAX_SOURCES: 8,
   MAX_NEW_FACTS: 6,
+  /** Newer sources the press led to, at most (PUBLISHER_REFRESH_ENABLED): the one the watch raised, then research's. */
+  MAX_PRESS_SOURCES: 3,
   MAX_QUESTIONS: 5,
   MAX_SEARCHES: 5,
   /** Points competitors cover that the article doesn't, at most (REFRESH_THEIR_POINTS_ENABLED). */
@@ -105,6 +112,10 @@ export interface ReviewDeps {
   coveredIn?: typeof coveredIn;
   /** Whether the brand has competitor articles (tests). */
   canUseTheirs?: (ctx: TenantContext) => Promise<boolean>;
+  /** Whether the brand has publisher articles, for newer sources (PUBLISHER_REFRESH_ENABLED; tests). */
+  canUsePress?: (ctx: TenantContext) => Promise<boolean>;
+  /** The competitors the brand watches, by site (tests): a newer source never leads to one. Null when they can't be read. */
+  competitors?: (ctx: TenantContext) => Promise<WatchedCompetitorSite[] | null>;
   /** The propose step's model call (tests). */
   generate?: typeof generateTextWithDeadline;
   /** Steps in place of the built-in ones (tests). */
@@ -189,7 +200,7 @@ export async function startReview(
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,
     arm: f?.arm ?? null,
-    reasons: freshnessReasons(f, await theirPointsOnFor(ctx, deps)).map((r) => r.detail).slice(0, 8),
+    reasons: freshnessReasons(f, { theirs: await theirPointsOnFor(ctx, deps), press: await pressRefreshOnFor(ctx, deps) }).map((r) => r.detail).slice(0, 8),
     dueAt: f?.dueAt ?? null,
     waitedDays: f && f.state === "due" ? Math.max(0, Math.floor((now.getTime() - Date.parse(f.dueAt)) / 86_400_000)) : null,
     ...(args.question ? { question: { id: args.question.id, text: args.question.text.slice(0, 300) } } : {}),
@@ -414,7 +425,7 @@ function answeredIn(question: string, headings: string[]): boolean {
   });
 }
 
-async function researchStep(ctx: TenantContext, { review, plan, usage, deadlineMs }: StepInput, deps: ReviewDeps): Promise<StepResult> {
+async function researchStep(ctx: TenantContext, { review, plan, node, usage, deadlineMs }: StepInput, deps: ReviewDeps): Promise<StepResult> {
   const ws = await forTenant(ctx, deps.db).workspaces.getById(plan.workspaceId).catch(() => null);
   if (!ws) return { error: "article_gone" };
   const [brand, map] = await Promise.all([(deps.brand ?? tenantBrand)(ctx), loadArticleMap(ctx, { db: deps.db }, { pages: true, planId: plan.id, ask: askOfPlan(plan) }).catch(() => null)]);
@@ -432,6 +443,8 @@ async function researchStep(ctx: TenantContext, { review, plan, usage, deadlineM
     if (!cores.length || (cited.has(s.url) && cores.every((c) => figures.has(c)))) continue;
     evidence.push({ kind: "new_fact", text: s.fact, url: s.url, year: s.year, detail: [s.publisher || s.title, s.status === "verified" ? "figure found on the page" : ""].filter(Boolean).join(", ") });
   }
+  // Newer sources the press led to (PUBLISHER_REFRESH_ENABLED and the publisher_articles grant): after the new facts.
+  evidence.push(...(await pressSourceEvidence(ctx, plan, node, result.brief.press ?? null, evidence, deps).catch(() => [] as Omit<ReviewEvidence, "id">[])));
   const headings = review.reading?.headings ?? [];
   const planned = new Set((plan.blog?.questions ?? []).map((q) => norm(q.question)));
   // A question research wrote may carry a number from competitors' words it was shown: marked, it never
@@ -494,6 +507,66 @@ export async function defaultPageSearches(ctx: TenantContext, liveUrl: string, d
 async function theirPointsOnFor(ctx: TenantContext, deps: ReviewDeps): Promise<boolean> {
   if (!isRefreshTheirPointsEnabled()) return false;
   return (deps.canUseTheirs ?? ((c) => brandCanUse(c, "competitor_articles", deps.loadTenant)))(ctx).catch(() => false);
+}
+
+/** How a newer source the press led to is said: its original and the publication that reported it, or that publication's own research. */
+export function pressSourceDetail(s: Pick<PressSource, "kind" | "publisher" | "via">): string {
+  return s.kind === "their_own" ? `${s.via.publisher}'s own research` : `${s.publisher}, via ${s.via.publisher}, figure found on the page`;
+}
+
+/**
+ * Newer sources the press led to (PUBLISHER_REFRESH_ENABLED and the publisher_articles grant): the one
+ * the freshness watch raised on the article (unless an update since let it go), then those research's
+ * fresh look at the press found (its brief's press sources), each already checked as an original, that
+ * are newer than the article's own sources (isNewerSource: by the latest year its fact names, else its
+ * own) and not already cited, nor in a new fact. A publication's own research counts only when its
+ * article has a date of its own (its page on the brief), never the day we found it.
+ * Never one at, or reported by, a site of a competitor the brand watches now; with that list unknown,
+ * none. MAX_PRESS_SOURCES at most. No model call and no fetch.
+ */
+async function pressSourceEvidence(
+  ctx: TenantContext,
+  plan: ContentPlan,
+  node: ContentNode,
+  press: Pick<BlogPress, "sources" | "pages"> | null,
+  found: readonly Omit<ReviewEvidence, "id">[],
+  deps: ReviewDeps,
+): Promise<Omit<ReviewEvidence, "id">[]> {
+  if (!(await pressRefreshOnFor(ctx, deps))) return [];
+  const raised = newerSourceNow(node.blog?.freshness?.newerSource, node.blog?.dates?.updated?.at ?? null)?.raised ?? null;
+  // Their own research dated only by the day we found it (its page on the brief has no date): never.
+  const dated = new Set((press?.pages ?? []).filter((p) => isDated(p.publishedAt)).map((p) => p.url));
+  const fresh = (press?.sources ?? []).filter((s) => s.kind !== "their_own" || dated.has(s.via.url));
+  const candidates = [...(raised ? [raised.source] : []), ...fresh];
+  if (!candidates.length) return [];
+  const rivals = await (deps.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
+  if (!rivals) return [];
+  const rival = new Set(rivals.map((c) => c.site));
+  const own = ownYear({ plan, hub: node });
+  const cited = citedBy({ plan, hub: node });
+  for (const e of found) if (e.url) cited.add(citedKey(e.url));
+  const out: Omit<ReviewEvidence, "id">[] = [];
+  for (const s of candidates) {
+    if (out.length >= REVIEW.MAX_PRESS_SOURCES) break;
+    if (!isNewerSource(s, own, cited, maxYearAt(nowOf(deps))) || !articleFigures(s.fact).length) continue;
+    if (rival.has(siteOf(s.url)) || rival.has(siteOf(s.via.url))) continue;
+    cited.add(citedKey(s.url));
+    out.push({
+      kind: "press_source",
+      text: s.fact,
+      url: s.url,
+      year: s.year,
+      detail: pressSourceDetail(s),
+      cite: { title: s.title, publisher: s.publisher, via: s.via.publisher, own: s.kind === "their_own" },
+    });
+  }
+  return out;
+}
+
+/** Newer sources for this brand: the switch and the publisher_articles grant (a review already has article_refresh). */
+async function pressRefreshOnFor(ctx: TenantContext, deps: ReviewDeps): Promise<boolean> {
+  if (!isPublisherRefreshEnabled()) return false;
+  return (deps.canUsePress ?? ((c) => brandCanUse(c, "publisher_articles", deps.loadTenant)))(ctx).catch(() => false);
 }
 
 /**

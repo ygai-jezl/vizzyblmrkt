@@ -83,13 +83,13 @@ describe("the their_new_points reason, worked out when read", () => {
 
   it("is a hard reason only with 2 or more points, and joins the stored reasons only when read", () => {
     const f = record();
-    expect(freshnessReasons(f, true).map((r) => r.kind)).toEqual(["dead_link", "their_new_points"]);
+    expect(freshnessReasons(f, { theirs: true }).map((r) => r.kind)).toEqual(["dead_link", "their_new_points"]);
     // Off for the brand (the switch or a grant): a raise left on the record never shows.
-    expect(freshnessReasons(f, false).map((r) => r.kind)).toEqual(["dead_link"]);
+    expect(freshnessReasons(f, { theirs: false }).map((r) => r.kind)).toEqual(["dead_link"]);
     expect(theirNewPointsReason(f.theirPoints)).toMatchObject({ kind: "their_new_points", hard: true });
     expect(theirNewPointsReason({ raised: { ...raised, missing: ["Warm up before deep squats"] } })).toBeNull();
-    expect(freshnessReasons(record({ theirPoints: undefined }), true).map((r) => r.kind)).toEqual(["dead_link"]);
-    expect(storedReasons(freshnessReasons(f, true)).map((r) => r.kind)).toEqual(["dead_link"]);
+    expect(freshnessReasons(record({ theirPoints: undefined }), { theirs: true }).map((r) => r.kind)).toEqual(["dead_link"]);
+    expect(storedReasons(freshnessReasons(f, { theirs: true })).map((r) => r.kind)).toEqual(["dead_link"]);
   });
 
   it("is let go by a check or an update", () => {
@@ -109,7 +109,7 @@ describe("rollback safety: a build without this reads what it writes", () => {
   });
 
   it("never stores the reason worked out when read: today's schema would refuse the whole record", () => {
-    const withIt = { ...record(), reasons: freshnessReasons(record(), true) };
+    const withIt = { ...record(), reasons: freshnessReasons(record(), { theirs: true }) };
     expect(TodaysFreshnessSchema.safeParse(withIt).success).toBe(false);
     // So reading drops it, and every node write (which parses the node) can never store it.
     expect(BlogArticleFreshnessSchema.parse(withIt).reasons.map((r) => r.kind)).toEqual(["dead_link"]);
@@ -136,14 +136,14 @@ describe("cleared when the article is checked", () => {
     expect(r.ok).toBe(true);
     const f = (await getContentPlan(ctx, FRESH.workspaceId, FRESH.planId, db))!.graph.nodes.find((n) => n.id === "hub")!.blog!.freshness!;
     expect(f.theirPoints).toEqual({ raised: null });
-    expect(freshnessReasons(f, true).map((r) => r.kind)).not.toContain("their_new_points");
+    expect(freshnessReasons(f, { theirs: true }).map((r) => r.kind)).not.toContain("their_new_points");
   });
 
   it("a node write can't store a reason worked out when read", async () => {
     const db = new FakeFirestore();
     seedLiveArticle(ctx, db, { freshness: record() });
     await updateContentPlanNode(ctx, FRESH.workspaceId, FRESH.planId, "hub", { made: { unstamped: "dates_only" } }, db, {
-      setFreshness: (current) => (current ? { ...current, reasons: freshnessReasons(current, true) } : current),
+      setFreshness: (current) => (current ? { ...current, reasons: freshnessReasons(current, { theirs: true }) } : current),
     });
     const raw = db.raw(`workspaces/${FRESH.workspaceId}/content_plans`, FRESH.planId) as Record<string, unknown>;
     const nodes = ((raw["graph.nodes"] as unknown[]) ?? (raw.graph as { nodes: unknown[] }).nodes) as unknown[];

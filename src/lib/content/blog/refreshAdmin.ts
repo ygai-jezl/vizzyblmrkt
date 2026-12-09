@@ -1,4 +1,5 @@
 import { settledTheirPoints } from "./theirNewPoints";
+import { settledNewerSource } from "./newerSourceReason";
 import { isBlogFreshnessEnabled, isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { setTenantRefresh } from "@/lib/tenant/control";
@@ -95,6 +96,8 @@ export async function markChecked(
         openAtStart: null,
         // And what a competitor published that it doesn't cover is let go; what was compared stays seen.
         ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
+        // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED); what was compared stays seen.
+        ...(stored.newerSource ? { newerSource: settledNewerSource(stored.newerSource) } : {}),
         ...(state ? { state: state.state, reasons: state.reasons, dueAt: state.dueAt } : {}),
         events: nextEvents(stored.events, { at, kind: "checked", clockDays: stored.clockDays }),
       };

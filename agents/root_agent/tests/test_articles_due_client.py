@@ -54,3 +54,11 @@ def test_the_tool_names_competitors_new_points():
     doc = list_articles_due.__doc__ or ""
     assert "covers 2 or more points" in doc or "a point competitors cover" in doc
     assert "never copying the competitor" in doc or "never their wording" in doc
+
+
+def test_the_tool_names_newer_sources():
+    from root_agent_pkg.tools.articles_due import list_articles_due
+
+    doc = list_articles_due.__doc__ or ""
+    assert "a newer source" in doc
+    assert "citing the original, never the publication that" in doc

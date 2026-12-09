@@ -107,6 +107,7 @@ export function BlogHubReview({
           disabled={disabled || controls.busy !== null}
           focus={controls.focusFreshness === true}
           theirPoints={controls.theirPointsReason === true}
+          newerSource={controls.newerSourceReason === true}
         />
       ) : null}
 

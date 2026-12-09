@@ -18,7 +18,7 @@ import { forTenant } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
-import type { BlogArticleFreshness, FreshnessClock, FreshnessReason } from "@/lib/types/contentPlan";
+import { DERIVED_FRESHNESS_REASONS, type BlogArticleFreshness, type FreshnessClock, type FreshnessReason } from "@/lib/types/contentPlan";
 import type { FreshnessDueItem, FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { Tenant } from "@/lib/types/tenant";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
@@ -29,6 +29,9 @@ import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
+import { lookAtPress, type NewerSourcesDeps } from "./newerSources";
+import { newerSourceNow, newerSourceReason, settledNewerSource, withNewer } from "./newerSourceReason";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { freshnessReasons, settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
@@ -91,6 +94,15 @@ export interface FreshnessDeps {
   embed?: typeof embedForSearch;
   /** Test seam: which competitor articles answer each live article's question, for keeping up with them. */
   answering?: KeepUpDeps["answering"];
+  /**
+   * Newer sources for this brand (PUBLISHER_REFRESH_ENABLED and its article_refresh and
+   * publisher_articles grants; runFreshness works it out). Off or missing: the look is as before.
+   */
+  newerSourcesOn?: boolean;
+  /** Test seam: which publisher articles answer each live article's question, nearest first, for newer sources. */
+  pressAnswering?: NewerSourcesDeps["answering"];
+  /** Test seams for newer sources' check of the press's figures (fetching originals, the competitors watched). */
+  press?: NewerSourcesDeps["press"];
 }
 
 async function defaultPageDates(url: string): Promise<{ published: string | null; modified: string | null } | null> {
@@ -242,6 +254,28 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       }
     }
   }
+  // Newer sources (PUBLISHER_REFRESH_ENABLED): once at the start of a look too, what publishers
+  // published since the last one that answers a live article's question, and the checked sources it
+  // led to; a newer one than the article's own is kept on its record (and on the copy this look reads).
+  const newerOn = Boolean(deps.newerSourcesOn);
+  let pressLook = prior?.press;
+  if (newerOn && !goingOn) {
+    const day = await lookAtPress(ctx, articles, prior?.press, now, { deadlineMs: deps.deadlineMs }, { db, answering: deps.pressAnswering, press: deps.press }).catch((err: unknown) => {
+      console.warn(`[freshness] ${ctx.tenantId} newer sources failed: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`);
+      return null;
+    });
+    if (day) {
+      pressLook = day.look;
+      for (const [planId, found] of day.found) {
+        const a = articles.find((x) => x.plan.id === planId);
+        if (!a?.hub.blog?.freshness) continue;
+        await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, {
+          setFreshness: (current) => (current ? { ...current, newerSource: withNewer(current.newerSource, found) } : current),
+        }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id} newer sources: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));
+        a.hub.blog.freshness = { ...a.hub.blog.freshness, newerSource: withNewer(a.hub.blog.freshness.newerSource, found) };
+      }
+    }
+  }
   const [losing, reach, open] = await Promise.all([
     (deps.losingPages ?? ((c) => defaultLosing(c, db)))(ctx).catch(() => new Map<string, string>()),
     (deps.reachPages ?? ((c) => defaultReach(c, db)))(ctx).catch(() => new Map<string, string>()),
@@ -283,8 +317,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const keep = (a: LiveArticle, f: BlogArticleFreshness) => {
     counts[f.state] += 1;
     byClock[String(f.clockDays) as "20" | "30" | "45"] += 1;
-    // Its reasons as read, with a competitor's new points while they are on (the row carries the reason's words).
-    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state, reasons: freshnessReasons(f, theirOn) }));
+    // Its reasons as read, with a competitor's new points and a newer source while they are on (the row carries the reason's words).
+    if (f.state !== "fresh") due.push(rows.get(a.plan.id) ?? dueRow(a, { ...f, state: f.state, reasons: freshnessReasons(f, { theirs: theirOn, press: newerOn }) }));
   };
 
   for (const a of articles) {
@@ -350,6 +384,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     const theirPoints = theirOn ? theirPointsNow(stored?.theirPoints, a.hub.blog?.dates?.updated?.at ?? null) : settledTheirPoints(stored?.theirPoints);
     const theirs = theirOn ? theirNewPointsReason(theirPoints) : null;
     if (theirs) signals.push(theirs);
+    // A newer source the press led to (PUBLISHER_REFRESH_ENABLED): kept on its record the same way, let
+    // go once the article is updated after it was raised. Off, a record keeps its field with nothing raised.
+    const newerSource = newerOn ? newerSourceNow(stored?.newerSource, a.hub.blog?.dates?.updated?.at ?? null) : settledNewerSource(stored?.newerSource);
+    const newer = newerOn ? newerSourceReason(newerSource) : null;
+    if (newer) signals.push(newer);
 
     let dates = a.hub.blog!.dates!;
     // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day.
@@ -385,6 +424,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       openAtStart,
       events: becameDue ? nextEvents(stored?.events ?? [], { at: now.toISOString(), kind: "due", clockDays: clock.clockDays }) : (stored?.events ?? []),
       ...(theirPoints ? { theirPoints } : {}),
+      ...(newerSource ? { newerSource } : {}),
     };
     // What is written, and what the brand's counts and due list say: this pass's state, unless the
     // article was checked, reviewed or refreshed meanwhile.
@@ -400,35 +440,39 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
         };
-        // Keeping up with them: a check, a review or an applied refresh meanwhile (a new event, or a check)
-        // let go of what was raised, and its record wins, so a raise this pass read is never written back.
+        // Keeping up with them and newer sources: a check, a review or an applied refresh meanwhile (a new event,
+        // or a check) let go of what was raised, and its record wins, so a raise this pass read is never written back.
         // The state is worked out again from it, so neither is the due it made.
         const lastEvent = (f: BlogArticleFreshness | undefined) => f?.events.at(-1)?.at ?? null;
         const changedMeanwhile = Boolean(current && (checkedMeanwhile || lastEvent(current) !== lastEvent(stored)));
-        if (!current || !changedMeanwhile || !(current.theirPoints || theirPoints)) {
+        if (!current || !changedMeanwhile || !(current.theirPoints || theirPoints || current.newerSource || newerSource)) {
           written = state;
           return out;
         }
         const theirsNow = theirOn ? current.theirPoints : settledTheirPoints(current.theirPoints);
+        const newerNow = newerOn ? current.newerSource : settledNewerSource(current.newerSource);
         const raisedNow = theirOn ? theirNewPointsReason(theirsNow) : null;
+        const newerRaisedNow = newerOn ? newerSourceReason(newerNow) : null;
         const again = articleFreshness(
           {
             publishedAt: node.blog?.dates?.published?.at ?? null,
             updatedAt: node.blog?.dates?.updated?.at ?? null,
             checkedAt: current.checkedAt,
             clockDays: clock.clockDays,
-            signals: [...signals.filter((r) => r.kind !== "their_new_points"), ...(raisedNow ? [raisedNow] : [])],
+            signals: [...signals.filter((r) => !DERIVED_FRESHNESS_REASONS.has(r.kind)), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : [])],
           },
           now,
         );
         written = again ?? state;
-        const { theirPoints: _drop, ...rest } = out;
+        const { theirPoints: _drop, newerSource: _dropNewer, ...rest } = out;
         void _drop;
+        void _dropNewer;
         return {
           ...rest,
           ...(again ? { state: again.state, reasons: storedReasons(again.reasons), dueAt: again.dueAt } : {}),
           events: current.events,
           ...(theirsNow ? { theirPoints: theirsNow } : {}),
+          ...(newerNow ? { newerSource: newerNow } : {}),
         };
       },
     }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));
@@ -453,6 +497,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     linksToday,
     updatedAt: now.toISOString(),
     ...(theirOn && look ? { theirPoints: look } : {}),
+    ...(newerOn && pressLook ? { press: pressLook } : {}),
   };
   let written = doc;
   await repo.upsert(
@@ -514,7 +559,9 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
       result.brands += 1;
       // Keep up with them, for a brand granted both refreshes and competitor articles.
       const theirPointsOn = isRefreshTheirPointsEnabled() && tenantMayUse(t, "article_refresh") && tenantMayUse(t, "competitor_articles");
-      const doc = await sweepBrand(ctx, t, { ...deps, deadlineMs: opts.deadlineMs, theirPointsOn });
+      // Newer sources, for a brand granted both refreshes and publisher articles.
+      const newerSourcesOn = isPublisherRefreshEnabled() && tenantMayUse(t, "article_refresh") && tenantMayUse(t, "publisher_articles");
+      const doc = await sweepBrand(ctx, t, { ...deps, deadlineMs: opts.deadlineMs, theirPointsOn, newerSourcesOn });
       // Refreshes whose 28 days after are final get their Search Console results (BLOG_REFRESH_ENABLED),
       // once a look has finished, not at each tick of one going on.
       if (isBlogRefreshEnabled() && !doc.lookStartedAt) {

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { deleteRoomLink, forTenant, putRoomLink, type TenantContext } from "@/lib/tenant";
+import { deleteRoomLink, forTenant, getRoomLink, putRoomLink, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import { roomDocId } from "./store";
@@ -12,9 +12,13 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, ROOM_TOKEN, RoomDocSchema, type RoomL
  * keeps only its sha256, so it never holds a working address. Only through forTenant(ctx) and the
  * control plane's own helpers.
  *
- * Order: making a link writes the brand's room first, then the routing row. Switching a link off (or
- * a new link, or the person's erase) deletes the routing row first, so the old address stops working
- * before anything else, then the room's entry.
+ * Order: the brand's room is what decides. A page opens only when the room still names the token
+ * for that person, so every change writes the room first: making a link, a new link (the old one
+ * stops the moment the room names the new one), switching one off and the person's erase. The
+ * routing row is written or deleted after. A failure in between leaves either a routing row the room
+ * no longer names (harmless: the page says the room isn't available) or a link in the room with no
+ * routing row, which making the link again, or opening Send the room, puts back. A link a person
+ * switched off is never brought back that way.
  */
 
 export function newRoomToken(): string {
@@ -87,34 +91,57 @@ export interface LinkDeps {
   controlDb?: FirestoreLike;
 }
 
+const controlOf = (deps: LinkDeps) => deps.controlDb ?? deps.db;
+const warn = (what: string, ctx: TenantContext, err: unknown) =>
+  console.warn(`[raise] room link ${what} failed tenant=${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+
 /**
- * The person's room link: theirs as it is, or a new one when they have none or `fresh` asks for a
- * new address (the old one stops working first). Admins only; the caller checks the person is this
- * brand's.
+ * The routing row for a link the room names, put back when it is missing (a write that failed after
+ * the room's). Idempotent: a row made meanwhile is left as it is.
+ */
+export async function ensureRoutingRow(ctx: TenantContext, personId: string, link: RoomLink, deps: LinkDeps = {}): Promise<void> {
+  const hash = roomTokenHash(link.token);
+  if (await getRoomLink(hash, controlOf(deps))) return;
+  try {
+    await putRoomLink({ hash, tenantId: ctx.tenantId, region: ctx.region, personId, createdAt: link.at }, controlOf(deps));
+  } catch (err) {
+    // Made by a request at the same moment: the row is there now.
+    if (await getRoomLink(hash, controlOf(deps))) return;
+    throw err;
+  }
+}
+
+/**
+ * The person's room link: theirs as it is (its routing row put back if it was lost), or a new one
+ * when they have none or `fresh` asks for a new address. The room is written first, so the old
+ * address stops working the moment the room names the new one. Admins only; the caller checks the
+ * person is this brand's and on the board.
  */
 export async function makeRoomLink(ctx: TenantContext, personId: string, opts: { fresh: boolean }, deps: LinkDeps = {}): Promise<{ ok: true; link: RoomLink } | { ok: false; error: LinkError }> {
   if (!ROOM_PERSON_ID.test(personId)) throw new Error("not a person id");
   const at = (deps.now?.() ?? new Date()).toISOString();
   const current = (await readRoomLinks(ctx, deps.db))[personId];
-  if (current && !opts.fresh) return { ok: true, link: current };
-  // A new address: the old one stops routing before anything else changes.
-  if (current) await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, deps.controlDb ?? deps.db);
+  if (current && !opts.fresh) {
+    await ensureRoutingRow(ctx, personId, current, deps);
+    return { ok: true, link: current };
+  }
   const link: RoomLink = { token: newRoomToken(), at, ...(ctx.userId ? { by: ctx.userId } : {}) };
   const changed = await changeLinks(ctx, (links) => ({ ...links, [personId]: link }), at, deps.db);
   if (!changed.ok) return changed;
-  await putRoomLink({ hash: roomTokenHash(link.token), tenantId: ctx.tenantId, region: ctx.region, personId, createdAt: at }, deps.controlDb ?? deps.db);
+  // The old address already stopped (the room no longer names it); its row goes for tidiness.
+  if (current) await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, controlOf(deps)).catch((err: unknown) => warn("old row delete", ctx, err));
+  await ensureRoutingRow(ctx, personId, link, deps);
   return { ok: true, link };
 }
 
 /**
- * Switch a person's room link off: the routing row goes first, then the room's entry. Their page then
- * says the room isn't available. Nothing to do when they have none. Also used by the person's erase,
- * whatever any switch says.
+ * Switch a person's room link off: the room's entry goes first, so the page says the room isn't
+ * available at once and nothing can bring the link back, then its routing row. Nothing to do when
+ * they have none. Also used by the person's erase, whatever any switch says.
  */
 export async function switchOffRoomLink(ctx: TenantContext, personId: string, deps: LinkDeps = {}): Promise<{ ok: true; had: boolean } | { ok: false; error: LinkError }> {
   const current = (await readRoomLinks(ctx, deps.db))[personId];
   if (!current) return { ok: true, had: false };
-  await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, deps.controlDb ?? deps.db);
   const at = (deps.now?.() ?? new Date()).toISOString();
   const changed = await changeLinks(
     ctx,
@@ -125,7 +152,9 @@ export async function switchOffRoomLink(ctx: TenantContext, personId: string, de
     at,
     deps.db,
   );
-  return changed.ok ? { ok: true, had: true } : changed;
+  if (!changed.ok) return changed;
+  await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, controlOf(deps)).catch((err: unknown) => warn("row delete", ctx, err));
+  return { ok: true, had: true };
 }
 
 /** A person's erase: their room link stops working and leaves the room. Never throws. */
@@ -134,7 +163,7 @@ export async function eraseRoomLinks(ctx: TenantContext, personId: string, deps:
   try {
     await switchOffRoomLink(ctx, personId, deps);
   } catch (err) {
-    console.warn(`[raise] room link erase failed tenant=${ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    warn("erase", ctx, err);
   }
 }
 

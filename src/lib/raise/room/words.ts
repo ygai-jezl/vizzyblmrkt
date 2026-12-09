@@ -140,6 +140,7 @@ export function listWords(items: readonly string[]): string {
 export const ROOM_SEND_MESSAGES: Readonly<Record<string, string>> = {
   setup_needed: "Press Set up for raising in Settings › Data model first: it adds Room shared.",
   no_link: "Make their room link first.",
+  not_on_board: "Give them a Stage on your board first. Room links are for people on your board.",
   not_found: "This person isn't in your People any more. Reload the page.",
   not_included: ROOM_WORDS.notIncluded,
   forbidden: "Only admins share the room.",

@@ -10,11 +10,19 @@ import { ROOM_PAGE_WORDS as W, ROOM_WORDS } from "./words";
  * Kept out of search engines by meta and header.
  */
 
+/**
+ * The page's content policy: no script at all, its own inline style, images only from this site (the
+ * brand's logo is /api/brand-logo/...), no base, no form, never framed. The same policy is in
+ * next.config.ts's /room rule, which is listed last so it wins over the catch-all's.
+ */
+export const ROOM_PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 export const ROOM_PAGE_HEADERS: Readonly<Record<string, string>> = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer",
   "X-Robots-Tag": "noindex, nofollow",
+  "Content-Security-Policy": ROOM_PAGE_CSP,
 };
 
 const STYLE = `

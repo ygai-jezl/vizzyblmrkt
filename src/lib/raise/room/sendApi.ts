@@ -13,7 +13,7 @@ import { todayFor } from "@/lib/raise/pipeline/due";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { isRaiseRoomLinksEnabled } from "./flags";
-import { makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
+import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
 import { readRoom } from "./store";
 import { ROOM_PERSON_ID, roomView } from "./types";
 
@@ -60,6 +60,13 @@ export function linkOriginFromHeaders(h: Headers): string {
 
 const hasKit = (ctx: TenantContext, deps: SendDeps) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
 
+/** Whether a person has a Stage on the brand's board. */
+async function onBoard(ctx: TenantContext, person: Record<string, unknown>, deps: SendDeps): Promise<boolean> {
+  const rf = raiseFieldsOf((await readFieldList(ctx, "person", deps.db)).items);
+  const values = (person.fields ?? {}) as Record<string, unknown>;
+  return !!rf.stage && typeof values[rf.stage.field.key] === "string" && !!(values[rf.stage.field.key] as string).trim();
+}
+
 const LinkBody = z.object({ op: z.enum(["make", "new", "off"]), personId: z.string().regex(ROOM_PERSON_ID) }).strict();
 
 /** Make, replace or switch off a person's room link. Answers their link as it now is, or null. */
@@ -70,7 +77,10 @@ export async function roomLinkRequest(ctx: TenantContext, raw: unknown, deps: Se
   if (!(await hasKit(ctx, deps))) return { status: 403, body: { error: "not_included" } };
   if (await isRateLimited(`tenant:${ctx.tenantId}`, ROOM_SEND_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
   const { op, personId } = body.data;
-  if (!(await forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null))) return { status: 404, body: { error: "not_found" } };
+  const person = (await forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null)) as unknown as Record<string, unknown> | null;
+  if (!person) return { status: 404, body: { error: "not_found" } };
+  // A link is made only for someone on the board (they have a Stage), as the panel shows; switching one off always works.
+  if (op !== "off" && !(await onBoard(ctx, person, deps))) return { status: 409, body: { error: "not_on_board" } };
   const origin = deps.origin ?? platformOrigin();
   if (op === "off") {
     const r = await switchOffRoomLink(ctx, personId, deps);
@@ -146,6 +156,8 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
   const shared = rf.byPreset["raise.room_shared"];
   const view = roomView(room);
   const link = links[personId];
+  // A routing row lost to a failed write comes back as the panel opens, so the link it shows works.
+  if (link) await ensureRoutingRow(ctx, personId, link, deps).catch(() => {});
   return {
     personId,
     firstName: str(person.firstName),

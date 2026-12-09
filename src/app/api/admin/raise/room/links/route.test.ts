@@ -11,6 +11,7 @@ const limits = vi.hoisted(() => ({ isRateLimited: vi.fn(async () => false) }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), isRateLimited: limits.isRateLimited }));
 
 const links = await import("./route");
+const { boardWorld } = await import("@/lib/raise/pipeline/testing/world");
 const sent = await import("../sent/route");
 
 const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin", email: "founder@example.test" };
@@ -56,10 +57,16 @@ describe("/api/admin/raise/room/links and /sent", () => {
     expect((await sent.POST(sentReq({ personId: PERSON }))).status).toBe(403);
   });
 
-  it("400 for a bad body, and makes a link on the platform's address for an admin", async () => {
+  it("400 for a bad body, 409 for someone not on the board, and makes a link on the platform's address for an admin", async () => {
     expect((await links.POST(linkReq({ op: "share", personId: PERSON }))).status).toBe(400);
     expect((await links.POST(linkReq({ op: "make", personId: PERSON, tenantId: "ten_other" }))).status).toBe(400);
-    const res = await links.POST(linkReq({ op: "make", personId: PERSON }));
+    const notOnBoard = await links.POST(linkReq({ op: "make", personId: PERSON }));
+    expect(notOnBoard.status).toBe(409);
+    expect(await notOnBoard.json()).toEqual({ error: "not_on_board" });
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED"]) vi.stubEnv(k, "true");
+    const w = await boardWorld(db, { ctx: admin as never });
+    const jo = await w.add({ email: "jo@meadow.example.test", first: "Jo", stage: "contacted" });
+    const res = await links.POST(linkReq({ op: "make", personId: jo }));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect((await res.json()).link).toMatch(/^https:\/\/app\.example\.test\/room\/r-[A-Za-z0-9_-]{24}$/);

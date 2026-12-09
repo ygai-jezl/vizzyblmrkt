@@ -218,12 +218,17 @@ const nextConfig: NextConfig = {
       },
       {
         // An investor's data room page (/room/r-..., RAISE_ROOM_LINKS_ENABLED): its address is the
-        // only key, so it is kept out of search and sends no Referer to the files it links to. The
-        // route sets the same headers; listed after the catch-all so these win.
+        // only key, so it is kept out of search, sends no Referer to the files it links to and runs no
+        // script. The route sets the same headers; listed after the catch-all so these win.
         source: "/room/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Referrer-Policy", value: "no-referrer" },
+          // No script, its own inline style, images from this site only (the brand's logo), never framed.
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          },
         ],
       },
       {

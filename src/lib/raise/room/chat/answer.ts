@@ -70,7 +70,7 @@ export function tidySentence(text: string): string {
   return oneLine(text)
     .replace(/https?:\/\/\S+|www\.\S+/gi, "")
     .replace(/\S+@\S+\.\S+/g, "")
-    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/\s*[\u2014\u2013]\s*/g, ", ")
     .replace(/(?<=\S) - (?=\S)/g, ", ")
     .replace(/\s+([,.;:!?])/g, "$1")
     .replace(/\s{2,}/g, " ")

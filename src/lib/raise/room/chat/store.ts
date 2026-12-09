@@ -6,20 +6,20 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { readRoomLinks, roomTokenHash } from "../links";
 import { roomDocId } from "../store";
 import { RoomDocSchema } from "../types";
-import { ROOM_CHAT_LIMITS as L, ROOM_LINK_ID, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome, type RoomQuestion } from "./types";
+import { ROOM_CHAT_LIMITS as L, ROOM_LINK_ID, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomCounter, type RoomOutcome, type RoomQuestion } from "./types";
 
 /**
  * Ask the room's store (ROOM_CHAT_ENABLED), only through forTenant(ctx):
  * - each question an investor asks is one `room_questions` row in the brand's region, with
  *   `ttlAt` (VIZZY_CHAT_DAYS on, 180 by default) for Firestore's time to live, and goes with the
  *   person's erase or when an admin switches their link off and deletes its questions;
- * - the brand's settings, each link's count today and this month's count of questions sent to the
- *   model sit on its one room doc (`chat`, `chatDay`, `chatUse`), each changed in a transaction that
- *   touches nothing else in the room.
+ * - the brand's settings sit on its one room doc (`chat`), changed in a transaction that touches
+ *   nothing else in the room;
+ * - each link's count today and the brand's count this month are counter documents of their own in
+ *   `room_counters`, each counted in a transaction, so a question never writes the room doc.
  *
- * A room page reads its own link's newest questions, (tenantId, roomLinkId, createdAt desc). Each
- * link's questions today and the brand's this month are counted on the room doc in transactions.
- * Erase and export are by equality only.
+ * A room page reads its own link's newest questions, (tenantId, roomLinkId, createdAt desc). Erase
+ * and export are by equality only.
  */
 
 const DAY_MS = 86_400_000;
@@ -81,44 +81,57 @@ export async function readLinkQuestions(ctx: TenantContext, roomLinkId: string, 
   return rows.reverse();
 }
 
+const COUNTER_DAY_TTL_MS = 3 * DAY_MS;
+const COUNTER_MONTH_TTL_MS = 40 * DAY_MS;
+
+/** A counter's id: the brand's own id in it, so one brand's never meets another's. */
+export const roomCounterId = {
+  day: (tenantId: string, roomLinkId: string, day: string) => `rc_${tenantId}_d_${roomLinkId}_${day}`,
+  month: (tenantId: string, month: string) => `rc_${tenantId}_m_${month}`,
+};
+
+/** Take one slot on a counter in a transaction on its own document: false when it is at its cap. */
+async function takeSlot(ctx: TenantContext, id: string, cap: number, base: Pick<RoomCounter, "kind" | "period" | "roomLinkId">, ttlMs: number, deps: StoreDeps): Promise<boolean> {
+  let full = false;
+  await forTenant(ctx, deps.db).roomCounters.upsert(
+    id,
+    () => ({ ...base, n: 1, ttlAt: new Date(nowOf(deps).getTime() + ttlMs) }),
+    (current) => {
+      const n = typeof current.n === "number" ? current.n : 0;
+      if (n >= cap) {
+        full = true;
+        return null;
+      }
+      return { n: n + 1 };
+    },
+  );
+  return !full;
+}
+
 /**
- * Count one question toward its link's 20 today (UTC) in a transaction on the room doc, before
- * anything else: false when the link has asked 20 today. Parallel posts can never pass 20. Only
- * today's counts are kept.
+ * Count one question toward its link's 20 today (UTC) before anything else, in a transaction on the
+ * link's own counter for the day (room_counters), never the room doc: false when the link has asked
+ * 20 today. Parallel posts can never pass 20.
  */
 export async function takeLinkDayQuestion(ctx: TenantContext, roomLinkId: string, deps: StoreDeps = {}): Promise<boolean> {
   const day = nowOf(deps).toISOString().slice(0, 10);
-  const claimed = await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
-    const p = RoomDocSchema.safeParse(current);
-    if (!p.success) return null;
-    const links = p.data.chatDay?.day === day ? p.data.chatDay.links : {};
-    const used = links[roomLinkId] ?? 0;
-    if (used >= L.perLinkDay) return null;
-    return { chatDay: { day, links: { ...links, [roomLinkId]: used + 1 } } } as unknown as Partial<RaiseDoc>;
-  });
-  return !!claimed;
+  return takeSlot(ctx, roomCounterId.day(ctx.tenantId, roomLinkId, day), L.perLinkDay, { kind: "link_day", period: day, roomLinkId }, COUNTER_DAY_TTL_MS, deps);
 }
 
 /**
- * Count one question toward this month's cap before the model sees it, in a transaction on the room
- * doc: false when the brand has used its 300 (or has no room). A failed call is not given back: the
- * cap bounds what can be spent, so it counts what was tried.
+ * Count one question toward the brand's 300 this month before the model sees it, on the brand's own
+ * counter for the month: false when it has used them. A failed call is not given back: the cap
+ * bounds what can be spent, so it counts what was tried.
  */
 export async function takeMonthQuestion(ctx: TenantContext, deps: StoreDeps = {}): Promise<boolean> {
   const month = chatMonth(nowOf(deps));
-  const claimed = await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
-    const p = RoomDocSchema.safeParse(current);
-    if (!p.success) return null;
-    const used = p.data.chatUse?.month === month ? p.data.chatUse.n : 0;
-    if (used >= L.perBrandMonth) return null;
-    return { chatUse: { month, n: used + 1 } } as unknown as Partial<RaiseDoc>;
-  });
-  return !!claimed;
+  return takeSlot(ctx, roomCounterId.month(ctx.tenantId, month), L.perBrandMonth, { kind: "brand_month", period: month }, COUNTER_MONTH_TTL_MS, deps);
 }
 
-/** Questions sent to the model this month, from the room doc as read. */
-export function monthUse(room: { chatUse?: { month: string; n: number } } | null, now: Date): number {
-  return room?.chatUse?.month === chatMonth(now) ? room.chatUse.n : 0;
+/** Questions sent to the model this month. */
+export async function monthUse(ctx: TenantContext, deps: StoreDeps = {}): Promise<number> {
+  const c = await forTenant(ctx, deps.db).roomCounters.getById(roomCounterId.month(ctx.tenantId, chatMonth(nowOf(deps)))).catch(() => null);
+  return typeof c?.n === "number" ? c.n : 0;
 }
 
 export type ChatSettingsError = "unreadable" | "refused";

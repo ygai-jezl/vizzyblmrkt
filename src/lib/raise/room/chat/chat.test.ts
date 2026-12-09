@@ -22,7 +22,7 @@ import { checkAnswer, materialsForPrompt } from "./answer";
 import { askTheRoom, cleanRoomQuestion } from "./ask";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type PackSource } from "./pack";
-import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomLinkIdOf, saveRoomQuestion } from "./store";
+import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomCounterId, roomLinkIdOf, saveRoomQuestion, takeMonthQuestion } from "./store";
 import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_REPLY_WORDS } from "./words";
 
 /**
@@ -72,6 +72,7 @@ const visit = (extra: Partial<RoomPageDeps> = {}, note?: string) => roomPage(tok
 const ask = (question: string, extra: Partial<RoomPageDeps> = {}, sameOrigin = true) => roomAsk(token, { question }, { ip: "203.0.113.9", sameOrigin }, pageDeps(extra));
 const reply = (text: string) => vi.fn(async (_prompt: string, _opts: unknown) => text);
 const chatOn = (over: Record<string, unknown> = {}) => changeChatSettings(ACME, () => ({ on: true, lines: [], at: NOW.toISOString(), ...over }), { db, now: () => NOW });
+const monthCount = async () => (await forTenant(ACME, db).roomCounters.getById(roomCounterId.month("ten_acme", "2026-12")))?.n ?? 0;
 const questions = async (ctx: TenantContext = ACME) => (await forTenant(ctx, db).roomQuestions.find({ orderBy: [["createdAt", "asc"]] })) as unknown as Array<Record<string, unknown>>;
 
 beforeEach(async () => {
@@ -163,7 +164,7 @@ describe("one question", () => {
     expect(r).toMatchObject({ ok: true, result: { outcome: "declined", declineKind: "terms", reply: ROOM_REPLY_WORDS.declined.terms("Alex") } });
     expect(generate).not.toHaveBeenCalled();
     expect(await questions()).toEqual([expect.objectContaining({ outcome: "declined", declineKind: "terms", personId: jo, question: "What valuation are you raising at?" })]);
-    expect(db.raw("raise_docs", roomDocId("ten_acme"))?.chatUse).toBeUndefined();
+    expect(await monthCount()).toBe(0);
   });
 
   it("answers from the pack, keeps it with its sources, its stamp and a time to live of 180 days", async () => {
@@ -175,7 +176,7 @@ describe("one question", () => {
     const [kept] = await questions();
     expect(kept).toMatchObject({ outcome: "answered", sources: [{ kind: "deck", slide: 6 }], trick: false, made: expect.any(Object), createdAt: NOW.toISOString() });
     expect((kept!.ttlAt as Date).toISOString()).toBe("2027-06-07T10:00:00.000Z");
-    expect(db.raw("raise_docs", roomDocId("ten_acme"))?.chatUse).toEqual({ month: "2026-12", n: 1 });
+    expect(await monthCount()).toBe(1);
   });
 
   it("hands off politely when the model can't answer, or when the pack is empty (no call)", async () => {
@@ -185,6 +186,16 @@ describe("one question", () => {
     expect(await go("What does Acme do?", {}, { generate: never, pack: async () => ({ sources: [] }) })).toMatchObject({ ok: true, result: { outcome: "handed_off" } });
     expect(never).not.toHaveBeenCalled();
     expect((await questions()).map((q) => q.outcome)).toEqual(["handed_off", "handed_off"]);
+  });
+
+  it("keeps both counters off the room doc, so a question never writes it (round 2, E)", async () => {
+    const before = JSON.stringify(db.raw("raise_docs", roomDocId("ten_acme")));
+    await go("Who else is investing?");
+    await go("How many clinics use Acme?", {}, { generate: reply(answer([], false)) });
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_acme")))).toBe(before);
+    const counters = (await forTenant(ACME, db).roomCounters.find({})).map((c) => ({ kind: c.kind, period: c.period, n: c.n, ttl: c.ttlAt instanceof Date }));
+    expect(counters).toEqual(expect.arrayContaining([{ kind: "link_day", period: "2026-12-09", n: 2, ttl: true }, { kind: "brand_month", period: "2026-12", n: 1, ttl: true }]));
+    expect(counters).toHaveLength(2);
   });
 
   it("never lets parallel questions past a link's 20 a day (review fix 6)", async () => {
@@ -227,7 +238,7 @@ describe("one question", () => {
   });
 
   it("caps a brand at 300 questions sent to the model in a month", async () => {
-    await forTenant(ACME, db).raiseDocs.update(roomDocId("ten_acme"), { chatUse: { month: "2026-12", n: 300 } } as never);
+    for (let i = 0; i < 300; i += 1) expect(await takeMonthQuestion(ACME, { db, now: () => NOW })).toBe(true);
     const generate = reply(answer([]));
     expect(await go("How many clinics use Acme?", {}, { generate })).toMatchObject({ ok: true, result: { outcome: "capped" } });
     expect(generate).not.toHaveBeenCalled();
@@ -254,7 +265,7 @@ describe("one question", () => {
     const r = await go("How many clinics use Acme?", { keep: false, roomLinkId: null }, { generate: reply(answer([], false)) });
     expect(r).toMatchObject({ ok: true, result: { outcome: "handed_off" } });
     expect(await questions()).toEqual([]);
-    expect(db.raw("raise_docs", roomDocId("ten_acme"))?.chatUse).toEqual({ month: "2026-12", n: 1 });
+    expect(await monthCount()).toBe(1);
   });
 
   it("says the brand's team when no name is set", async () => {

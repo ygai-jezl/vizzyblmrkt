@@ -1838,6 +1838,11 @@
       "collectionGroup": "room_questions",
       "fieldPath": "ttlAt",
       "indexes": []
+    },
+    {
+      "collectionGroup": "room_counters",
+      "fieldPath": "ttlAt",
+      "indexes": []
     }
   ]
 }

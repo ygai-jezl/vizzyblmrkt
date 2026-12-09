@@ -191,10 +191,13 @@ describe("4. room questions' time to live", () => {
     const ttl = script.slice(script.indexOf("  ttl)"), script.indexOf(";;", script.indexOf("  ttl)")));
     expect(ttl).toMatch(/^ {6}ttl_on "\$db" room_questions ttlAt$/m);
     expect(script).toMatch(/^# {3}room_questions\.ttlAt {2,}\S/m);
+    expect(ttl).toMatch(/^ {6}ttl_on "\$db" room_counters ttlAt$/m);
+    expect(script).toMatch(/^# {3}room_counters\.ttlAt {2,}\S/m);
   });
 
   it("keeps ttlAt out of the indexes, as the other time to live fields are", () => {
     const file = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { fieldOverrides: Array<{ collectionGroup: string; fieldPath: string; indexes: unknown[] }> };
     expect(file.fieldOverrides.filter((o) => o.collectionGroup === "room_questions" && o.fieldPath === "ttlAt")).toEqual([{ collectionGroup: "room_questions", fieldPath: "ttlAt", indexes: [] }]);
+    expect(file.fieldOverrides.filter((o) => o.collectionGroup === "room_counters" && o.fieldPath === "ttlAt")).toEqual([{ collectionGroup: "room_counters", fieldPath: "ttlAt", indexes: [] }]);
   });
 });

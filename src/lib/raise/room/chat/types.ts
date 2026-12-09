@@ -94,19 +94,22 @@ export const RoomChatSettingsReadSchema = z.object({
   by: z.string().max(128).optional().catch(undefined),
 });
 
-/** Questions sent to the model this month, kept on the room doc and counted in a transaction. */
-export const RoomChatUseSchema = z.object({
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-  n: z.number().int().min(0),
-});
-export type RoomChatUse = z.infer<typeof RoomChatUseSchema>;
-
-/** Questions each link asked today (UTC), kept on the room doc and counted in a transaction before anything else. */
-export const RoomChatDaySchema = z.object({
-  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  links: z.record(z.string().regex(ROOM_LINK_ID), z.number().int().min(0)),
-});
-export type RoomChatDay = z.infer<typeof RoomChatDaySchema>;
+/**
+ * A counter in room_counters: questions one link asked in a day (UTC), or questions a brand's links
+ * sent to the model in a month. A count and a period only, never a person or words. Counted in a
+ * transaction before each question, on its own document, never the room doc.
+ */
+export interface RoomCounter {
+  id: string;
+  tenantId: string;
+  kind: "link_day" | "brand_month";
+  /** "2026-12-09" for a day, "2026-12" for a month. */
+  period: string;
+  roomLinkId?: string;
+  n: number;
+  /** When Firestore's time to live removes it: 3 days on for a day, 40 days on for a month. */
+  ttlAt: Date;
+}
 
 /** One source an answer rests on, as the page labels it. */
 export const AnswerSourceSchema = z.object({

@@ -77,7 +77,6 @@ async function readChatRoom(ctx: TenantContext, deps: ChatAdminDeps) {
 
 /** What the panel shows: settings, what it knows, this month's use and the newest links. */
 export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {}): Promise<ApiResult> {
-  const now = deps.now?.() ?? new Date();
   const [inc, room, tenant] = await Promise.all([roomChatIncluded(ctx, deps), readChatRoom(ctx, deps), (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null)]);
   const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "", deckId: room?.chat?.deckId ?? null };
   const [pack, available, decks] = await Promise.all([
@@ -103,7 +102,7 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
     decks: decks.map((d) => ({ id: d.id, title: d.title, kind: d.fund ? `${d.kindLabel}, ${d.fund}` : d.kindLabel })),
     available,
     knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
-    used: monthUse(room, now),
+    used: await monthUse(ctx, deps),
     links,
     more: Math.max(0, all.length - shown.length),
   };

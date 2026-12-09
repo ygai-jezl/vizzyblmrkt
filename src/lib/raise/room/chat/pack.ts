@@ -1,0 +1,154 @@
+import { readFieldList } from "@/lib/audience/fieldList";
+import { readBrandMap } from "@/lib/brandMap/store";
+import { listRaiseDocs, readRaiseDoc } from "@/lib/raise/docs/store";
+import { slideTextParts } from "@/lib/raise/docs/text";
+import type { Slide } from "@/lib/raise/docs/types";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { parseDeckSent } from "@/lib/raise/said/deckSent";
+import { readFaq, type FaqQuestion } from "@/lib/raise/said/faq";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import type { BrandMap } from "@/lib/types/brandMap";
+import { readRoom } from "../store";
+import { roomView } from "../types";
+import { ROOM_PAGE_WORDS, ROOM_STATUS_WORDS } from "../words";
+import { BRAND_LINE_KEYS, type BrandLineKey, type SourceKind } from "./types";
+
+/**
+ * What Ask the room may answer from (ROOM_CHAT_ENABLED): the pack, built on the server for one
+ * investor's link and nothing else. Only what the brand approved for investors:
+ * - the deck version this person was sent (their Deck sent value names it); nobody sent one, the
+ *   brand's main deck (newest, not a fund's copy) at its newest version. What a viewer reads on each
+ *   slide, never its speaker notes;
+ * - FAQ answers a person wrote or accepted, never one Vizzy drafted and nobody accepted;
+ * - the room's item names and status (Ready or On its way), never a file, its link, where it lives
+ *   or a note;
+ * - the brand map lines the founder ticked.
+ * Never People, the board, other investors, notes, drafts, knowledge or files. Each source is split
+ * into its lines, so a quote is checked against one line and is never stitched across two.
+ */
+
+export interface PackSource {
+  /** "S1", "S2"... as the prompt names it. */
+  id: string;
+  kind: SourceKind;
+  /** The deck's slide number, from 1. */
+  slide?: number;
+  /** A line of context the model reads but may not quote (an FAQ's question). */
+  context?: string;
+  /** What may be quoted, one line each. */
+  lines: string[];
+}
+
+export interface RoomPack {
+  sources: PackSource[];
+  /** The deck it read: the one this person was sent, or the main deck, or none. */
+  deck: { docId: string; n: number; slides: number; sent: boolean } | null;
+  faqAnswers: number;
+  /** Answers Vizzy drafted that nobody accepted yet: never in the pack. */
+  faqDrafts: number;
+  roomItems: number;
+  /** Brand map lines ticked that had words to give. */
+  brandLines: number;
+}
+
+export interface PackDeps {
+  db?: FirestoreLike;
+}
+
+/** An FAQ answer a person wrote or accepted: Vizzy's own drafts wait until someone does. */
+export const approvedAnswer = (q: FaqQuestion): boolean => !!q.answer?.trim() && !!q.answerBy && q.answerBy !== "vizzy";
+
+/** The slides a person was sent, or the main deck's newest, with where they came from. */
+async function deckFor(ctx: TenantContext, personId: string | null, deps: PackDeps): Promise<{ docId: string; n: number; slides: Slide[]; sent: boolean } | null> {
+  if (personId) {
+    const [person, list] = await Promise.all([
+      forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null) as Promise<Record<string, unknown> | null>,
+      readFieldList(ctx, "person", deps.db).catch(() => null),
+    ]);
+    const field = list ? raiseFieldsOf(list.items).byPreset["raise.deck_sent"] : undefined;
+    const sent = field && person ? parseDeckSent(((person.fields ?? {}) as Record<string, unknown>)[field.key]) : null;
+    if (sent) {
+      const doc = await readRaiseDoc(ctx, sent.docId, deps).catch(() => null);
+      const version = doc?.versions.find((v) => v.n === sent.n);
+      if (doc && version) return { docId: doc.id, n: version.n, slides: version.slides, sent: true };
+    }
+  }
+  const decks = await listRaiseDocs(ctx, deps).catch(() => []);
+  const main = decks.find((d) => !d.fund);
+  if (!main) return null;
+  const doc = await readRaiseDoc(ctx, main.id, deps).catch(() => null);
+  return doc ? { docId: doc.id, n: doc.version, slides: doc.current.slides, sent: false } : null;
+}
+
+/** The words of one ticked brand map line, one line each. */
+export function brandLinesOf(map: Pick<BrandMap, "identity" | "names">, key: BrandLineKey): string[] {
+  const names = (kind: string) => map.names.filter((n) => n.kind === kind).map((n) => n.name);
+  switch (key) {
+    case "statement":
+      return [map.identity.statement];
+    case "category":
+      return [map.identity.category];
+    case "audiences":
+      return names("audience");
+    case "products":
+      return names("product");
+    case "use_cases":
+      return names("use_case");
+    case "is_not":
+      return map.identity.isNot;
+  }
+}
+
+const clean = (lines: readonly string[]) => lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+/** The pack for one investor's link (personId), or for the brand as a whole (null: Try it with no one picked). */
+export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[] }, deps: PackDeps = {}): Promise<RoomPack> {
+  const [deck, faq, room, map] = await Promise.all([
+    deckFor(ctx, input.personId, deps).catch(() => null),
+    readFaq(ctx, deps.db).catch(() => []),
+    readRoom(ctx, deps.db).catch(() => null),
+    input.lines.length ? readBrandMap(ctx, deps.db).catch(() => null) : Promise.resolve(null),
+  ]);
+  const sources: PackSource[] = [];
+  const add = (s: Omit<PackSource, "id">) => {
+    const lines = clean(s.lines);
+    if (lines.length) sources.push({ ...s, lines, id: `S${sources.length + 1}` });
+  };
+
+  deck?.slides.forEach((slide, i) => add({ kind: "deck", slide: i + 1, lines: slideTextParts(slide) }));
+
+  const approved = faq.filter(approvedAnswer);
+  for (const q of approved) add({ kind: "faq", context: q.q, lines: [q.answer!] });
+
+  const view = roomView(room);
+  const items = view.items.filter((i) => i.status !== "not_needed");
+  if (items.length) add({ kind: "room", lines: items.map((i) => `${i.name}: ${i.status === "ready" ? ROOM_STATUS_WORDS.ready : ROOM_PAGE_WORDS.onItsWay}`) });
+
+  let brandLines = 0;
+  if (map?.state === "ok") {
+    for (const key of BRAND_LINE_KEYS) {
+      if (!input.lines.includes(key)) continue;
+      const lines = clean(brandLinesOf(map.map, key));
+      if (!lines.length) continue;
+      brandLines += 1;
+      add({ kind: "brand", lines });
+    }
+  }
+
+  return {
+    sources,
+    deck: deck ? { docId: deck.docId, n: deck.n, slides: deck.slides.length, sent: deck.sent } : null,
+    faqAnswers: approved.length,
+    faqDrafts: faq.filter((q) => !!q.answer?.trim() && q.answerBy === "vizzy").length,
+    roomItems: items.length,
+    brandLines,
+  };
+}
+
+/** Whether the brand map line has any words to give, for the panel's ticks. */
+export async function brandLinesAvailable(ctx: TenantContext, deps: PackDeps = {}): Promise<BrandLineKey[]> {
+  const read = await readBrandMap(ctx, deps.db).catch(() => null);
+  if (read?.state !== "ok") return [];
+  return BRAND_LINE_KEYS.filter((k) => clean(brandLinesOf(read.map, k)).length > 0);
+}

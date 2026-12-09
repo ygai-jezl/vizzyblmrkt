@@ -1228,6 +1228,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
+  # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
+  # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED
+  # and LISTS_VIZZY_ENABLED; each call needs the brand's Raise kit grant).
+  - variable: RAISE_SHORTLIST_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

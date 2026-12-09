@@ -33,6 +33,7 @@ import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { profileRevFor } from "@/lib/onboarding/profileRev";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
+import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,8 +121,10 @@ export async function POST(req: Request) {
   const profileRev = isOnboardingEnabled() ? profileRevFor(tenant?.businessProfile, ctx.role) : undefined;
   // What investors said (RAISE_REASONS_ENABLED): Raise Ops reads pasted replies only on "1".
   const raiseReasons = await raiseReasonsForVizzy(ctx);
+  // Investors that fit (RAISE_SHORTLIST_ENABLED): Raise Ops shortlists the board's firms only on "1".
+  const raiseShortlist = await raiseShortlistForVizzy(ctx);
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons }) + message;
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist }) + message;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

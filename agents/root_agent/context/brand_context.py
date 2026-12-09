@@ -79,6 +79,16 @@ RAISE_REASONS_BLOCK = (
     "their Stage, Pass reason and Last touch for the founder to confirm, and keeps the questions they asked."
 )
 
+# Investors that fit (RAISE_SHORTLIST_ENABLED): only while the app sends `raiseShortlist` "1" for the
+# brand. Off, an ask for investors routes as it always has.
+RAISE_SHORTLIST_BLOCK = (
+    "## Investors that fit\n"
+    "When the operator asks which investors to contact, for investors or funds that fit the brand, or "
+    "for a shortlist of investors, delegate to the Raise Ops specialist (`raise_ops_agent`): it reads "
+    "the firms already on their Investors board and shortlists the ones that fit. Don't point them to "
+    "public investor directories while they have firms on the board."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -114,6 +124,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{DECK_IN_VIEW_BLOCK}"
     if state and state.get("raiseReasons") == "1":
         instruction = f"{instruction}\n\n{RAISE_REASONS_BLOCK}"
+    if state and state.get("raiseShortlist") == "1":
+        instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
     return instruction
 
 

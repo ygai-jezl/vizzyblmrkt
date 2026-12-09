@@ -18,6 +18,7 @@ import WeeklyRetroHelp from "./pages/weekly-retro";
 import RaiseKitHelp from "./pages/raise-kit";
 import InvestorUpdatesHelp from "./pages/investor-updates";
 import InvestorIntrosHelp from "./pages/investor-intros";
+import InvestorShortlistHelp from "./pages/investor-shortlist";
 import ConnectedAccountsHelp from "./pages/connected-accounts";
 import ConnectedDataHelp from "./pages/connected-data";
 import SharedConnectionsHelp from "./pages/shared-connections";
@@ -58,6 +59,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "raise-kit": RaiseKitHelp,
   "investor-updates": InvestorUpdatesHelp,
   "investor-intros": InvestorIntrosHelp,
+  "investor-shortlist": InvestorShortlistHelp,
   "connected-accounts": ConnectedAccountsHelp,
   "connected-data": ConnectedDataHelp,
   "shared-connections": SharedConnectionsHelp,

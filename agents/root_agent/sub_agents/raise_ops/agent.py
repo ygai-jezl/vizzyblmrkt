@@ -27,8 +27,10 @@ from .tools.raise_tools import (
     fund_read,
     investor_fields_propose,
     investor_fields_read,
+    investor_fit_read,
     revise_raise_doc,
     revise_raise_update,
+    shortlist_propose,
 )
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import note_model_call, stamp_model_response
@@ -69,5 +71,9 @@ raise_ops_agent = LlmAgent(
         investor_fields_read,
         investor_fields_propose,
         fund_read,
+        # Investors that fit (RAISE_SHORTLIST_ENABLED): the board's firms and a shortlist list, firms
+        # only. Both answer "not switched on" unless the app sends raiseShortlist "1" (raise_tools.py).
+        investor_fit_read,
+        shortlist_propose,
     ],
 )

@@ -157,6 +157,15 @@ export const SignupSchema = z.object({
    * or hard bounced. The answer to the form is the same as anyone's.
    */
   confirmationSkip: z.enum(CONSENT_WHY).nullable().optional(),
+  /**
+   * What they agree to (CONSENT_WORDING_ENABLED, piece F3), as version ids, never the words: the
+   * version of the words their form showed (`consentTextVersion`), the offers box's when they ticked
+   * it (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form
+   * named, as sent (`consentFormVersion`). Kept until they confirm, which records them.
+   */
+  consentTextVersion: z.string().max(40).nullable().optional(),
+  consentOffersVersion: z.string().max(40).nullable().optional(),
+  consentFormVersion: z.string().max(40).nullable().optional(),
 
   // Arbitrary developer payload + form answers
   metadata: z.record(z.string(), z.unknown()).optional(),

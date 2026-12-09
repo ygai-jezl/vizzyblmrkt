@@ -12,6 +12,7 @@ import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import {
   SignupInputSchema,
+  SignupInputWithWordsSchema,
   validateSignupAgainstCampaign,
 } from "@/lib/waitlist/signupInput";
 import { createSignup } from "@/lib/waitlist/signupService";
@@ -27,7 +28,9 @@ import { recordSignupContact } from "@/lib/crm/contactService";
 import { consentOnSignup } from "@/lib/consent/record";
 import { consentGate } from "@/lib/email/consentGate";
 import { personStopped } from "@/lib/email/consentCheck";
-import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { keptOffersVersion, keptVersion, shownWords } from "@/lib/consent/wordingStore";
+import { formKindOf } from "@/lib/consent/wording";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -64,9 +67,11 @@ export async function POST(
     return NextResponse.json({ error: WAITLIST_CLOSED }, { status: 409 });
   }
 
-  // Shape validation (strict: rejects unknown fields).
+  // Shape validation (strict: rejects unknown fields). With CONSENT_WORDING_ENABLED (F3) the form
+  // also sends the version of the words it showed, and the offers box's when ticked.
   const body: unknown = await req.json().catch(() => null);
-  const parsed = SignupInputSchema.safeParse(body);
+  const wordingOn = isConsentWordingEnabled() && !campaign.linkOnly;
+  const parsed = (wordingOn ? SignupInputWithWordsSchema : SignupInputSchema).safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -117,6 +122,21 @@ export async function POST(
     tenant,
   });
 
+  // What they agreed to (F3): the version the page showed when YouGrow has its words (they may have
+  // changed since it loaded), else the one shown now; the offers box's only when they ticked it.
+  // Kept on the sign-up as ids, never the words, and recorded with their agreement.
+  let words: { consentTextVersion: string; consentOffersVersion: string | null } | null = null;
+  if (wordingOn) {
+    const shown = await shownWords(ctx, campaign, tenant).catch(() => null);
+    if (shown) {
+      const sent = parsed.data as { consentVersion?: string; offersVersion?: string };
+      words = {
+        consentTextVersion: await keptVersion(ctx, sent.consentVersion, shown.statement.version, formKindOf(campaign)).catch(() => shown.statement.version),
+        consentOffersVersion: await keptOffersVersion(ctx, sent.offersVersion, shown.offers).catch(() => null),
+      };
+    }
+  }
+
   // With the consent check on (piece F2): an address whose own unsubscribe from everything or spam
   // report stands is asked to confirm, as a site sign-up is, instead of agreeing at once. Only a
   // confirmed agreement lifts a stop they made. A record that can't be read changes nothing.
@@ -132,6 +152,7 @@ export async function POST(
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
     locale: visitorLocale,
+    ...(words ? { extra: words } : {}),
   });
 
   // Double opt-in: an unverified signup gets a confirmation email; the referrer

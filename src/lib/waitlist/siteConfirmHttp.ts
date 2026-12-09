@@ -7,6 +7,7 @@ import { appendTenantParam, tenantParamFromUrl } from "@/lib/http/tenantParam";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import type { Campaign } from "@/lib/types/campaign";
 import { isSiteSignupsEnabled } from "./siteFlags";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmSiteSignup } from "./siteSignup";
 
 /**
@@ -62,8 +63,11 @@ export async function handleSiteConfirmPost(
   if (!confirmPageServes(campaign)) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const form = await req.formData().catch(() => null);
-  const token = typeof form?.get("token") === "string" ? (form!.get("token") as string).slice(0, 200) : "";
-  const result = await confirmSiteSignup(ctx, campaignId, token, deps);
+  const field = (name: string) => (typeof form?.get(name) === "string" ? (form!.get(name) as string).slice(0, 200) : "");
+  const token = field("token");
+  // What the page showed (CONSENT_WORDING_ENABLED): read only while it is on, checked inside.
+  const sent = isConsentWordingEnabled() ? { consentVersion: field("consentVersion") || null, offersVersion: field("offersVersion") || null } : {};
+  const result = await confirmSiteSignup(ctx, campaignId, token, deps, sent);
   if (result.outcome !== "confirmed" && result.outcome !== "already") {
     return seeOther(confirmPagePath(campaignId, { state: result.outcome }, tenantId));
   }

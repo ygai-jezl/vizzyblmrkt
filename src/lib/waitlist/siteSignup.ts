@@ -27,6 +27,7 @@ import { generateVerificationToken, normalizeEmail } from "./identifiers";
 import { createSignup } from "./signupService";
 import { afterVerify } from "./afterVerify";
 import { consentOnSignup } from "@/lib/consent/record";
+import { confirmPageWords } from "@/lib/consent/wordingStore";
 import { recordSiteKeyUse } from "./siteKeys";
 import { SITE_SIGNUP_LIMITS, type SiteSignupReply, type SiteSignupRequest } from "./siteSignupContract";
 
@@ -275,12 +276,16 @@ export type SiteConfirmResult =
   | { outcome: "already"; campaign: Campaign; locale: string | null }
   | { outcome: "blocked" | "invalid" };
 
-/** Someone pressed Confirm subscription. Safe to repeat. */
+/**
+ * Someone pressed Confirm subscription. Safe to repeat. `sent` (F3): the version of the words the
+ * page showed and the offers box's when they ticked it, as the page's form sent them.
+ */
 export async function confirmSiteSignup(
   ctx: TenantContext,
   campaignId: string,
   token: string,
   deps: { db?: FirestoreLike; nowMs?: number } = {},
+  sent: { consentVersion?: string | null; offersVersion?: string | null } = {},
 ): Promise<SiteConfirmResult> {
   const repo = forTenant(ctx, deps.db);
   const campaign = await repo.campaigns.getById(campaignId);
@@ -315,13 +320,15 @@ export async function confirmSiteSignup(
   // Consent in one place (CONSENT_RECORD_ENABLED): a grant for this idea only, newer than any
   // earlier unsubscribe, which stays as an event. A link only list's page is its confirmation link.
   const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
+  // What the page showed them (CONSENT_WORDING_ENABLED): kept with the agreement, never the words.
+  const words = await confirmPageWords(ctx, campaign, sent, deps.db).catch(() => null);
   if (!wasConfirmed) {
     // The agreement is recorded inside, before the journey and the sync.
-    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now } });
+    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now, ...(words ? { words } : {}) } });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
   // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
-  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true });
+  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true, ...(words ? { words } : {}) });
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {

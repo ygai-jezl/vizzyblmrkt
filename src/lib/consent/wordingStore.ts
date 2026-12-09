@@ -138,3 +138,44 @@ export async function keptVersion(ctx: TenantContext, sent: string | null | unde
   if (!ref || (ref.by === "default" && ref.kind !== kind)) return now;
   return (await wordsOfVersion(ctx, sent, db)) ? sent : now;
 }
+
+/**
+ * The offers box's version a sign-up keeps when they ticked it: as `keptVersion`, against the box
+ * shown now; when the brand turned the box off since the page loaded, the version the page showed if
+ * YouGrow has those words (they did tick it). Null when nothing was ticked.
+ */
+export async function keptOffersVersion(ctx: TenantContext, sent: string | null | undefined, now: ShownStatement | null, db?: FirestoreLike): Promise<string | null> {
+  if (!sent) return null;
+  if (now) return keptVersion(ctx, sent, now.version, "offers", db);
+  const ref = parseVersion(sent);
+  if (!ref || (ref.by === "default" && ref.kind !== "offers")) return null;
+  return (await wordsOfVersion(ctx, sent, db)) ? sent : null;
+}
+
+/** What a sign-up form is given (SignupForm's `consent`): the words, the versions it sends back and the privacy link's label. */
+export function formConsent(shown: ShownWording | null, privacyLabel: string): { words: string; version: string; privacyUrl: string | null; privacyLabel: string; offers: ShownStatement | null } | undefined {
+  if (!shown) return undefined;
+  return { words: shown.statement.words, version: shown.statement.version, privacyUrl: shown.privacyUrl, privacyLabel, offers: shown.offers };
+}
+
+/**
+ * What a press of Confirm subscription agreed to (F3): the version of the words the Confirm page
+ * showed and the offers box's when ticked, each checked as a form's are. Null while the switch is off,
+ * or for a link only list, whose page keeps its own line.
+ */
+export async function confirmPageWords(
+  ctx: TenantContext,
+  campaign: Pick<Campaign, "id" | "linkOnly" | "idea">,
+  sent: { consentVersion?: string | null; offersVersion?: string | null },
+  db?: FirestoreLike,
+): Promise<{ textVersion: string; offersVersion: string | null } | null> {
+  if (!isConsentWordingEnabled() || campaign.linkOnly) return null;
+  const { setting } = await readWording(ctx, db).catch(() => ({ setting: null, rev: 0 }));
+  const kind = formKindOf(campaign);
+  const now = statementFor(setting, campaign.id, kind);
+  const box = offersFor(setting);
+  return {
+    textVersion: await keptVersion(ctx, sent.consentVersion, now.version, kind, db).catch(() => now.version),
+    offersVersion: await keptOffersVersion(ctx, sent.offersVersion, box ? { words: box.text, version: box.version } : null, db).catch(() => null),
+  };
+}

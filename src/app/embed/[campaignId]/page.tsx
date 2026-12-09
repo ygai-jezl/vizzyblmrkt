@@ -20,6 +20,7 @@ import {
 } from "@/lib/widget/types";
 import { waitlistNameSizeClass, signupCountSizeClass } from "@/lib/widget/textSize";
 import { EmbedAutoResize } from "./EmbedAutoResize";
+import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -100,6 +101,10 @@ export default async function EmbedPage({
     ? { enabled: true, introLine: campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
 
+  // What people agree to, under the button (CONSENT_WORDING_ENABLED, piece F3); off: nothing.
+  const consent =
+    mode === "CHECK" || isClosed(campaign) ? undefined : formConsent(await shownWords(ctx, campaign, tenant).catch(() => null), t("email.footer.privacy"));
+
   const totalSignups = showCount
     ? await repo.signups.count([["campaignId", "==", campaignId]])
     : 0;
@@ -168,6 +173,7 @@ export default async function EmbedPage({
               aiConversation={aiConversation}
               messages={messages}
               locale={locale}
+              {...(consent ? { consent } : {})}
             />
           )}
 

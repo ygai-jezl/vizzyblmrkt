@@ -100,6 +100,11 @@ export interface ConsentRecordedProperties {
   source?: ConsentSource;
   /** Piece F3: the version of the words they saw. */
   textVersion?: string | null;
+  /**
+   * Piece F3: for a sign-up on the brand's own form, the version that form named (`consentVersion`),
+   * as sent. Null: their own form sent none. Absent: not a sign-up from their own form.
+   */
+  formVersion?: string | null;
   /** Piece F: set when the change is a stop rather than one place's entry. */
   stop?: ConsentStopKind | null;
 }
@@ -127,6 +132,7 @@ export const ConsentRecordedPropertiesSchema = z.object({
   basis: z.enum(CONSENT_BASES).nullable().optional(),
   source: z.enum(CONSENT_SOURCES).optional(),
   textVersion: z.string().regex(TEXT_VERSION).nullable().optional(),
+  formVersion: z.string().regex(TEXT_VERSION).nullable().optional(),
   stop: z.string().regex(CONSENT_STOP).nullable().optional(),
 });
 
@@ -146,6 +152,8 @@ export interface ConsentEntry {
   firstAt: string | null;
   agreedAt: string | null;
   textVersion: string | null;
+  /** F3: the version the brand's own form named, for a sign-up from it (see ConsentRecordedProperties). */
+  formVersion?: string | null;
   /** The consent.recorded event that proves it. */
   eventId: string;
   refs: ConsentRefs | null;
@@ -186,6 +194,7 @@ const EntrySchema = z.object({
   firstAt: Instant.nullable(),
   agreedAt: Instant.nullable(),
   textVersion: z.string().regex(TEXT_VERSION).nullable(),
+  formVersion: z.string().regex(TEXT_VERSION).nullable().optional(),
   eventId: z.string().min(1).max(64),
   refs: ConsentRefsSchema.nullable(),
   recordedBy: RecordedBy.nullable(),
@@ -466,6 +475,7 @@ export function itemFromEvent(eventId: string, at: string, props: unknown, refs?
     firstAt: null,
     agreedAt: d.agreedAt,
     textVersion: d.textVersion ?? null,
+    ...(d.formVersion !== undefined ? { formVersion: d.formVersion } : {}),
     ...common,
   };
 }
@@ -503,6 +513,8 @@ export interface ConsentEntryChange extends ChangeCommon {
   basis: ConsentBasisKind | null;
   agreedAt?: string | null;
   textVersion?: string | null;
+  /** F3: a sign-up from the brand's own form: the version it named, or null when it sent none. */
+  formVersion?: string | null;
 }
 
 /** A stop: an unsubscribe, a spam report, an admin's Withdraw, or a product's one-click. */
@@ -542,6 +554,7 @@ export function itemOf(c: ConsentChange, eventId: string, at: string): ConsentIt
     firstAt: null,
     agreedAt: c.agreedAt ?? null,
     textVersion: c.textVersion ?? null,
+    ...(c.formVersion !== undefined ? { formVersion: c.formVersion } : {}),
     ...common,
   };
 }
@@ -569,6 +582,7 @@ export function changeProperties(c: ConsentChange): ConsentRecordedProperties {
     scope: c.scope,
     basis: c.state === "granted" ? c.basis : null,
     textVersion: c.textVersion ?? null,
+    ...(c.formVersion !== undefined ? { formVersion: c.formVersion } : {}),
     stop: null,
   };
 }

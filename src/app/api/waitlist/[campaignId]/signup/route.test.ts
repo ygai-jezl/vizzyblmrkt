@@ -53,6 +53,8 @@ const m = vi.hoisted(() => ({
   /** Their own unsubscribe from everything stands (F2). */
   stopped: false,
   readConsentInputs: vi.fn(),
+  /** What people agree to, as the settings log holds it (F3). */
+  wording: null as unknown,
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant")>();
@@ -62,6 +64,7 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
     forTenant: () => ({ campaigns: { getById: async () => m.campaign ?? CAMPAIGN }, signups: { delete: m.deleteSignup, update: m.updateSignup } }),
     creditReferral: vi.fn(),
     getTenantById: vi.fn(async () => m.tenant),
+    readSetting: vi.fn(async () => m.wording),
   };
 });
 vi.mock("@/lib/email", () => ({ sendEmail: m.sendEmail }));
@@ -127,6 +130,7 @@ beforeEach(() => {
   m.sendEmail.mockResolvedValue({ sent: true, provider: "mandrill", id: "m_1" });
   m.block = null;
   m.stopped = false;
+  m.wording = null;
   m.readConsentInputs.mockImplementation(async (_ctx: unknown, people: unknown[]) =>
     people.map(() => ({ entries: [], stops: [], addressBlock: m.block, awaitingIdeas: new Set<string>() })),
   );
@@ -239,6 +243,50 @@ describe("POST /api/waitlist/[campaignId]/signup: the consent record", () => {
     m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active" }), totalSignups: 12 });
     await post({ email: "maya@example.com" });
     expect(m.consentOnSignup).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: what people agree to (CONSENT_WORDING_ENABLED, F3)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const on = () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+  };
+  const extraOf = () => (m.createSignup.mock.calls[0] as unknown[])[3] as { extra?: Record<string, unknown> };
+
+  it("off: the versions are unknown fields, refused as before, and nothing new is kept", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    const res = await post({ email: "maya@example.com", consentVersion: "d1.signup" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_input" });
+    await post({ email: "maya@example.com" });
+    expect(extraOf().extra).toBeUndefined();
+  });
+
+  it("on: keeps the version of the words the form showed on the sign-up, and the box's only when ticked", async () => {
+    on();
+    m.wording = { value: { items: [{ key: "offers", label: "Offers tick box", text: null, version: null, on: true }] }, rev: 1, updatedAt: null };
+    expect((await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: "d1.offers" })).status).toBe(201);
+    expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: "d1.offers" });
+    m.createSignup.mockClear();
+    await post({ email: "maya@example.com", consentVersion: "d1.signup" });
+    expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: null });
+  });
+
+  it("on: never refuses a sign-up for its version, and keeps the one shown now when it can't keep what was sent", async () => {
+    on();
+    for (const sent of ["<b>bad</b>", "x".repeat(80), 42, "d1.offers"]) {
+      m.createSignup.mockClear();
+      expect((await post({ email: "maya@example.com", consentVersion: sent })).status, String(sent)).toBe(201);
+      expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: null });
+    }
+  });
+
+  it("on: a link only list keeps its own line, and its form sends no version", async () => {
+    on();
+    m.campaign = { ...CAMPAIGN, linkOnly: true, usesSignupVerification: true };
+    await post({ email: "maya@example.com" });
+    expect(extraOf().extra).toBeUndefined();
   });
 });
 

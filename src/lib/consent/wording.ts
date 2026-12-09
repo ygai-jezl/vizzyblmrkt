@@ -190,3 +190,9 @@ export function applyWordingSave(setting: WordingSetting | null, save: WordingSa
 
 /** Whether a string can be kept as a version id at all (what own forms send is checked with it). */
 export const isVersionId = (v: unknown): v is string => typeof v === "string" && TEXT_VERSION.test(v);
+
+/**
+ * A version id a form sends, read so it never refuses the sign-up: a string of up to 40 letters,
+ * digits, dots, dashes or underscores is kept; anything else reads as not sent.
+ */
+export const SentVersionSchema = z.preprocess((v) => (typeof v === "string" && isVersionId(v.trim()) ? v.trim() : undefined), z.string().optional());

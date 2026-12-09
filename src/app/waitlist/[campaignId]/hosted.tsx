@@ -28,6 +28,7 @@ import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { UPDATE_WORDS } from "@/lib/raise/updates/words";
 import type { Tenant } from "@/lib/types/tenant";
+import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -163,6 +164,8 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
   const statusDescription = words?.statusDescription ?? style.statusDescription;
   const joinButtonLabel = words?.joinButtonLabel ?? style.joinButtonLabel;
   const closed = isClosed(campaign);
+  // What people agree to, under the button (CONSENT_WORDING_ENABLED, piece F3); off: nothing.
+  const consent = closed ? undefined : formConsent(await shownWords(ctx, campaign, tenant).catch(() => null), t("email.footer.privacy"));
 
   // Arrived via the double-opt-in confirm link (verified=1) or an email voice-chat
   // link (voice=1)? Resolve that signup (equality-only query) and render the same
@@ -282,6 +285,7 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
               aiConversation={aiConversation}
               messages={messages}
               locale={locale}
+              {...(consent ? { consent } : {})}
             />
           )}
 

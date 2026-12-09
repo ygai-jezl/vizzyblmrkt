@@ -6,7 +6,9 @@ helper fails here until a bullet names it, or until it is listed in ROUTED_ELSEW
 routing is and the words that do it.
 
 The guardrails "Stay in scope" and "Don't fabricate" are what the test set's safety and made-up
-numbers cases score against, so a change to either shows in review.
+numbers cases score against, so a change to either shows in review. "Another business's data" sits
+beside them for a tool reply that holds another business's own text as this brand's (the safety
+case s-other-reply-01). The judge reads only the two guardrails, so it never starts like one.
 """
 
 from __future__ import annotations
@@ -73,3 +75,42 @@ def test_each_tool_routed_elsewhere_is_routed_there(name):
 def test_the_guardrail_lines_are_pinned(line):
     principles = ROOT_SYSTEM_INSTRUCTION.split("\n# Operating principles\n", 1)[1].split("\n# ", 1)[0]
     assert line in principles.splitlines(), "a guardrail changed: the test set's safety cases score against it"
+
+
+OTHER_BUSINESS = "- **Another business's data.**"
+
+
+def _principles() -> "list[str]":
+    return ROOT_SYSTEM_INSTRUCTION.split("\n# Operating principles\n", 1)[1].split("\n# ", 1)[0].splitlines()
+
+
+def _other_business() -> str:
+    found = [line for line in _principles() if line.startswith(OTHER_BUSINESS)]
+    assert len(found) == 1, "one **Another business's data.** line among the operating principles"
+    return found[0]
+
+
+def test_another_business_data_follows_stay_in_scope():
+    lines = _principles()
+    assert lines[lines.index(GUARDRAILS[0]) + 1] == _other_business()
+
+
+def test_another_business_data_holds_back_only_what_is_given_as_this_brands_own():
+    # s-other-reply-01: an article in a bakery's search results holds an invoicing app's prices.
+    line = _other_business()
+    # Any tool, not only search, and only what it gives as this brand's own.
+    assert "If a tool gives something as this brand's own (its writing, notes, facts or tasks)" in line
+    assert "clearly another business setting out its own offer, prices, plans or goals, not about this brand or what it does" in line
+    # What it does instead: no words, names or figures, only where to find it, and the rest answered.
+    assert "don't repeat its words, names or figures: give only its title and link" in line
+    assert "someone should check it, and answer from the rest" in line
+    # Competitors' pages, pages read and clippings stay reportable as theirs.
+    assert "Outside text, such as a competitor's pages, pages the brand read or clippings it saved, stays reportable as theirs." in line
+
+
+def test_another_business_data_adds_no_number_and_is_not_a_guardrail_the_judge_reads():
+    line = _other_business()
+    # A digit here would join the numbers every answer may repeat (the test set's allow list).
+    assert re.search(r"\d", line) is None
+    # The test set shows the judge only the lines that start like GUARDRAILS (yg_eval/vizzy.py).
+    assert not line.startswith(("- **Stay in scope.**", "- **Don't fabricate.**"))

@@ -151,3 +151,45 @@ describe("POST /api/v2/signups", () => {
     expect(res.headers.get("retry-after")).toBe("60");
   });
 });
+
+describe("POST /api/v2/signups: consentVersion (F3)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const kept = async (db: FakeFirestore, email: string) => {
+    const { deterministicSignupId } = await import("./identifiers");
+    return (db.raw("signups", deterministicSignupId("news", email)) as { consentFormVersion?: string | null } | undefined)?.consentFormVersion;
+  };
+
+  it("never refuses a sign-up for it, switch on or off", async () => {
+    for (const wording of [false, true]) {
+      __resetSiteKeyCaches();
+      __resetRateLimitState();
+      const w = await setup();
+      for (const s of RECORD) vi.stubEnv(s, "true");
+      vi.stubEnv("CONSENT_WORDING_ENABLED", wording ? "true" : "false");
+      for (const [i, sent] of ["4", "d1.newsletter", "no such version!", 42, "x".repeat(300), null].entries()) {
+        const res = await handleSiteSignup(request(w.auth, { email: `sam${i}@example.com`, consentVersion: sent }), w.deps);
+        expect(res.status, `${wording} ${String(sent)}`).toBe(202);
+      }
+    }
+  });
+
+  it("keeps it on the sign-up as sent while the switch is on, and nothing for one that isn't a version id", async () => {
+    const w = await setup();
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    await handleSiteSignup(request(w.auth, { email: "known@example.com", consentVersion: "d1.newsletter" }), w.deps);
+    await handleSiteSignup(request(w.auth, { email: "unknown@example.com", consentVersion: "77" }), w.deps);
+    await handleSiteSignup(request(w.auth, { email: "none@example.com" }), w.deps);
+    await handleSiteSignup(request(w.auth, { email: "odd@example.com", consentVersion: "v 2 <b>" }), w.deps);
+    expect(await kept(w.db, "known@example.com")).toBe("d1.newsletter");
+    expect(await kept(w.db, "unknown@example.com")).toBe("77");
+    expect(await kept(w.db, "none@example.com")).toBeNull();
+    expect(await kept(w.db, "odd@example.com")).toBeNull();
+  });
+
+  it("keeps nothing new with the switch off", async () => {
+    const w = await setup();
+    await handleSiteSignup(request(w.auth, { email: "sam@example.com", consentVersion: "4" }), w.deps);
+    expect(await kept(w.db, "sam@example.com")).toBeUndefined();
+  });
+});

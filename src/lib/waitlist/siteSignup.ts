@@ -14,7 +14,7 @@ import { emailLinkOrigin } from "@/lib/email/footer";
 import { liftUnsubscribe, suppressionReasonOf } from "@/lib/email/suppression";
 import { consentGate } from "@/lib/email/consentGate";
 import { mayEmail } from "@/lib/email/consentCheck";
-import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
@@ -150,6 +150,9 @@ export async function addSiteSignup(
     return { ok: true, reply: { status: "not_sent", reason: "blocked" } };
   }
 
+  // What their own form named (CONSENT_WORDING_ENABLED, F3): kept as sent, recorded when they
+  // confirm, so the proof links it to YouGrow's words or says it has none. None: words not sent.
+  const formVersion = isConsentWordingEnabled() ? { consentFormVersion: body.consentVersion ?? null } : {};
   const { signup, alreadyJoined } = await createSignup(
     ctx,
     campaign,
@@ -161,7 +164,7 @@ export async function addSiteSignup(
       hostedPageBaseUrl: origin,
       tenantId: ctx.tenantId,
       locale: resolveVisitorLocale({ explicit: body.locale, campaign, tenant }),
-      extra: { joinedVia: "site", siteSource: body.source ?? null, confirmationSentAt: now },
+      extra: { joinedVia: "site", siteSource: body.source ?? null, confirmationSentAt: now, ...formVersion },
     },
   );
 
@@ -191,7 +194,8 @@ export async function addSiteSignup(
     if (cur.confirmationSentAt && nowMs - Date.parse(cur.confirmationSentAt) < SITE_SIGNUP_LIMITS.resendAfterMs) return null;
     // Asking a confirmed person again gets a fresh token; an unconfirmed one keeps theirs.
     const freshToken = cur.status === "verified_active" || !cur.verificationToken;
-    return { confirmationSentAt: now, ...(freshToken ? { verificationToken: generateVerificationToken() } : {}) };
+    // The form they used this time is the one their confirm agrees to.
+    return { confirmationSentAt: now, ...formVersion, ...(freshToken ? { verificationToken: generateVerificationToken() } : {}) };
   });
   if (!claimed) return { ok: true, reply: { status: "not_sent", reason: "recently_sent" } };
   const sent = await sendConfirmation(ctx, campaign, tenant, claimed, claimed.verificationToken!, origin, deps);

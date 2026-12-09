@@ -12,6 +12,7 @@ import { fetchProductContext } from "./contextClient";
 import { sendConnectionWebhook } from "./webhookClient";
 import { outboundIssuer, publishedJwks } from "./outboundSigner";
 import { productUserDocId } from "./profile";
+import type { SiteSignupReply, SiteSignupRequest } from "@/lib/waitlist/siteSignupContract";
 
 /** The published SDK and the platform must agree: requests, responses, types and signatures. */
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "system" };
@@ -36,7 +37,10 @@ const typesMatch: [
   Same<Sdk.PatchResponse, C.PatchResponse>,
   Same<Sdk.BatchResponse, C.BatchResponse>,
   Same<Sdk.MeResponse, C.MeResponse>,
-] = [true, true, true, true, true, true];
+  // Sign-ups from your own site (POST /api/v2/signups), consentVersion included (F3).
+  Same<Sdk.SignupRequest, SiteSignupRequest>,
+  Same<Sdk.SignupReply, SiteSignupReply>,
+] = [true, true, true, true, true, true, true, true];
 
 /** Routes the SDK's requests to the platform's real v2 handlers, in-process. */
 function platformFetch(deps: V2HttpDeps): typeof fetch {

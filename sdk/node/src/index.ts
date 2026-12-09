@@ -7,6 +7,8 @@ import { isSecureOrigin, originOf } from "./origin.js";
  *   const yg = new YouGrow({ keyId: process.env.YOUGROW_KEY_ID!, secret: process.env.YOUGROW_SECRET! });
  *   await yg.users.update(user.id, { email: user.email, signedUpAt: user.createdAt.toISOString(), consent: "soft_opt_in" });
  *
+ * With a launch's site key instead, `signups.add` adds a sign-up from your own site's form.
+ *
  * Server-side only: the secret authenticates every request (HTTP Basic). Each
  * method resolves once its request is done (a batch's, one per 100 users), with
  * nothing queued or sent in the background, so it's safe in serverless
@@ -154,6 +156,31 @@ export interface EventResult {
   duplicate: boolean;
 }
 
+// ---- Sign-ups from your own site (mirrors src/lib/waitlist/siteSignupContract.ts) ----
+
+/** One email for the launch your site key belongs to (`POST /api/v2/signups`). */
+export interface SignupRequest {
+  email: string;
+  firstName?: string;
+  /** The language of their emails, e.g. en-GB. Kept when the launch offers it. */
+  locale?: string;
+  /** Where on your site they signed up, e.g. blog/gemini-utms. */
+  source?: string;
+  /**
+   * The version of the words your form showed, as Settings › Sending › What people agree to lists
+   * it (e.g. "4", or "d1.newsletter" for YouGrow's own words). Kept as their proof once they confirm.
+   * Optional and never a reason to refuse the sign-up: without it the proof says the words weren't
+   * sent; one YouGrow doesn't know is kept as sent.
+   */
+  consentVersion?: string;
+}
+
+export type SignupReply =
+  | { status: "confirmation_sent" }
+  | { status: "already_confirmed" }
+  /** recently_sent: one email per address a day. blocked: bounced or reported as spam. removed: taken off the launch. */
+  | { status: "not_sent"; reason: "recently_sent" | "blocked" | "removed" };
+
 // ---- The client ----
 
 export interface YouGrowOptions {
@@ -213,7 +240,17 @@ export interface EventsApi {
   track(userId: string, event: string, opts?: TrackOptions): Promise<EventResult>;
 }
 
+export interface SignupsApi {
+  /**
+   * Add one email to the launch your site key belongs to: YouGrow emails them a confirmation, and
+   * they join once they press Confirm. Use a client made with the launch's site key (`ygl_…`), not a
+   * product key.
+   */
+  add(signup: SignupRequest): Promise<SignupReply>;
+}
+
 const USERS_PATH = "/api/v2/users";
+const SIGNUPS_PATH = "/api/v2/signups";
 /** The API's limits: users per batch request, and bytes per request body. */
 const MAX_BATCH = 100;
 const MAX_BODY_BYTES = 512 * 1024;
@@ -267,6 +304,7 @@ export class YouGrowBatchError extends Error {
 export class YouGrow {
   readonly users: UsersApi;
   readonly events: EventsApi;
+  readonly signups: SignupsApi;
   readonly #origin: string;
   /** Private (#), so logging the client never prints the credentials. */
   readonly #authorization: string;
@@ -309,6 +347,9 @@ export class YouGrow {
         const body = { event, properties, occurredAt, entityId, idempotencyKey: options.idempotencyKey ?? randomUUID() };
         return (await this.#send("POST", path, JSON.stringify(body))) as EventResult;
       },
+    };
+    this.signups = {
+      add: async (signup) => (await this.#send("POST", SIGNUPS_PATH, JSON.stringify(signup))) as SignupReply,
     };
   }
 

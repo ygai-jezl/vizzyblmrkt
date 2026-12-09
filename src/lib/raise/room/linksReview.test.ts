@@ -88,9 +88,9 @@ describe("the security review's points", () => {
   });
 
   it("sends a strict content policy with every room page", async () => {
-    expect(ROOM_PAGE_HEADERS["Content-Security-Policy"]).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(ROOM_PAGE_HEADERS["Content-Security-Policy"]).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const config = await readFile("next.config.ts", "utf8");
     const rule = config.slice(config.indexOf('source: "/room/:path*"'));
-    expect(rule.slice(0, 600)).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(rule.slice(0, 600)).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   });
 });

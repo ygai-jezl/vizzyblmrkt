@@ -1,3 +1,4 @@
+import type { ThreadItem } from "./chat/types";
 import { ROOM_GROUP_WORDS } from "./words";
 import { opensFile, roomLink, roomView, type RoomDoc, type RoomGroup } from "./types";
 
@@ -32,6 +33,22 @@ export interface RoomPageView {
   ready: number;
   counted: number;
   sections: RoomPageSection[];
+  /** Ask the room's box (ROOM_CHAT_ENABLED), or null when this link doesn't offer it. */
+  ask?: RoomAskView | null;
+}
+
+/** Ask the room on the page: the link's own questions and replies, and where the form posts. */
+export interface RoomAskView {
+  brand: string;
+  /** The name a hand off gives. */
+  who: string;
+  /** The page's own address, which the form posts to. */
+  action: string;
+  /** The brand's privacy policy. */
+  privacy: string;
+  /** What the last post said, when it was refused. */
+  note: string | null;
+  thread: ThreadItem[];
 }
 
 export function roomPageView(room: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, who: { brand: string; logo: string | null; name: string | null; firm: string | null }): RoomPageView {

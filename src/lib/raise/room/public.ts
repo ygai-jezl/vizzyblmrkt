@@ -1,17 +1,22 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { getPrimaryLogo } from "@/lib/admin/brandLogos";
 import { brandLogoPublicUrl } from "@/lib/content/brandKit";
+import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { forTenant, getRoomLink, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
+import { roomChatAllowed, type ChatAccessDeps } from "./chat/access";
+import { askTheRoom, type AskDeps } from "./chat/ask";
+import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
+import { handoffName, ROOM_ASK_NOTES, sourceLabel } from "./chat/words";
 import { isRaiseRoomLinksEnabled } from "./flags";
 import { roomTokenHash, tokenMatchesHash } from "./links";
 import { roomBusyHtml, roomGoneHtml, roomPageHtml } from "./pageHtml";
-import { roomPageView } from "./pageView";
+import { roomPageView, type RoomAskView } from "./pageView";
 import { roomDocId } from "./store";
-import { ROOM_TOKEN, RoomDocSchema } from "./types";
+import { ROOM_TOKEN, RoomDocSchema, type RoomDoc, type RoomLink } from "./types";
 
 /**
  * The investor's room page (RAISE_ROOM_LINKS_ENABLED), /room/<token>: no sign in. The token's hash
@@ -25,6 +30,10 @@ import { ROOM_TOKEN, RoomDocSchema } from "./types";
  * Rate limited per visitor address before anything is read. The visitor's address can be made up
  * while TRUSTED_CLIENT_IP_ENABLED is off, so a real link also has its own cap, whatever the address:
  * checked only once the routing table knows the link, so an unknown token never learns from it.
+ *
+ * With Ask the room (ROOM_CHAT_ENABLED) on for the brand and for this link, the page also has a box:
+ * the link's own questions and replies, newest last, and a plain form that posts a question to the
+ * same address (roomAsk), which answers, keeps it and sends the page back to the box. No script.
  */
 
 export const ROOM_VIEW_LIMIT: RateLimitConfig = { prefix: "room_view", burstLimit: 30, hourlyLimit: 300 };
@@ -34,62 +43,152 @@ export const ROOM_LINK_VIEW_LIMIT: RateLimitConfig = { prefix: "room_link_view",
 export interface RoomPageResult {
   status: number;
   html: string;
+  /** A question post's answer: where the page goes back to (303). */
+  location?: string;
 }
 
-export interface RoomPageDeps {
+export interface RoomPageDeps extends ChatAccessDeps, Pick<AskDeps, "generate" | "pack" | "log"> {
   db?: FirestoreLike;
   controlDb?: FirestoreLike;
-  granted?: (ctx: TenantContext) => Promise<boolean>;
   loadTenant?: (id: string) => Promise<Tenant | null>;
   /** The brand's logo address, or null (tests pass their own). */
   logo?: (ctx: TenantContext) => Promise<string | null>;
   rateLimited?: (subject: string) => Promise<boolean>;
+  now?: () => Date;
 }
 
 const GONE: RoomPageResult = { status: 404, html: "" };
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const gone = (): RoomPageResult => ({ ...GONE, html: roomGoneHtml() });
+const busy = (): RoomPageResult => ({ status: 429, html: roomBusyHtml() });
 
 async function primaryLogoUrl(ctx: TenantContext): Promise<string | null> {
   const logo = await getPrimaryLogo(ctx).catch(() => null);
   return logo ? brandLogoPublicUrl(ctx.tenantId, logo.filename) : null;
 }
 
-/** What /room/<token> answers for one visit. */
-export async function roomPage(token: string, req: { ip: string }, deps: RoomPageDeps = {}): Promise<RoomPageResult> {
-  const gone = (): RoomPageResult => ({ ...GONE, html: roomGoneHtml() });
-  if (!isRaiseRoomLinksEnabled()) return gone();
+interface Visit {
+  ctx: TenantContext;
+  room: RoomDoc;
+  link: RoomLink;
+  personId: string;
+  person: Record<string, unknown>;
+  tenant: Tenant;
+}
+
+/** Everything a visit checks before the page, or a post to it, is answered; the same for GET and POST. */
+async function visitOf(token: string, req: { ip: string }, deps: RoomPageDeps): Promise<{ ok: false; result: RoomPageResult } | { ok: true; visit: Visit }> {
+  const no = (result: RoomPageResult) => ({ ok: false as const, result });
+  if (!isRaiseRoomLinksEnabled()) return no(gone());
   const limited = deps.rateLimited ?? ((subject: string) => isRateLimited(subject, subject.startsWith("room:") ? ROOM_LINK_VIEW_LIMIT : ROOM_VIEW_LIMIT, { db: deps.db }));
-  const busy = (): RoomPageResult => ({ status: 429, html: roomBusyHtml() });
-  if (await limited(`ip:${req.ip}`)) return busy();
+  if (await limited(`ip:${req.ip}`)) return no(busy());
 
   // One routing read for every token, well formed or not.
   const hash = roomTokenHash(token);
   const rec = await getRoomLink(hash, deps.controlDb ?? deps.db).catch(() => null);
-  if (!ROOM_TOKEN.test(token) || !rec) return gone();
-  if (await limited(`room:${hash}`)) return busy();
+  if (!ROOM_TOKEN.test(token) || !rec) return no(gone());
+  if (await limited(`room:${hash}`)) return no(busy());
 
   const ctx: TenantContext = { tenantId: rec.tenantId, region: rec.region, source: "system" };
   const granted = await (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
-  if (!granted) return gone();
+  if (!granted) return no(gone());
   const repo = forTenant(ctx, deps.db);
   const room = RoomDocSchema.safeParse(await repo.raiseDocs.getById(roomDocId(ctx.tenantId)).catch(() => null));
   const link = room.success ? room.data.links?.[rec.personId] : undefined;
-  if (!room.success || !link || !tokenMatchesHash(link.token, hash)) return gone();
+  if (!room.success || !link || !tokenMatchesHash(link.token, hash)) return no(gone());
   const person = (await repo.contacts.getById(rec.personId).catch(() => null)) as unknown as Record<string, unknown> | null;
-  if (!person) return gone();
+  if (!person) return no(gone());
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  // A suspended brand is not found, as on every other public page (src/lib/tenant/context.ts).
+  if (!tenant || tenant.status === "suspended") return no(gone());
+  return { ok: true, visit: { ctx, room: room.data, link, personId: rec.personId, person, tenant } };
+}
 
-  const [tenant, list, logo] = await Promise.all([
-    (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null),
+/**
+ * Whether this link shows Ask the room: the switch, the plan feature and the Raise kit, the brand's
+ * own setting, this link's, and a privacy policy to link to. The brand's privacy policy, or null.
+ */
+async function askOpen(v: Visit, deps: RoomPageDeps): Promise<{ privacy: string } | null> {
+  if (!v.room.chat?.on || v.link.chatOff) return null;
+  const privacy = resolvePrivacyUrl(v.tenant);
+  if (!privacy || !/^https?:\/\//i.test(privacy)) return null;
+  // The kit was checked by the visit already.
+  return (await roomChatAllowed(v.ctx, { granted: async () => true, chatGranted: deps.chatGranted })) ? { privacy } : null;
+}
+
+/** What /room/<token> answers for one visit. `note`: the code a question post sent the page back with. */
+export async function roomPage(token: string, req: { ip: string; note?: string | null }, deps: RoomPageDeps = {}): Promise<RoomPageResult> {
+  const checked = await visitOf(token, req, deps);
+  if (!checked.ok) return checked.result;
+  const v = checked.visit;
+  const { ctx, person, tenant } = v;
+
+  const [list, logo, open] = await Promise.all([
     readFieldList(ctx, "person", deps.db).catch(() => null),
     (deps.logo ?? primaryLogoUrl)(ctx).catch(() => null),
+    askOpen(v, deps).catch(() => null),
   ]);
-  // A suspended brand is not found, as on every other public page (src/lib/tenant/context.ts).
-  if (!tenant || tenant.status === "suspended") return gone();
   const firmField = list ? raiseFieldsOf(list.items).byPreset["raise.firm"] : undefined;
   const values = (person.fields ?? {}) as Record<string, unknown>;
   let firm = firmField ? str(values[firmField.key]) : null;
-  if (!firm && str(person.companyId)) firm = str((await repo.companies.getById(String(person.companyId)).catch(() => null))?.name);
+  if (!firm && str(person.companyId)) firm = str((await forTenant(ctx, deps.db).companies.getById(String(person.companyId)).catch(() => null))?.name);
   const name = [str(person.firstName), str(person.lastName)].filter(Boolean).join(" ") || null;
-  const view = roomPageView({ kit: room.data.kit, items: room.data.items, custom: room.data.custom, updatedAt: room.data.updatedAt }, { brand: tenant.tenantName, logo, name, firm });
-  return { status: 200, html: roomPageHtml(view) };
+  const view = roomPageView({ kit: v.room.kit, items: v.room.items, custom: v.room.custom, updatedAt: v.room.updatedAt }, { brand: tenant.tenantName, logo, name, firm });
+
+  let ask: RoomAskView | null = null;
+  if (open) {
+    const brand = tenant.tenantName;
+    const rows = await readLinkQuestions(ctx, roomLinkIdOf(token), { db: deps.db }).catch(() => []);
+    ask = {
+      brand,
+      action: `/room/${token}`,
+      privacy: open.privacy,
+      note: (req.note && ROOM_ASK_NOTES[req.note]) || null,
+      thread: rows.map((r) => ({ question: r.question, reply: r.reply, outcome: r.outcome, labels: r.sources.map((s) => sourceLabel(s.kind, brand, s.slide)) })),
+      who: handoffName(brand, v.room.chat?.name),
+    };
+  }
+  return { status: 200, html: roomPageHtml({ ...view, ask }) };
+}
+
+/**
+ * Whether a question post came from the room page itself. The page sends no Referer, so a browser
+ * sends `Origin: null` with its form; Fetch Metadata says where it came from. An Origin that names a
+ * host must be this one. With neither, it is refused.
+ */
+export function roomPostAllowed(headers: Headers): boolean {
+  const site = headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const origin = headers.get("origin");
+  if (!origin || origin === "null") return false;
+  try {
+    return new URL(origin).host === (headers.get("x-forwarded-host") ?? headers.get("host"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A question posted from the room page (POST /room/<token>): checked like a visit, answered, kept,
+ * and the page sent back to the box (303). A link that isn't live gets the same page as a visit. A
+ * post while the box isn't offered keeps nothing.
+ */
+export async function roomAsk(token: string, form: { question: string }, req: { ip: string; sameOrigin: boolean }, deps: RoomPageDeps = {}): Promise<RoomPageResult> {
+  const checked = await visitOf(token, req, deps);
+  if (!checked.ok) return checked.result;
+  const v = checked.visit;
+  const back = (note?: string): RoomPageResult => ({ status: 303, html: "", location: `/room/${token}${note ? `?asked=${note}` : ""}#ask` });
+  if (!(await askOpen(v, deps).catch(() => null))) return back();
+  if (!req.sameOrigin) return back("failed");
+  const r = await askTheRoom(
+    v.ctx,
+    { question: form.question, personId: v.personId, roomLinkId: roomLinkIdOf(token), brand: v.tenant.tenantName, settings: { lines: v.room.chat?.lines ?? [], name: v.room.chat?.name }, keep: true },
+    { db: deps.db, ...(deps.now ? { now: deps.now } : {}), ...(deps.generate ? { generate: deps.generate } : {}), ...(deps.pack ? { pack: deps.pack } : {}), ...(deps.log ? { log: deps.log } : {}) },
+  ).catch((err: unknown) => {
+    console.warn(`[raise] room question failed tenant=${v.ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+    return null;
+  });
+  if (!r) return back("failed");
+  if (!r.ok) return back(r.error === "long" ? "long" : undefined);
+  return back();
 }

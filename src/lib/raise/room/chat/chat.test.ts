@@ -69,7 +69,7 @@ const pageDeps = (extra: Partial<RoomPageDeps> = {}): RoomPageDeps => ({
 });
 const visit = (extra: Partial<RoomPageDeps> = {}, note?: string) => roomPage(token, { ip: "203.0.113.9", note }, pageDeps(extra));
 const ask = (question: string, extra: Partial<RoomPageDeps> = {}, sameOrigin = true) => roomAsk(token, { question }, { ip: "203.0.113.9", sameOrigin }, pageDeps(extra));
-const reply = (text: string) => vi.fn(async () => text);
+const reply = (text: string) => vi.fn(async (_prompt: string, _opts: unknown) => text);
 const chatOn = (over: Record<string, unknown> = {}) => changeChatSettings(ACME, () => ({ on: true, lines: [], at: NOW.toISOString(), ...over }), { db, now: () => NOW });
 const questions = async (ctx: TenantContext = ACME) => (await forTenant(ctx, db).roomQuestions.find({ orderBy: [["createdAt", "asc"]] })) as unknown as Array<Record<string, unknown>>;
 
@@ -179,8 +179,7 @@ describe("one question", () => {
     const r = await go("How many clinics use Acme?", {}, { generate });
     expect(r).toMatchObject({ ok: true, result: { outcome: "answered", reply: "188 clinics used Acme in the last 14 days.", labels: ["From the deck, slide 6"] } });
     expect(generate).toHaveBeenCalledTimes(1);
-    const [opts] = [generate.mock.calls[0]![1] as { region: string; temperature: number }];
-    expect(opts).toMatchObject({ region: "us", temperature: 0 });
+    expect(generate.mock.calls[0]![1]).toMatchObject({ region: "us", temperature: 0 });
     const [kept] = await questions();
     expect(kept).toMatchObject({ outcome: "answered", sources: [{ kind: "deck", slide: 6 }], trick: false, made: expect.any(Object), createdAt: NOW.toISOString() });
     expect((kept!.ttlAt as Date).toISOString()).toBe("2027-06-07T10:00:00.000Z");

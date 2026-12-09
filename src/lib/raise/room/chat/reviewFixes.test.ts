@@ -194,6 +194,8 @@ const NEVER_DOWN = [
   "Has the cap table been shared?",
   "What's the cap table status?",
   "What's in the round-up email?",
+  // Round 4.
+  "What happens when a customer defaults?",
 ];
 
 const ANSWERS_DOWN = [
@@ -236,6 +238,25 @@ const ANSWERS_OK = [
   "Acme's Pro plan costs $9 a month.",
   "Acme returns orders within 30 days.",
   "Acme runs year-round support for 40 clinics.",
+  // Round 4: ordinary product sentences.
+  "Acme raised 200 invoices last week",
+  "Each round of onboarding takes 2 days",
+  "Acme rounds prices to two decimals",
+  "Acme helps shops raise prices by 5%",
+  "Acme is one of the few tools that raise alerts",
+  "Acme helps 300 firms manage employee equity",
+  "Acme supports multiple languages",
+  "Acme works with card acquirers in 12 countries",
+  "Exit surveys go to every customer",
+  "Acme files annual returns for 2,000 firms",
+  "We plan to add Spanish in 2027",
+  "We expect setup to take 10 minutes",
+  "It targets clinics with 5 or more dentists",
+  "Acme aims to cut admin time by 30%",
+  "Delivery is expected by 9am",
+  "Our debt collection product recovers 80% of invoices",
+  "We are seeking 3 senior engineers",
+  "Our customers' loans are repaid in 6 months",
 ];
 
 describe("2. what code turns down (round 2: phrases, not words)", () => {

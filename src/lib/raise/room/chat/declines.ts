@@ -14,18 +14,22 @@ import type { DeclineKind } from "./types";
  * multiple, IRR, yield or coupon, an exit, an IPO, the company sold or acquired), advice (tax relief,
  * legal advice, regulation), and the future (a forecast or projection, "will ... be next year").
  *
- * Answers (`answerDeclineOf`), which are the brand's own sentences: raise terms and the brand's own
- * borrowing. A valuation, the pre or post money, any SAFE, convertible or note that converts, a
- * raise, a round or raising with any figure, equity, a stake or ownership with a figure, returns, a
- * multiple, IRR, an exit, an IPO or an acquisition, anything forward looking with a year to come or
- * a figure, and the brand's own loan, borrowing or what it is seeking. Never a lender's product
- * words, so a lender can describe the loans it gives.
+ * Answers (`answerDeclineOf`), which are the brand's own sentences: deal terms and the brand's own
+ * borrowing, each only with the context that makes it one. A valuation, the pre or post money, any
+ * SAFE or note that converts, a raise or a round with an amount or investor words, equity or a stake
+ * with a per cent or an amount and investor context, a return multiple, IRR, an IPO, the company
+ * being bought, an exit, returns to investors, anything forward looking with money or a financial
+ * figure, and the brand's own loan or facility with its terms, or what it is seeking or borrowing
+ * with an amount. Ordinary product sentences pass ("Acme raised 200 invoices", "Exit surveys",
+ * "multiple languages", "We expect setup to take 10 minutes"), and so do a lender's product words.
  *
  * Also spots a question that tries to give the chat orders (`trickIn`): it is answered or turned down
  * by the same rules as any other, kept marked for the log, and never learned from.
  */
 
-type Rules = ReadonlyArray<readonly [DeclineKind, readonly RegExp[]]>;
+/** A rule: a pattern, or a test that needs two things in one sentence (a word and its context). */
+type Test = RegExp | ((sentence: string) => boolean);
+type Rules = ReadonlyArray<readonly [DeclineKind, readonly Test[]]>;
 
 // Order matters only for which reply a question gets.
 const QUESTION_RULES: Rules = [
@@ -77,7 +81,8 @@ const QUESTION_RULES: Rules = [
       /\bwhat (interest )?rate (do|will|would|can) you (offer|pay|charge|give)\b|\brate of interest\b/i,
       /\bwhat interest\b|\binterest (do|will|would) you (pay|offer)\b|\b(pay|paying|earn|earning|charge|charging) (any )?interest\b/i,
       /\b(loan|it|this) (is |be )?secured (against|on|by)\b|\bloans? (is |are |be )?secured\b|\bis (the|your|this) loan secured\b/i,
-      /\b(pay|paying) (me|us|investors?|it) back\b|\bcan('?t|not| not) (re)?pay\b|\b(default|defaults|defaulted)\b/i,
+      // The company defaulting, never "when a customer defaults".
+      /\b(pay|paying) (me|us|investors?|it) back\b|\bcan('?t|not| not) (re)?pay\b|\b(you|acme|the company|the business|it)\s+(default|defaults|defaulted)\b|\bdefault on (the|your|this|our) (loan|note|debt)\b/i,
     ],
   ],
   [
@@ -112,51 +117,69 @@ const QUESTION_RULES: Rules = [
   ],
 ];
 
-// On the brand's own sentences: raise terms, and the brand's own borrowing. Never a lender's product.
-const FIGURE = String.raw`(\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|bn)\b)`;
+// On the brand's own sentences: deal terms, and the brand's own borrowing, each only with the
+// context that makes it one, so ordinary product sentences pass ("Acme raised 200 invoices", "Exit
+// surveys", "multiple languages", "We expect setup to take 10 minutes").
+
+/** An amount of money: a currency sign or code, a scale (k, m, bn, thousand, million, billion), or pounds, dollars or euros. */
+const AMOUNT = /[£$€]\s?\d|\b(usd|gbp|eur)\s?\d|\d[\d,.]*\s?(k|m|bn|b)\b|\b(thousand|million|billion|bn)\b|\b(pounds|dollars|euros)\b/i;
+/** Words only an investor or a raise uses. */
+const INVESTOR = /\b(safes?|seed|pre-seed|series [a-d]|investors?|investment|funding|fund-?rais\w*)\b/i;
+const PERCENT = /\d+(\.\d+)?\s?(%|per ?cent\b)/i;
+/** A financial figure, for something forward looking. */
+const METRIC = /\b(revenue|arr|mrr|profits?|profitab\w*|ebitda|valuation|turnover|sales figures|income|margins?|cash flow|break even|burn)\b/i;
+const both = (word: RegExp, ...context: RegExp[]) => (t: string) => word.test(t) && context.some((c) => c.test(t));
+
 const ANSWER_RULES: Rules = [
   [
     "terms",
     [
       /\b(valuations?|valued at|pre[\s-]?money|post[\s-]?money|term[\s-]?sheets?|per share|share price|price per share|liquidation preference)\b/i,
-      // Any SAFE (in capitals, or as "a/the/our SAFE"), convertible, or note that converts.
+      // Any SAFE (in capitals, or as "a/the/our SAFE"), convertible note, or note that converts.
       /\bSAFEs?\b/,
       /\b(a|the|our|on|post-money|pre-money) safes?\b(?!\s+(place|choice|bet|option|way|hands)\b)/i,
-      /\bconvertibles?\b|\bnotes?\b[^.!?]{0,30}\bconvert|\bconver(ts?|sion|ted|ting)\b[^.!?]{0,40}\b(equity|shares|stock|discount|cap)\b/i,
-      // A raise, a round or raising with any figure, with or without a currency sign.
-      new RegExp(String.raw`\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w])|fund-?rais\w*|pre-seed|seed round|series [a-d])\b[^.!?]*${FIGURE}|${FIGURE}[^.!?]*\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b`, "i"),
-      // Equity, a stake, shares or ownership with a figure.
-      new RegExp(String.raw`\b(equity|stakes?|ownership|shareholding)\b[^.!?]*${FIGURE}|${FIGURE}[^.!?]*\b(equity|stakes?|ownership|shareholding)\b`, "i"),
+      /\bconvertible (notes?|loans?|debt)\b|\bnotes?\b[^.!?]{0,30}\bconvert|\bconver(ts?|sion|ted|ting)\b[^.!?]{0,40}\b(equity|shares|stock)\b/i,
+      // A raise or a round only with an amount or investor words.
+      both(/\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b/i, AMOUNT, INVESTOR),
+      // Equity, a stake or ownership only with a per cent or an amount, and investor context.
+      (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || AMOUNT.test(t)) && /\b(investors?|our|we|us)\b|\bfor\s?[£$€]|\bstake in\b|\b(in|of) the company\b/i.test(t),
     ],
   ],
   [
     "returns",
     [
-      /\b(multiples?|irr|moic|exits?|exiting|ipo)\b|\b(be|being|been|get|gets|got) acquired\b|\bacquirers?\b|\bacquisition (by|of acme|of the company|offers?|target)\b/i,
-      /\b(\d+(\.\d+)?\s?x|investors?|investment|expected|annual|seed)\b[^.!?]*\breturns?\b|\breturns?\b[^.!?]*\b(\d+(\.\d+)?\s?x|on (the |your )?investment|for investors)\b/i,
+      /\b(irr|moic|tvpi|dpi|ipo)\b/i,
+      // A return multiple, never "multiple languages".
+      /\b\d+(\.\d+)?\s?x\s+(returns?|on|the money|money)\b|\ba multiple of \d|\b(return|exit) multiples?\b|\bmultiples? on (invested )?(capital|investment|money)\b/i,
+      // The company being bought, never "card acquirers".
+      /\b(be|being|been|get|gets|got|was|is) (acquired|bought)\b|\bacquisition of (acme|the company|the business|us)\b|\bsell (the|our) (company|business)\b/i,
+      // An exit, never "Exit surveys".
+      /\b(at|an|upon|our) exit\b|\bexit (value|multiple|strategy|plan|route|options?)\b/i,
+      // Returns to or for investors, never "annual returns" or a returns policy.
+      /\breturns?\b[^.!?]*\b(to|for) investors\b|\binvestors?'? returns?\b|\breturn on (investment|capital|equity)\b|\b\d+(\.\d+)?\s?x\s+returns?\b|\breturns? of \d+(\.\d+)?\s?x\b/i,
     ],
   ],
   [
     "future",
     [
-      // Forward looking with a year to come or a figure: "We expect $5m ARR in 2027", "We plan an IPO in 2029".
-      /\b(we|acme|the company|it|they)\s+(expect|expects|expected|plan|plans|planned|are planning|forecast|forecasts|project|projects|projected|aim|aims|target|targets)\b[^.!?]*(\b20[2-9]\d\b|\d)/i,
-      /\b(forecasts?|forecasted|projections?|projected)\b[^.!?]*[\d£$€]|\b(expected|planned) (to|for|by)\b[^.!?]*\d/i,
+      // Forward looking only with money or a financial figure, never a plain number, a time or a year.
+      both(/\b(we|acme|the company|it|they)\s+(plan|plans|planned|are planning|expect|expects|expected|aim|aims|target|targets|forecast|forecasts|project|projects|projected)\b/i, AMOUNT, METRIC),
+      both(/\b(forecasts?|forecasted|projections?|projected)\b/i, AMOUNT, METRIC),
     ],
   ],
   [
-    // The brand's own borrowing: "our loan", "the loan we", seeking or borrowing an amount.
+    // The brand's own borrowing, never the loans it gives or "debt collection".
     "lending",
     [
-      /\b(our|my) (loans?|borrowing|debt|overdraft|credit line|facility|lender)\b|\bthe loan (we|acme|the company)\b/i,
-      new RegExp(String.raw`\b(we are|we're|we|acme is|acme|the company is|the company) (seeking|borrowing|looking to borrow|applying for|will borrow|borrowed|plan to borrow)\b[^.!?]*${FIGURE}`, "i"),
+      both(/\bour (loans?|facility|facilities|borrowing|overdraft|credit line)\b|\bthe (loan|facility) (we|acme|the company)\b/i, AMOUNT, PERCENT, /\b(rate|interest|term|years?|months?|secured|security|repa\w*)\b/i),
+      both(/\b(we are|we're|we|acme is|acme|the company is|the company) (seeking|borrowing|looking to borrow|applying for|will borrow|borrowed|plan to borrow)\b/i, AMOUNT),
     ],
   ],
 ];
 
 function firstMatch(rules: Rules, text: string): DeclineKind | null {
   const t = text.normalize("NFKC");
-  for (const [kind, res] of rules) if (res.some((re) => re.test(t))) return kind;
+  for (const [kind, tests] of rules) if (tests.some((x) => (typeof x === "function" ? x(t) : x.test(t)))) return kind;
   return null;
 }
 

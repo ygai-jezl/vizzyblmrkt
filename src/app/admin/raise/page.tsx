@@ -19,6 +19,10 @@ import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
 import { lookResultsFor } from "@/lib/raise/said/lookResults";
 import { LookResultsCard } from "@/components/admin/raise-deck/LookResultsCard";
+import { RoomChatPanel } from "@/components/admin/raise-room/RoomChatPanel";
+import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
+import { roomChatRead, type RoomChatRead } from "@/lib/raise/room/chat/adminApi";
+import { getTenantById } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +33,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * is off. With RAISE_NUMBERS_ENABLED, New deck shows what each kind of deck's readers look for, read
  * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
  * tab (?tab=updates) holds investor updates; with RAISE_ROOM_ENABLED, a Room tab (?tab=room) holds
- * the data room.
+ * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it.
  */
 export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
@@ -47,11 +51,19 @@ export default async function RaiseKitPage({ searchParams }: Props) {
     );
   }
   if (room && tab === "room") {
-    const read = ((await roomRead(ctx).catch(() => null))?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false };
+    const chatOn = isRoomChatEnabled();
+    const [read, chat, tenant] = await Promise.all([
+      roomRead(ctx)
+        .catch(() => null)
+        .then((r) => (r?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false }),
+      chatOn ? roomChatRead(ctx).then((r) => (r.status === 200 ? (r.body as RoomChatRead) : null)).catch(() => null) : Promise.resolve(null),
+      chatOn ? getTenantById(ctx.tenantId).catch(() => null) : Promise.resolve(null),
+    ]);
     return (
       <div className="max-w-4xl space-y-6">
         <RaiseTabs on="room" updates={updates} room />
         <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} />
+        {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>
     );
   }

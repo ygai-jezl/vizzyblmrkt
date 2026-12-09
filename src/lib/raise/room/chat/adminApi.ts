@@ -1,0 +1,179 @@
+import { z } from "zod";
+import type { AdminGate } from "@/lib/connect/admin";
+import { getAdminContext } from "@/lib/auth/session";
+import { resolvePrivacyUrl } from "@/lib/email/footer";
+import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import type { Tenant } from "@/lib/types/tenant";
+import { readRoomLinks, setRoomLinkChat, type LinkDeps } from "../links";
+import { roomDocId } from "../store";
+import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
+import { roomChatIncluded, type ChatAccessDeps } from "./access";
+import { askTheRoom, type AskDeps, type AskResult } from "./ask";
+import { isRoomChatEnabled } from "./flags";
+import { brandLinesAvailable, readRoomPack } from "./pack";
+import { changeChatSettings, monthUse } from "./store";
+import { BRAND_LINE_KEYS, ROOM_CHAT_LIMITS as L, type BrandLineKey, type RoomChatSettings } from "./types";
+
+/**
+ * Room › Ask the room (ROOM_CHAT_ENABLED), /api/admin/raise/room/chat. Any member reads it; an admin
+ * turns it on or off for the brand, ticks the brand map lines it may use, sets the name a hand off
+ * gives, turns it off for one investor, and tries it as one of them. Every change needs the plan
+ * feature room_chat and the Raise kit, checked live. Turning it on needs a privacy policy to link
+ * to. Try it runs exactly what that person's link would, uses credits and the brand's 300 a month,
+ * and is never kept as their question. The brand comes from the session, never the body.
+ */
+
+export type ApiResult = { status: number; body: unknown };
+export const ROOM_CHAT_LIMIT: RateLimitConfig = { prefix: "room_chat_admin", burstLimit: 20, hourlyLimit: 200 };
+
+export interface ChatAdminDeps extends ChatAccessDeps, LinkDeps, Pick<AskDeps, "generate" | "pack" | "log"> {
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+  rateLimited?: (subject: string) => Promise<boolean>;
+}
+
+/** The gate, in the room's order: the switch (off = 404), same origin, a session (401), then admin for a change (403). */
+export async function roomChatAdmin(req: Request, opts: { mutate: boolean }): Promise<AdminGate> {
+  const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  if (!isRoomChatEnabled()) return { ok: false, response: json(404, { error: "not_found" }) };
+  const blocked = sameOriginGuard(req);
+  if (blocked) return { ok: false, response: blocked };
+  const ctx = await getAdminContext();
+  if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
+  if (opts.mutate && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
+  return { ok: true, ctx };
+}
+
+export interface ChatLinkRow {
+  personId: string;
+  name: string;
+  on: boolean;
+}
+
+export interface RoomChatRead {
+  /** The plan feature and the Raise kit. */
+  included: boolean;
+  /** The brand has a privacy policy the box can link to. */
+  privacy: boolean;
+  settings: { on: boolean; lines: BrandLineKey[]; name: string };
+  /** Brand map lines with words to give. */
+  available: BrandLineKey[];
+  knows: { slides: number; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
+  used: number;
+  links: ChatLinkRow[];
+  /** Links not listed (past the newest 50). */
+  more: number;
+}
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+async function readChatRoom(ctx: TenantContext, deps: ChatAdminDeps) {
+  const p = RoomDocSchema.safeParse(await forTenant(ctx, deps.db).raiseDocs.getById(roomDocId(ctx.tenantId)).catch(() => null));
+  return p.success ? p.data : null;
+}
+
+/** What the panel shows: settings, what it knows, this month's use and the newest links. */
+export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {}): Promise<ApiResult> {
+  const now = deps.now?.() ?? new Date();
+  const [inc, room, tenant] = await Promise.all([roomChatIncluded(ctx, deps), readChatRoom(ctx, deps), (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null)]);
+  const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "" };
+  const [pack, available] = await Promise.all([readRoomPack(ctx, { personId: null, lines: settings.lines }, { db: deps.db }), brandLinesAvailable(ctx, { db: deps.db })]);
+  const all = Object.entries(room?.links ?? {}).sort((a, b) => b[1].at.localeCompare(a[1].at));
+  const shown = all.slice(0, L.panelLinks);
+  const repo = forTenant(ctx, deps.db);
+  const links = await Promise.all(
+    shown.map(async ([personId, link]) => {
+      const p = (await repo.contacts.getById(personId).catch(() => null)) as unknown as Record<string, unknown> | null;
+      const name = p ? [str(p.firstName), str(p.lastName)].filter(Boolean).join(" ") || str(p.email) || personId : personId;
+      return { personId, name, on: !link.chatOff };
+    }),
+  );
+  const body: RoomChatRead = {
+    included: inc.kit && inc.chat,
+    privacy: !!resolvePrivacyUrl(tenant),
+    settings,
+    available,
+    knows: { slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
+    used: monthUse(room, now),
+    links,
+    more: Math.max(0, all.length - shown.length),
+  };
+  return { status: 200, body };
+}
+
+const Body = z.discriminatedUnion("op", [
+  z
+    .object({
+      op: z.literal("settings"),
+      on: z.boolean().optional(),
+      lines: z.array(z.enum(BRAND_LINE_KEYS)).max(BRAND_LINE_KEYS.length).optional(),
+      name: z.string().max(L.name * 2).optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal("link"), personId: z.string().regex(ROOM_PERSON_ID), on: z.boolean() }).strict(),
+  z.object({ op: z.literal("try"), personId: z.string().regex(ROOM_PERSON_ID).nullable(), question: z.string().max(4000) }).strict(),
+]);
+
+/** A name as kept: one line, no email address or link, cut to length. */
+const cleanName = (raw: string) =>
+  raw
+    .replace(/\S+@\S+\.\S+/g, "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, L.name);
+
+/** One change from the panel. Admins only. */
+export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: ChatAdminDeps = {}): Promise<ApiResult> {
+  if (ctx.role !== "admin") return { status: 403, body: { error: "forbidden" } };
+  const parsed = Body.safeParse(raw);
+  if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
+  const body = parsed.data;
+  const inc = await roomChatIncluded(ctx, deps);
+  if (!inc.kit || !inc.chat) return { status: 403, body: { error: "not_included" } };
+  const limited = deps.rateLimited ?? ((s: string) => isRateLimited(s, ROOM_CHAT_LIMIT, { db: deps.db }));
+  if (await limited(`tenant:${ctx.tenantId}`)) return { status: 429, body: { error: "rate_limited" } };
+
+  if (body.op === "settings") {
+    if (body.on === true) {
+      const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+      if (!resolvePrivacyUrl(tenant)) return { status: 409, body: { error: "no_privacy" } };
+    }
+    const at = (deps.now?.() ?? new Date()).toISOString();
+    const r = await changeChatSettings(
+      ctx,
+      (current): RoomChatSettings => {
+        const name = body.name !== undefined ? cleanName(body.name) : (current?.name ?? "");
+        return {
+          on: body.on ?? current?.on ?? false,
+          lines: body.lines ? BRAND_LINE_KEYS.filter((k) => body.lines!.includes(k)) : (current?.lines ?? []),
+          ...(name ? { name } : {}),
+          at,
+          ...(ctx.userId ? { by: ctx.userId } : {}),
+        };
+      },
+      deps,
+    );
+    if (!r.ok) return { status: 409, body: { error: "room_unreadable" } };
+    return roomChatRead(ctx, deps);
+  }
+
+  if (body.op === "link") {
+    const r = await setRoomLinkChat(ctx, body.personId, body.on, deps);
+    if (!r.ok) return { status: r.error === "none" ? 404 : 409, body: { error: r.error === "unreadable" ? "room_unreadable" : r.error } };
+    return roomChatRead(ctx, deps);
+  }
+
+  // Try it as one investor (or nobody: the main deck): exactly what their link would see, never kept.
+  if (body.personId && !(await readRoomLinks(ctx, deps.db))[body.personId]) return { status: 404, body: { error: "none" } };
+  const room = await readChatRoom(ctx, deps);
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const r = await askTheRoom(
+    ctx,
+    { question: body.question, personId: body.personId, roomLinkId: null, brand: tenant?.tenantName ?? "", settings: { lines: room?.chat?.lines ?? [], name: room?.chat?.name }, keep: false },
+    { db: deps.db, ...(deps.now ? { now: deps.now } : {}), ...(deps.generate ? { generate: deps.generate } : {}), ...(deps.pack ? { pack: deps.pack } : {}), ...(deps.log ? { log: deps.log } : {}) },
+  );
+  if (!r.ok) return { status: 400, body: { error: r.error } };
+  const result: Omit<AskResult, "trick" | "sources"> = { question: r.result.question, outcome: r.result.outcome, reply: r.result.reply, labels: r.result.labels, ...(r.result.declineKind ? { declineKind: r.result.declineKind } : {}) };
+  return { status: 200, body: { result } };
+}

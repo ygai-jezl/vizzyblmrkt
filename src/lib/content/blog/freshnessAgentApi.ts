@@ -1,6 +1,7 @@
 import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { readFreshnessWatch } from "./freshnessPages";
@@ -28,6 +29,13 @@ export const NOTE =
 /** What the note adds while keeping up with them is on (REFRESH_THEIR_POINTS_ENABLED). */
 export const THEIR_POINTS_NOTE =
   " A strong reason can also be a competitor's article published since that covers 2 or more points the article doesn't (the reason names them, in YouGrow's words): suggest covering what matters to the reader in the brand's own words, never copying the competitor.";
+
+/** What the note adds while newer sources are on (PUBLISHER_REFRESH_ENABLED). */
+export const NEWER_SOURCE_NOTE =
+  " A strong reason can also be a newer source: a publication the brand watches reported a figure from a source newer than any the article cites, and YouGrow found it on the original page (or it is the publication's own research). The reason quotes that page: suggest updating the figure and citing the original, never the publication that reported it.";
+
+/** The note, with what each reason worked out when read adds while it is on. */
+export const dueNote = () => NOTE + (isRefreshTheirPointsEnabled() ? THEIR_POINTS_NOTE : "") + (isPublisherRefreshEnabled() ? NEWER_SOURCE_NOTE : "");
 
 export async function articlesDueAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBlogFreshnessEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -61,7 +69,7 @@ export async function agentArticlesDue(ctx: TenantContext, deps: { db?: Firestor
       reasons: d.reasons.map((r) => r.detail),
       link: refreshHref(d),
     })),
-    note: isRefreshTheirPointsEnabled() ? NOTE + THEIR_POINTS_NOTE : NOTE,
+    note: dueNote(),
     ...(isBlogRefreshEnabled() ? { whichClockWorks: await whichClockWorks(ctx, deps) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };

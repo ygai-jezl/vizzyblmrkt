@@ -3,7 +3,7 @@ import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
-import { agentArticlesDue, NOTE, THEIR_POINTS_NOTE } from "./freshnessAgentApi";
+import { agentArticlesDue, NEWER_SOURCE_NOTE, NOTE, THEIR_POINTS_NOTE } from "./freshnessAgentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "u1" } as TenantContext;
 
@@ -113,5 +113,24 @@ describe("list_articles_due and a competitor's new points (REFRESH_THEIR_POINTS_
     for (const s of ["BLOG_REFRESH_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) vi.stubEnv(s, "true");
     const on = (await agentArticlesDue(A, { db })).body as { note: string };
     expect(on.note).toBe(NOTE + THEIR_POINTS_NOTE);
+  });
+});
+
+describe("list_articles_due and a newer source (PUBLISHER_REFRESH_ENABLED)", () => {
+  const detail = `Runners' Weekly reported a 2026 figure from Example Research, newer than your sources: "Of them, 62% of people with clicking knees reported no pain at all."`;
+
+  it("names the reason in its words, and the note says how to use it only while it is on", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    db.seed("freshness_watch", "fw_ten_A", { ...(db.raw("freshness_watch", "fw_ten_A") as object), due: [{ ...item("p1", "due"), reasons: [{ kind: "newer_source", detail, hard: true }] }] });
+    const off = (await agentArticlesDue(A, { db })).body as { articles: Array<{ reasons: string[] }>; note: string };
+    expect(off.articles[0]!.reasons).toEqual([detail]);
+    expect(off.note).toBe(NOTE);
+    for (const s of ["BLOG_REFRESH_ENABLED", "COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED"]) vi.stubEnv(s, "true");
+    const on = (await agentArticlesDue(A, { db })).body as { note: string };
+    expect(on.note).toBe(NOTE + NEWER_SOURCE_NOTE);
+    // With keeping up with them on too, both are said.
+    for (const s of ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) vi.stubEnv(s, "true");
+    expect(((await agentArticlesDue(A, { db })).body as { note: string }).note).toBe(NOTE + THEIR_POINTS_NOTE + NEWER_SOURCE_NOTE);
   });
 });

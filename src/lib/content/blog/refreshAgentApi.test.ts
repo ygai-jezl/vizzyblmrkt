@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { BlogArticleMetaSchema, BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
-import { agentReadReview, agentReviewArticle } from "./refreshAgentApi";
+import { agentReadReview, agentReviewArticle, NEWER_SOURCE_NOTE, NOTE } from "./refreshAgentApi";
 import type { ReviewDeps } from "./refreshReview";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
@@ -73,3 +73,46 @@ describe("review_article", () => {
     expect(await agentReviewArticle(ctx, { articleId: "plan_123" }, deps(db))).toEqual({ status: 429, body: { error: "monthly_limit" } });
   });
 });
+
+describe("review_article and newer sources (PUBLISHER_REFRESH_ENABLED)", () => {
+  it("says a press_source's evidence in words, and the note says how to use it only while it is on", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    const read = async () => (await agentReadReview(ctx, "plan_123", { db })).body as { note: string };
+    expect((await read()).note).toBe(NOTE);
+    for (const s of ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED"]) vi.stubEnv(s, "true");
+    expect((await read()).note).toBe(NOTE + NEWER_SOURCE_NOTE);
+    // A ready review whose change stands on a newer source the press led to.
+    db.seed("article_reviews", "ar_plan_123", {
+      tenantId: "ten_A",
+      planId: "plan_123",
+      workspaceId: "ws1",
+      nodeId: "hub",
+      reviewId: "rv_press",
+      by: "vizzy",
+      byUid: null,
+      step: null,
+      state: "ready",
+      active: false,
+      nextAt: NOW.toISOString(),
+      leaseId: null,
+      leaseUntil: null,
+      attempts: 0,
+      startedAt: NOW.toISOString(),
+      finishedAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      month: "2026-11",
+      why: { state: "due", clockDays: 30, arm: "test", reasons: [], dueAt: null, waitedDays: null },
+      reading: null,
+      evidence: [{ id: "e1", kind: "press_source", text: "Of them, 62% reported no pain.", url: "https://research.example.org/knees-2026", year: 2026, detail: "Example Research, via Runners' Weekly, figure found on the page", cite: { title: "Knee sounds study", publisher: "Example Research", via: "Runners' Weekly", own: false } }],
+      notes: [],
+      proposals: [{ id: "p1", kind: "newer_figure", old: "Old.", new: "New.", after: null, evidenceIds: ["e1"], why: "Newer study", real: true, ticked: true, fingerprint: "f1", source: null }],
+      dismissed: [],
+      spent: { searches: 0, tokens: 0 },
+      error: null,
+    });
+    const body = (await agentReadReview(ctx, "plan_123", { db })).body as { review: { changes: Array<{ evidence: string[] }> } };
+    expect(body.review.changes[0]!.evidence).toEqual([`Example Research, via Runners' Weekly, 2026: "Of them, 62% reported no pain."`]);
+  });
+});
+

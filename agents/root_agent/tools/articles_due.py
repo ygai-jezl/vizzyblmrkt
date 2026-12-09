@@ -22,12 +22,16 @@ def list_articles_due(tool_context: ToolContext) -> dict:
     age on the clock, falling Google clicks, just off page one, an old figure or source, dead
     links, new questions on its subject, no date on the page, or, when keeping up with
     competitors is on, a competitor's article published since that covers 2 or more points it
-    doesn't, naming them) and `link` (the article in the app).
+    doesn't, naming them, or, when newer sources are on, a newer source: a publication the brand
+    watches reported a figure from a source newer than any the article cites, quoting the
+    original page) and `link` (the article in the app).
     Also `articlesDue`, `articlesReviewSoon`, `articlesFresh`, `byClock` (live articles on each
     clock) and `lookedAt` (the watch's last daily look). `meanings` explains every number. Use it
     for "which articles need refreshing?", "is our share of voice article out of date?" or "how
     many articles are on each clock?". For a competitor's new points, suggest covering what
-    matters to the reader in the brand's own words, never copying the competitor. Read only: a
+    matters to the reader in the brand's own words, never copying the competitor. For a newer
+    source, suggest updating the figure and citing the original, never the publication that
+    reported it. Read only: a
     person opens the article to refresh it or presses "Checked, nothing to change".
     """
     return client.list_articles_due(_state(tool_context))

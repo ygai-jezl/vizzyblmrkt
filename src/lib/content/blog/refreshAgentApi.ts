@@ -2,6 +2,7 @@ import { autopilotHolds } from "@/lib/autopilot/planLock";
 import { isBlogRefreshChatEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
@@ -32,6 +33,13 @@ export const NOTE =
 /** What the note adds while keeping up with them is on (REFRESH_THEIR_POINTS_ENABLED). */
 export const THEIR_POINTS_NOTE =
   " With keeping up with competitors on, evidence can also be a point competitors' articles on the article's question make that it doesn't cover: a change standing on one covers it in the brand's own words, and never takes their wording, a figure, their name or a link from it.";
+
+/** What the note adds while newer sources are on (PUBLISHER_REFRESH_ENABLED). */
+export const NEWER_SOURCE_NOTE =
+  " With newer sources on, evidence can also be a newer figure a publication the brand watches reported, checked on its original page: a change standing on one cites the original, never the publication that reported it.";
+
+/** The note, with what each kind of evidence that is switched on adds. */
+export const reviewNote = () => NOTE + (isRefreshTheirPointsEnabled() ? THEIR_POINTS_NOTE : "") + (isPublisherRefreshEnabled() ? NEWER_SOURCE_NOTE : "");
 
 export async function reviewAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBlogRefreshChatEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -81,7 +89,7 @@ function view(review: ArticleReviewDoc | null, article: { planId: string; worksp
       : null,
     ...extra,
     link: refreshHref(article),
-    note: isRefreshTheirPointsEnabled() ? NOTE + THEIR_POINTS_NOTE : NOTE,
+    note: reviewNote(),
   };
   return { ...body, meanings: meaningsOf(numberKeys(body)) };
 }

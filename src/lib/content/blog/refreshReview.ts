@@ -22,7 +22,7 @@ import type { ArticleReviewDoc, ReviewBy, ReviewEvidence, ReviewStep } from "@/l
 import { REVIEW_STEPS } from "@/lib/types/articleRefresh";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { Tenant } from "@/lib/types/tenant";
-import type { ContentNode, ContentPlan, PressSource } from "@/lib/types/contentPlan";
+import type { BlogPress, ContentNode, ContentPlan, PressSource } from "@/lib/types/contentPlan";
 import { askOfPlan, loadArticleMap } from "./mapActions";
 import { briefTexts, textKey } from "./brief";
 import { isTheirFiguresEnabled } from "./flags";
@@ -37,7 +37,7 @@ import { matchSeen } from "./seen";
 import { recordDecision, recordProposals, recordStart } from "./refreshRecords";
 import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
-import { citedBy, citedKey, isNewerSource, ownYear } from "./newerSources";
+import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
 import { newerSourceNow } from "./newerSourceReason";
 
 /**
@@ -444,7 +444,7 @@ async function researchStep(ctx: TenantContext, { review, plan, node, usage, dea
     evidence.push({ kind: "new_fact", text: s.fact, url: s.url, year: s.year, detail: [s.publisher || s.title, s.status === "verified" ? "figure found on the page" : ""].filter(Boolean).join(", ") });
   }
   // Newer sources the press led to (PUBLISHER_REFRESH_ENABLED and the publisher_articles grant): after the new facts.
-  evidence.push(...(await pressSourceEvidence(ctx, plan, node, result.brief.press?.sources ?? [], evidence, deps).catch(() => [] as Omit<ReviewEvidence, "id">[])));
+  evidence.push(...(await pressSourceEvidence(ctx, plan, node, result.brief.press ?? null, evidence, deps).catch(() => [] as Omit<ReviewEvidence, "id">[])));
   const headings = review.reading?.headings ?? [];
   const planned = new Set((plan.blog?.questions ?? []).map((q) => norm(q.question)));
   // A question research wrote may carry a number from competitors' words it was shown: marked, it never
@@ -518,7 +518,9 @@ export function pressSourceDetail(s: Pick<PressSource, "kind" | "publisher" | "v
  * Newer sources the press led to (PUBLISHER_REFRESH_ENABLED and the publisher_articles grant): the one
  * the freshness watch raised on the article (unless an update since let it go), then those research's
  * fresh look at the press found (its brief's press sources), each already checked as an original, that
- * are newer than the article's own sources (isNewerSource) and not already cited, nor in a new fact.
+ * are newer than the article's own sources (isNewerSource: by the latest year its fact names, else its
+ * own) and not already cited, nor in a new fact. A publication's own research counts only when its
+ * article has a date of its own (its page on the brief), never the day we found it.
  * Never one at, or reported by, a site of a competitor the brand watches now; with that list unknown,
  * none. MAX_PRESS_SOURCES at most. No model call and no fetch.
  */
@@ -526,12 +528,15 @@ async function pressSourceEvidence(
   ctx: TenantContext,
   plan: ContentPlan,
   node: ContentNode,
-  fresh: readonly PressSource[],
+  press: Pick<BlogPress, "sources" | "pages"> | null,
   found: readonly Omit<ReviewEvidence, "id">[],
   deps: ReviewDeps,
 ): Promise<Omit<ReviewEvidence, "id">[]> {
   if (!(await pressRefreshOnFor(ctx, deps))) return [];
   const raised = newerSourceNow(node.blog?.freshness?.newerSource, node.blog?.dates?.updated?.at ?? null)?.raised ?? null;
+  // Their own research dated only by the day we found it (its page on the brief has no date): never.
+  const dated = new Set((press?.pages ?? []).filter((p) => isDated(p.publishedAt)).map((p) => p.url));
+  const fresh = (press?.sources ?? []).filter((s) => s.kind !== "their_own" || dated.has(s.via.url));
   const candidates = [...(raised ? [raised.source] : []), ...fresh];
   if (!candidates.length) return [];
   const rivals = await (deps.competitors ?? ((c) => watchedCompetitorSites(c, { db: deps.db })))(ctx).catch(() => null);
@@ -543,7 +548,7 @@ async function pressSourceEvidence(
   const out: Omit<ReviewEvidence, "id">[] = [];
   for (const s of candidates) {
     if (out.length >= REVIEW.MAX_PRESS_SOURCES) break;
-    if (!isNewerSource(s, own, cited) || !articleFigures(s.fact).length) continue;
+    if (!isNewerSource(s, own, cited, maxYearAt(nowOf(deps))) || !articleFigures(s.fact).length) continue;
     if (rival.has(siteOf(s.url)) || rival.has(siteOf(s.via.url))) continue;
     cited.add(citedKey(s.url));
     out.push({

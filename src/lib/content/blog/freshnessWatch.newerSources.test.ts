@@ -179,6 +179,7 @@ describe("newer sources in the freshness watch", () => {
           kind: "named",
           via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" },
         },
+        figureYear: 2026,
         than: "sources",
         at: NOW.toISOString(),
       },
@@ -308,6 +309,29 @@ describe("newer sources in the freshness watch", () => {
     expect((await freshnessOf(own)).newerSource?.raised).toMatchObject({ articleId: o, source: { kind: "their_own", year: 2026, url: "https://www.runners-weekly.example/knees/0000", publisher: "Runners' Weekly" } });
   });
 
+  it("never trusts a year it can't read: their own research dated only by the day we found it, or a fact naming only older years", async () => {
+    // Their own research in an article with no date of its own: the day we found it is no year.
+    const undated = await world();
+    const u = seedTheirs(undated, A, RW, "0000000000000001", { publishedAt: null, day: "2026-11-28", stats: [stat("38%", { theirOwn: true, quote: "In our reader survey, 38% of runners said their knees click." })] });
+    await sweep(undated, { pressAnswering: answer(() => [u]), press: pressDeps(sites().fetch) });
+    expect((await freshnessOf(undated)).newerSource).toEqual({ raised: null });
+    expect((await watchOf(undated)).press?.compared).toEqual([`plan_click/${u}`]);
+
+    // "Our 2025 survey" in a 2026 article is a 2025 figure: not newer than the article's 2025 source.
+    const older = await world();
+    const o = seedTheirs(older, A, RW, "0000000000000002", { stats: [stat("38%", { theirOwn: true, quote: "In our 2025 reader survey, 38% of runners said their knees click." })] });
+    await sweep(older, { pressAnswering: answer(() => [o]), press: pressDeps(sites().fetch) });
+    expect((await freshnessOf(older)).newerSource).toEqual({ raised: null });
+
+    // Against a 2024 source it is newer, and said as the 2025 figure it is.
+    const newer = await world();
+    seedLive(newer, A, "plan_click", { sources: [{ url: OLD, year: 2024 }] });
+    const n = seedTheirs(newer, A, RW, "0000000000000003", { stats: [stat("38%", { theirOwn: true, quote: "In our 2025 reader survey, 38% of runners said their knees click." })] });
+    const doc = await sweep(newer, { pressAnswering: answer(() => [n]), press: pressDeps(sites().fetch) });
+    expect((await freshnessOf(newer)).newerSource?.raised).toMatchObject({ articleId: n, figureYear: 2025, source: { year: 2026, kind: "their_own" } });
+    expect(doc.due[0]!.reasons.find((r) => r.kind === "newer_source")?.detail).toMatch(/^Runners' Weekly reported a 2025 figure from its own research/);
+  });
+
   it("says nothing, and looks again next time, when what answers, the competitors or the time can't be told", async () => {
     const unknown = await world();
     const id = seedTheirs(unknown, A, RW, "0123456789abcdef");
@@ -393,6 +417,7 @@ describe("the newer_source reason in the watch", () => {
   const raised = (at = "2026-11-29T09:00:00.000Z"): FreshnessNewerSource["raised"] => ({
     articleId: publisherArticleId(RW.id, "0123456789abcdef"),
     source: { url: RESEARCH, title: "Knee sounds study", publisher: "Example Research", year: 2026, fact: FACT, figure: "62%", kind: "named", via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" } },
+    figureYear: 2026,
     than: "sources",
     at,
   });

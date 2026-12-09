@@ -765,6 +765,8 @@ export const FreshnessNewerSourceSchema = z.object({
       /** The publisher article that led to it. */
       articleId: z.string().max(120),
       source: PressSourceSchema,
+      /** The year its figure is from: the latest year its fact names, else the source's own. Null: read as the source's. */
+      figureYear: z.number().int().min(1990).max(2100).nullable().default(null),
       /** What it is newer than: the article's own sources, or (none of them dated) the article itself. */
       than: z.enum(["sources", "article"]).default("sources"),
       at: z.string().max(40),

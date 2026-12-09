@@ -123,13 +123,43 @@ export function citedBy(a: Pick<LiveArticle, "plan" | "hub">): Set<string> {
   return new Set([...(a.plan.blog?.sources ?? []).map((s) => s.url), ...inlineLinks(a.hub.body).map((l) => l.href)].map(citedKey));
 }
 
-/**
- * Whether a checked source is newer than the live article's own: a year known and later than the one
- * its sources reach (ownYear), and an address it doesn't already cite. Never one without a year. Pure.
- */
-export function isNewerSource(source: Pick<PressSource, "url" | "year">, own: { year: number } | null, cited: ReadonlySet<string>): boolean {
-  return own !== null && typeof source.year === "number" && source.year > own.year && !cited.has(citedKey(source.url));
+/** The years a fact names: a 4 digit number from 1990 to `maxYear`, standing alone (not a share), oldest first. Pure. */
+export function yearsNamed(fact: string, maxYear: number): number[] {
+  const out = new Set<number>();
+  for (const m of (fact ?? "").matchAll(/(?<![\p{L}\p{N}.,$\u20ac\u00a3])(\d{4})(?![\p{L}\p{N}%]|[.,]\d)/gu)) {
+    const y = Number(m[1]);
+    if (y >= 1990 && y <= maxYear) out.add(y);
+  }
+  return [...out].sort((a, b) => a - b);
 }
+
+/**
+ * The year a source's figure is from: the latest year its fact names when it names any ("In our 2025
+ * reader survey" in a 2026 article is a 2025 figure), else the source's own year. Null for a source
+ * with no year of its own. Pure.
+ */
+export function figureYear(source: Pick<PressSource, "year"> & { fact?: string }, maxYear: number): number | null {
+  if (typeof source.year !== "number") return null;
+  const named = yearsNamed(source.fact ?? "", maxYear);
+  return named.length ? named[named.length - 1]! : source.year;
+}
+
+/** The latest year a fact may name and still be read as a year: next year, from now. */
+export const maxYearAt = (now: Date) => now.getUTCFullYear() + 1;
+
+/**
+ * Whether a checked source is newer than the live article's own: its figure's year (figureYear: the
+ * latest year its fact names, else its own year) later than the one the article's sources reach
+ * (ownYear), and an address it doesn't already cite. Never one without a year of its own, nor one
+ * whose fact names only years at or before the article's. Pure.
+ */
+export function isNewerSource(source: Pick<PressSource, "url" | "year"> & { fact?: string }, own: { year: number } | null, cited: ReadonlySet<string>, maxYear: number): boolean {
+  const year = figureYear(source, maxYear);
+  return own !== null && year !== null && year > own.year && !cited.has(citedKey(source.url));
+}
+
+/** Whether a stored day or time can be read: a publisher article's own research counts only with its date. Pure. */
+export const isDated = (at: string | null | undefined): boolean => msOf(at) !== null;
 
 export interface NewerSourcesDeps {
   db?: FirestoreLike;
@@ -240,11 +270,13 @@ export async function lookAtPress(
     // Out of time, or pages it names left for want of the look's pages: it and those after wait for the next look.
     if (!got || (!whole && got.leftOut.some((l) => l.reason === "not_checked"))) break;
     pages = Math.max(0, pages - got.fetched);
-    checked.set(idOf(t), got.sources.map((s) => s.source));
+    // Its own research dated only by the day we found it: never a year to trust.
+    checked.set(idOf(t), got.sources.filter((s) => s.source.kind !== "their_own" || isDated(s.from.article.publishedAt)).map((s) => s.source));
   }
 
   // For each pair compared, the newest source newer than the live article's own; then the nearest publisher article.
-  const best = new Map<string, { source: PressSource; articleId: string; near: number; than: "sources" | "article" }>();
+  const maxYear = maxYearAt(now);
+  const best = new Map<string, { source: PressSource; year: number; articleId: string; near: number; than: "sources" | "article" }>();
   for (const { theirs: t, ours: a } of pairs) {
     const sources = checked.get(idOf(t));
     if (!sources) continue;
@@ -254,12 +286,13 @@ export async function lookAtPress(
     const cited = citedBy(a);
     const near = answers.get(a.plan.id)?.indexOf(idOf(t)) ?? Number.MAX_SAFE_INTEGER;
     for (const source of sources) {
-      if (!own || !isNewerSource(source, own, cited)) continue;
+      if (!own || !isNewerSource(source, own, cited, maxYear)) continue;
+      const year = figureYear(source, maxYear)!;
       const was = best.get(a.plan.id);
-      if (was && (was.source.year! > source.year! || (was.source.year === source.year && was.near <= near))) continue;
-      best.set(a.plan.id, { source, articleId: idOf(t), near, than: own.than });
+      if (was && (was.year > year || (was.year === year && was.near <= near))) continue;
+      best.set(a.plan.id, { source, year, articleId: idOf(t), near, than: own.than });
     }
   }
-  for (const [planId, b] of best) found.set(planId, { raised: { articleId: b.articleId.slice(0, 120), source: b.source, than: b.than, at } });
+  for (const [planId, b] of best) found.set(planId, { raised: { articleId: b.articleId.slice(0, 120), source: b.source, figureYear: b.year, than: b.than, at } });
   return { look: looked(), found };
 }

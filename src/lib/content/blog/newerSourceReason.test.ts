@@ -18,6 +18,7 @@ const raised: NonNullable<FreshnessNewerSource["raised"]> = {
     kind: "named",
     via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" },
   },
+  figureYear: null,
   than: "sources",
   at: "2026-12-01T09:00:00.000Z",
 };

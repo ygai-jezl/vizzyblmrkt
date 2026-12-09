@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, FreshnessNewerSourceSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { publisherArticleId } from "@/lib/types/publisher";
 import type { LiveArticle } from "./freshnessPages";
-import { citedBy, citedKey, isNewerSource, newPublisherArticles, ownYear } from "./newerSources";
+import { citedBy, citedKey, figureYear, isNewerSource, newPublisherArticles, ownYear, yearsNamed } from "./newerSources";
 import { newerSourceNow, settledNewerSource, withNewer } from "./newerSourceReason";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
@@ -40,26 +40,37 @@ describe("what a newer source is", () => {
     );
     expect(ownYear(a)).toEqual({ year: 2025, than: "sources" });
     const cited = citedBy(a);
-    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, ownYear(a), cited)).toBe(true);
+    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, ownYear(a), cited, 2027)).toBe(true);
     // The same year, an older one, or no year at all: never.
-    expect(isNewerSource({ url: "https://new.example.org/2025", year: 2025 }, ownYear(a), cited)).toBe(false);
-    expect(isNewerSource({ url: "https://new.example.org/2024", year: 2024 }, ownYear(a), cited)).toBe(false);
-    expect(isNewerSource({ url: "https://new.example.org/undated", year: null }, ownYear(a), cited)).toBe(false);
+    expect(isNewerSource({ url: "https://new.example.org/2025", year: 2025 }, ownYear(a), cited, 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://new.example.org/2024", year: 2024 }, ownYear(a), cited, 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://new.example.org/undated", year: null }, ownYear(a), cited, 2027)).toBe(false);
   });
 
   it("with no dated source, is later than the year the article was last updated, else published", () => {
     expect(ownYear(live([{ url: "https://old.example.org/a", year: null }], { published: "2025-03-01" }))).toEqual({ year: 2025, than: "article" });
     expect(ownYear(live([], { published: "2025-03-01", updated: "2026-02-01T10:00:00.000Z" }))).toEqual({ year: 2026, than: "article" });
-    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, ownYear(live([], { published: "2025-03-01", updated: "2026-02-01" })), new Set())).toBe(false);
-    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, null, new Set())).toBe(false);
+    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, ownYear(live([], { published: "2025-03-01", updated: "2026-02-01" })), new Set(), 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://new.example.org/2026", year: 2026 }, null, new Set(), 2027)).toBe(false);
+  });
+
+  it("goes by the latest year its fact names, when it names one", () => {
+    expect(yearsNamed("From 2024 to 2026, 58% of 2000 runners, up 2023% on 1989, by 2031.", 2027)).toEqual([2000, 2024, 2026]);
+    expect(figureYear({ year: 2026, fact: "In our 2025 reader survey, 38% said so." }, 2027)).toBe(2025);
+    expect(figureYear({ year: 2026, fact: "38% said so." }, 2027)).toBe(2026);
+    expect(figureYear({ year: null, fact: "In 2026, 38% said so." }, 2027)).toBeNull();
+    const own = { year: 2025 };
+    expect(isNewerSource({ url: "https://a.example.org", year: 2026, fact: "In our 2025 survey, 38% said so." }, own, new Set(), 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://a.example.org", year: 2026, fact: "From 2024 to 2026, it rose to 58%." }, own, new Set(), 2027)).toBe(true);
+    expect(isNewerSource({ url: "https://a.example.org", year: 2026, fact: "In 2023 and 2024, 58% said so." }, own, new Set(), 2027)).toBe(false);
   });
 
   it("is never one the article already cites, on its brief or in its copy, however the address is written", () => {
     const a = live([{ url: "https://www.study.example.org/knees/", year: 2024 }], { published: "2026-11-01" }, "See [the report](https://report.example.org/2026#top).");
     const cited = citedBy(a);
-    expect(isNewerSource({ url: "https://study.example.org/knees", year: 2026 }, ownYear(a), cited)).toBe(false);
-    expect(isNewerSource({ url: "https://report.example.org/2026", year: 2026 }, ownYear(a), cited)).toBe(false);
-    expect(isNewerSource({ url: "https://study.example.org/knees?page=2", year: 2026 }, ownYear(a), cited)).toBe(true);
+    expect(isNewerSource({ url: "https://study.example.org/knees", year: 2026 }, ownYear(a), cited, 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://report.example.org/2026", year: 2026 }, ownYear(a), cited, 2027)).toBe(false);
+    expect(isNewerSource({ url: "https://study.example.org/knees?page=2", year: 2026 }, ownYear(a), cited, 2027)).toBe(true);
     expect(citedKey("https://WWW.Study.example.org/knees/#x")).toBe("study.example.org/knees");
   });
 });
@@ -68,6 +79,7 @@ describe("a newer source on an article's record", () => {
   const raised = {
     articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef",
     source: { url: "https://research.example.org/knees-2026", title: "Knee sounds study", publisher: "Example Research", year: 2026, fact: "Of them, 62% reported no pain.", figure: "62%", kind: "named" as const, via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" } },
+    figureYear: null,
     than: "sources" as const,
     at: "2026-12-01T09:00:00.000Z",
   };

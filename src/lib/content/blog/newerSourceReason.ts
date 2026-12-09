@@ -37,7 +37,8 @@ export function newerSourceDetail(raised: NonNullable<FreshnessNewerSource["rais
   const s = raised.source;
   const via = (s.via.publisher.trim() || hostOf(s.via.url) || "A publication").slice(0, 60);
   const from = s.kind === "their_own" ? "its own research" : (s.publisher.trim() || hostOf(s.url) || "the original").slice(0, 60);
-  const what = typeof s.year === "number" ? `a ${s.year} figure` : "a figure";
+  const year = raised.figureYear ?? s.year;
+  const what = typeof year === "number" ? `a ${year} figure` : "a figure";
   const head = `${via} reported ${what} from ${from}, newer than your ${raised.than === "article" ? "article" : "sources"}`;
   const fact = s.fact.replace(/\s+/g, " ").trim();
   // Room for the quote, with ': "' before it and '"' after.
@@ -58,6 +59,7 @@ export const NEWER_SOURCE_EXAMPLE: NonNullable<FreshnessNewerSource["raised"]> =
     kind: "named",
     via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees" },
   },
+  figureYear: 2026,
   than: "sources",
   at: "2026-12-01T09:00:00.000Z",
 };

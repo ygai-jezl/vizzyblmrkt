@@ -53,6 +53,7 @@ describe("the Freshness card", () => {
       raised: {
         articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef",
         source: { url: "https://research.example.org/knees-2026", title: "Knee sounds study", publisher: "Example Research", year: 2026, fact: "Of them, 62% reported no pain.", figure: "62%", kind: "named" as const, via: { publisher: "Runners' Weekly", title: "Why knees click", url: "https://www.runners-weekly.example/knees/0123" } },
+        figureYear: 2026,
         than: "sources" as const,
         at: "2026-11-24T06:00:00.000Z",
       },

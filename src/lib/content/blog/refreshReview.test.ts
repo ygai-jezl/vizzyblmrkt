@@ -509,17 +509,29 @@ describe("newer sources the press led to, in a review (PUBLISHER_REFRESH_ENABLED
   /** The article as the watch left it, raised by a newer source; research's fresh look at the press finds more. */
   function seedRaised(db: FakeFirestore): ContentPlan {
     const plan = seed(db);
-    const hub = { ...plan.graph.nodes[0]!, blog: { ...plan.graph.nodes[0]!.blog!, freshness: { ...freshness, newerSource: { raised: { articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef", source: press(), than: "sources" as const, at: "2026-11-21T08:00:00.000Z" } } } } };
+    const hub = { ...plan.graph.nodes[0]!, blog: { ...plan.graph.nodes[0]!.blog!, freshness: { ...freshness, newerSource: { raised: { articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef", source: press(), figureYear: 2026, than: "sources" as const, at: "2026-11-21T08:00:00.000Z" } } } } };
     const next = { ...plan, graph: { ...plan.graph, nodes: [hub] } };
     db.seed(PLANS, plan.id, next as never);
     return next as ContentPlan;
   }
+  /** Research's fresh look at the press: the publisher articles it read (their pages, with their dates) and the sources they led to. */
+  const researchWith = (sources: PressSource[], pages: Array<{ url: string; publishedAt: string | null }>): ReviewDeps["research"] => async (input) =>
+    ({
+      brief: BlogBriefSchema.parse({
+        ...input.plan.blog,
+        sources: [{ url: "https://new.example.org/2026", title: "New Survey", publisher: "New Survey", year: 2026, fact: NEW_FACT, status: "verified" }],
+        press: BlogPressSchema.parse({ sources, pages: pages.map((p) => ({ ...p, title: "What buyers ask first", publisher: "Runners' Weekly" })), at: "2026-11-25T09:00:00.000Z" }),
+      }),
+      searched: true,
+      found: { questions: 0, links: 0, facts: 1, sources: 1, verifiedSources: 1 },
+    }) as never;
   const research: ReviewDeps["research"] = async (input) =>
     ({
       brief: BlogBriefSchema.parse({
         ...input.plan.blog,
         sources: [{ url: "https://new.example.org/2026", title: "New Survey", publisher: "New Survey", year: 2026, fact: NEW_FACT, status: "verified" }],
         press: BlogPressSchema.parse({
+          pages: [{ title: VIA.title, publisher: VIA.publisher, publishedAt: "2026-11-20", url: VIA.url }],
           sources: [
             TWO,
             // Already cited by the article, older than its own, at a competitor's site, or reported by one: never.
@@ -621,5 +633,18 @@ describe("newer sources the press led to, in a review (PUBLISHER_REFRESH_ENABLED
     // The newer figure stands on research's new fact, as in a review without it.
     expect(r!.proposals.find((p) => p.kind === "newer_figure")?.source?.url).toBe("https://new.example.org/2026");
   });
-});
 
+  it("never weighs a publication's own research dated only by the day we found it, nor a figure whose fact names only older years", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    const UNDATED = press({ url: "https://www.weekly.example/undated", title: "Undated", publisher: "Weekly", fact: "In our reader survey, 45% of buyers asked an AI tool first.", figure: "45%", kind: "their_own", via: { publisher: "Weekly", title: "Undated", url: "https://www.weekly.example/undated" } });
+    const OLDER = press({ url: "https://older-fact.example.org/report", fact: "In our 2024 survey, 52% of buyers asked an AI tool first.", figure: "52%" });
+    const NAMED = press({ url: "https://named-fact.example.org/report", fact: "From 2024 to 2026, the share rose to 58% of buyers.", figure: "58%" });
+    const db = new FakeFirestore();
+    const plan = seed(db);
+    const r0 = researchWith([UNDATED, OLDER, NAMED], [{ url: UNDATED.via.url, publishedAt: null }]);
+    await startReview(ctx, { plan, by: "person" }, pressDeps(db, { research: r0 }));
+    const r = await runAll(pressDeps(db, { research: r0 }));
+    // The article's own sources reach 2024: the undated research and the 2024 figure are out; the one naming 2026 is in.
+    expect(r!.evidence.filter((e) => e.kind === "press_source").map((e) => e.url)).toEqual([NAMED.url]);
+  });
+});

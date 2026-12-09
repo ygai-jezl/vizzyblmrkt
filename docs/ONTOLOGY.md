@@ -849,7 +849,7 @@ What a person can agree to. The starting purposes are marketing email, product e
 
 ### Consent record (`consent_record`)
 
-One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.
+One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it.
 
 - Status: built
 - Home: the brand's region
@@ -866,7 +866,7 @@ One person's consent for one purpose in one place (all of the brand's marketing,
 - Export:
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: the record on the person, and every consent.recorded row in their events)
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: gap. Who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts).
+- Numbers: gap. With the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet.
 
 ### View (`view`)
 
@@ -2364,7 +2364,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: team member ids stay as ids, with no export by team member; a person's export names each field of theirs with its label
 - Consent record (`consent_record`):
   - Erase: a team member's user id in recordedBy stays an id after they leave and shows as Former team member
-  - Numbers: who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)
+  - Numbers: with the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet
 - View (`view`):
   - Erase: neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do
   - Export: neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member

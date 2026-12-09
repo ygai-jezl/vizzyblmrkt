@@ -28,7 +28,7 @@ import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwit
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
-import { isRaiseDeckLooksEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
@@ -247,6 +247,7 @@ export default async function AdminLayout({
               consentRecord={isConsentRecordEnabled()}
               personFirm={isPersonFirmPanelEnabled()}
               deckLooks={isRaiseDeckLooksEnabled()}
+              lookResults={isRaiseLookResultsEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
               connectorsChat={isConnectorsChatEnabled()}

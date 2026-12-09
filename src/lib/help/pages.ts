@@ -64,6 +64,8 @@ export interface HelpBodyProps {
   personFirm?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
+  /** Which looks land is counted (isRaiseLookResultsEnabled()). */
+  lookResults?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

@@ -4,7 +4,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled, isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
-import { isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
+import { isPasteColumnCheckEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { PUBLIC_LIST, type PublicLink } from "@/lib/crm/paste/publicLists";
@@ -15,6 +15,7 @@ import {
   createNewWords,
   existingFieldWords,
   fillsWords,
+  firmFieldWords,
   KEEP_NO_CONTACT,
   keepRowNoteLine,
   manyNewWords,
@@ -24,8 +25,13 @@ import {
   PASTE_NOTES,
   PASTE_TIMELINE,
   PASTE_WORDS,
+  peopleFieldWords,
   ROW_REASONS,
+  noOneAtFirmWords,
+  unnamedColumnWords,
+  widerWords,
 } from "@/lib/crm/paste/words";
+import { PASTE_LIMITS } from "@/lib/crm/paste/parse";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
 import { isListsEnabled } from "@/lib/lists/flags";
@@ -59,6 +65,7 @@ export default function PasteAListHelp({
   vizzyChatDays = vizzyChatExpiryDays(),
   lists = isListsEnabled(),
   pasteKeepAll = isPasteKeepAllActive(),
+  pasteColumnCheck = isPasteColumnCheckEnabled(),
   vizzyCompanies = isVizzyCompanyFieldsEnabled(),
   consentRecord = isConsentRecordEnabled(),
 }: HelpBodyProps = {}) {
@@ -248,6 +255,36 @@ export default function PasteAListHelp({
             which you can see in Settings › History. Pasting a list again fills what is empty and never changes what is there:
             &quot;{fillsWords({ people: 0, companies: 47, values: 312 })}&quot;
           </P>
+          {pasteColumnCheck ? (
+            <>
+              <H2 id="check-columns">Check what goes where</H2>
+              <P>
+                Before anyone is added, the sheet shows an example of what each column holds, beside the field it goes to. The
+                firm&apos;s name and web address show one too. A person&apos;s email, phone, name and LinkedIn never do. Read down the
+                examples: a name over the wrong values means your sheet is missing a name, and the rest have slid one column across.
+              </P>
+              <Steps>
+                <li>
+                  When rows have more cells than the header has names, or a name in the middle is blank, the sheet says so: &quot;
+                  {widerWords(16, 15, [16])}&quot; A column with values but no name shows as <strong>{unnamedColumnWords(16)}</strong>, with
+                  an example, and nothing from it is added until your sheet names it. Columns past {PASTE_LIMITS.columns} aren&apos;t read.
+                </li>
+                <li>
+                  A column that goes on a firm, when you already have a People field that means the same, is asked:{" "}
+                  <strong>{firmFieldWords("Investments made")}</strong> or{" "}
+                  <strong>{peopleFieldWords("Total Number of Investments")}</strong>. The firm is picked unless you choose the People
+                  field, so no second field of the same meaning is made without you seeing the first. It is asked only when the list has
+                  people on it. With the People field, each person gets the value on their own row, and a firm with no one on the list
+                  keeps nothing from that column: after Add, &quot;{noOneAtFirmWords(1)}&quot;
+                </li>
+                <li>
+                  City, State and Country never fill a People field named for a firm, such as Fund HQ, without asking: a new
+                  Location is picked unless you choose your field.
+                </li>
+                <li>A field you took out of use never blocks a new one with the same name.</li>
+              </Steps>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -374,6 +411,9 @@ export default function PasteAListHelp({
                 [PASTE_MESSAGES.name_taken, "Rename the new field on the sheet, or choose the field you have, then press Add again."],
                 [PASTE_MESSAGES.options_full, "Untick that column, or archive options you don't use in Settings › Data model, then press Add again."],
               ] as Array<[string, string]>)
+            : []),
+          ...(pasteKeepAll && pasteColumnCheck
+            ? ([[widerWords(16, 15, [16]), "Add the missing name to your sheet's header row, over the column it belongs to, then paste again."]] as Array<[string, string]>)
             : []),
           [ROW_REASONS.bad_email, "Fix the address in your sheet and paste the row again."],
           [ROW_REASONS.bad_phone, "Use digits, with + and spaces if you like, then paste the row again."],

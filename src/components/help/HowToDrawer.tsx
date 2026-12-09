@@ -75,6 +75,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     lists: shell?.lists ?? false,
     listsVizzy: shell?.listsVizzy ?? false,
     pasteKeepAll: shell?.pasteKeepAll ?? false,
+    pasteColumnCheck: shell?.pasteColumnCheck ?? false,
     assetTranslations: shell?.assetTranslations ?? false,
     pageLanguages: shell?.pageLanguages ?? false,
     vizzyChatDays: shell?.vizzyChatDays ?? null,

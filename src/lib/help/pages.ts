@@ -145,6 +145,8 @@ export interface HelpBodyProps {
   listsVizzy?: boolean;
   /** Paste keeps every column and the look-alike check guards new fields (isKeepAllEnabled(), PASTE_KEEP_ALL_ENABLED). */
   pasteKeepAll?: boolean;
+  /** Paste shows what goes where: extra columns, samples, People look-alikes (isPasteColumnCheckEnabled(), a server switch, from the shell too). */
+  pasteColumnCheck?: boolean;
   /** Journey emails in each reader's language (isAssetTranslationsEnabled(), a server switch: the drawer gets it from the admin shell). */
   assetTranslations?: boolean;
   /** Articles and launch pages at their own address per language (isPageLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */

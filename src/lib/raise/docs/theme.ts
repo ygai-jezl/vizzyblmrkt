@@ -38,7 +38,28 @@ export interface DeckTheme {
   /** Shown in the heading font where there is no logo. */
   brandName: string;
   maxWords: typeof MAX_WORDS;
+  // What a look may change beyond colour (RAISE_DECK_LOOKS_ENABLED): heading weight, capitals and
+  // rules, never the brand's fonts, logo or the slide layouts. Clean keeps every value it drew with.
+  /** Headings' weight. Clean: 700. */
+  headingWeight: number;
+  /** Headlines in capitals (Bold). Never numbers. */
+  headlineUpper: boolean;
+  /** Bars, point marks and the rules of three points and a strong column. Clean: the accent. */
+  mark: string;
+  /** The rule above a headline. Clean: a 56 by 6 bar with round ends. */
+  rule: { width: number; height: number; radius: number };
+  /** Fine lines between rows and on charts. Clean: #E4E4E0. */
+  hairline: string;
+  /** A white plate behind the logo, so a logo reads on a dark or filled slide. Clean: none. */
+  logoPlate: boolean;
+  /** The layouts drawn on the accent (Bold: the cover and statements). Clean: none. */
+  fill: string[];
+  /** The tokens a filled layout is drawn with, over the rest (slideTheme.ts). */
+  filled: FilledTokens | null;
 }
+
+/** What a slide filled with the accent draws with instead. */
+export type FilledTokens = Pick<DeckTheme, "ground" | "surface" | "ink" | "muted" | "accentText" | "mark" | "hairline" | "logoPlate" | "chart">;
 
 export const DEFAULT_ACCENT = "#2F5BEA";
 const INK = "#141414";
@@ -52,11 +73,33 @@ const mixHex = (a: string, b: string, t: number) => {
 };
 /** Contrast against white, as WCAG works it out. */
 export const contrastOnWhite = (hex: string) => 1.05 / (luminance(hex) + 0.05);
+/** Contrast between two colours, as WCAG works it out. */
+export function contrastBetween(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+}
 
 /** The accent moved toward ink, a step at a time, until it is at least 3 to 1 on white. */
 export function readableOnWhite(accent: string): string {
   let c = accent.toUpperCase();
   for (let t = 0.1; contrastOnWhite(c) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, INK, Math.min(1, t));
+  return c;
+}
+
+/**
+ * The accent moved toward white, a step at a time, until it is at least 3 to 1 on a dark ground:
+ * readableOnWhite's mirror, for the Dark look.
+ */
+export function readableOnDark(accent: string, ground: string): string {
+  let c = accent.toUpperCase();
+  for (let t = 0.1; contrastBetween(c, ground) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, "#FFFFFF", Math.min(1, t));
+  return c;
+}
+
+/** The accent moved toward ink until it is at least 3 to 1 on a light ground that isn't white (Paper). */
+export function readableOnLight(accent: string, ground: string): string {
+  let c = accent.toUpperCase();
+  for (let t = 0.1; contrastBetween(c, ground) < 3 && t <= 1.0001; t += 0.1) c = mixHex(accent, INK, Math.min(1, t));
   return c;
 }
 
@@ -109,6 +152,95 @@ export function deckThemeFor(input: ThemeInput): DeckTheme {
     logoUrl: input.logo ? brandLogoPublicUrl(input.tenantId, input.logo.filename) : null,
     brandName: (input.brandName ?? "").trim().slice(0, 80),
     maxWords: MAX_WORDS,
+    headingWeight: 700,
+    headlineUpper: false,
+    mark: accent,
+    rule: { width: 56, height: 6, radius: 3 },
+    hairline: "#E4E4E0",
+    logoPlate: false,
+    fill: [],
+    filled: null,
+  };
+}
+
+// ----- More looks (RAISE_DECK_LOOKS_ENABLED) ------------------------------------------------------
+// Each starts from Clean, so it takes the same accent, fonts and logo from Brand, and changes only
+// colour, heading weight, capitals and rules. Fixed colours: a slide draws the same in either theme.
+
+/**
+ * The accent as a slide's fill, with the ink that reads on it: the accent as it is when its ink
+ * reads at least 4.5 to 1, else moved a step at a time away from its ink until it does (a mid green
+ * under white text goes a little darker). Most brand colours stay exactly as they are.
+ */
+export function fillOf(accent: string): { ground: string; ink: string } {
+  const ink = inkOn(accent);
+  const away = luminance(ink) > 0.5 ? INK : "#FFFFFF";
+  let ground = accent.toUpperCase();
+  for (let t = 0.1; contrastBetween(ink, ground) < 4.5 && t <= 1.0001; t += 0.1) ground = mixHex(accent, away, Math.min(1, t));
+  return { ground, ink };
+}
+
+/** Bold: white slides with the accent filling the cover and statements, headlines in capitals. */
+export function boldThemeFor(input: ThemeInput): DeckTheme {
+  const clean = deckThemeFor(input);
+  const { ground, ink } = fillOf(clean.accent);
+  return {
+    ...clean,
+    headingWeight: 800,
+    headlineUpper: true,
+    fill: ["cover", "statement"],
+    filled: {
+      ground,
+      surface: mixHex(ground, ink, 0.12),
+      ink,
+      muted: mixHex(ink, ground, 0.2),
+      accentText: ink,
+      mark: ink,
+      hairline: mixHex(ground, ink, 0.3),
+      logoPlate: true,
+      chart: [ink, mixHex(ink, ground, 0.35), mixHex(ink, ground, 0.6)],
+    },
+  };
+}
+
+const DARK = { ground: "#111318", surface: "#1C1F26", ink: "#F2F3F5", muted: "#A9AEBB", hairline: "#2A2E38", faint: "#6B7180" } as const;
+
+/** Dark: near black slides, the accent lightened until it reads, the logo on a white plate. */
+export function darkThemeFor(input: ThemeInput): DeckTheme {
+  const clean = deckThemeFor(input);
+  const accentText = readableOnDark(clean.accent, DARK.ground);
+  return {
+    ...clean,
+    ground: DARK.ground,
+    surface: DARK.surface,
+    ink: DARK.ink,
+    muted: DARK.muted,
+    accentText,
+    chart: [accentText, DARK.muted, DARK.faint],
+    mark: accentText,
+    hairline: DARK.hairline,
+    logoPlate: true,
+  };
+}
+
+const PAPER = { ground: "#F4F4F1", surface: "#EAEAE5", ink: "#1E1E1E", muted: "#55554F", hairline: "#D9D9D2", faint: "#A3A39B" } as const;
+
+/** Paper: soft grey paper, thin ink rules, lighter headlines, the accent on numbers only. */
+export function paperThemeFor(input: ThemeInput): DeckTheme {
+  const clean = deckThemeFor(input);
+  const accentText = readableOnLight(clean.accent, PAPER.ground);
+  return {
+    ...clean,
+    ground: PAPER.ground,
+    surface: PAPER.surface,
+    ink: PAPER.ink,
+    muted: PAPER.muted,
+    accentText,
+    chart: [accentText, PAPER.muted, PAPER.faint],
+    headingWeight: 600,
+    mark: PAPER.ink,
+    rule: { width: 96, height: 2, radius: 0 },
+    hairline: PAPER.hairline,
   };
 }
 

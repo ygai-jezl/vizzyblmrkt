@@ -443,6 +443,14 @@ export const RAISE_MESSAGES = {
 
 // ----- The deck studio -------------------------------------------------------------------------
 
+/** The looks' names and Look panel lines, by key (RAISE_DECK_LOOKS_ENABLED offers all but Clean). Keys are fixed forever. */
+export const LOOK_WORDS = {
+  clean: { label: "Clean", line: "White slides in your accent colour, fonts and logo." },
+  bold: { label: "Bold", line: "Your accent fills the cover and statement slides, with headlines in capitals." },
+  dark: { label: "Dark", line: "Near black slides, with your accent lightened until it reads." },
+  paper: { label: "Paper", line: "Soft grey paper, thin rules and lighter headlines, with your accent on numbers only." },
+} as const;
+
 export const STUDIO_WORDS = {
   deckName: "Deck name",
   look: "Look: from your brand",

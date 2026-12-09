@@ -24,6 +24,7 @@ const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
 const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
 const T0 = "2026-09-01T10:00:00.000Z";
 const T1 = "2026-10-01T10:00:00.000Z";
+const DAY = 86_400_000;
 
 function mode(m: "off" | "shadow" | "check") {
   if (m === "off") return;
@@ -142,6 +143,32 @@ describe("the legacy journey step", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(waiting.db.raw("email_jobs", job)).toMatchObject({ status: "pending", attempts: 0 });
     expect(waiting.db.raw("email_jobs", job)?.endedReason).toBeUndefined();
+  });
+
+  it("check: the wait is 7 days from the first hold, kept on the job once, then the step ends with why", async () => {
+    mode("check");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.parse(T1);
+      vi.setSystemTime(start);
+      const waiting = world();
+      waiting.db.cols.get("contacts")?.clear();
+      await processEmailJobs(ctx, 25, waiting.db);
+      expect(waiting.db.raw("email_jobs", job)).toMatchObject({ status: "pending", consentHeldSince: T1 });
+      // Later holds keep the first hold's time.
+      for (const day of [1, 6]) {
+        vi.setSystemTime(start + day * DAY);
+        await processEmailJobs(ctx, 25, waiting.db);
+        expect(waiting.db.raw("email_jobs", job)).toMatchObject({ status: "pending", attempts: 0, consentHeldSince: T1 });
+      }
+      // Day 7: ended the normal way for a consent skip, with the record's reason.
+      vi.setSystemTime(start + 7 * DAY);
+      await processEmailJobs(ctx, 25, waiting.db);
+      expect(waiting.db.raw("email_jobs", job)).toMatchObject({ status: "done", endedReason: "consent", consentSkip: "never_agreed", consentHeldSince: T1 });
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("check: the record decides, and a skip is kept with why instead of deleting the job", async () => {
@@ -271,5 +298,30 @@ describe("an invite", () => {
     await processEmailJobs(ctx, 25, agreed.db);
     expect(send).toHaveBeenCalledTimes(1);
     expect(agreed.db.raw("invites", agreed.inviteId)).toMatchObject({ status: "invited" });
+  });
+
+  it("check: a confirmed sign-up the record says nothing about waits 7 days from the first hold, then is skipped with why", async () => {
+    mode("check");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.parse(T1);
+      vi.setSystemTime(start);
+      const w = await queued();
+      w.db.cols.get("contacts")?.clear();
+      const jobOf = () => w.db.dump("email_jobs").find((j) => j.type === "invite")!;
+      await processEmailJobs(ctx, 25, w.db);
+      expect(jobOf()).toMatchObject({ status: "pending", consentHeldSince: T1 });
+      vi.setSystemTime(start + 6 * DAY);
+      await processEmailJobs(ctx, 25, w.db);
+      expect(jobOf()).toMatchObject({ status: "pending", consentHeldSince: T1 });
+      expect(w.db.raw("invites", w.inviteId)).toMatchObject({ status: "queued" });
+      vi.setSystemTime(start + 7 * DAY);
+      await processEmailJobs(ctx, 25, w.db);
+      expect(send).not.toHaveBeenCalled();
+      expect(w.db.raw("invites", w.inviteId)).toMatchObject({ status: "skipped", skipReason: "consent: never_agreed", invited: false });
+      expect(w.db.raw("signups", "s1")).toMatchObject({ status: "verified_active" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -116,8 +116,9 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), con
             <li>Emails sent through Resend carry the inbox&apos;s one-click Unsubscribe button too, as Mandrill&apos;s do.</li>
           </UL>
           <P>
-            An email the record stops is skipped, and the skip keeps its reason. Before you send a broadcast or an invite wave, the
-            confirm shows how many get it and why not for the rest.
+            An email the record stops is skipped, and the skip keeps its reason. If someone confirmed but their agreement isn&apos;t on
+            the record yet, their email waits and tries again for up to 7 days, then is skipped too. Before you send a broadcast or an
+            invite wave, the confirm shows how many get it and why not for the rest.
           </P>
           <P>
             Whoever runs your YouGrow tags the people stopped before the check was on once, with the re-tag script in the repository,

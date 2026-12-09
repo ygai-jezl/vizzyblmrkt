@@ -506,6 +506,34 @@ describe("the consent check (piece F2)", () => {
     expect(waiting.sent).toHaveLength(0);
   });
 
+  it("check: the wait is 7 days from the first hold, kept once, then the enrolment stops with why", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    const w = await world();
+    expect(await w.run()).toBe("held");
+    expect((await w.enrolment()).consentHeldSince).toBe(iso(T0));
+    // Later holds keep the first hold's time.
+    w.setNow(T0 + DAY);
+    expect(await w.run()).toBe("held");
+    w.setNow(T0 + 6 * DAY);
+    expect(await w.run()).toBe("held");
+    expect(await w.enrolment()).toMatchObject({ status: "active", consentHeldSince: iso(T0) });
+    // Day 7: it stops the normal way for a consent skip.
+    w.setNow(T0 + 7 * DAY);
+    expect(await w.run()).toBe("exited");
+    expect(await w.enrolment()).toMatchObject({ status: "exited", stopReason: "consent: never_agreed" });
+    expect(w.sent).toHaveLength(0);
+  });
+
+  it("check: once the record answers, the first hold's time is cleared", async () => {
+    on("CONSENT_CHECK_ENABLED");
+    const w = await world();
+    expect(await w.run()).toBe("held");
+    await withRecord(w, ["grant"]);
+    w.setNow(T0 + DAY);
+    expect(await w.run()).toBe("sent");
+    expect((await w.enrolment()).consentHeldSince).toBeNull();
+  });
+
   it("check: the record decides, and the stop keeps why", async () => {
     on("CONSENT_CHECK_ENABLED");
 

@@ -228,10 +228,18 @@ async function processWaitlistWith(
       async () => campaign,
       async () => !(await isSuppressed(ctx, to, deps.db)),
       // A rehearsal mails the operator's inbox, never the person: shadow neither reads nor counts it.
-      { db: deps.db, tally: cache.consent, ...(leased.rehearsal ? noShadow() : {}) },
+      { db: deps.db, tally: cache.consent, heldSince: leased.consentHeldSince ?? null, nowMs, ...(leased.rehearsal ? noShadow() : {}) },
     );
-    // A confirmed sign-up the record says nothing about waits and is tried again, never stopped for it.
-    if (!consent.ok && consent.hold) return await run.hold(nowMs + HOLD_MS, "consent_missing");
+    // A confirmed sign-up the record says nothing about waits and is tried again, for up to 7 days
+    // from the first hold (kept on the enrolment, set once); then it stops below like any consent skip.
+    if (!consent.ok && consent.hold) {
+      log("consent_missing");
+      return (await commit({ nextRunAt: iso(nowMs + HOLD_MS), failures: 0, consentHeldSince: consent.heldSince })) ? "held" : "lost_lease";
+    }
+    if (consent.ok && leased.consentHeldSince) {
+      // The record answers now: the next hold, if one ever comes, counts its 7 days afresh.
+      await repo.waitlistEnrolments.claim(enrolmentId, (cur) => (cur.leaseId === leaseId ? { consentHeldSince: null } : null));
+    }
     // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
     if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
     // One engine per person: someone the original engine emails never gets these

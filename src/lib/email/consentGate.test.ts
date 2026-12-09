@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { recordConsent, type TenantContext } from "@/lib/tenant";
 import { personIdForAddress } from "@/lib/ontology/personRef";
-import { consentGate, noShadow, SHADOW_PREFIX, ShadowTally } from "./consentGate";
+import { CONSENT_HOLD_MAX_MS, consentGate, noShadow, SHADOW_PREFIX, ShadowTally, signupGate } from "./consentGate";
 
 /**
  * consentGate (piece F2): off reads nothing, shadow keeps today's answer and counts only the
@@ -130,5 +130,50 @@ describe("consentGate", () => {
     vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
     expect(await consentGate(ctx, "offboarding", tx, () => false, { db, keepToday: "unsubscribed" })).toMatchObject({ ok: false, by: "record", why: "unsubscribed" });
     expect(await consentGate(ctx, "offboarding", tx, () => true, { db, keepToday: "unsubscribed" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("signupGate's hold", () => {
+  // A confirmed sign-up with no person record: the agreement can't be written again, so the record keeps saying nothing.
+  const signup = { id: "s1", campaignId: "camp1", email: ADA, phone: null, status: "verified_active" as const, joinedVia: null, createdAt: "2026-09-01T00:00:00.000Z" };
+  const NOW = Date.parse("2026-10-01T10:00:00.000Z");
+  const gate = (db: FakeFirestore, heldSince: string | null, nowMs: number) =>
+    signupGate(ctx, "legacy_journey", signup as never, async () => null, () => true, { db, heldSince, nowMs });
+  const check = () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_CHECK_ENABLED", "true");
+  };
+
+  it("is 7 days", () => {
+    expect(CONSENT_HOLD_MAX_MS).toBe(7 * 86_400_000);
+  });
+
+  it("holds from now on the first hold, keeps the first hold's time after, and ends at 7 days with the record's reason", async () => {
+    check();
+    const db = new FakeFirestore();
+    const first = await gate(db, null, NOW);
+    expect(first).toMatchObject({ ok: false, hold: true, heldSince: new Date(NOW).toISOString(), why: "never_agreed" });
+    const sixDays = await gate(db, first.heldSince, NOW + 6 * 86_400_000);
+    expect(sixDays).toMatchObject({ hold: true, heldSince: first.heldSince });
+    const justUnder = await gate(db, first.heldSince, NOW + CONSENT_HOLD_MAX_MS - 1);
+    expect(justUnder.hold).toBe(true);
+    const sevenDays = await gate(db, first.heldSince, NOW + CONSENT_HOLD_MAX_MS);
+    expect(sevenDays).toMatchObject({ ok: false, by: "record", hold: false, heldSince: first.heldSince, why: "never_agreed" });
+  });
+
+  it("starts the 7 days now when the kept time can't be read or lies ahead", async () => {
+    check();
+    const db = new FakeFirestore();
+    for (const kept of ["not a time", new Date(NOW + 86_400_000).toISOString()]) {
+      expect(await gate(db, kept, NOW)).toMatchObject({ hold: true, heldSince: new Date(NOW).toISOString() });
+    }
+  });
+
+  it("never holds when the record answers, or with the check off", async () => {
+    const db = await world(true);
+    check();
+    expect(await gate(db, "2026-09-01T00:00:00.000Z", NOW)).toMatchObject({ ok: true, hold: false, heldSince: null });
+    vi.unstubAllEnvs();
+    expect(await gate(new FakeFirestore(), null, NOW)).toMatchObject({ ok: true, by: "today", hold: false, heldSince: null });
   });
 });

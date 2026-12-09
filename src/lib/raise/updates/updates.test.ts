@@ -307,6 +307,25 @@ describe("sending", () => {
     expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "unsubscribed" });
   });
 
+  it("with the consent check on, a confirmed person the record says nothing about waits 7 days from the first hold, then the job keeps why", async () => {
+    await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
+    // Ann has no person record to write the agreement on, so the record keeps saying nothing.
+    const id = db.dump("email_jobs").find((j) => j.payload && (j.payload as { signupId?: string }).signupId === "su_ann")!.dedupeKey as string;
+    const job = () => ({ ...db.raw("email_jobs", id), id }) as unknown as EmailJob;
+    const day = (n: number) => () => new Date(NOW.getTime() + n * 86_400_000);
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(0) })).toBe("hold");
+    expect(job().consentHeldSince).toBe(NOW.toISOString());
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(6) })).toBe("hold");
+    expect(job().consentHeldSince).toBe(NOW.toISOString());
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(7) })).toBe("done");
+    expect(job()).toMatchObject({ consentSkip: "never_agreed", consentHeldSince: NOW.toISOString() });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("with the consent check on, who an update goes to is the record's answer: confirming the list again turns it on", async () => {
     const listId = await listWithPeople();
     for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(k, "true");

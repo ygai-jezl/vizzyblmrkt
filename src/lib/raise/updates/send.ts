@@ -227,10 +227,14 @@ export async function processRaiseUpdateJob(
     { ...signup, email: to },
     () => repos.campaigns.getById(job.campaignId),
     async () => !signup.unsubscribedAt && !(await isSuppressed(ctx, to, db)),
-    { db, tally: deps.consentTally },
+    { db, tally: deps.consentTally, heldSince: job.consentHeldSince ?? null, ...(deps.now ? { nowMs: deps.now().getTime() } : {}) },
   );
-  // A confirmed sign-up the record says nothing about waits and is tried again.
-  if (!consent.ok && consent.hold) return "hold";
+  // A confirmed sign-up the record says nothing about waits and is tried again, for up to 7 days from
+  // the first hold (kept on the job, set once); then the job keeps the record's reason below.
+  if (!consent.ok && consent.hold) {
+    if (consent.heldSince !== (job.consentHeldSince ?? null)) await repos.emailJobs.update(job.id, { consentHeldSince: consent.heldSince });
+    return "hold";
+  }
   // Unsubscribed from the updates themselves (confirming the list again clears it), whatever the record says.
   if (consent.ok && consent.by === "record" && signup.unsubscribedAt) {
     await repos.emailJobs.update(job.id, { consentSkip: "unsubscribed" });

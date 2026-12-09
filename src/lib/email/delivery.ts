@@ -713,13 +713,17 @@ async function processJourneyStepJob(
     () => forTenant(ctx, db).campaigns.getById(journey.campaignId),
     async () => !(await isSuppressed(ctx, to, db)),
     // Shadow counts only steps that send: a condition or an exit is asked as today.
-    { db, tally: consentTally, ...(node.type === "email" ? {} : noShadow()) },
+    { db, tally: consentTally, heldSince: job.consentHeldSince ?? null, ...(node.type === "email" ? {} : noShadow()) },
   );
   if (!consent.ok) {
     if (consent.by === "today") return "drop";
     // A confirmed sign-up the record says nothing about: written again from the sign-up, and if
-    // it still says nothing, tried again later. Never ended for a lost write.
-    if (consent.hold) return "hold";
+    // it still says nothing, tried again later, for up to 7 days from the first hold (kept on the
+    // job, set once). After that it ends below like any other consent skip.
+    if (consent.hold) {
+      if (consent.heldSince !== (job.consentHeldSince ?? null)) await forTenant(ctx, db).emailJobs.update(job.id, { consentHeldSince: consent.heldSince });
+      return "hold";
+    }
     // The consent record said no (CONSENT_CHECK_ENABLED): the person leaves the journey here and the
     // job keeps why, instead of being deleted without a trace.
     await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });

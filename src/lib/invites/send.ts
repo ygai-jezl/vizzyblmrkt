@@ -85,11 +85,15 @@ export async function processInviteJob(
     { ...signup, email: to },
     () => repos.campaigns.getById(invite.campaignId),
     async () => !(await isSuppressed(ctx, to, db)),
-    { db, tally: consentTally },
+    { db, tally: consentTally, heldSince: job.consentHeldSince ?? null },
   );
   // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the invite keeps why. A
-  // confirmed sign-up the record says nothing about waits and is tried again, never skipped for it.
-  if (!consent.ok && consent.hold) return "hold";
+  // confirmed sign-up the record says nothing about waits and is tried again, for up to 7 days from
+  // the first hold (kept on the job, set once); then it is skipped with the record's reason.
+  if (!consent.ok && consent.hold) {
+    if (consent.heldSince !== (job.consentHeldSince ?? null)) await repos.emailJobs.update(job.id, { consentHeldSince: consent.heldSince });
+    return "hold";
+  }
   if (!consent.ok) return skip(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
   const campaign = await repos.campaigns.getById(invite.campaignId);
   if (!campaign) throw new Error("campaign_not_found");

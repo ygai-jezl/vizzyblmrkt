@@ -87,6 +87,11 @@ export const EmailJobSchema = z.object({
    * an investor update or an offboarding email. Never an address.
    */
   consentSkip: z.enum(CONSENT_WHY).nullable().optional(),
+  /**
+   * When this step was first held because the record said nothing about a confirmed sign-up
+   * (CONSENT_CHECK_ENABLED): set once, never moved by a later hold. Seven days on, it ends as a skip.
+   */
+  consentHeldSince: z.string().nullable().optional(),
   /** Job-type-specific payload (broadcastId, or journeyId+nodeId+signupId). */
   payload: z.record(z.string(), z.unknown()),
   lastError: z.string().nullable().optional(),

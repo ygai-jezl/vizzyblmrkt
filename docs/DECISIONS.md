@@ -286,10 +286,14 @@ Decided:
    `consent` with `consentSkip` on the job instead of deleting it; the waitlist and product runners
    stop the enrolment with `consent: <why>`, and a product's marketing class email is skipped with
    it; an invite is skipped with `consent: <why>` and stays on the waitlist; an investor update's job
-   keeps `consentSkip`. A confirmed sign-up the record says nothing about is never ended for it: the
-   agreement is written again from the sign-up, keyed as its first grant, and if the record still
-   says nothing the step holds and tries later. Every sign-up path records its agreement before the
-   journey and the audience sync see it.
+   keeps `consentSkip`. A confirmed sign-up the record says nothing about is not ended for it at
+   once: the agreement is written again from the sign-up, keyed as its first grant, and if the
+   record still says nothing the step holds and tries again every 30 minutes, for 7 days from the
+   first hold (`CONSENT_HOLD_MAX_MS`). The first hold's time is kept on the job
+   (`consentHeldSince`) or the enrolment, set once and never moved by a later hold (an enrolment
+   clears it once the record answers). After 7 days the step ends as any consent skip does, with the
+   record's reason (`never_agreed`, or `not_confirmed`). Every sign-up path records its agreement
+   before the journey and the audience sync see it.
 6. **Transactional email.** The hosted and site confirmations go unless the address bounced or
    reported spam; a failed read sends them, as today, and a blocked hosted one keeps
    `confirmationSkip` on the sign-up and answers like any other. Offboarding keeps today's check
@@ -352,7 +356,8 @@ Gaps we accept:
   hold two brands' launch tags under one id; a grant's reconcile treats a tag as this brand's only
   when this brand holds that launch.
 - A weekly newsletter's confirm has no count: its tag isn't a set the record can list.
-- A confirmed sign-up with no person record holds until one is made.
+- A confirmed sign-up with no person record holds until one is made, for 7 days at most; then the
+  step is skipped with the record's reason.
 
 Before the prod flip (outside the code), per environment: the F1 backfill applied; then the re-tag
 (dry run, read the counts, `--apply`, dry run again); then shadow for a week with the

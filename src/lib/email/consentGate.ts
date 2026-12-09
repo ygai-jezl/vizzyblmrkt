@@ -151,11 +151,26 @@ export async function consentGate(
 }
 
 /**
+ * How long a confirmed sign-up's step waits for its agreement to be on the record: 7 days from the
+ * first hold (kept on the job or the enrolment). After that the step ends as any skip does, with the
+ * record's reason.
+ */
+export const CONSENT_HOLD_MAX_MS = 7 * 86_400_000;
+
+/** What signupGate answers: the gate's answer, whether to hold, and the first hold's time to keep. */
+export type SignupGateAnswer = GateAnswer & {
+  hold: boolean;
+  /** When the step was first held for this (kept by the caller while it holds); null when it never was. */
+  heldSince: string | null;
+};
+
+/**
  * A sign-up's marketing email for its idea, asked as consentGate asks it. With the check on, a
  * confirmed sign-up whose idea the record says nothing about (never agreed, or not confirmed while
- * the person record lags) is never ended for it: the agreement is written again from the sign-up and
- * the record asked again, and if it still says nothing the send holds (`hold`) to try later, instead
- * of ending a journey for good over a lost write.
+ * the person record lags) is never ended for a lost write at once: the agreement is written again
+ * from the sign-up and the record asked again, and if it still says nothing the send holds (`hold`)
+ * to try later. The first hold's time (`heldSince`, which the caller keeps and passes back) is set
+ * once; CONSENT_HOLD_MAX_MS after it the send stops holding and is a no with the record's reason.
  */
 export async function signupGate(
   ctx: TenantContext,
@@ -163,13 +178,19 @@ export async function signupGate(
   signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
   campaign: () => Promise<Pick<Campaign, "id" | "usesSignupVerification" | "linkOnly"> | null>,
   today: () => boolean | Promise<boolean>,
-  deps: GateDeps = {},
-): Promise<GateAnswer & { hold: boolean }> {
+  deps: GateDeps & { heldSince?: string | null; nowMs?: number } = {},
+): Promise<SignupGateAnswer> {
   const ask: MayEmailAsk = { email: signup.email, purpose: "marketing_email", scope: `idea:${signup.campaignId}` };
   const first = await consentGate(ctx, path, ask, today, deps);
   const missing = (a: GateAnswer) => a.by === "record" && !a.ok && (a.why === "never_agreed" || a.why === "not_confirmed");
-  if (!missing(first) || signup.status !== "verified_active") return { ...first, hold: false };
+  if (!missing(first) || signup.status !== "verified_active") return { ...first, hold: false, heldSince: null };
   await regrantFromSignup(ctx, signup, await campaign().catch(() => null), { db: deps.db });
   const again = await consentGate(ctx, path, ask, today, { ...deps, inputs: undefined, mode: "check" });
-  return { ...again, hold: missing(again) };
+  if (!missing(again)) return { ...again, hold: false, heldSince: null };
+  const nowMs = deps.nowMs ?? Date.now();
+  // The first hold's time, never moved by a later hold; one that can't be read starts now.
+  const kept = deps.heldSince ? Date.parse(deps.heldSince) : NaN;
+  const sinceMs = Number.isFinite(kept) && kept <= nowMs ? kept : nowMs;
+  const heldSince = new Date(sinceMs).toISOString();
+  return { ...again, hold: nowMs - sinceMs < CONSENT_HOLD_MAX_MS, heldSince };
 }

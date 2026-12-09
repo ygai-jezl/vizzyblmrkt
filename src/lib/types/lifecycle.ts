@@ -663,6 +663,12 @@ export const WaitlistEnrolmentSchema = EnrolmentRuntimeSchema.extend({
   /** Parked while the journey is paused or the launch archived; released on resume. */
   heldReason: WaitlistHeldReason.nullable().optional(),
   heldAt: z.string().nullable().optional(),
+  /**
+   * When it was first held because the record said nothing about the confirmed sign-up
+   * (CONSENT_CHECK_ENABLED): set once, never moved by a later hold, cleared once the record answers.
+   * Seven days on, the enrolment stops as a skip.
+   */
+  consentHeldSince: z.string().nullable().optional(),
   /** A shadow rehearsal's enrolment: never stamps the person, deleted at the switch. */
   rehearsal: z.boolean().optional(),
   /** The person (a `ct_` id), from the sign-up, written with the enrolment (ONTOLOGY_PERSON_IDS_ENABLED). Never on a rehearsal. */

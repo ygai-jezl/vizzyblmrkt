@@ -83,6 +83,93 @@ export function roomMessage(error: string | undefined): string {
   return (error && ROOM_MESSAGES[error]) || "Something went wrong. Try again.";
 }
 
+/** The investor's room page (RAISE_ROOM_LINKS_ENABLED), /room/r-..., and the Send the room panel on a person. */
+export const ROOM_PAGE_WORDS = {
+  title: (brand: string) => `${brand} data room`,
+  sharedWith: (name: string | null, firm: string | null) => {
+    const who = [name, firm].filter(Boolean).join(", ");
+    return who ? `Shared with ${who}` : "Shared with you";
+  },
+  open: "Open",
+  onItsWay: "On its way",
+  foot: (brand: string) => `Files open in ${brand}'s own tools. Questions go to ${brand} by email.`,
+  goneTitle: "This room isn't available",
+  goneLine: "The link may have been switched off. Ask whoever sent it to you for a new one.",
+  busyTitle: "Too many requests",
+  busyLine: "Please try again in a minute.",
+} as const;
+
+export const ROOM_SEND_WORDS = {
+  title: "Data room",
+  line: "Their own link to your room: no sign in, kept out of search engines. Files open in your own tools.",
+  make: "Make their room link",
+  link: "Their room link",
+  copyLink: "Copy link",
+  switchOff: "Switch off",
+  switchOffSure: "Switch off: the link stops working",
+  newLink: "Make a new link",
+  newLinkSure: "Make a new link: the old one stops working",
+  cancel: "Cancel",
+  off: "Their link is switched off. Make a new one to share the room again.",
+  subject: (brand: string | null) => (brand ? `${brand}: our data room` : "Our data room"),
+  body: (firstName: string | null, link: string, gaps: readonly string[]) => {
+    const hi = firstName ? `Hi ${firstName},` : "Hi,";
+    const still = gaps.length ? `\n\nStill on their way: ${listWords(gaps)}. I'll add them as they're ready.` : "";
+    return `${hi}\n\nHere is our data room: ${link}${still}\n\nThanks,`;
+  },
+  draftLabel: "Note",
+  gmail: "Open in Gmail",
+  mailApp: "Open in your mail app",
+  copy: "Copy",
+  copied: "Copied.",
+  never: "YouGrow never sends it. You send it from your own mailbox.",
+  sentIt: "I sent it",
+  sent: "Saved: Room shared and Last touch are today.",
+  sharedOn: "Room shared",
+  gaps: (n: number) => (n === 1 ? "1 item is still missing" : `${n} items are still missing`),
+  allReady: "Every item is ready",
+} as const;
+
+/** "a, b and c". */
+export function listWords(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** What Send the room says when a step is refused. */
+export const ROOM_SEND_MESSAGES: Readonly<Record<string, string>> = {
+  setup_needed: "Press Set up for raising in Settings › Data model first: it adds Room shared.",
+  no_link: "Make their room link first.",
+  not_on_board: "Give them a Stage on your board first. Room links are for people on your board.",
+  not_found: "This person isn't in your People any more. Reload the page.",
+  not_included: ROOM_WORDS.notIncluded,
+  forbidden: "Only admins share the room.",
+  rate_limited: "Too many changes at once. Wait a minute and try again.",
+  room_unreadable: ROOM_MESSAGES.room_unreadable!,
+  full: "Your room has as many links as it can keep. Switch off a link you no longer need.",
+  stale: "Their fields changed since this page loaded. Reload and try again.",
+  invalid_input: "That can't be saved. Reload the page and try again.",
+};
+
+export function roomSendMessage(error: string | undefined): string {
+  return (error && ROOM_SEND_MESSAGES[error]) || "Something went wrong. Try again.";
+}
+
+/** Review's Data room gaps (RAISE_ROOM_LINKS_ENABLED). */
+export const ROOM_REVIEW_WORDS = {
+  title: "Data room gaps",
+  description: "People on your board at Diligence, or Decision on a loan or a grant, while your data room still has items missing. Nothing changes until someone acts.",
+  rowTitle: (who: string, stage: string) => `${who} is at ${stage}`,
+  rowDetail: (gaps: readonly string[]) => {
+    const named = gaps.slice(0, 3);
+    const more = gaps.length - named.length;
+    const list = more > 0 ? `${named.join(", ")} and ${more} more` : listWords(named);
+    return gaps.length === 1 ? `Your room has 1 gap: ${list}.` : `Your room has ${gaps.length} gaps: ${list}.`;
+  },
+  someone: "Someone on your board",
+  action: "Open the room",
+} as const;
+
 /** Every string the room shows, for the house style test. */
 export const ALL_ROOM_STRINGS: readonly string[] = [
   ...Object.values(ROOM_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
@@ -94,4 +181,23 @@ export const ALL_ROOM_STRINGS: readonly string[] = [
   ...Object.values(ROOM_WHERE_WORDS),
   ...Object.values(ROOM_GROUP_WORDS),
   ...Object.values(ROOM_MESSAGES),
+  ...Object.values(ROOM_PAGE_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
+  ROOM_PAGE_WORDS.title("Acme"),
+  ROOM_PAGE_WORDS.sharedWith("Jo Example", "Meadow Seed Fund"),
+  ROOM_PAGE_WORDS.sharedWith(null, null),
+  ROOM_PAGE_WORDS.foot("Acme"),
+  ...Object.values(ROOM_SEND_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
+  ROOM_SEND_WORDS.subject("Acme"),
+  ROOM_SEND_WORDS.subject(null),
+  ROOM_SEND_WORDS.body("Jo", "https://app.example.test/room/r-x", ["IP assignments", "Use of funds"]),
+  ROOM_SEND_WORDS.gaps(1),
+  ROOM_SEND_WORDS.gaps(3),
+  ...Object.values(ROOM_SEND_MESSAGES),
+  ROOM_REVIEW_WORDS.title,
+  ROOM_REVIEW_WORDS.description,
+  ROOM_REVIEW_WORDS.rowTitle("Jo Example", "Diligence"),
+  ROOM_REVIEW_WORDS.rowDetail(["IP assignments"]),
+  ROOM_REVIEW_WORDS.rowDetail(["IP assignments", "Use of funds", "Board minutes", "Insurance"]),
+  ROOM_REVIEW_WORDS.someone,
+  ROOM_REVIEW_WORDS.action,
 ];

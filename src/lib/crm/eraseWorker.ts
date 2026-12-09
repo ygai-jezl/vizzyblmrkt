@@ -10,6 +10,7 @@ import { productUserPersonId } from "@/lib/ontology/erase";
 import { stripSignupFromThemes } from "@/lib/voiceInsights/themeRecords";
 import { removeFromSentUpdates } from "@/lib/raise/updates/store";
 import { forgetInPastedLists } from "@/lib/crm/paste/review";
+import { eraseRoomLinks } from "@/lib/raise/room/links";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -27,7 +28,8 @@ import { forgetInPastedLists } from "@/lib/crm/paste/review";
  * before a merge, even when the product users are kept), and the company's when it goes. Their
  * field values (AUDIENCE_FIELDS_ENABLED) sit on the contact and go with it, and a company's go with
  * the company; each value's record.field_changed rows go with that history. Their list entries
- * (piece E) go before the contact, whatever any switch says, and a company's entries go with it.
+ * (piece E) go before the contact, whatever any switch says, and a company's entries go with it. Their
+ * data room link goes too, whatever any switch says.
  *
  * NOTE: a self-service DSR entry-point must wrap this job to fully satisfy Art.17,
  * and the audit should be promoted to the WORM store used by launch deletion.
@@ -131,6 +133,9 @@ export async function processContactEraseJob(
   //     their id comes off pasted lists still waiting to add them to a list (piece E).
   listEntries += await eraseListEntries(ctx, { personId: contactId }, { db });
   await forgetInPastedLists(ctx, contactId, { db });
+  // Their data room link (RAISE_ROOM_LINKS_ENABLED), whatever any switch says: it stops working first,
+  // then leaves the brand's room.
+  await eraseRoomLinks(ctx, contactId, { db });
 
   // 5. Hard-delete the contact record (true erasure — a later signup re-creates
   //    a fresh contact with new consent). A person who only used products may

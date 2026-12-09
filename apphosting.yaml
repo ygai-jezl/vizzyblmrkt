@@ -1272,6 +1272,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Data room links: a private room page per investor (/room/r-...), no sign in, kept out of search,
+  # switched off on their page; Send the room drafts a note the admin sends; I sent it sets Room
+  # shared; Review lists people in Diligence (Decision for a loan or grant) while the room has gaps.
+  # Needs RAISE_ROOM_ENABLED; each link needs the brand's Raise kit grant when made and when opened.
+  - variable: RAISE_ROOM_LINKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

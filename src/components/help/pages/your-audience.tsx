@@ -18,9 +18,9 @@ import { isKeepAllEnabled, isPasteEnabled } from "@/lib/crm/paste/flags";
 import { addFieldWarning, MATCH_WORDS } from "@/lib/audience/fieldMatch";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { fromVoiceChat, SUM_UP_LABEL, SUM_UP_MESSAGES, SUMMED_UP_NOTE } from "@/lib/voiceInsights/words";
-import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { FIRM_WORDS } from "@/lib/audience/firmWords";
-import { CONSENT_WORDS } from "@/lib/consent/words";
+import { CONSENT_WORDS, WORDING_WORDS } from "@/lib/consent/words";
 
 /**
  * Shown only while AUDIENCE_ONE_VIEW_ENABLED is on (src/lib/help/pages.ts). With People on
@@ -63,6 +63,7 @@ export default function YourAudienceHelp({
   consentRecord = isConsentRecordEnabled(),
   personFirm = isPersonFirmPanelEnabled(),
   consentCheck = isConsentCheckEnabled(),
+  consentWording = isConsentWordingEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   const live = consentRecord && consentCheck;
@@ -411,6 +412,14 @@ export default function YourAudienceHelp({
               Press <strong>Proof</strong> on a row to see who, when, how and where they agreed, the words they saw when YouGrow kept
               them, and every change since. Nothing is deleted when they change their mind: each change is added.
             </li>
+            {consentWording ? (
+              <li>
+                Under <strong>What they were shown</strong>, the Proof gives the exact words of the version they saw and when that
+                version came in, from <Open href="/help/email-sending#what-people-agree-to">What people agree to</Open>. Someone who
+                signed up on your own form has <strong>{WORDING_WORDS.ownForm}</strong> too: the words your form named by version, or
+                &quot;{WORDING_WORDS.ownFormNotSent}&quot; A ticked offers box is its own row, All of your brand.
+              </li>
+            ) : null}
             {live ? (
               <>
                 <li>

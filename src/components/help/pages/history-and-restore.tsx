@@ -5,6 +5,7 @@ import { BEFORE_HISTORY_TEXT, NEVER_UNDONE } from "@/lib/settings/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
 
 /**
  * /help/history-and-restore (SETTINGS_HISTORY_ENABLED, ADR-0023): Settings › History, where the
@@ -27,7 +28,7 @@ const LIST_ROWS: Array<[string, string]> = [
   [RESTORE_MESSAGES.lists_full, "Archive a list you no longer use on People's Lists tab, then restore."],
 ];
 
-export default function HistoryAndRestoreHelp({ views = isViewsEnabled(), lists = isListsEnabled() }: HelpBodyProps = {}) {
+export default function HistoryAndRestoreHelp({ views = isViewsEnabled(), lists = isListsEnabled(), consentWording = isConsentWordingEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>History and restore</H1>
@@ -73,9 +74,21 @@ export default function HistoryAndRestoreHelp({ views = isViewsEnabled(), lists 
             {views ? ", " : " or "}
             <strong>Lists</strong>
           </>
+        ) : null}
+        {consentWording ? (
+          <>
+            {views || lists ? ", " : " or "}
+            <strong>What people agree to</strong>
+          </>
         ) : null}{" "}
         to see one kind, and press <strong>{HISTORY_COPY.older}</strong> at the bottom for more.
       </P>
+      {consentWording ? (
+        <P>
+          What people agree to keeps every version of the words your forms show, as proof of what each person saw. It is read only
+          here: change the words on <Open href="/help/email-sending#what-people-agree-to">Settings › Sending</Open>.
+        </P>
+      ) : null}
       <UL>
         <li>A kind is listed while its own screen is on in your copy of YouGrow. Product catalogs are always listed.</li>
         <li>Someone who has left your team shows as Former team member.</li>

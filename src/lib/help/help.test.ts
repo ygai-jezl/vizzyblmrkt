@@ -227,6 +227,8 @@ vi.hoisted(() => {
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
+  // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
+  process.env.CONSENT_WORDING_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -559,9 +561,10 @@ describe("links into the help", () => {
 
 describe("ideas on Launch and waitlist", () => {
   afterEach(() => vi.unstubAllEnvs());
-  const md = (ideas: boolean) => docToMarkdown(HELP_BODIES["launch-and-waitlist"]!({ ideas }), "https://app.example.com");
+  // What people agree to (F3) has its own section; these tests are about ideas alone.
+  const md = (ideas: boolean) => docToMarkdown(HELP_BODIES["launch-and-waitlist"]!({ ideas, consentWording: false }), "https://app.example.com");
   const ids = (ideas: boolean) =>
-    elements(HELP_BODIES["launch-and-waitlist"]!({ ideas }))
+    elements(HELP_BODIES["launch-and-waitlist"]!({ ideas, consentWording: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
 

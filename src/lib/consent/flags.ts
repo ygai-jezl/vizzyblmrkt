@@ -32,6 +32,18 @@ export function isConsentCheckShadowEnabled(): boolean {
   return isConsentRecordEnabled() && process.env.CONSENT_CHECK_SHADOW_ENABLED === "true";
 }
 
+/**
+ * F3's words (CONSENT_WORDING_ENABLED, needs the record): what people agree to, shown under each
+ * sign-up form and on the Confirm subscription page with a link to the privacy policy, each change a
+ * version in Settings › History; the optional unticked box for all of the brand's marketing; every
+ * sign-up and confirm keeping the version it showed; own forms naming theirs (`consentVersion`); and
+ * new ideas in a brand whose data is in the EU starting with confirming on. With the record off it
+ * behaves as off. Server only, off unless "true". Off: every form, screen and answer is as before.
+ */
+export function isConsentWordingEnabled(): boolean {
+  return isConsentRecordEnabled() && process.env.CONSENT_WORDING_ENABLED === "true";
+}
+
 /** How sends use the record now: not at all, beside their own check, or as the check. */
 export type ConsentCheckMode = "off" | "shadow" | "check";
 

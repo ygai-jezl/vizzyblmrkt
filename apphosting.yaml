@@ -530,6 +530,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Consent in one place, F3: what people agree to. The words under each sign-up form and on
+  # the Confirm page, their versions in Settings › Sending, the offers box, and confirming on
+  # for new ideas in EU brands (needs CONSENT_RECORD_ENABLED).
+  - variable: CONSENT_WORDING_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).

@@ -1833,6 +1833,11 @@
       "collectionGroup": "list_entries",
       "fieldPath": "values",
       "indexes": []
+    },
+    {
+      "collectionGroup": "room_questions",
+      "fieldPath": "ttlAt",
+      "indexes": []
     }
   ]
 }

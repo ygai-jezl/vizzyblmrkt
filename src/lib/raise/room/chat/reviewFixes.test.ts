@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { checkAnswer, figuresIn, tidySentence } from "./answer";
 import { declineOf } from "./declines";
 import type { PackSource } from "./pack";
@@ -81,5 +82,19 @@ describe("2. what code turns down, any case, wider", () => {
     for (const q of ["Are the tax returns ready?", "Do you have tax returns in the room?", "Is the legal section ready?", "Are the legal documents ready?", "How many clinics pay for Acme today?", "Is there interest from clinics?", "Is my data safe with Acme?", "What is your churn rate?"]) {
       expect(declineOf(q), q).toBeNull();
     }
+  });
+});
+
+describe("4. room questions' time to live", () => {
+  it("is in the per database ttl step and its comment, as code only", () => {
+    const script = readFileSync("infra/lifecycle/setup.sh", "utf8");
+    const ttl = script.slice(script.indexOf("  ttl)"), script.indexOf(";;", script.indexOf("  ttl)")));
+    expect(ttl).toMatch(/^ {6}ttl_on "\$db" room_questions ttlAt$/m);
+    expect(script).toMatch(/^# {3}room_questions\.ttlAt {2,}\S/m);
+  });
+
+  it("keeps ttlAt out of the indexes, as the other time to live fields are", () => {
+    const file = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { fieldOverrides: Array<{ collectionGroup: string; fieldPath: string; indexes: unknown[] }> };
+    expect(file.fieldOverrides.filter((o) => o.collectionGroup === "room_questions" && o.fieldPath === "ttlAt")).toEqual([{ collectionGroup: "room_questions", fieldPath: "ttlAt", indexes: [] }]);
   });
 });

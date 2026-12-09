@@ -1959,7 +1959,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("eraseRoomQuestions", "src/lib/raise/room/chat/store.ts", "an admin switches the person's room link off and chooses to delete their questions"),
         retention("saveRoomQuestion", "src/lib/raise/room/chat/store.ts", "each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt"),
       ],
-      gaps: ["the time to live policy on room_questions.ttlAt is not in infra/lifecycle/setup.sh yet: until each regional database has it, questions stay until a person's erase"],
+      gaps: ["the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase"],
     },
     export: { paths: [EXPORT_PERSON] },
     search: { none: "questions an investor asked are for the brand's team on the person's page (PR B of Ask the room), not brand search" },

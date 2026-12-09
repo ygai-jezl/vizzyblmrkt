@@ -10,7 +10,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { brandPrivacyUrl, roomChatAllowed, type ChatAccessDeps } from "./chat/access";
 import { askTheRoom, type AskDeps } from "./chat/ask";
 import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
-import { handoffName, ROOM_ASK_NOTES, sourceLabel } from "./chat/words";
+import { handoffName, roomAskNote, sourceLabel } from "./chat/words";
 import { isRaiseRoomLinksEnabled } from "./flags";
 import { roomTokenHash, tokenMatchesHash } from "./links";
 import { roomBusyHtml, roomGoneHtml, roomPageHtml } from "./pageHtml";
@@ -144,7 +144,7 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
       action: `/room/${token}`,
       privacy: open.privacy,
       days: vizzyChatDays(),
-      note: (req.note && ROOM_ASK_NOTES[req.note]) || null,
+      note: roomAskNote(req.note),
       thread: rows.map((r) => ({ question: r.question, reply: r.reply, outcome: r.outcome, labels: r.sources.map((s) => sourceLabel(s.kind, brand, s.slide)) })),
       who: handoffName(brand, v.room.chat?.name),
     };

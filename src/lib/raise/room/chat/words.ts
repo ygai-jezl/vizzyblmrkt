@@ -67,6 +67,11 @@ export const ROOM_ASK_NOTES: Readonly<Record<string, string>> = {
   failed: ROOM_ASK_WORDS.failed,
 };
 
+/** The note for a code from the page's address, or null: only the codes above, never one the object inherits. */
+export function roomAskNote(code: string | null | undefined): string | null {
+  return code && Object.hasOwn(ROOM_ASK_NOTES, code) ? ROOM_ASK_NOTES[code]! : null;
+}
+
 /** The brand map lines a founder may tick, as Ask the room names them. */
 export const BRAND_LINE_WORDS: Readonly<Record<BrandLineKey, string>> = {
   statement: "What you do and who it is for",
@@ -147,7 +152,7 @@ export const ROOM_CHAT_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 export function roomChatMessage(error: string | undefined): string {
-  return (error && ROOM_CHAT_MESSAGES[error]) || "Something went wrong. Try again.";
+  return (error && Object.hasOwn(ROOM_CHAT_MESSAGES, error) && ROOM_CHAT_MESSAGES[error]) || "Something went wrong. Try again.";
 }
 
 /** Every string Ask the room shows, for the house style test. */

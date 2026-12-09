@@ -352,6 +352,16 @@ describe("the room page's box", () => {
     expect(await questions()).toEqual([]);
   });
 
+  it("shows no note, and never fails, for a note code that isn't one (review fix 7)", async () => {
+    await chatOn();
+    for (const code of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      const page = await visit({}, code);
+      expect(page.status, code).toBe(200);
+      expect(page.html, code).not.toContain('class="note"');
+    }
+    expect((await visit({}, "long")).html).toContain('class="note"');
+  });
+
   it("answers a post to a link that isn't live as a visit does", async () => {
     await chatOn();
     expect((await roomAsk("r-BBBBBBBBBBBBBBBBBBBBBBBB", { question: "q" }, { ip: "203.0.113.9", sameOrigin: true }, pageDeps())).status).toBe(404);

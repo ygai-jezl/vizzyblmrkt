@@ -65,6 +65,42 @@ describe("/api/admin/raise/docs/[docId]/look", () => {
   });
 });
 
+describe("/api/admin/raise/docs/[docId]/look with more looks (RAISE_DECK_LOOKS_ENABLED)", () => {
+  it("refuses Bold, Dark and Paper with the switch off", async () => {
+    for (const look of ["bold", "dark", "paper"]) expect((await LOOK(req({ look, baseVersion: 1 }), at(id))).status).toBe(400);
+  });
+
+  it("saves a new version in Dark with its note, offers all four with previews, and can make it the default", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    const res = await LOOK(req({ look: "dark", baseVersion: 1, makeDefault: true }), at(id));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.saved).toBe(true);
+    expect(body.doc.look).toMatchObject({ key: "dark", label: "Dark" });
+    expect(body.doc.look.choices.map((c: { key: string }) => c.key)).toEqual(["clean", "bold", "dark", "paper"]);
+    expect(body.doc.look.choices[2].preview).toMatchObject({ ground: "#111318" });
+    expect(body.doc.theme.ground).toBe("#111318");
+    const doc = (await readRaiseDoc(admin, id, { db }))!;
+    expect(doc.version).toBe(2);
+    expect(doc.versions.map((v) => v.look ?? "clean")).toEqual(["clean", "dark"]);
+    expect(doc.changes.find((c) => c.n === 2)?.note).toBe("Look changed to Dark.");
+    expect(db.raw("tenants", "ten_acme")).toMatchObject({ raiseDeckLook: "dark" });
+  });
+
+  it("still draws a deck in Dark after the switch goes off, and shows it beside Clean", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    expect((await LOOK(req({ look: "dark", baseVersion: 1 }), at(id))).status).toBe(200);
+    vi.stubEnv("RAISE_DECK_LOOKS_ENABLED", "false");
+    const res = await LOOK(req({ look: "dark", baseVersion: 2 }), at(id));
+    expect(res.status).toBe(400);
+    const back = await LOOK(req({ look: "clean", baseVersion: 2 }), at(id));
+    const body = await back.json();
+    expect(body.doc.look.key).toBe("clean");
+    const doc = (await readRaiseDoc(admin, id, { db }))!;
+    expect(doc.versions.map((v) => v.look ?? "clean")).toEqual(["clean", "dark", "clean"]);
+  });
+});
+
 describe("/api/admin/raise/docs/[docId]/copy", () => {
   it("makes a deck for one fund in the brand's default look, linked to the deck it came from", async () => {
     const res = await COPY(req({ fund: "Meadow Seed Fund" }), at(id));

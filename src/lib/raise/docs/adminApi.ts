@@ -39,7 +39,7 @@ import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listDeckLinks, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from "./theme";
-import { defaultLookOf, isLookKey, lookChoices, lookKeyOf, lookOf, lookTheme } from "./looks";
+import { defaultLookOf, isLookKey, lookKeyOf, lookOf, lookPanelChoices, lookTheme, type LookChoice } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { setTenantDeckLook } from "@/lib/tenant/control";
 import type { Tenant } from "@/lib/types/tenant";
@@ -178,7 +178,7 @@ export interface DeckView {
 export interface LookView {
   key: string;
   label: string;
-  choices: Array<{ key: string; label: string; line: string }>;
+  choices: LookChoice[];
   defaultKey: string;
 }
 
@@ -267,7 +267,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     menu: menu?.lines ?? null,
     evidence: menu?.evidence ?? null,
     theme,
-    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookChoices(), defaultKey: defaultLookOf(brand.tenant) } : null,
+    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookPanelChoices(lookKey, brand.input), defaultKey: defaultLookOf(brand.tenant) } : null,
     fund:
       reasonsOn && doc.fund
         ? {

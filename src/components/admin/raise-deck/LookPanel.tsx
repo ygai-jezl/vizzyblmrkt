@@ -3,12 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { LookView } from "@/lib/raise/docs/adminApi";
+import type { LookPreview } from "@/lib/raise/docs/looks";
 import { STUDIO_WORDS } from "@/lib/raise/docs/words";
 
 /**
  * The deck's Look panel (RAISE_REASONS_ENABLED, decision 9): the looks a deck can use, each from the
  * brand's own colours, fonts and logo. Picking one saves a new version; the box also makes it the
  * default for new decks and fund copies. With one look it shows Clean as the default. Members read it.
+ * With RAISE_DECK_LOOKS_ENABLED each look shows a small cover in the brand's colours and fonts.
  */
 export function LookPanel({
   look,
@@ -35,6 +37,7 @@ export function LookPanel({
         {look.choices.map((c) => (
           <label key={c.key} className="flex items-start gap-2">
             <input type="radio" name="deck-look" value={c.key} checked={picked === c.key} onChange={() => setPicked(c.key)} className="mt-1" />
+            {c.preview ? <LookSwatch preview={c.preview} /> : null}
             <span>
               <span className="font-medium">{c.label}</span>
               <span className="block text-xs text-neutral-500">
@@ -67,5 +70,19 @@ export function LookPanel({
         {STUDIO_WORDS.openBrand}
       </Link>
     </div>
+  );
+}
+
+/** A look's small cover: its ground, its rule and a heading sample in its weight and case. */
+function LookSwatch({ preview: p }: { preview: LookPreview }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="mt-0.5 flex h-9 w-16 shrink-0 flex-col justify-center gap-1 overflow-hidden rounded border border-neutral-200 px-1.5 dark:border-neutral-700"
+      style={{ background: p.ground }}
+    >
+      <span style={{ display: "block", width: Math.max(10, Math.round(p.rule.width / 4)), height: Math.max(1, Math.round(p.rule.height / 2)), borderRadius: p.rule.radius / 2, background: p.mark }} />
+      <span style={{ fontFamily: p.headingFont, fontWeight: p.headingWeight, color: p.ink, fontSize: 11, lineHeight: 1.1, textTransform: p.upper ? "uppercase" : "none" }}>Aa</span>
+    </span>
   );
 }

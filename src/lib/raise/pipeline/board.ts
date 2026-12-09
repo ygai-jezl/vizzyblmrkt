@@ -156,10 +156,20 @@ export function sortCards(cards: readonly BoardCard[]): BoardCard[] {
 /**
  * Read the board: every Stage option's count, and cards for the options whose role is in `roles`
  * (all of them when not given), up to `cap` people each. Not set up: `{ setUp: false }`.
+ * `extraPaths` and `onRows`: a caller that needs more of each person read (Which looks land, for
+ * Vizzy's board read) gets those paths in the same read and each option's rows, so people are read
+ * once.
  */
 export async function readPipeline(
   ctx: TenantContext,
-  opts: { cap: number; roles?: ReadonlySet<ColumnRole>; items?: readonly RecordField[]; timeZone?: string | null },
+  opts: {
+    cap: number;
+    roles?: ReadonlySet<ColumnRole>;
+    items?: readonly RecordField[];
+    timeZone?: string | null;
+    extraPaths?: (rf: RaiseFields) => readonly string[];
+    onRows?: (o: StageOption, rows: ReadonlyArray<Record<string, unknown>>, rf: RaiseFields) => void;
+  },
   deps: BoardDeps = {},
 ): Promise<PipelineRead | { setUp: false }> {
   const items = opts.items ?? (await readFieldList(ctx, "person", deps.db)).items;
@@ -169,15 +179,18 @@ export async function readPipeline(
   const timeZone = opts.timeZone !== undefined ? opts.timeZone : ((await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null))?.timeZone ?? null);
   const today = todayFor(timeZone, deps.now?.() ?? new Date());
   const contacts = forTenant(ctx, deps.db).contacts;
-  const select = boardPaths(rf);
+  const select = [...new Set([...boardPaths(rf), ...(opts.extraPaths?.(rf) ?? [])])];
   const tagOf = (o: StageOption) => fieldTag(stage.field.key, o.optionId);
   const [counts, followUps] = await Promise.all([
     Promise.all(stage.options.map((o) => contacts.count([["memberOf", "array-contains", tagOf(o)]]))),
     deps.openFollowUps ? deps.openFollowUps(ctx).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
   ]);
   const wants = (role: ColumnRole) => !opts.roles || opts.roles.has(role);
-  const read = async (o: StageOption) =>
-    (await contacts.find({ where: [["memberOf", "array-contains", tagOf(o)]], orderBy: [["sortKey", "desc"]], limit: opts.cap, select })) as unknown as PersonRow[];
+  const read = async (o: StageOption) => {
+    const rows = (await contacts.find({ where: [["memberOf", "array-contains", tagOf(o)]], orderBy: [["sortKey", "desc"]], limit: opts.cap, select })) as unknown as PersonRow[];
+    opts.onRows?.(o, rows as unknown as ReadonlyArray<Record<string, unknown>>, rf);
+    return rows;
+  };
 
   const columns: BoardColumn[] = [];
   const seen = new Set<string>();

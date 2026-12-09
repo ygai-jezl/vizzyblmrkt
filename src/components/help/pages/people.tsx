@@ -1,5 +1,5 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -15,6 +15,7 @@ export default function PeopleHelp({
   views = isViewsEnabled(),
   lists = isListsEnabled(),
   consentRecord = isConsentRecordEnabled(),
+  consentCheck = isConsentCheckEnabled(),
 }: HelpBodyProps = {}) {
   // One People list (AUDIENCE_ONE_VIEW_ENABLED) in place of the Product users tab. People (the
   // area's new name) needs it, so the How to drawer, which can't read server switches, passes it.
@@ -95,6 +96,7 @@ export default function PeopleHelp({
               {" "}
               Their whole page in {people ? "People" : "Audience"} keeps <Open href="/help/your-audience#consent">their consent record</Open>:
               each place they agreed to, every unsubscribe, and the proof.
+              {consentCheck ? " Every email asks that record before it goes, so Can email there says what it answers." : null}
             </>
           ) : null}
         </li>

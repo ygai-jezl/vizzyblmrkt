@@ -125,6 +125,7 @@ describe("a LinkedIn only person", () => {
  */
 const READS_PEOPLE_AND_QUEUES: Readonly<Record<string, string>> = {
   "src/app/api/admin/crm/contacts/[contactId]/erase/route.ts": "queues the contact_erase job, which sends nothing to the person",
+  "src/lib/consent/mailchimpRetag.ts": "reads People's consent stops and only names launch tags; it sends no email and adds nobody to Mailchimp who isn't there",
 };
 
 describe("no sender reads People without an email check", () => {

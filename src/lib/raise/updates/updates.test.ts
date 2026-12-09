@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { suppressionDocId } from "@/lib/email/suppression";
+import { recordConsent } from "@/lib/tenant";
+import { personIdForAddress } from "@/lib/ontology/personRef";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
@@ -278,6 +280,68 @@ describe("sending", () => {
     db.seed("signups", "su_bo", { ...db.raw("signups", "su_bo"), unsubscribedAt: "2026-11-27T00:00:00.000Z" });
     expect(await processRaiseUpdateJob(ACME, bo, db, { send })).toBe("done");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("with the consent check on, the record decides each update, and a skipped job keeps why", async () => {
+    const listId = await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
+    const jobs = db.dump("email_jobs").map((j) => ({ ...j, id: j.dedupeKey })) as unknown as EmailJob[];
+    const jobOf = (id: string) => jobs.find((j) => j.payload.signupId === id)!;
+    // Ann confirmed the list; Bo confirmed it, then unsubscribed from everything.
+    const person = (who: string) => {
+      const id = personIdForAddress("ten_acme", `${who}@example.com`)!;
+      db.seed("contacts", id, { tenantId: "ten_acme", contactKey: `${who}@example.com`, email: `${who}@example.com`, campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+      return id;
+    };
+    const ann = person("su_ann");
+    const bo = person("su_bo");
+    for (const id of [ann, bo]) await recordConsent(ACME, { personId: id, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    await recordConsent(ACME, { personId: bo, stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-11-03T00:00:00.000Z" }, { db });
+    expect(await processRaiseUpdateJob(ACME, jobOf("su_ann"), db, { send })).toBe("done");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await processRaiseUpdateJob(ACME, jobOf("su_bo"), db, { send })).toBe("done");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(db.raw("email_jobs", jobOf("su_bo").id)).toMatchObject({ consentSkip: "unsubscribed" });
+  });
+
+  it("with the consent check on, a confirmed person the record says nothing about waits 7 days from the first hold, then the job keeps why", async () => {
+    await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    const send = vi.fn(async () => ({ sent: true, provider: "mandrill", id: "m1" }) as never);
+    // Ann has no person record to write the agreement on, so the record keeps saying nothing.
+    const id = db.dump("email_jobs").find((j) => j.payload && (j.payload as { signupId?: string }).signupId === "su_ann")!.dedupeKey as string;
+    const job = () => ({ ...db.raw("email_jobs", id), id }) as unknown as EmailJob;
+    const day = (n: number) => () => new Date(NOW.getTime() + n * 86_400_000);
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(0) })).toBe("hold");
+    expect(job().consentHeldSince).toBe(NOW.toISOString());
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(6) })).toBe("hold");
+    expect(job().consentHeldSince).toBe(NOW.toISOString());
+    expect(await processRaiseUpdateJob(ACME, job(), db, { send, now: day(7) })).toBe("done");
+    expect(job()).toMatchObject({ consentSkip: "never_agreed", consentHeldSince: NOW.toISOString() });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("with the consent check on, who an update goes to is the record's answer: confirming the list again turns it on", async () => {
+    const listId = await listWithPeople();
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(k, "true");
+    // Ed's unsubscribe row stands; he confirmed this list after it, so updates reach him again.
+    const ed = personIdForAddress("ten_acme", "su_ed@example.com")!;
+    db.seed("contacts", ed, { tenantId: "ten_acme", contactKey: "su_ed@example.com", email: "su_ed@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+    db.seed("email_suppressions", suppressionDocId("ten_acme", "su_ed@example.com"), { tenantId: "ten_acme", email: "su_ed@example.com", reason: "unsubscribe", createdAt: "2026-11-05T00:00:00.000Z" });
+    await recordConsent(ACME, { personId: ed, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-06T00:00:00.000Z" }, { db });
+    // Bo unsubscribed from everything after confirming: no update.
+    const bo = personIdForAddress("ten_acme", "su_bo@example.com")!;
+    db.seed("contacts", bo, { tenantId: "ten_acme", contactKey: "su_bo@example.com", email: "su_bo@example.com", campaigns: [], createdAt: "2026-11-01T00:00:00.000Z" });
+    await recordConsent(ACME, { personId: bo, purpose: "marketing_email", scope: `idea:${listId}`, state: "granted", basis: "consent", how: "confirmed_on_site", source: "site_confirm", at: "2026-11-02T00:00:00.000Z" }, { db });
+    await recordConsent(ACME, { personId: bo, stop: "brand", how: "unsubscribed", source: "one_click", at: "2026-11-03T00:00:00.000Z" }, { db });
+    const people = await listPeople(ACME, listId, db);
+    expect(people.confirmed.map((s) => s.id).sort()).toEqual(["su_ann", "su_ed"]);
+    expect(people).toMatchObject({ waiting: 1, unsubscribed: 1, optedOut: 1 });
   });
 
   it("sends a test only to the signed-in admin", async () => {

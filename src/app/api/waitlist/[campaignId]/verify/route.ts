@@ -8,7 +8,6 @@ import {
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import { afterVerify } from "@/lib/waitlist/afterVerify";
-import { consentOnSignup } from "@/lib/consent/record";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 
 export const runtime = "nodejs";
@@ -103,11 +102,9 @@ export async function GET(
     const signup = rows[0];
     // Audience sync, journey enrolment and the CRM contact: best-effort, and none
     // can break the verification redirect (src/lib/waitlist/afterVerify.ts).
-    if (signup) {
-      await afterVerify(ctx, campaign, signup);
-      // Consent in one place (CONSENT_RECORD_ENABLED): agreed by the confirmation link. Never fails it.
-      await consentOnSignup(ctx, signup, "confirm_link");
-    }
+    // Consent in one place (CONSENT_RECORD_ENABLED): agreed by the confirmation link, recorded
+    // before the journey and the sync. Never fails it.
+    if (signup) await afterVerify(ctx, campaign, signup, { consent: { source: "confirm_link" } });
   }
 
   if (result.status === "verified" || result.status === "already_verified") {

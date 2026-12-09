@@ -602,7 +602,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -849,7 +849,7 @@ What a person can agree to. The starting purposes are marketing email, product e
 
 ### Consent record (`consent_record`)
 
-One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.
+One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it.
 
 - Status: built
 - Home: the brand's region
@@ -866,7 +866,7 @@ One person's consent for one purpose in one place (all of the brand's marketing,
 - Export:
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: the record on the person, and every consent.recorded row in their events)
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: gap. Who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts).
+- Numbers: gap. With the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet.
 
 ### View (`view`)
 
@@ -1490,15 +1490,13 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it.
-  - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token.
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - Gap: no path deletes a whole brand and everything it holds
   - Gap: a team member's erase does not find a team slide that names them: it is free text
   - Gap: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
-  - Gap: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
 - Search: `raise_doc`
@@ -2310,7 +2308,6 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a team member's erase does not find a team slide that names them: it is free text
   - Erase: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
-  - Erase: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
 - Investor update (`raise_update`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a sent update is kept, as what its readers were told
@@ -2369,7 +2366,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: team member ids stay as ids, with no export by team member; a person's export names each field of theirs with its label
 - Consent record (`consent_record`):
   - Erase: a team member's user id in recordedBy stays an id after they leave and shows as Former team member
-  - Numbers: who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)
+  - Numbers: with the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet
 - View (`view`):
   - Erase: neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do
   - Export: neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member
@@ -2626,10 +2623,10 @@ No line says this yet.
   - `src/lib/work/measureKind.ts`
 - `investor_quiet` (rule, Investor follow-ups), look again by 2027-05-01. A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.
   - `src/lib/raise/pipeline/due.ts`
-- `three_alike` (rule, Three funds passed for one reason), look again by 2027-05-01. A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which looks and fixes lead to meetings is not counted yet.
+- `three_alike` (rule, Three funds passed for one reason), look again by 2027-05-01. A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.
   - `src/lib/raise/said/threeAlike.ts`
-- `room_gap` (rule, Data room gaps at Diligence), look again by 2027-05-01. A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.
-  - `src/lib/raise/room/review.ts`
+- `look_results` (rule, Which deck look does better), look again by 2027-05-01. Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.
+  - `src/lib/raise/said/lookResults.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
 - `retro_pick` (rule, Weekly retro suggestions), look again by 2027-05-01. The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.

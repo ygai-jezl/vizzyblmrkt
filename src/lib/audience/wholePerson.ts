@@ -1,5 +1,6 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Contact } from "@/lib/types/contact";
 import type { AddedVia, PersonProductLink } from "@/lib/types/contact";
 import type { Company } from "@/lib/types/company";
 import { getContactEmailHistory, type ContactEmailHistoryEntry } from "@/lib/crm/emailHistory";
@@ -14,7 +15,10 @@ import { consentWayLabel } from "./newPerson";
 import { personReadOnly, type ReadOnlyValue, type VoiceChatSummary } from "./readOnlyFields";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { consentCard, type ConsentCard } from "@/lib/consent/view";
+import { consentCard, personReach, personReachOf, type ConsentCard } from "@/lib/consent/view";
+import { readConsentInputs } from "@/lib/email/consentCheck";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import type { ConsentWhy } from "@/lib/ontology/consent";
 import { consentNames } from "@/lib/consent/load";
 
 /**
@@ -95,6 +99,12 @@ export interface WholePerson {
    * FIRM_OTHERS_SHOWN, and how many more). Absent while it is off or they have no firm.
    */
   firm?: WholePersonFirm;
+  /**
+   * With the consent check on (CONSENT_CHECK_ENABLED, and the record's card asked for): whether the
+   * record lets anything but transactional email reach them, as every send asks it. The header reads
+   * it instead of reach.
+   */
+  canEmail?: { ok: boolean; why: ConsentWhy | null; some: boolean };
 }
 
 /** How many other people at the firm the page names; the rest are a count. */
@@ -220,8 +230,11 @@ export async function loadWholePerson(
       names,
       launches: links.map((l) => ({ campaignId: l.campaignId, status: l.status })),
       products: (contact.products ?? []).map((p) => p.connectionId),
+      live: isConsentCheckEnabled(),
     });
   }
+  // With the check on, from the same inputs every send reads: the record and the address's opt-out rows.
+  const canEmail = consent && isConsentCheckEnabled() ? await reachOfPerson(ctx, contact, db) : undefined;
   return {
     id: contact.id,
     name: [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || null,
@@ -276,6 +289,7 @@ export async function loadWholePerson(
     added,
     ...(consent ? { consent } : {}),
     ...(firm ? { firm } : {}),
+    ...(canEmail ? { canEmail } : {}),
   };
 }
 
@@ -311,4 +325,11 @@ async function firmOf(ctx: TenantContext, company: Company, personId: string, db
     others,
     more: Math.max(0, everyoneElse - others.length),
   };
+}
+
+/** Can email for one person, from their record and their address's opt-out rows (F2). */
+async function reachOfPerson(ctx: TenantContext, contact: Contact, db?: FirestoreLike) {
+  const products = (contact.products ?? []).map((p) => p.connectionId);
+  const [inputs] = contact.email ? await readConsentInputs(ctx, [{ email: contact.email }], { db }).catch(() => [null]) : [null];
+  return inputs ? personReachOf(inputs, products) : personReach(contact);
 }

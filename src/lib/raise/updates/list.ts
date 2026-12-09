@@ -1,6 +1,8 @@
 import { createLaunch } from "@/lib/admin/createLaunch";
 import { defaultCampaignSettings } from "@/lib/admin/campaignSettings";
 import { isSuppressed } from "@/lib/email/suppression";
+import { mayEmailMany } from "@/lib/email/consentCheck";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { platformOrigin } from "@/lib/platform/origin";
 import { forTenant } from "@/lib/tenant";
@@ -109,9 +111,16 @@ export interface ListPeople {
   optedOut: number;
 }
 
-/** Who is on the list, read whole (it holds at most a few hundred people). */
+/**
+ * Who is on the list, read whole (it holds at most a few hundred people). With the consent check on
+ * (F2) the record says who an update goes to, as each email asks it: someone who unsubscribed from
+ * everything and then confirmed this list again gets updates again (that list only), and anyone the
+ * record stops is opted out. A confirmed person the record says nothing about counts as confirmed:
+ * their email writes the agreement again from the sign-up.
+ */
 export async function listPeople(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<ListPeople> {
   const rows = await forTenant(ctx, db).signups.find({ where: [["campaignId", "==", campaignId]], limit: L.recipients * 2 + 100 });
+  if (isConsentCheckEnabled()) return listPeopleFromRecord(ctx, campaignId, rows, db);
   let waiting = 0;
   let unsubscribed = 0;
   let optedOut = 0;
@@ -133,6 +142,36 @@ export async function listPeople(ctx: TenantContext, campaignId: string, db?: Fi
     }
     confirmed.push(s);
   }
+  confirmed.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return { confirmed, waiting, unsubscribed, optedOut };
+}
+
+async function listPeopleFromRecord(ctx: TenantContext, campaignId: string, rows: Signup[], db?: FirestoreLike): Promise<ListPeople> {
+  let waiting = 0;
+  let unsubscribed = 0;
+  let optedOut = 0;
+  const ask: Signup[] = [];
+  for (const s of rows) {
+    if (s.status === "deleted" || s.status === "offboarded") continue;
+    // Unsubscribed from the updates: confirming the list again clears it.
+    if (s.unsubscribedAt) {
+      unsubscribed += 1;
+      continue;
+    }
+    if (s.status === "unverified") {
+      waiting += 1;
+      continue;
+    }
+    if (s.status !== "verified_active" || !s.email) continue;
+    ask.push(s);
+  }
+  const answers = await mayEmailMany(ctx, ask.map((s) => ({ email: s.email, purpose: "marketing_email" as const, scope: `idea:${campaignId}` as const })), { db });
+  const confirmed: Signup[] = [];
+  ask.forEach((s, i) => {
+    const a = answers[i]!;
+    if (a.ok || a.why === "never_agreed" || a.why === "not_confirmed") confirmed.push(s);
+    else optedOut += 1;
+  });
   confirmed.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   return { confirmed, waiting, unsubscribed, optedOut };
 }

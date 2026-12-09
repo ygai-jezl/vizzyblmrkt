@@ -40,6 +40,7 @@ import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDo
 import { keepTokens, talkSeconds, wordsOf } from "./text";
 import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from "./theme";
 import { defaultLookOf, isLookKey, lookKeyOf, lookOf, lookPanelChoices, lookTheme, type LookChoice } from "./looks";
+import { lookResultsFor, panelLine, type LookResults } from "@/lib/raise/said/lookResults";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { setTenantDeckLook } from "@/lib/tenant/control";
 import type { Tenant } from "@/lib/types/tenant";
@@ -182,6 +183,15 @@ export interface LookView {
   defaultKey: string;
 }
 
+/** Each look's line from Which looks land, when it was counted. */
+function withResults(choices: LookChoice[], results: LookResults | null): LookChoice[] {
+  if (!results?.setUp) return choices;
+  return choices.map((c) => {
+    const row = results.rows.find((r) => r.key === c.key);
+    return row ? { ...c, result: panelLine(row, results.kind) } : c;
+  });
+}
+
 /** What a look reads from Brand, once per request. */
 async function themeInputOf(ctx: TenantContext, deps: ApiDeps): Promise<{ input: ThemeInput; tenant: Tenant | null }> {
   const { tenant, ...input } = await loadThemeInput(ctx, deps.theme);
@@ -229,17 +239,21 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
 /**
  * The deck as its page and Vizzy's card show it: checks, talk time, versions, numbers it can insert
  * and the look. `withMenu`: on opening or making a deck only, so a save or a refresh reads no more.
+ * `withResults`: on opening the deck's page only (RAISE_LOOK_RESULTS_ENABLED); the studio keeps those
+ * lines across saves (lookCarry.ts).
  */
-export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean } = {}): Promise<DeckView> {
+export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean; withResults?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
   const reasonsOn = isRaiseReasonsEnabled();
-  const [options, brand, granted, menu, links] = await Promise.all([
+  const [options, brand, granted, menu, links, results] = await Promise.all([
     numberOptions(r),
     themeInputOf(ctx, deps),
     canUseRaiseKit(ctx, deps).catch(() => false),
     opts.withMenu && isRaiseNumbersEnabled() ? deckMenu(ctx, doc, r, deps) : null,
     // A fund's deck: whether the deck it was made from is still there (a projection of the brand's decks, never their versions).
     reasonsOn && doc.fund && doc.copyOf ? listDeckLinks(ctx, deps).catch(() => null) : null,
+    // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, on opening the deck's page only.
+    opts.withResults ? lookResultsFor(ctx, { db: deps.db, granted: deps.granted }) : null,
   ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
@@ -267,7 +281,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     menu: menu?.lines ?? null,
     evidence: menu?.evidence ?? null,
     theme,
-    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: lookPanelChoices(lookKey, brand.input), defaultKey: defaultLookOf(brand.tenant) } : null,
+    look: reasonsOn ? { key: lookKey, label: lookOf(lookKey).label, choices: withResults(lookPanelChoices(lookKey, brand.input), results), defaultKey: defaultLookOf(brand.tenant) } : null,
     fund:
       reasonsOn && doc.fund
         ? {

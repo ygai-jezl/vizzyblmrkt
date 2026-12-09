@@ -30,6 +30,7 @@ const HELD_NOWHERE: Record<string, string> = {
   room_gap: "Review works the rows out each time it opens, from the board and the data room, and keeps none of them.",
   search_lookup: "A looked up question's vector is used at once to find what is near it, and never kept.",
   consent_check: "Each answer is worked out from the consent record when it is asked, and none is kept yet: piece F2 records each skipped send with its reason.",
+  look_results: "Each look's counts are worked out from Deck sent and the board when asked, and none of them is kept.",
 };
 
 /**

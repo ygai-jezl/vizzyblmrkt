@@ -200,6 +200,9 @@ export type {
 // Consent (piece F): the one writer of a person's consent record and its proof.
 export { forgetProductConsents, moveProductConsents, recordConsent } from "./consent";
 export type { RecordConsentOptions, RecordConsentResult } from "./consent";
+// Consent (piece F2): what a send reads to ask the record, one getAll per 100 people.
+export { CONSENT_READ_BATCH, readConsentDocs } from "./consentReads";
+export type { ConsentDocs, ConsentDocsAsk } from "./consentReads";
 // Agent actions: one record per suggestion and its agent.* trail. The transaction helpers stay in src/lib/tenant.
 export {
   proposeAgentAction,

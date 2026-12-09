@@ -104,3 +104,42 @@ export const THREE_ALIKE_WORDS = {
   addSlide: (section: string, reason: string) => `Add a ${section} slide that answers "${reason}", with its talk track, using the deck's own numbers.`,
   ask: (reason: string) => `Three investors passed on this version for this reason: "${reason}". Answer it plainly on this slide, using only the deck's own numbers and what YouGrow knows about the brand.`,
 } as const;
+
+const times = (n: number) => (n === 1 ? "time" : "times");
+
+/** Which looks land (RAISE_LOOK_RESULTS_ENABLED): the Raise kit card, each look's line in the Look panel and Vizzy's note. */
+export const LOOK_RESULTS_WORDS = {
+  title: "Which looks land",
+  intro: "Where the people you sent each look to are now, counted from Deck sent and your board when this page opens. No names here, and none kept.",
+  rule: "A look is called better only once every look you compare was sent 10 times and their ranges don't overlap. Until then it says too few to tell.",
+  /** The columns: the raising board's milestones, or the funding board's. */
+  columns: {
+    raising: { look: "Look", sent: "Sent", replied: "Replied", meetings: "First meeting", passed: "Passed", rate: "First meeting rate, with its range" },
+    funding: { look: "Look", sent: "Sent", replied: "Decision", meetings: "Funds in", passed: "Passed", rate: "Funds in rate, with its range" },
+  },
+  none: "No deck sent yet. Press I sent it on an investor, and the look of the deck they were sent counts here.",
+  setUp: "Press Set up for raising in Settings › Data model to count looks: it adds Deck sent.",
+  notCounted: (n: number) => `${n} Deck sent ${n === 1 ? "value isn't" : "values aren't"} counted: typed by hand, or naming a deck or version that is gone.`,
+  unreadable: (n: number) => `${n} ${n === 1 ? "send names" : "sends name"} a deck that couldn't be read just now, so ${n === 1 ? "it isn't" : "they aren't"} counted. Reload to try again.`,
+  beforeFirstSent: (n: number) => `${n} ${n === 1 ? "person was" : "people were"} sent a deck before YouGrow kept each first send, so ${n === 1 ? "they count" : "they count"} under the deck they were sent last.`,
+  firstSend: "Each person counts under the deck they were sent first: the one that opened the door.",
+  capped: "A stage holds more than 500 people, so this counts the first 500 of each.",
+  topReason: (reason: string, n: number) => `${reason} (${n})`,
+  calls: {
+    notSent: "Not sent yet",
+    tooFew: (need: number) => `Too few to tell: ${need} more to send`,
+    alone: "Nothing to compare with yet",
+    same: "No difference yet",
+    better: "Does better than the others",
+    behind: (look: string) => `Behind ${look}`,
+  },
+  /** The Look panel's line under a look. */
+  panel: {
+    notSent: "Not sent yet",
+    raising: (sent: number, meetings: number) => `Sent ${sent} ${times(sent)} · ${meetings} first ${meetings === 1 ? "meeting" : "meetings"}`,
+    funding: (sent: number, won: number) => `Sent ${sent} ${times(sent)} · ${won} funds in`,
+  },
+  range: (low: number, high: number) => `range ${low}% to ${high}%`,
+  vizzyNote:
+    "Per look: sent, replied or further, a first meeting or further (for a loan or grant board, a decision and funds in), passed and why, counted from Deck sent and each person's Stage now. `call` is the only claim you may make: \"better\" only when it says so, and \"behind\" means another look did better; \"not_sent\", \"too_few\", \"alone\" and \"same\" mean no look is better yet. Numbers only, never who.",
+} as const;

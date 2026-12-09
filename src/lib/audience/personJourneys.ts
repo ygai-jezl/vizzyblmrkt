@@ -11,6 +11,8 @@ import { isLifecycleConsentAtSendEnabled, isLifecycleDateStartEnabled, isLifecyc
 import { afterSend, afterSkip, decideNext, PREVIEW_SEND_LAG_MS, type WalkState } from "@/lib/lifecycle/planner";
 import { allowsMarketing, isTestRecipient, lowestMode } from "@/lib/lifecycle/policy";
 import { recipientClock, walkEnvFor, walkStateOf } from "@/lib/lifecycle/walk";
+import { CONSENT_WHY, type ConsentWhy } from "@/lib/ontology/consent";
+import { WHY_SENTENCE } from "@/lib/consent/words";
 
 /**
  * One person's place in one journey, for their page and for Vizzy's brief: what
@@ -97,9 +99,18 @@ const STOP_TEXT: Record<string, string> = {
   dead_end: "The journey's path leads nowhere",
 };
 
+/** A send the consent record stopped (CONSENT_CHECK_ENABLED, piece F2): "consent: <why>", in its words. */
+function consentText(reason: string): string | null {
+  if (!reason.startsWith("consent: ")) return null;
+  const why = reason.slice("consent: ".length);
+  return (CONSENT_WHY as readonly string[]).includes(why) ? WHY_SENTENCE[why as ConsentWhy] : null;
+}
+
 /** Why an enrolment stopped, in plain words (the runner's `stopReason`). */
 export function stopText(reason: string | null | undefined): string | null {
   if (!reason) return null;
+  const consent = consentText(reason);
+  if (consent) return consent;
   if (reason.startsWith("product_exit: ")) return `Your product ended it: ${reason.slice("product_exit: ".length)}`;
   if (reason.startsWith("excluded: ")) return `Excluded by your product: ${reason.slice("excluded: ".length)}`;
   return STOP_TEXT[reason] ?? reason.replace(/_/g, " ");
@@ -143,7 +154,7 @@ export function sendNote(sent: Pick<SentItem, "status" | "reason">): string | nu
   if (sent.status === "sent") return null;
   const first = (sent.reason ?? "").split(" · ")[0] ?? "";
   if (sent.status === "unknown") return SKIP_TEXT[first] ?? "The provider didn't confirm it";
-  return SKIP_TEXT[first] ?? (first ? first.replace(/_/g, " ") : "Skipped");
+  return SKIP_TEXT[first] ?? consentText(first) ?? (first ? first.replace(/_/g, " ") : "Skipped");
 }
 
 /** Holds that only the run itself can know: the rest are read from how things stand now (`standingOf`). */

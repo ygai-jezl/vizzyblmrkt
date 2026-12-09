@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { suppressEmail, isSuppressed, suppressionDocId, liftUnsubscribe, suppressionReasonOf } from "./suppression";
@@ -66,5 +66,36 @@ describe("liftUnsubscribe", () => {
     expect(await suppressionReasonOf(ctxA, "spam@example.com", db)).toBe("spam");
     expect(await suppressionReasonOf(ctxA, "gone@example.com", db)).toBe("hard_bounce");
     expect(await suppressionReasonOf(ctxA, "nobody@example.com", db)).toBeNull();
+  });
+});
+
+describe("an opt-out row that was there already (piece F2)", () => {
+  it("upgrades to a spam report or a bounce, never down", async () => {
+    const db = new FakeFirestore();
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "unsubscribe", source: "footer" }, db);
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "spam", source: "mandrill-spam" }, db);
+    expect(await suppressionReasonOf(ctxA, "jo@acme.com", db)).toBe("spam");
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "hard_bounce", source: "mandrill-hard_bounce" }, db);
+    expect(await suppressionReasonOf(ctxA, "jo@acme.com", db)).toBe("hard_bounce");
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "unsubscribe", source: "footer" }, db);
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "spam", source: "mandrill-spam" }, db);
+    expect(await suppressionReasonOf(ctxA, "jo@acme.com", db)).toBe("hard_bounce");
+    // Another brand's row is never touched.
+    expect(await suppressionReasonOf(ctxB, "jo@acme.com", db)).toBeNull();
+  });
+
+  it("moves a repeat unsubscribe's time on only with the consent check on", async () => {
+    const db = new FakeFirestore();
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "unsubscribe", source: "footer" }, db);
+    const id = suppressionDocId("ten_a", "jo@acme.com");
+    await suppressEmail(ctxA, { email: "jo@acme.com", reason: "unsubscribe", source: "footer" }, db);
+    expect(db.raw("email_suppressions", id)?.latestAt).toBeUndefined();
+    for (const s of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    try {
+      await suppressEmail(ctxA, { email: "jo@acme.com", reason: "unsubscribe", source: "list-unsubscribe" }, db);
+      expect(typeof db.raw("email_suppressions", id)?.latestAt).toBe("string");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

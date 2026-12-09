@@ -1,6 +1,7 @@
 import { carriesWebFonts } from "./emailFonts";
 import { METADATA_LIMIT_BYTES, fitMetadata, metadataBytes } from "./mandrillWebhook";
 import { isEmailSendRecordsEnabled } from "./flags";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 
 /**
  * Minimal transactional email abstraction. Provider precedence: MailChimp
@@ -44,7 +45,8 @@ export interface EmailMessage {
    * One-click unsubscribe (RFC 2369 / 8058). Emits `List-Unsubscribe: <url>` and,
    * when `oneClick`, `List-Unsubscribe-Post: List-Unsubscribe=One-Click` so inbox
    * providers show a native Unsubscribe button that POSTs to the URL. Mandrill
-   * only (folded into message.headers); Resend/log ignore it.
+   * folds it into message.headers; Resend sends it in its `headers` with the consent
+   * check on (CONSENT_CHECK_ENABLED), and ignores it otherwise; log ignores it.
    */
   listUnsubscribe?: { url: string; oneClick?: boolean };
   /** Mandrill subaccount to send through (per-tenant reputation isolation). */
@@ -255,6 +257,7 @@ async function sendViaResend(
         html: msg.html,
         ...(msg.text ? { text: msg.text } : {}),
         ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+        ...resendHeaders(msg),
       }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
@@ -270,6 +273,22 @@ async function sendViaResend(
   if (!res.ok) return httpFailure("resend", res);
   const data = (await res.json().catch(() => ({}))) as { id?: string };
   return { sent: true, provider: "resend", id: data.id };
+}
+
+/** The one-click unsubscribe headers, as the Mandrill path sends them (Resend's `headers`). */
+export function listUnsubscribeHeaders(msg: Pick<EmailMessage, "listUnsubscribe">): Record<string, string> {
+  if (!msg.listUnsubscribe?.url || /[\r\n<>]/.test(msg.listUnsubscribe.url)) return {};
+  return {
+    "List-Unsubscribe": `<${msg.listUnsubscribe.url}>`,
+    ...(msg.listUnsubscribe.oneClick ? { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {}),
+  };
+}
+
+/** Resend: the one-click unsubscribe headers with the consent check on (Gmail and Yahoo ask for them on marketing mail). */
+function resendHeaders(msg: EmailMessage): { headers?: Record<string, string> } {
+  if (!isConsentCheckEnabled()) return {};
+  const headers = listUnsubscribeHeaders(msg);
+  return Object.keys(headers).length ? { headers } : {};
 }
 
 function logEmail(msg: EmailMessage): EmailResult {

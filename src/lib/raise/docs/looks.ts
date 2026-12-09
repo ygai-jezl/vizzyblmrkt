@@ -94,6 +94,8 @@ export interface LookChoice {
   offered: boolean;
   /** With RAISE_DECK_LOOKS_ENABLED: how its cover draws in this brand's colours and fonts. */
   preview?: LookPreview;
+  /** With RAISE_LOOK_RESULTS_ENABLED, on opening the deck: where the people sent this look are now, in words. */
+  result?: string;
 }
 
 /**

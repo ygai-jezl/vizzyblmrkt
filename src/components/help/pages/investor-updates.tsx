@@ -1,14 +1,17 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { CHECK_WORDS, UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
 
 /**
  * /help/investor-updates, shown only while RAISE_UPDATES_ENABLED is on. Every label and message is
  * quoted from src/lib/raise/updates/words.ts, so the page says what the screens and emails say.
- * The examples use a made-up app, Acme, and made-up figures.
+ * The examples use a made-up app, Acme, and made-up figures. With every send asking the consent
+ * record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED, F2) it says what each email checks.
  */
-export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
+  const live = consentRecord && consentCheck;
   return (
     <article>
       <H1>Investor updates</H1>
@@ -143,6 +146,13 @@ export default function InvestorUpdatesHelp({ ideaWords }: HelpBodyProps = {}) {
         deleted. People who confirm later get the next one. If another update was sent since you opened this one, Send asks you
         to check the numbers first.
       </P>
+      {live ? (
+        <P>
+          Each email asks the person&apos;s <Open href="/help/your-audience#consent">consent record</Open> just before it goes, so
+          nobody gets one after they unsubscribed, marked an email as spam or bounced. Someone who unsubscribed from everything
+          and then confirms this list again gets updates again, and nothing else from you. A skipped email keeps its reason.
+        </P>
+      ) : null}
       <Messages
         rows={[
           [UPDATE_WORDS.ukReminder, "Check with your lawyer which exemption applies before you send. YouGrow shows this before every update goes."],

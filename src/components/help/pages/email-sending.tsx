@@ -1,17 +1,19 @@
-import { H1, H2, Lead, P } from "@/components/developers/Doc";
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With
  * consent in one place on (`consentRecord`, CONSENT_RECORD_ENABLED) it says each unsubscribe is
- * kept as proof.
+ * kept as proof, and with every send asking the record (`consentCheck`, CONSENT_CHECK_ENABLED, F2)
+ * what each email checks before it goes.
  */
-export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), consentRecord = isConsentRecordEnabled() }: HelpBodyProps = {}) {
+export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
+  const live = consentRecord && consentCheck;
   return (
     <article>
       <H1>Set up email sending</H1>
@@ -83,7 +85,47 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), con
         </li>
       </Steps>
 
-      {consentRecord ? (
+      {live ? (
+        <>
+          <H2 id="unsubscribes">Unsubscribes and consent</H2>
+          <P>
+            Every unsubscribe, spam report and confirmation is kept on the person&apos;s{" "}
+            <Open href="/help/your-audience#consent">consent record</Open>, with when and how, as proof, and every email asks that
+            record before it goes:
+          </P>
+          <UL>
+            <li>
+              Marketing email ({w.a}&apos;s emails, broadcasts, invites, investor updates) goes to people who agreed to that {w.one}, or
+              to all of your marketing.
+            </li>
+            <li>
+              One unsubscribe from everything, or a spam report, stops all of your marketing and product email. Only they can lift it,
+              by confirming {w.a} again by email or on your site, and that turns on only that {w.one}. Signing up again without
+              confirming asks them to confirm first.
+            </li>
+            <li>An admin&apos;s Withdraw stops all of your marketing email. Product emails keep going.</li>
+            <li>
+              Confirmation emails go unless the address bounced or reported spam. Offboarding emails do too, and also skip anyone who
+              unsubscribed while your email style is on, as before. Sign-in codes always go.
+            </li>
+            <li>
+              Broadcasts go through Mailchimp, which can&apos;t read the record. Everyone it stops for all of your marketing carries
+              your brand&apos;s stop tag there (it starts <strong>yg-stop-</strong>), anyone it stops for one {w.one} is taken off that{" "}
+              {w.one}&apos;s tag, and every broadcast goes to the {w.one}&apos;s tag and leaves the stop tag out. Leave the tags alone.
+            </li>
+            <li>Emails sent through Resend carry the inbox&apos;s one-click Unsubscribe button too, as Mandrill&apos;s do.</li>
+          </UL>
+          <P>
+            An email the record stops is skipped, and the skip keeps its reason. If someone confirmed but their agreement isn&apos;t on
+            the record yet, their email waits and tries again for up to 7 days, then is skipped too. Before you send a broadcast or an
+            invite wave, the confirm shows how many get it and why not for the rest.
+          </P>
+          <P>
+            Whoever runs your YouGrow tags the people stopped before the check was on once, with the re-tag script in the repository,
+            before turning the check on. After that every unsubscribe, spam report, bounce, Withdraw and confirm keeps the tags in step.
+          </P>
+        </>
+      ) : consentRecord ? (
         <>
           <H2 id="unsubscribes">Unsubscribes and consent</H2>
           <P>

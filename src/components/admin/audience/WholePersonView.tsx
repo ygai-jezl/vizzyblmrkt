@@ -27,6 +27,7 @@ import { PersonTimeline } from "./PersonTimeline";
 import { VizzySuggestions } from "./VizzySuggestions";
 import { InLists } from "../lists/InLists";
 import { ConsentRecordCard } from "./ConsentRecordCard";
+import { WHY_LABEL, WHY_SENTENCE } from "@/lib/consent/words";
 
 /**
  * One person, whole (AUDIENCE_ONE_VIEW_ENABLED): everything a brand knows about one
@@ -142,12 +143,22 @@ export function WholePersonView({
     p.launches.length ? plural(p.launches.length, "sign-up") : null,
     p.products.length ? plural(p.products.length, "product user") : null,
   ].filter(Boolean);
-  const reach =
-    p.reach === "yes"
-      ? { tone: "green" as const, chip: "Can email" }
+  // With the consent check on (CONSENT_CHECK_ENABLED) the record says, as every send asks it.
+  const reach: { tone: "green" | "amber" | "red" | "neutral"; chip: string; title?: string } = p.canEmail
+    ? p.canEmail.ok
+      ? p.canEmail.some
+        ? { tone: "amber", chip: "Some emails only" }
+        : { tone: "green", chip: "Can email" }
+      : {
+          tone: p.canEmail.why === "never_agreed" || p.canEmail.why === "not_confirmed" ? "neutral" : "red",
+          chip: `Can't email: ${WHY_LABEL[p.canEmail.why ?? "never_agreed"].toLowerCase()}`,
+          title: WHY_SENTENCE[p.canEmail.why ?? "never_agreed"],
+        }
+    : p.reach === "yes"
+      ? { tone: "green", chip: "Can email" }
       : p.reach === "limited"
-        ? { tone: "amber" as const, chip: "Some emails only" }
-        : { tone: "red" as const, chip: "Can't email" };
+        ? { tone: "amber", chip: "Some emails only" }
+        : { tone: "red", chip: "Can't email" };
 
   const changed = () => {
     void load().then(() => setVersion((v) => v + 1));
@@ -309,7 +320,7 @@ export function WholePersonView({
             {[p.name ? (p.email ?? p.phone) : null, `Known since ${day(p.firstSeenAt)}`, p.activeAt ? `last active ${ago(p.activeAt)}` : null].filter(Boolean).join(" · ")}
           </p>
           <div className="flex flex-wrap gap-1.5">
-            <Chip tone={reach.tone} title={p.blocked ? BLOCKED[p.blocked] : undefined}>
+            <Chip tone={reach.tone} title={reach.title ?? (p.blocked ? BLOCKED[p.blocked] : undefined)}>
               {reach.chip}
             </Chip>
             {p.linkedin && !p.email && !p.phone ? <Chip>{LINKEDIN_WORDS.only}</Chip> : null}

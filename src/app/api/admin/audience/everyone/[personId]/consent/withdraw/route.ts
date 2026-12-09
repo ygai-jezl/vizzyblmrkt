@@ -20,7 +20,9 @@ const noStore = { "cache-control": "no-store" };
  * nothing_to_withdraw, and another brand's person 404. Withdrawn already: 200, nothing written.
  *
  * With the consent record on (CONSENT_RECORD_ENABLED), Withdraw does the same through the record's
- * writer (withdrawWithRecord), and also keeps `stop|marketing|brand` on the record as history.
+ * writer (withdrawWithRecord), and also keeps `stop|marketing|brand` on the record as history. With
+ * F2's check on too (CONSENT_CHECK_ENABLED) sends read the record, so Withdraw is for anyone in the
+ * brand and stops all of their marketing email, while product emails keep going (decision 5).
  */
 export async function POST(req: Request, { params }: { params: Promise<{ personId: string }> }) {
   if (isConsentRecordEnabled()) return withdrawWithRecord(req, params);
@@ -46,7 +48,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ personI
  * The consent record's Withdraw (CONSENT_RECORD_ENABLED): same origin, the switch, a session, the
  * admin role, then `{ note? }`. Where B offered it and with B's effect, plus the stop as history:
  * anyone not added by hand answers 409 consent_elsewhere, nothing recorded 409 nothing_to_withdraw,
- * another brand's person and nobody 404. Withdrawn already: 200, nothing written.
+ * another brand's person and nobody 404. Withdrawn already: 200, nothing written. With the check
+ * on: anyone in the brand, and 409s no more.
  */
 async function withdrawWithRecord(req: Request, params: Promise<{ personId: string }>): Promise<Response> {
   const gate = await consentAdmin(req, { mutate: true });

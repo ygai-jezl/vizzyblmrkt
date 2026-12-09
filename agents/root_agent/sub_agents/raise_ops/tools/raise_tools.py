@@ -66,6 +66,12 @@ def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
     `{text, evidence, wanted}`: the item it asks for and the tool the person named. Otherwise
     `numbers` says only whether sign-ups and growth can be shown, and the launches by name.
 
+    With which looks land on, `lookResults` counts, per deck look, the people sent it: `sent`,
+    `repliedOrFurther`, `firstMeetingOrFurther` (a loan board: `fundsIn`), `passed` with
+    `passReasons`, and `call`. Only a `call` of "better" lets you say a look does better; "behind"
+    names the look that did; "not_sent", "too_few" (with `needMore`), "alone" and "same" mean no
+    look is better yet. Numbers only, never who.
+
     Args:
         doc_id: The deck's id (rd_...). Leave empty for the deck on screen.
     """

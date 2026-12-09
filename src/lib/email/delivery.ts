@@ -17,6 +17,9 @@ import {
   broadcastFooterValues,
 } from "@/lib/email/footer";
 import { isSuppressed } from "@/lib/email/suppression";
+import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/consentGate";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
 import {
   resolveMailchimpConfig,
@@ -25,6 +28,7 @@ import {
   sendCampaign,
   getCampaignStatus,
   findTagSegmentId,
+  ensureTagSegment,
   campaignTag,
   weeklyTag,
   syncSignupToWeekly,
@@ -144,6 +148,8 @@ export async function processEmailJobs(
   const loops: JobLoops = { stamps: new LoopsRunCache({}), counts: new CountBuffer({ db }) };
   // AI credits: the run's company lookups, written once for the brand at the end.
   const credits = new ActionTally();
+  // Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged once at the end.
+  const consentTally = new ShadowTally();
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -185,10 +191,10 @@ export async function processEmailJobs(
           await processBroadcastJob(ctx, job, db);
           break;
         case "journey_step":
-          outcome = await processJourneyStepJob(ctx, job, rankCache, db, loops);
+          outcome = await processJourneyStepJob(ctx, job, rankCache, db, loops, consentTally);
           break;
         case "lifecycle":
-          outcome = await processLifecycleJob(ctx, job, db);
+          outcome = await processLifecycleJob(ctx, job, db, consentTally);
           break;
         case "contact_enrich":
           outcome = await processContactEnrichJob(ctx, job, db, credits);
@@ -197,13 +203,13 @@ export async function processEmailJobs(
           outcome = await processContactEraseJob(ctx, job, db);
           break;
         case "invite":
-          outcome = await processInviteJob(ctx, job, db);
+          outcome = await processInviteJob(ctx, job, db, consentTally);
           break;
         case "person_repoint":
           outcome = await processPersonRepointJob(ctx, job, db);
           break;
         case "raise_update":
-          outcome = await processRaiseUpdateJob(ctx, job, db);
+          outcome = await processRaiseUpdateJob(ctx, job, db, { consentTally });
           break;
         default: {
           const _exhaustive: never = job.type;
@@ -297,8 +303,13 @@ export async function processEmailJobs(
       failed += 1;
     }
   }
-  await loops.counts.flush();
-  await credits.flush(ctx, { db });
+  // The shadow's counts go out whatever happens to the others' writes.
+  try {
+    await loops.counts.flush();
+    await credits.flush(ctx, { db });
+  } finally {
+    consentTally.flush();
+  }
   return { processed, done, failed };
 }
 
@@ -479,6 +490,16 @@ async function processBroadcastJob(
       broadcastAudienceTag(b.audienceMode, campaign.id),
     );
     if (segmentId == null) throw new Error("no_audience_segment_for_launch");
+    // With the consent check on (CONSENT_CHECK_ENABLED, decision 7): everyone the record stops
+    // carries the brand's stop tag, and the broadcast goes to the launch's tag AND NOT that one. The
+    // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
+    // retries: a broadcast never goes without the exclusion while the check is on.
+    let excludeSegmentId: number | undefined;
+    if (isConsentCheckEnabled()) {
+      const stopSegment = await ensureTagSegment(cfg.config, stopTag(ctx.tenantId));
+      if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
+      excludeSegmentId = stopSegment.data;
+    }
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
@@ -498,6 +519,7 @@ async function processBroadcastJob(
       fromName: sender.fromName ?? resolveProductName(campaign),
       replyTo: sender.replyTo ?? replyToAddress(),
       segmentId,
+      ...(excludeSegmentId != null ? { excludeSegmentId } : {}),
     });
     if (!created.ok || !created.data?.id) {
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
@@ -543,6 +565,7 @@ async function processLifecycleJob(
   ctx: TenantContext,
   job: EmailJob,
   db?: FirestoreLike,
+  consentTally?: ShadowTally,
 ): Promise<JobOutcome> {
   if (job.emailSentAt) return "done"; // already dispatched on a prior attempt
 
@@ -556,12 +579,25 @@ async function processLifecycleJob(
   if (!signup || signup.status !== "offboarded" || !signup.verified || !signup.email) {
     return "done";
   }
-  // With the offboarding email styled (EMAIL_STYLE_TRANSACTIONAL_ENABLED), an unsubscribed,
-  // bounced or complaining address gets none, as journey emails skip it. Off: sent as today.
-  if (isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, signup.email, db))) return "done";
-
   const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
   if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
+
+  // With the offboarding email styled (EMAIL_STYLE_TRANSACTIONAL_ENABLED), an unsubscribed,
+  // bounced or complaining address gets none, as journey emails skip it. Off: sent as today.
+  // With the consent check on, today's check stays as it is, and a bounce or a spam report stops it
+  // whatever the style switch says; the job keeps why. Asked only when an email would go.
+  const address = signup.email;
+  const consent = await consentGate(
+    ctx,
+    "offboarding",
+    { email: address, purpose: "transactional" },
+    async () => !(isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, address, db))),
+    { db, tally: consentTally, keepToday: "unsubscribed" },
+  );
+  if (!consent.ok) {
+    if (consent.by === "record") await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "done";
+  }
 
   const offb = campaign.offboardingEmail;
   const mergeCtx = { signup, campaign };
@@ -634,6 +670,7 @@ async function processJourneyStepJob(
   rankCache: Map<string, Map<string, number>>,
   db: FirestoreLike | undefined,
   loops: JobLoops,
+  consentTally?: ShadowTally,
 ): Promise<JobOutcome> {
   const journeyId = String(job.payload.journeyId ?? "");
   const nodeId = String(job.payload.nodeId ?? "");
@@ -668,7 +705,30 @@ async function processJourneyStepJob(
   // Tenant-wide unsubscribe / spam / hard-bounce opt-out: stop the chain here for
   // any suppressed address (the footer's Unsubscribe writes to this store). Drop
   // (free the dedupe key) rather than tombstone, matching the guards above.
-  if (await isSuppressed(ctx, signup.email, db)) return "drop";
+  const to = signup.email;
+  const consent = await signupGate(
+    ctx,
+    "legacy_journey",
+    { ...signup, email: to },
+    () => forTenant(ctx, db).campaigns.getById(journey.campaignId),
+    async () => !(await isSuppressed(ctx, to, db)),
+    // Shadow counts only steps that send: a condition or an exit is asked as today.
+    { db, tally: consentTally, heldSince: job.consentHeldSince ?? null, ...(node.type === "email" ? {} : noShadow()) },
+  );
+  if (!consent.ok) {
+    if (consent.by === "today") return "drop";
+    // A confirmed sign-up the record says nothing about: written again from the sign-up, and if
+    // it still says nothing, tried again later, for up to 7 days from the first hold (kept on the
+    // job, set once). After that it ends below like any other consent skip.
+    if (consent.hold) {
+      if (consent.heldSince !== (job.consentHeldSince ?? null)) await forTenant(ctx, db).emailJobs.update(job.id, { consentHeldSince: consent.heldSince });
+      return "hold";
+    }
+    // The consent record said no (CONSENT_CHECK_ENABLED): the person leaves the journey here and the
+    // job keeps why, instead of being deleted without a trace.
+    await forTenant(ctx, db).emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "ended:consent";
+  }
 
   // One engine per person (engine move): someone the lifecycle engine now emails
   // leaves this journey rather than getting both engines' emails.

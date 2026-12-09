@@ -1,3 +1,4 @@
+import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { isCompetitorsEnabled } from "@/lib/competitors/flags";
 
 /**
@@ -47,4 +48,18 @@ export function isPublisherSourcesEnabled(): boolean {
  */
 export function isPublisherSuggestEnabled(): boolean {
   return isPublishersEnabled() && process.env.PUBLISHER_SUGGEST_ENABLED === "true";
+}
+
+/**
+ * Newer sources: in the freshness watch's daily look at a brand, the publisher articles read since
+ * its last look that answer a live article's question lead, through the same checks the press in the
+ * article uses (the original, read and holding the figure, never a competitor or a platform), to a
+ * source with a later year than any the article cites. That makes the article due, and its refresh
+ * review may propose the newer figure, cited to the original. Off unless "true": listed "false" in
+ * apphosting.yaml. Needs PUBLISHER_SOURCES_ENABLED and BLOG_REFRESH_ENABLED; per brand, the
+ * article_refresh and publisher_articles features. Off: the look, every article's freshness, the due
+ * list, the review and its prompt, and Vizzy's tools are exactly as before, and nothing is fetched.
+ */
+export function isPublisherRefreshEnabled(): boolean {
+  return isPublisherSourcesEnabled() && isBlogRefreshEnabled() && process.env.PUBLISHER_REFRESH_ENABLED === "true";
 }

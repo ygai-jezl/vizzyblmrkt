@@ -64,7 +64,15 @@ export type EvidenceKind =
    * (REFRESH_THEIR_POINTS_ENABLED), in our words, with no figures; `detail` names who makes it, for the
    * person only. Never support for a figure or a link, and its address is always null.
    */
-  | "their_point";
+  | "their_point"
+  /**
+   * A source the press led to that is newer than the article's own (PUBLISHER_REFRESH_ENABLED), the
+   * original only, already checked (src/lib/publishers/press.ts): the publication's own research,
+   * cited to its article, or the page it names, read with the figure found on it. Its text is the
+   * original's own sentence, its address the original's, never a competitor's; `cite` names it for
+   * the brief. Support for a newer figure and its link, like new_fact.
+   */
+  | "press_source";
 
 /** One thing a review found, that a proposal can point to. */
 export interface ReviewEvidence {
@@ -81,6 +89,8 @@ export interface ReviewEvidence {
   theirFigures?: string[];
   /** A their_point's makers, every one, by name: a change standing on it never names any of them. */
   names?: string[];
+  /** A press_source's original as the brief cites it (its title and name), the publication that reported it, and whether it is that publication's own research. */
+  cite?: { title: string; publisher: string; via: string; own: boolean };
 }
 
 export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link"] as const;

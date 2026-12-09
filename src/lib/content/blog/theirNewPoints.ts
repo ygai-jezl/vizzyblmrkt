@@ -1,5 +1,6 @@
 import { dayMonth } from "@/lib/nextUp/chipText";
 import { DERIVED_FRESHNESS_REASONS, type BlogArticleFreshness, type FreshnessReason, type FreshnessTheirPoints } from "@/lib/types/contentPlan";
+import { newerSourceReason } from "./newerSourceReason";
 
 /**
  * Keep up with them (REFRESH_THEIR_POINTS_ENABLED): the `their_new_points` reason, worked out when a
@@ -44,15 +45,23 @@ export function theirNewPointsReason(tp: FreshnessTheirPoints | undefined | null
   return { kind: "their_new_points", detail: theirNewPointsDetail(raised), hard: true };
 }
 
+/** Which reasons worked out when read are on for the brand, each worked out on the server: its switch and grants. */
+export interface DerivedReasonsOn {
+  /** Keeping up with them (REFRESH_THEIR_POINTS_ENABLED, article_refresh and competitor_articles). */
+  theirs?: boolean;
+  /** Newer sources (PUBLISHER_REFRESH_ENABLED, article_refresh and publisher_articles). */
+  press?: boolean;
+}
+
 /**
- * A record's reasons as read: those stored, and, while keeping up with them is on for the brand
- * (`theirsOn`: the switch and both grants, worked out on the server), the one its `theirPoints`
- * gives. Off, a raise left on the record from before never shows. Pure.
+ * A record's reasons as read: those stored, and, for each reason worked out when read that is on for
+ * the brand, the one its record gives: `theirPoints` while keeping up with them is on, `newerSource`
+ * while newer sources are. Off, a raise left on the record from before never shows. Pure.
  */
-export function freshnessReasons(f: Pick<BlogArticleFreshness, "reasons" | "theirPoints"> | null | undefined, theirsOn: boolean): FreshnessReason[] {
+export function freshnessReasons(f: Pick<BlogArticleFreshness, "reasons" | "theirPoints" | "newerSource"> | null | undefined, on: DerivedReasonsOn): FreshnessReason[] {
   if (!f) return [];
-  const theirs = theirsOn ? theirNewPointsReason(f.theirPoints) : null;
-  return theirs ? [...f.reasons, theirs] : f.reasons;
+  const derived = [on.theirs ? theirNewPointsReason(f.theirPoints) : null, on.press ? newerSourceReason(f.newerSource) : null].filter((r): r is FreshnessReason => r !== null);
+  return derived.length ? [...f.reasons, ...derived] : f.reasons;
 }
 
 /** Reasons as they may be stored on an article: none worked out when read. Pure. */

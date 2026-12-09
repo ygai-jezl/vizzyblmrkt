@@ -3,6 +3,8 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { newerSourcesOnFor } from "./newerSources";
 import { readFreshnessWatch } from "./freshnessPages";
 import { refreshHref } from "./freshnessHref";
 import { clockReadout, readoutLine } from "./refreshReadout";
@@ -29,6 +31,16 @@ export const NOTE =
 export const THEIR_POINTS_NOTE =
   " A strong reason can also be a competitor's article published since that covers 2 or more points the article doesn't (the reason names them, in YouGrow's words): suggest covering what matters to the reader in the brand's own words, never copying the competitor.";
 
+/** What the note adds while newer sources are on (PUBLISHER_REFRESH_ENABLED). */
+export const NEWER_SOURCE_NOTE =
+  " A strong reason can also be a newer source: a publication the brand watches reported a figure from a source newer than any the article cites, and YouGrow found it on the original page (or it is the publication's own research). The reason quotes that page: suggest updating the figure and citing the original, never the publication that reported it.";
+
+/** The note, with what each reason worked out when read adds while it is on: newer sources' only for a brand with both its grants. */
+export async function dueNote(ctx: TenantContext, deps: { loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<string> {
+  const press = await newerSourcesOnFor(ctx, deps.loadTenant).catch(() => false);
+  return NOTE + (isRefreshTheirPointsEnabled() ? THEIR_POINTS_NOTE : "") + (press ? NEWER_SOURCE_NOTE : "");
+}
+
 export async function articlesDueAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBlogFreshnessEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
@@ -39,7 +51,7 @@ export async function articlesDueAgentGate(req: Request): Promise<{ ok: true; ct
   return { ok: true, ctx };
 }
 
-export async function agentArticlesDue(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<ApiResult> {
+export async function agentArticlesDue(ctx: TenantContext, deps: { db?: FirestoreLike; loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<ApiResult> {
   const watch = await readFreshnessWatch(ctx, deps);
   if (!watch) {
     return { status: 200, body: { lookedAt: null, articles: [], note: `${NOTE} The watch hasn't looked at this brand's live articles yet.`, meanings: {} } };
@@ -61,7 +73,7 @@ export async function agentArticlesDue(ctx: TenantContext, deps: { db?: Firestor
       reasons: d.reasons.map((r) => r.detail),
       link: refreshHref(d),
     })),
-    note: isRefreshTheirPointsEnabled() ? NOTE + THEIR_POINTS_NOTE : NOTE,
+    note: await dueNote(ctx, deps),
     ...(isBlogRefreshEnabled() ? { whichClockWorks: await whichClockWorks(ctx, deps) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };

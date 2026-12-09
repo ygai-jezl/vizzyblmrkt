@@ -1348,6 +1348,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Newer sources: the freshness watch raises a source the press led to that is newer than a live
+  # article's own, and its refresh review may cite it (needs PUBLISHER_SOURCES_ENABLED and
+  # BLOG_REFRESH_ENABLED; per brand, the article_refresh and publisher_articles features).
+  - variable: PUBLISHER_REFRESH_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Suggested publishers: once a week per brand (sooner when its sources change, daily while none
   # are found), sites it could watch from the pages AI answers cite, Google's top 10 for its
   # questions and sites marked Not a competitor (needs PUBLISHERS_ENABLED).

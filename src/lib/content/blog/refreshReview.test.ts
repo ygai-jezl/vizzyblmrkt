@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { NO_USAGE } from "@/lib/agents/gemini";
-import { BlogArticleMetaSchema, BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
+import { BlogArticleMetaSchema, BlogBriefSchema, BlogPressSchema, type ContentPlan, type PressSource } from "@/lib/types/contentPlan";
 import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
 import { advanceReview, readReview, REVIEW_NOTES, runRefreshReviews, startReview, stopReview, type ReviewDeps } from "./refreshReview";
 import { reviewHolds } from "./refreshHold";
-import { applyReview, checkProposal, dismissReview, fingerprintOf, insertSection } from "./refreshPropose";
+import { applyReview, checkProposal, dismissReview, fingerprintOf, insertSection, PRESS_SOURCES_ASK } from "./refreshPropose";
+import { evidenceLine } from "./refreshWords";
 import { listVersions } from "./versions";
 import { reviewsThisMonth } from "./refreshRecords";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
@@ -493,5 +494,172 @@ describe("their points in a review (REFRESH_THEIR_POINTS_ENABLED)", () => {
     // Their name: any of them, also one past the first three, and one with a comma in it.
     expect(checkProposal(BODY, section("Unlike Rivalco, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
     expect(checkProposal(BODY, section("Unlike Fourth, Ltd, plans differ by prompts."), ev, new Set(), "p1")).toBeNull();
+  });
+});
+
+describe("newer sources the press led to, in a review (PUBLISHER_REFRESH_ENABLED)", () => {
+  const ON = ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED"];
+  const VIA = { publisher: "Runners' Weekly", title: "What buyers ask first", url: "https://www.runners-weekly.example/buyers" };
+  const RAISED_FACT = "In 2026, 61% of software buyers asked an AI assistant before a vendor call.";
+  const press = (over: Partial<PressSource> = {}): PressSource => ({ url: "https://press-study.example.org/2026", title: "Buyer study 2026", publisher: "Example Research", year: 2026, fact: RAISED_FACT, figure: "61%", kind: "named", via: VIA, ...over });
+  const TWO = press({ url: "https://press-two.example.org/report", title: "Report", publisher: "Example Labs", fact: "Of the buyers, 57% read an AI answer first.", figure: "57%" });
+  const OWN = press({ url: VIA.url, title: VIA.title, publisher: "Runners' Weekly", fact: "In our reader survey, 44% of buyers asked an AI tool first.", figure: "44%", kind: "their_own" });
+  const RIVALS = [{ site: "rivalco.example", name: "Rivalco" }];
+
+  /** The article as the watch left it, raised by a newer source; research's fresh look at the press finds more. */
+  function seedRaised(db: FakeFirestore): ContentPlan {
+    const plan = seed(db);
+    const hub = { ...plan.graph.nodes[0]!, blog: { ...plan.graph.nodes[0]!.blog!, freshness: { ...freshness, newerSource: { raised: { articleId: "pa_pub_aaaaaaaaaaaa_0123456789abcdef", source: press(), figureYear: 2026, than: "sources" as const, at: "2026-11-21T08:00:00.000Z" } } } } };
+    const next = { ...plan, graph: { ...plan.graph, nodes: [hub] } };
+    db.seed(PLANS, plan.id, next as never);
+    return next as ContentPlan;
+  }
+  /** Research's fresh look at the press: the publisher articles it read (their pages, with their dates) and the sources they led to. */
+  const researchWith = (sources: PressSource[], pages: Array<{ url: string; publishedAt: string | null }>): ReviewDeps["research"] => async (input) =>
+    ({
+      brief: BlogBriefSchema.parse({
+        ...input.plan.blog,
+        sources: [{ url: "https://new.example.org/2026", title: "New Survey", publisher: "New Survey", year: 2026, fact: NEW_FACT, status: "verified" }],
+        press: BlogPressSchema.parse({ sources, pages: pages.map((p) => ({ ...p, title: "What buyers ask first", publisher: "Runners' Weekly" })), at: "2026-11-25T09:00:00.000Z" }),
+      }),
+      searched: true,
+      found: { questions: 0, links: 0, facts: 1, sources: 1, verifiedSources: 1 },
+    }) as never;
+  const research: ReviewDeps["research"] = async (input) =>
+    ({
+      brief: BlogBriefSchema.parse({
+        ...input.plan.blog,
+        sources: [{ url: "https://new.example.org/2026", title: "New Survey", publisher: "New Survey", year: 2026, fact: NEW_FACT, status: "verified" }],
+        press: BlogPressSchema.parse({
+          pages: [{ title: VIA.title, publisher: VIA.publisher, publishedAt: "2026-11-20", url: VIA.url }],
+          sources: [
+            TWO,
+            // Already cited by the article, older than its own, at a competitor's site, or reported by one: never.
+            press({ url: "https://old.example.org/survey", fact: "In 2026, 50% of buyers asked first." }),
+            press({ url: "https://older.example.org/2023", year: 2023, fact: "In 2023, 20% of buyers asked first." }),
+            press({ url: "https://rivalco.example/study", fact: "In 2026, 70% of buyers asked first." }),
+            press({ url: "https://neutral.example.org/x", fact: "In 2026, 33% of buyers asked first.", via: { ...VIA, url: "https://www.rivalco.example/news" } }),
+            OWN,
+          ],
+          at: "2026-11-25T09:00:00.000Z",
+        }),
+      }),
+      searched: true,
+      found: { questions: 0, links: 0, facts: 1, sources: 1, verifiedSources: 1 },
+    }) as never;
+  const newer = `In 2026, 61% of software buyers asked an AI assistant before a vendor call [Example Research, 2026](${press().url}).`;
+  const pressDeps = (db: FakeFirestore, over: Partial<ReviewDeps> = {}) => deps(db, { research, canUsePress: async () => true, competitors: async () => RIVALS, ...over });
+
+  it("weighs the raised source and research's newer ones, cites the original on Apply, and refuses a figure its fact doesn't hold", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    const db = new FakeFirestore();
+    const plan = seedRaised(db);
+    const prompts: string[] = [];
+    const generate = vi.fn(async (prompt: string) => {
+      prompts.push(prompt);
+      const id = /(e\d+) \[press_source\] In 2026, 61%/.exec(prompt)?.[1] ?? "e0";
+      return JSON.stringify({
+        changes: [
+          { kind: "newer_figure", old: OLD_LINE, new: newer, after: null, evidence: [id], why: "Newer study" },
+          // A figure its fact doesn't hold: refused.
+          { kind: "newer_figure", old: OLD_LINE, new: `In 2026, 75% of software buyers asked first [Example Research, 2026](${press().url}).`, after: null, evidence: [id], why: "x" },
+        ],
+      });
+    });
+    const started = await startReview(ctx, { plan, by: "person" }, pressDeps(db));
+    // Why it ran says the newer source too.
+    expect(started.ok && started.review.why.reasons.at(-1)).toBe(`Runners' Weekly reported a 2026 figure from Example Research, newer than your sources: "${RAISED_FACT}"`);
+    const r = await runAll(pressDeps(db, { generate }));
+    const found = r!.evidence.filter((e) => e.kind === "press_source");
+    expect(found.map((e) => [e.url, e.year, e.detail])).toEqual([
+      [press().url, 2026, "Example Research, via Runners' Weekly, figure found on the page"],
+      [TWO.url, 2026, "Example Labs, via Runners' Weekly, figure found on the page"],
+      [OWN.url, 2026, "Runners' Weekly's own research"],
+    ]);
+    expect(found.map(evidenceLine)).toEqual([
+      `Example Research, via Runners' Weekly, 2026: "${RAISED_FACT}"`,
+      `Example Labs, via Runners' Weekly, 2026: "${TWO.fact}"`,
+      `Runners' Weekly's own research, 2026: "${OWN.fact}"`,
+    ]);
+    // Listed for the model like a new fact, with its address and year, and the ask that goes with it.
+    expect(prompts[0]).toContain(PRESS_SOURCES_ASK.trim());
+    expect(prompts[0]).toMatch(/e\d+ \[press_source\] In 2026, 61% of software buyers asked an AI assistant before a vendor call\. \(URL: https:\/\/press-study\.example\.org\/2026\) \(year: 2026\) \(Example Research, via Runners' Weekly, figure found on the page\)\n/);
+    expect(prompts[0]).not.toContain("rivalco.example");
+    const p = r!.proposals.filter((x) => x.kind === "newer_figure");
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ new: newer, source: { url: press().url, title: "Buyer study 2026", publisher: "Example Research", year: 2026, fact: RAISED_FACT } });
+    const factCheck = vi.fn(async () => ({ ok: true, node: { id: "hub" }, corrected: 0 }) as never);
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: [p[0]!.id] }, { db, now: () => NOW, factCheck });
+    expect(out.ok).toBe(true);
+    const brief = (db.raw(PLANS, "plan_1") as ContentPlan).blog!;
+    expect(brief.sources[0]).toEqual({ url: press().url, title: "Buyer study 2026", publisher: "Example Research", year: 2026, fact: RAISED_FACT, status: "verified", origin: "web" });
+    // Applied, the raise is let go.
+    expect(stored(db).blog?.freshness?.newerSource).toEqual({ raised: null });
+  });
+
+  it("keeps a newer_figure standing on one only when every figure is in its fact, and links only to its original", () => {
+    const e = { id: "e4", kind: "press_source" as const, text: RAISED_FACT, url: press().url, year: 2026, detail: "Example 360 Research, via Runners' Weekly, figure found on the page", cite: { title: "Buyer study 2026", publisher: "Example 360 Research", via: "Runners' Weekly", own: false } };
+    const ev = new Map([["e4", e]]);
+    const ok = { kind: "newer_figure", old: OLD_LINE, new: newer, after: null, evidence: ["e4"], why: "" };
+    expect(checkProposal(BODY, ok, ev, new Set(), "p1")).toMatchObject({ kind: "newer_figure", source: { url: press().url, publisher: "Example 360 Research", title: "Buyer study 2026" } });
+    // A number from the names beside it is no support.
+    expect(checkProposal(BODY, { ...ok, new: `In 2026, 360 buyers asked first [Example Research, 2026](${press().url}).` }, ev, new Set(), "p1")).toBeNull();
+    expect(checkProposal(BODY, { ...ok, new: `In 2026, 61% of software buyers asked first [Runners' Weekly](${VIA.url}).` }, ev, new Set(), "p1")).toBeNull();
+    // Only a newer figure stands on it.
+    expect(checkProposal(BODY, { ...ok, kind: "product_fact" }, ev, new Set(), "p1")).toBeNull();
+  });
+
+  it("never names the publication that reported it, unless the words it replaces did, or it is that publication's own research", () => {
+    const e = { id: "e4", kind: "press_source" as const, text: RAISED_FACT, url: press().url, year: 2026, detail: "Example Research, via Runners' Weekly, figure found on the page", cite: { title: "Buyer study 2026", publisher: "Example Research", via: "Runners' Weekly", own: false } };
+    const naming = `Runners' Weekly reported that in 2026, 61% of software buyers asked an AI assistant before a vendor call [Example Research, 2026](${press().url}).`;
+    const ok = { kind: "newer_figure", old: OLD_LINE, new: naming, after: null, evidence: ["e4"], why: "" };
+    expect(checkProposal(BODY, ok, new Map([["e4", e]]), new Set(), "p1")).toBeNull();
+    expect(checkProposal(BODY, { ...ok, new: naming.replace("Runners' Weekly", "runners' weekly") }, new Map([["e4", e]]), new Set(), "p1")).toBeNull();
+    // The words it replaces named it already.
+    const before = "Runners' Weekly said that in 2024, 38% of software buyers asked an AI assistant first [Old Survey, 2024](https://old.example.org/survey).";
+    expect(checkProposal(BODY.replace(OLD_LINE, before), { ...ok, old: before }, new Map([["e4", e]]), new Set(), "p1")).toMatchObject({ kind: "newer_figure" });
+    // Its own research: the publication is the original, cited by name.
+    const own = { ...e, url: VIA.url, cite: { title: VIA.title, publisher: "Runners' Weekly", via: "Runners' Weekly", own: true } };
+    const ownNew = `In 2026, 61% of software buyers asked an AI assistant before a vendor call [Runners' Weekly, 2026](${VIA.url}).`;
+    expect(checkProposal(BODY, { ...ok, new: ownNew }, new Map([["e4", own]]), new Set(), "p1")).toMatchObject({ kind: "newer_figure", source: { url: VIA.url, publisher: "Runners' Weekly" } });
+  });
+
+  it("finds none with the switch off, without publisher articles, or when the competitors can't be read; off, the prompt is as before", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    for (const [over, label] of [
+      [{ canUsePress: async () => false }, "not granted"],
+      [{ competitors: async () => null }, "competitors unknown"],
+    ] as const) {
+      const db = new FakeFirestore();
+      const plan = seedRaised(db);
+      await startReview(ctx, { plan, by: "person" }, pressDeps(db, over));
+      const r = await runAll(pressDeps(db, over));
+      expect(r!.evidence.filter((e) => e.kind === "press_source"), label).toEqual([]);
+    }
+    vi.stubEnv("PUBLISHER_REFRESH_ENABLED", "false");
+    const db = new FakeFirestore();
+    const plan = seedRaised(db);
+    const prompts: string[] = [];
+    const started = await startReview(ctx, { plan, by: "person" }, pressDeps(db));
+    const r = await runAll(pressDeps(db, { generate: async (p: string) => (prompts.push(p), changes()) }));
+    expect(r!.evidence.filter((e) => e.kind === "press_source")).toEqual([]);
+    expect(prompts[0]).not.toContain("press_source");
+    expect(started.ok && started.review.why.reasons.join(" ")).not.toContain("Runners' Weekly");
+    // The newer figure stands on research's new fact, as in a review without it.
+    expect(r!.proposals.find((p) => p.kind === "newer_figure")?.source?.url).toBe("https://new.example.org/2026");
+  });
+
+  it("never weighs a publication's own research dated only by the day we found it, nor a figure whose fact names only older years", async () => {
+    for (const s of ON) vi.stubEnv(s, "true");
+    const UNDATED = press({ url: "https://www.weekly.example/undated", title: "Undated", publisher: "Weekly", fact: "In our reader survey, 45% of buyers asked an AI tool first.", figure: "45%", kind: "their_own", via: { publisher: "Weekly", title: "Undated", url: "https://www.weekly.example/undated" } });
+    const OLDER = press({ url: "https://older-fact.example.org/report", fact: "In our 2024 survey, 52% of buyers asked an AI tool first.", figure: "52%" });
+    const NAMED = press({ url: "https://named-fact.example.org/report", fact: "From 2024 to 2026, the share rose to 58% of buyers.", figure: "58%" });
+    const db = new FakeFirestore();
+    const plan = seed(db);
+    const r0 = researchWith([UNDATED, OLDER, NAMED], [{ url: UNDATED.via.url, publishedAt: null }]);
+    await startReview(ctx, { plan, by: "person" }, pressDeps(db, { research: r0 }));
+    const r = await runAll(pressDeps(db, { research: r0 }));
+    // The article's own sources reach 2024: the undated research and the 2024 figure are out; the one naming 2026 is in.
+    expect(r!.evidence.filter((e) => e.kind === "press_source").map((e) => e.url)).toEqual([NAMED.url]);
   });
 });

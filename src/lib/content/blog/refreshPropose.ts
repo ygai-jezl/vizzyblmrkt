@@ -23,6 +23,7 @@ import { reviewId } from "./refreshHold";
 import { readReview, type StepFn, type StepResult } from "./refreshReview";
 import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
+import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -53,7 +54,8 @@ export const PROPOSE = {
 const MODEL_KINDS = new Set<ProposalKind>(["newer_figure", "answer_search", "new_question", "product_fact", "note"]);
 /** Which evidence a kind may stand on. */
 const STANDS_ON: Record<ProposalKind, ReviewEvidence["kind"][]> = {
-  newer_figure: ["new_fact", "source_changed"],
+  // A newer source the press led to (press_source) is a checked original, as a new_fact is.
+  newer_figure: ["new_fact", "source_changed", "press_source"],
   // A point competitors cover that the article doesn't: covered in our own words, as a new section or a sentence.
   answer_search: ["page_search", "new_question", "open_question", "their_point"],
   new_question: ["new_question", "open_question", "page_search", "their_point"],
@@ -69,8 +71,22 @@ const STANDS_ON: Record<ProposalKind, ReviewEvidence["kind"][]> = {
 export const THEIR_POINTS_ASK =
   " Or cover, in your own words, a point competitors' articles on this question make that the article doesn't (a their_point item): never their wording, and never a figure, name or link from it.";
 
-/** Every competitor that makes a their_point item's point, from its list of names, for the check that a change never names one. */
-const theirNames = (e: ReviewEvidence) => (e.kind === "their_point" ? (e.names ?? []).map((n) => n.trim()).filter((n) => n.length >= 3) : []);
+/**
+ * What the model is told about newer sources the press led to (PUBLISHER_REFRESH_ENABLED), filled into
+ * the prompt's `press_sources` placeholder only when a review found some: with none, the prompt is as before.
+ */
+export const PRESS_SOURCES_ASK =
+  " Or from a press_source item: a newer figure the press reported, checked on its original page. Cite that item's URL, the original, and never name or cite the publication that reported it.";
+
+/**
+ * The names a change standing on this evidence never gives: every competitor that makes a their_point
+ * item's point, and the publication that reported a press_source item's figure (the change cites the
+ * original, never it), unless that publication's own research is the original.
+ */
+const theirNames = (e: ReviewEvidence) =>
+  (e.kind === "their_point" ? (e.names ?? []) : e.kind === "press_source" && e.cite && !e.cite.own && e.cite.via.trim() !== e.cite.publisher.trim() ? [e.cite.via] : [])
+    .map((n) => n.trim())
+    .filter((n) => n.length >= 3);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The closing sections a new section goes before, when it names none to follow. */
@@ -93,9 +109,16 @@ export function isRealChange(old: string | null, next: string): boolean {
   return a !== b;
 }
 
-/** A source a proposal cites, from the new_fact it stands on. */
+/** The evidence a proposal may cite a source from: a new fact, or a newer source the press led to. */
+const CITES = new Set<ReviewEvidence["kind"]>(["new_fact", "press_source"]);
+
+/** A source a proposal cites, from the new_fact or press_source it stands on: the original, as the brief keeps sources. */
 function sourceOf(e: ReviewEvidence): ReviewProposal["source"] {
-  if (e.kind !== "new_fact" || !e.url) return null;
+  if (!CITES.has(e.kind) || !e.url) return null;
+  if (e.kind === "press_source") {
+    const publisher = (e.cite?.publisher || e.detail.split(",")[0] || "").trim().slice(0, 120);
+    return { url: e.url, title: (e.cite?.title || publisher).slice(0, 200), publisher, year: e.year, fact: e.text };
+  }
   const publisher = e.detail.split(",")[0]?.trim() ?? "";
   return { url: e.url, title: publisher, publisher, year: e.year, fact: e.text };
 }
@@ -146,18 +169,19 @@ export function checkProposal(body: string, c: Candidate, evidence: Map<string, 
   for (const e of used) {
     if (e.kind === "their_point") continue;
     const theirs = new Set(isTheirFiguresEnabled() ? (e.theirFigures ?? []) : []);
-    for (const f of figureSet(`${e.text} ${e.detail}`)) if (!theirs.has(f)) known.add(f);
+    // A press_source's figures are those of its original's own sentence, never of the names beside it.
+    for (const f of figureSet(e.kind === "press_source" ? e.text : `${e.text} ${e.detail}`)) if (!theirs.has(f)) known.add(f);
   }
   if (articleFigures(next).some((f) => !known.has(f.core))) return null;
   // Every link goes to a page its evidence names, or one it already had; never to a competitor's (their_point has no address).
   const allowed = new Set([...used.filter((e) => e.kind !== "their_point").map((e) => e.url).filter(Boolean), ...inlineLinks(before).map((l) => l.href)]);
   if (inlineLinks(next).some((l) => !allowed.has(l.href))) return null;
-  // A change standing on their point never names who makes it.
+  // A change standing on their point never names who makes it, nor one standing on a newer source the publication that reported it.
   const named = used.flatMap(theirNames);
   if (named.some((n) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(n)}($|[^\\p{L}\\p{N}])`, "iu").test(next) && !new RegExp(escapeRe(n), "i").test(before))) return null;
   const fingerprint = fingerprintOf(kind, used);
   if (dismissed.has(fingerprint)) return null;
-  const cited = used.find((e) => e.kind === "new_fact" && e.url && inlineLinks(next).some((l) => l.href === e.url));
+  const cited = used.find((e) => CITES.has(e.kind) && e.url && inlineLinks(next).some((l) => l.href === e.url));
   return {
     id,
     kind,
@@ -255,6 +279,7 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
       evidence: evidenceBlock(forModel),
       article: body,
       their_points: forModel.some((e) => e.kind === "their_point") ? THEIR_POINTS_ASK : "",
+      press_sources: forModel.some((e) => e.kind === "press_source") ? PRESS_SOURCES_ASK : "",
     });
     const timeoutMs = Math.max(10_000, Math.min(PROPOSE.TIMEOUT_MS, deadlineMs - Date.now() - 3_000));
     const raw = await generate(await inBrandLanguage(prompt, usage), { timeoutMs, json: true, temperature: 0.2, thinkingBudget: PROPOSE.THINKING_BUDGET, usage });
@@ -427,6 +452,8 @@ function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: 
     openAtStart: null,
     // Checked or updated: what a competitor published that it didn't cover is let go; what was compared stays seen.
     ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
+    // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED).
+    ...(stored.newerSource ? { newerSource: settledNewerSource(stored.newerSource) } : {}),
     ...(state ? { state: state.state, reasons: state.reasons, dueAt: state.dueAt } : {}),
     events: nextEvents(stored.events, { at, kind: real ? "updated" : "checked", clockDays: stored.clockDays }),
   };

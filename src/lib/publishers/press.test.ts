@@ -4,9 +4,9 @@ import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
-import { publisherArticleId } from "@/lib/types/publisher";
+import { parsePublisherArticle, publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, sentencesOf, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, checkPressSources, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, sentencesOf, usablePress, type PressArticle, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -499,5 +499,34 @@ describe("a brief as the writer may use it", () => {
     const plain = BlogBriefSchema.parse({ primaryQuestion: QUESTION });
     expect(await briefWithPress(A, plain, { canUse })).toBe(plain);
     expect(canUse).not.toHaveBeenCalled();
+  });
+});
+
+describe("checking the press's figures, for pressOn and the freshness watch's newer sources", () => {
+  const RIVALS = [{ site: "heelclinic.example", name: "Heel Clinic" }, { site: "kneeco.example", name: "Knee Co" }];
+  const found = (pub: { id: string; name: string; site: string }, hash: string, over: Record<string, unknown>): PressArticle => ({
+    article: parsePublisherArticle({ id: publisherArticleId(pub.id, hash), tenantId: "ten_A", publisherId: pub.id, hash, day: "2026-11-20", url: `https://www.${pub.site}/knees/${hash.slice(0, 4)}`, title: "Why knees click", status: "read", publishedAt: "2026-11-20", ...over })!,
+    publisher: pub,
+  });
+
+  it("says which article led to each source, and reads no more pages than it is given", async () => {
+    const rw = found(RW, "0123456789abcdef", { stats: [stat("38%", { theirOwn: true, quote: "In our reader survey, 38% of runners said their knees click." }), named("62%", RESEARCH, { about: "people with clicking knees who reported no pain" })] });
+    const kc = found(KC, "1123456789abcdef", { stats: [stat("50%", { theirOwn: true })] });
+    const { usable, leftOut } = usablePress([rw, kc], RIVALS);
+    expect(usable).toEqual([rw]);
+    expect(leftOut.map((l) => [l.reason, l.name])).toEqual([["competitor_publisher", "Knee Co"]]);
+    const { fetch, fetched } = sites();
+    const all = await checkPressSources(usable, RIVALS, NOW(), { fetch: fetch as never });
+    expect(all.sources.map((s) => [s.source.figure, s.source.kind, s.from.article.id])).toEqual([
+      ["38%", "their_own", rw.article.id],
+      ["62%", "named", rw.article.id],
+    ]);
+    expect(all.fetched).toBe(1);
+    // None left to read: the page named is left out as not checked, and nothing is fetched.
+    const none = await checkPressSources(usable, RIVALS, NOW(), { fetch: fetch as never }, { fetches: 0 });
+    expect(none.sources.map((s) => s.source.figure)).toEqual(["38%"]);
+    expect(none.leftOut.map((l) => [l.figure, l.reason])).toEqual([["62%", "not_checked"]]);
+    expect(none.fetched).toBe(0);
+    expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([RESEARCH]);
   });
 });

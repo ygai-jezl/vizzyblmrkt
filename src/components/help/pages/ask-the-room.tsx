@@ -127,8 +127,8 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
 
       <H2 id="one-investor">Turn it off for one investor</H2>
       <P>
-        Under <strong>{ROOM_CHAT_WORDS.linksTitle}</strong>, untick them. Their room page stays, without the box. A new link for them keeps it
-        off.
+        Under <strong>{ROOM_CHAT_WORDS.linksTitle}</strong>, untick them. Their room page stays, without the box. It stays off for them if
+        you make them a new link, or switch their link off and make one again.
       </P>
 
       <H2 id="check">Check it worked</H2>

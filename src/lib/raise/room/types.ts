@@ -160,8 +160,6 @@ const RoomLinkSchema = z.object({
   token: z.string().regex(ROOM_TOKEN),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
-  /** Ask the room switched off for this one investor (ROOM_CHAT_ENABLED); a new link keeps it. */
-  chatOff: z.literal(true).optional(),
 });
 export type RoomLink = z.infer<typeof RoomLinkSchema>;
 

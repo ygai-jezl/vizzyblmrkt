@@ -109,7 +109,7 @@ async function visitOf(token: string, req: { ip: string }, deps: RoomPageDeps): 
  * own setting, this link's, and a privacy policy to link to. The brand's privacy policy, or null.
  */
 async function askOpen(v: Visit, deps: RoomPageDeps): Promise<{ privacy: string } | null> {
-  if (!v.room.chat?.on || v.link.chatOff) return null;
+  if (!v.room.chat?.on || v.room.chat.off?.includes(v.personId)) return null;
   const privacy = brandPrivacyUrl(v.tenant);
   if (!privacy) return null;
   // The kit was checked by the visit already.

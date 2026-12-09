@@ -155,3 +155,36 @@ export async function eraseRoomQuestions(ctx: TenantContext, by: { personId: str
   if (!value) return 0;
   return forTenant(ctx, deps.db).roomQuestions.deleteWhere([[field, "==", value]]);
 }
+
+/**
+ * Ask the room on or off for one investor, kept on the brand's settings by their person id, so it
+ * outlives their link: Switch off then Make link keeps it as it was.
+ */
+export async function setPersonChat(ctx: TenantContext, personId: string, on: boolean, deps: StoreDeps = {}): Promise<{ ok: true; chat: RoomChatSettings } | { ok: false; error: ChatSettingsError }> {
+  const at = nowOf(deps).toISOString();
+  return changeChatSettings(
+    ctx,
+    (current) => {
+      const off = (current?.off ?? []).filter((id) => id !== personId);
+      return { on: current?.on ?? false, lines: current?.lines ?? [], ...(current?.name ? { name: current.name } : {}), off: on ? off : [...off, personId], at, ...(ctx.userId ? { by: ctx.userId } : {}) };
+    },
+    deps,
+  );
+}
+
+/**
+ * A person's erase, whatever any switch says: their questions go, and so does their id on the
+ * brand's off list. Never makes a room or settings that weren't there.
+ */
+export async function eraseRoomChatPerson(ctx: TenantContext, personId: string, deps: StoreDeps = {}): Promise<number> {
+  const deleted = await eraseRoomQuestions(ctx, { personId }, deps);
+  const room = RoomDocSchema.safeParse(await forTenant(ctx, deps.db).raiseDocs.getById(roomDocId(ctx.tenantId)).catch(() => null));
+  if (room.success && room.data.chat?.off?.includes(personId)) {
+    await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
+      const p = RoomDocSchema.safeParse(current);
+      if (!p.success || !p.data.chat) return null;
+      return { chat: { ...p.data.chat, off: (p.data.chat.off ?? []).filter((id) => id !== personId) } } as unknown as Partial<RaiseDoc>;
+    });
+  }
+  return deleted;
+}

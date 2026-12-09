@@ -22,7 +22,7 @@ import { checkAnswer, materialsForPrompt } from "./answer";
 import { askTheRoom, cleanRoomQuestion } from "./ask";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type PackSource } from "./pack";
-import { changeChatSettings, eraseRoomQuestions, readLinkQuestions, roomLinkIdOf, saveRoomQuestion } from "./store";
+import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomLinkIdOf, saveRoomQuestion } from "./store";
 import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_REPLY_WORDS } from "./words";
 
 /**
@@ -297,7 +297,6 @@ describe("the questions store", () => {
     expect(rows).toEqual([expect.objectContaining({ question: "How many clinics?" })]);
     expect(rows[0]).not.toHaveProperty("ttlAt");
     expect(JSON.stringify(out)).not.toContain("_seconds");
-    expect(await readFile("src/lib/crm/eraseWorker.ts", "utf8")).toContain("await eraseRoomQuestions(ctx, { personId: contactId }, { db });");
   });
 
   it("deletes their questions when an admin switches their link off and asks to", async () => {
@@ -399,13 +398,26 @@ describe("Room › Ask the room", () => {
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([jo]);
   });
 
+  it("keeps one investor off across Switch off and Make link, and forgets them on erase (review fix 9)", async () => {
+    await chatOn();
+    await roomChatChange(ACME, { op: "link", personId: jo, on: false }, deps());
+    await roomLinkRequest(ACME, { op: "off", personId: jo }, { db, granted: yes });
+    const made = await roomLinkRequest(ACME, { op: "make", personId: jo }, { db, granted: yes, origin: "https://app.example.test" });
+    token = (made.body as { link: string }).link.split("/room/")[1]!;
+    expect((await visit()).html).not.toContain('id="ask"');
+    expect(((await roomChatRead(ACME, deps())).body as RoomChatRead).links).toEqual([{ personId: jo, name: "Jo Example", on: false }]);
+    await eraseRoomChatPerson(ACME, jo, { db });
+    expect((db.raw("raise_docs", roomDocId("ten_acme"))?.chat as { off?: string[] }).off ?? []).not.toContain(jo);
+    expect(await readFile("src/lib/crm/eraseWorker.ts", "utf8")).toContain("await eraseRoomChatPerson(ctx, contactId, { db });");
+  });
+
   it("lists links with their names, turns one off, and reads what it knows", async () => {
     await chatOn();
     const off = await roomChatChange(ACME, { op: "link", personId: jo, on: false }, deps());
     expect((off.body as RoomChatRead).links).toEqual([{ personId: jo, name: "Jo Example", on: false }]);
     // A new address for them keeps it off.
     await roomLinkRequest(ACME, { op: "new", personId: jo }, { db, granted: yes, origin: "https://app.example.test" });
-    expect((await readRoomLinks(ACME, db))[jo]?.chatOff).toBe(true);
+    expect(((await roomChatRead(ACME, deps())).body as RoomChatRead).links[0]?.on).toBe(false);
     const read = (await roomChatRead(ACME, deps())).body as RoomChatRead;
     expect(read).toMatchObject({ included: true, privacy: true, used: 0, more: 0 });
   });

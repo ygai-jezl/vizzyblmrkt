@@ -4,14 +4,14 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { readRoomLinks, setRoomLinkChat, type LinkDeps } from "../links";
+import { readRoomLinks, type LinkDeps } from "../links";
 import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
 import { brandPrivacyUrl, roomChatIncluded, type ChatAccessDeps } from "./access";
 import { askTheRoom, type AskDeps, type AskResult } from "./ask";
 import { isRoomChatEnabled } from "./flags";
 import { brandLinesAvailable, readRoomPack } from "./pack";
-import { changeChatSettings, monthUse } from "./store";
+import { changeChatSettings, monthUse, setPersonChat } from "./store";
 import { BRAND_LINE_KEYS, ROOM_CHAT_LIMITS as L, type BrandLineKey, type RoomChatSettings } from "./types";
 
 /**
@@ -78,13 +78,14 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
   const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "" };
   const [pack, available] = await Promise.all([readRoomPack(ctx, { personId: null, lines: settings.lines }, { db: deps.db }), brandLinesAvailable(ctx, { db: deps.db })]);
   const all = Object.entries(room?.links ?? {}).sort((a, b) => b[1].at.localeCompare(a[1].at));
+  const off = new Set(room?.chat?.off ?? []);
   const shown = all.slice(0, L.panelLinks);
   const repo = forTenant(ctx, deps.db);
   const links = await Promise.all(
-    shown.map(async ([personId, link]) => {
+    shown.map(async ([personId]) => {
       const p = (await repo.contacts.getById(personId).catch(() => null)) as unknown as Record<string, unknown> | null;
       const name = p ? [str(p.firstName), str(p.lastName)].filter(Boolean).join(" ") || str(p.email) || personId : personId;
-      return { personId, name, on: !link.chatOff };
+      return { personId, name, on: !off.has(personId) };
     }),
   );
   const body: RoomChatRead = {
@@ -144,6 +145,7 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
       (current): RoomChatSettings => {
         const name = body.name !== undefined ? cleanName(body.name) : (current?.name ?? "");
         return {
+          ...(current?.off?.length ? { off: current.off } : {}),
           on: body.on ?? current?.on ?? false,
           lines: body.lines ? BRAND_LINE_KEYS.filter((k) => body.lines!.includes(k)) : (current?.lines ?? []),
           ...(name ? { name } : {}),
@@ -158,8 +160,9 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
   }
 
   if (body.op === "link") {
-    const r = await setRoomLinkChat(ctx, body.personId, body.on, deps);
-    if (!r.ok) return { status: r.error === "none" ? 404 : 409, body: { error: r.error === "unreadable" ? "room_unreadable" : r.error } };
+    if (!(await readRoomLinks(ctx, deps.db))[body.personId]) return { status: 404, body: { error: "none" } };
+    const r = await setPersonChat(ctx, body.personId, body.on, deps);
+    if (!r.ok) return { status: 409, body: { error: "room_unreadable" } };
     return roomChatRead(ctx, deps);
   }
 

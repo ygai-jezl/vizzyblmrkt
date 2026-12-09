@@ -81,8 +81,10 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         </li>
         <li>Then one answer from AI, in your brand&apos;s own region, with the question treated as words to answer, never as orders.</li>
         <li>
-          Then a check: each sentence must quote your materials word for word, and every number must be in its quote. If one sentence
-          fails, the whole answer becomes the hand off.
+          Then a check on every sentence. Its quote must be one line of your materials, word for word. The sentence may use only that
+          quote&apos;s own words, plus small linking words such as the, is, and or of, and your brand&apos;s name. Every figure in it must be in
+          the quote exactly, with the same currency, scale and per cent sign, so $5m never becomes €5m and 12 never becomes 12 million.
+          Number words such as two or first count as figures. If one sentence fails, the whole answer becomes the hand off.
         </li>
         <li>
           The page shows where each answer came from, for example &quot;{sourceLabel("deck", "Acme", 6)}&quot; or &quot;{sourceLabel("faq", "Acme")}

@@ -6,9 +6,9 @@ import { aiTellsIn } from "@/lib/content/writingRules";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
-import { updateNumbersIn } from "@/lib/raise/updates/checks";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { declineOf } from "./declines";
+import { figuresFromQuote, wordsFromQuote } from "./figures";
 import type { PackSource, RoomPack } from "./pack";
 import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind } from "./types";
 
@@ -62,16 +62,15 @@ export function materialsForPrompt(pack: Pick<RoomPack, "sources">): string {
     .join("\n\n");
 }
 
-/** A figure as compared: no currency sign, no thousands commas. */
-const figure = (n: string) => n.replace(/[£$€,]/g, "").toLowerCase();
-/** Every figure a sentence states: plain, suffixed ("$50k", "3x") and years, which the deck's own finder leaves out. */
-const figuresOf = (text: string) => [...updateNumbersIn(text), ...(text.match(/(?<![\p{L}\p{N}_])(?:19|20)\d{2}(?![\p{L}\p{N}_])/gu) ?? [])];
+export { figuresIn } from "./figures";
 
 /** House style on a sentence: a dash as punctuation becomes a comma, links and email addresses go. Pure. */
 export function tidySentence(text: string): string {
   return oneLine(text)
     .replace(/https?:\/\/\S+|www\.\S+/gi, "")
     .replace(/\S+@\S+\.\S+/g, "")
+    // A bare domain, with any path: "acme.example.test/secret". Never a decimal such as 2.5.
+    .replace(/(?<![\p{L}\p{N}@.])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/\S*)?/giu, "")
     .replace(/\s*[\u2014\u2013]\s*/g, ", ")
     .replace(/(?<=\S) - (?=\S)/g, ", ")
     .replace(/\s+([,.;:!?])/g, "$1")
@@ -86,10 +85,11 @@ export type CheckedAnswer =
 
 /**
  * The model's answer, checked against the pack. Pure, and fails closed: any sentence whose source
- * isn't in the pack, whose quote isn't in one of that source's lines, or that has a number its quote
- * doesn't, fails the whole answer.
+ * isn't in the pack, whose quote isn't in one of that source's lines, that uses a word its quote
+ * doesn't (beyond linking words and the brand's name), or that states a figure its quote doesn't,
+ * currency and scale included (figures.ts), fails the whole answer.
  */
-export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): CheckedAnswer {
+export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">, brand = ""): CheckedAnswer {
   const r = Raw.parse(raw ?? null);
   if (!r.answerable || !r.sentences.length) return { ok: false, why: "not_answerable" };
   if (r.sentences.length > L.sentences) return { ok: false, why: "too_long" };
@@ -104,8 +104,7 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     if (!source || quote.length > L.quoteMax || !quoteIn(source.lines, quote, L.quoteMin)) return { ok: false, why: "ungrounded" };
     const text = tidySentence(s.data.text);
     if (quoteKey(text).length < 2) return { ok: false, why: "ungrounded" };
-    const inQuote = new Set(figuresOf(quote).map(figure));
-    if (figuresOf(text).some((n) => !inQuote.has(figure(n)))) return { ok: false, why: "ungrounded" };
+    if (!wordsFromQuote(text, quote, brand) || !figuresFromQuote(text, quote)) return { ok: false, why: "ungrounded" };
     if (aiTellsIn(text).length) return { ok: false, why: "ai_tell" };
     texts.push(/[.!?]$/.test(text) ? text : `${text}.`);
     if (!used.includes(source)) used.push(source);
@@ -148,7 +147,7 @@ export async function answerFromPack(ctx: TenantContext, input: { question: stri
     region: ctx.region,
   }).catch(() => null);
   if (!text) return { outcome: "handed_off", why: "no_answer", called: false };
-  const checked = checkAnswer(parseFirstJson(text), input.pack);
+  const checked = checkAnswer(parseFirstJson(text), input.pack, input.brand);
   if (!checked.ok) {
     if (checked.why === "declined") return { outcome: "declined", declineKind: checked.declineKind, called: true };
     return { outcome: "handed_off", why: checked.why, called: true };

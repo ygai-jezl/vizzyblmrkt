@@ -149,9 +149,9 @@ describe("the word for word check", () => {
 
   it("turns down an answer that strays into terms, and takes links out", () => {
     const pack: PackSource[] = [{ id: "S1", kind: "deck", slide: 9, lines: ["Raising £500k on a SAFE"] }];
-    expect(checkAnswer(JSON.parse(answer([{ text: "Acme is raising £500k on a SAFE", source: "S1", quote: "Raising £500k on a SAFE" }])), { sources: pack })).toEqual({ ok: false, why: "declined", declineKind: "terms" });
-    const r = checkAnswer(JSON.parse(answer([{ text: "The cap table is ready at https://drive.example.test/x", source: "S3", quote: "Cap table: Ready" }])), { sources: PACK });
-    expect(r).toMatchObject({ ok: true, reply: "The cap table is ready at." });
+    expect(checkAnswer(JSON.parse(answer([{ text: "Acme is raising £500k on a SAFE", source: "S1", quote: "Raising £500k on a SAFE" }])), { sources: pack }, "Acme")).toEqual({ ok: false, why: "declined", declineKind: "terms" });
+    const r = checkAnswer(JSON.parse(answer([{ text: "The board minutes are on its way at https://drive.example.test/x", source: "S3", quote: "Board minutes: On its way" }])), { sources: PACK }, "Acme");
+    expect(r).toMatchObject({ ok: true, reply: "The board minutes are on its way at." });
   });
 
   it("fences the materials and keeps an FAQ's question as context, never as a line to quote", () => {

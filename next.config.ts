@@ -217,6 +217,16 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
       {
+        // An investor's data room page (/room/r-..., RAISE_ROOM_LINKS_ENABLED): its address is the
+        // only key, so it is kept out of search and sends no Referer to the files it links to. The
+        // route sets the same headers; listed after the catch-all so these win.
+        source: "/room/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         // The email web fonts (public/email-fonts/, EMAIL_WEB_FONTS_ENABLED). Fonts
         // are fetched in CORS mode, from inboxes and from the Email style page's
         // sandboxed preview (an opaque origin), so any origin may load them. Every

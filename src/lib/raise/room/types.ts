@@ -26,7 +26,7 @@ export type RoomWhere = (typeof ROOM_WHERE)[number];
 export const ROOM_GROUPS = ["company", "money", "customers", "team", "legal", "plan", "grant", "other"] as const;
 export type RoomGroup = (typeof ROOM_GROUPS)[number];
 
-export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80 } as const;
+export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500 } as const;
 const L = ROOM_LIMITS;
 
 export const STARTER_ITEM_ID = /^s_[a-z0-9_]{2,40}$/;
@@ -146,6 +146,22 @@ const CustomItemSchema = z.object({
 });
 export type RoomCustomItem = z.infer<typeof CustomItemSchema>;
 
+/**
+ * A room link's token (RAISE_ROOM_LINKS_ENABLED): "r-" and 24 random URL safe characters (144 bits),
+ * the whole address of one investor's room page. The brand's room keeps each person's token so an
+ * admin can copy it again; the routing table (src/lib/tenant/roomLinks.ts) keeps only its hash.
+ */
+export const ROOM_TOKEN = /^r-[A-Za-z0-9_-]{24}$/;
+/** A person's id on the board (ct_ and 40 hex). */
+export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
+
+const RoomLinkSchema = z.object({
+  token: z.string().regex(ROOM_TOKEN),
+  at: z.string().max(40),
+  by: z.string().max(128).optional(),
+});
+export type RoomLink = z.infer<typeof RoomLinkSchema>;
+
 export const RoomDocSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -154,6 +170,11 @@ export const RoomDocSchema = z.object({
   /** Each item's state by its id, starter or custom; an item with no state is Missing. */
   items: z.record(z.string().regex(ROOM_ITEM_ID), ItemStateSchema),
   custom: z.array(CustomItemSchema).max(L.custom),
+  /** Each investor's live room link by their person id (RAISE_ROOM_LINKS_ENABLED). Gone when switched off. */
+  links: z
+    .record(z.string().regex(ROOM_PERSON_ID), RoomLinkSchema)
+    .refine((m) => Object.keys(m).length <= L.links)
+    .optional(),
   updatedAt: z.string(),
 });
 export type RoomDoc = z.infer<typeof RoomDocSchema>;

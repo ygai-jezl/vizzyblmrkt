@@ -86,7 +86,9 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { REVIEW_WORDS } from "@/lib/raise/pipeline/words";
 import { THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
+import { ROOM_REVIEW_WORDS } from "@/lib/raise/room/words";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
+import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
 
 /**
  * Review (nav v2 phase 2): every decision waiting on a person, in one place,
@@ -122,6 +124,7 @@ export type ReviewKind =
   | "work_agent"
   | "raise_followup"
   | "raise_three_alike"
+  | "raise_room_gap"
   | "paste_batch"
   | "list_draft"
   | "list_add"
@@ -306,6 +309,11 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: THREE_ALIKE_WORDS.sectionLine,
     from: ["three_alike"],
   },
+  raise_room_gap: {
+    title: ROOM_REVIEW_WORDS.title,
+    description: ROOM_REVIEW_WORDS.description,
+    from: ["room_gap"],
+  },
   list_draft: {
     title: LIST_REVIEW.sectionDraft,
     description: LIST_REVIEW.sectionDraftDescription,
@@ -366,6 +374,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "paste_batch",
   "business_fact",
   "raise_three_alike",
+  "raise_room_gap",
   "list_add",
   "list_draft",
   "repo_results",
@@ -1164,6 +1173,14 @@ export async function loadReview(
         [] as ReviewItem[],
       )
     : [];
+  // People at Diligence (Decision on a loan or grant) while the data room has gaps (RAISE_ROOM_LINKS_ENABLED): counted now.
+  const roomGaps = isRaiseRoomLinksEnabled()
+    ? await soft(
+        "data room gaps",
+        import("@/lib/raise/room/review").then((m) => m.roomGapReviewItems(ctx, db)),
+        [] as ReviewItem[],
+      )
+    : [];
   // Articles and sign-up pages in other languages waiting to be checked (PAGE_LANGUAGES_ENABLED).
   const pageTranslations = isPageLanguagesEnabled()
     ? await soft(
@@ -1228,6 +1245,7 @@ export async function loadReview(
     ...work,
     ...raiseFollowUps,
     ...threeAlike,
+    ...roomGaps,
     ...translationChecks,
     ...pageTranslations,
     ...businessFacts,

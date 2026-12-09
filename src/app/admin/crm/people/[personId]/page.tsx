@@ -10,6 +10,10 @@ import { PersonView } from "@/components/admin/people/PersonView";
 import { IntroPanel } from "@/components/admin/investors/IntroPanel";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { introContext } from "@/lib/raise/said/introContext";
+import { RoomSendPanel } from "@/components/admin/raise-room/RoomSendPanel";
+import { linkOriginFromHeaders, roomSendContext } from "@/lib/raise/room/sendApi";
+import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
+import { headers } from "next/headers";
 import { WholePersonView } from "@/components/admin/audience/WholePersonView";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +32,10 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
     if (!oneView || !isPersonId(personId)) notFound();
     // RAISE_REASONS_ENABLED: an admin's Intro panel, for someone on the investor board (it has a Stage).
     const intro = isRaiseReasonsEnabled() && ctx.role === "admin" ? await introContext(ctx, personId).catch(() => null) : null;
+    // RAISE_ROOM_LINKS_ENABLED: an admin's Send the room, for someone on the board.
+    const room = isRaiseRoomLinksEnabled() && ctx.role === "admin" ? await roomSendContext(ctx, personId, { origin: linkOriginFromHeaders(await headers()) }).catch(() => null) : null;
+    const introNode = intro?.onBoard && (intro.email || intro.profile) ? <IntroPanel initial={intro} /> : null;
+    const roomNode = room ? <RoomSendPanel initial={room} /> : null;
     return (
       <WholePersonView
         personId={personId}
@@ -40,7 +48,14 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
         timeline={isTimelineEnabled()}
         vizzyFields={isVizzyFieldsEnabled()}
         lists={isListsEnabled()}
-        intro={intro?.onBoard && (intro.email || intro.profile) ? <IntroPanel initial={intro} /> : null}
+        intro={
+          introNode || roomNode ? (
+            <>
+              {introNode}
+              {roomNode}
+            </>
+          ) : null
+        }
       />
     );
   }

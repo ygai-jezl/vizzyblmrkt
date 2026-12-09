@@ -98,6 +98,13 @@ describe("the live articles it is about", () => {
     expect(got.map((a) => a.plan.id)).toEqual(["p_stairs", "p_click", "p_more0", "p_more1", "p_more2", "p_more3"]);
     expect(got).toHaveLength(KEEP_UP.MAX_OURS);
     expect(candidateArticles([{ subjectIds: [] }], ours)).toEqual([]);
+    // Those already compared with every new article on their subject are left out before the cut, so a 7th still gets its turn.
+    const seen = new Set(["p_stairs", "p_click", "p_more0"]);
+    const later = candidateArticles([{ subjectIds: ["sub_knees"] }], ours, (a) => seen.has(a.plan.id));
+    expect(later.map((a) => a.plan.id)).toEqual(["p_more1", "p_more2", "p_more3", "p_more4", "p_more5"]);
+    // One compared with one new article but not another on its subject is still asked about.
+    const two = [{ id: "t1", subjectIds: ["sub_knees"] }, { id: "t2", subjectIds: ["sub_knees"] }];
+    expect(candidateArticles(two, ours, (a, t) => t.id === "t1").map((a) => a.plan.id)).toEqual(got.map((a) => a.plan.id));
     // Which of them a competitor article is about is asked by question, not by these words.
     expect(questionOf(ours[1]!)).toBe("Why does my knee click when I squat?");
   });

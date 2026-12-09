@@ -36,6 +36,8 @@ describe("one kept version", () => {
     const body = (await (await versionFromRequest(ACME, doc.id, "1", { db, theme: theme() })).json()) as { version: Record<string, unknown> };
     expect(body.version).toMatchObject({ theme: expect.objectContaining({ ground: "#FFFFFF" }) });
     expect(body.version).not.toHaveProperty("look");
+    // Brand is read once, to draw it in its own look.
+    expect(reads).toBe(1);
   });
 
   it("draws a version kept in Clean as Clean after the deck moved to Dark and the switches went off", async () => {

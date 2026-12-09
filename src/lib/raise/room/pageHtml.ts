@@ -78,9 +78,9 @@ function askHtml(a: RoomAskView): string {
     ? `<ol class="thread">${a.thread
         .map(
           (t) =>
-            `<li><p class="q"><b>${escapeHtml(A.you)}</b> ${escapeHtml(t.question)}</p><p class="a${t.outcome === "answered" ? "" : " off"}">${escapeHtml(t.reply)}</p>${
-              t.labels.length ? `<p class="src">${escapeHtml(t.labels.join(" · "))}</p>` : ""
-            }</li>`,
+            `<li><p class="q"><b>${escapeHtml(A.you)}</b> ${escapeHtml(t.question)}</p>${t.parts
+              .map((x) => `<p class="a${t.outcome === "answered" ? "" : " off"}">${escapeHtml(x.text)}</p>${x.label ? `<p class="src">${escapeHtml(x.label)}</p>` : ""}`)
+              .join("")}</li>`,
         )
         .join("")}</ol>`
     : "";

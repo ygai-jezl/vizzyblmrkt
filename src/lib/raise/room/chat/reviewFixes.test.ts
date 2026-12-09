@@ -1,45 +1,84 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { checkAnswer, figuresIn, tidySentence } from "./answer";
+import { checkAnswer, materialsForPrompt } from "./answer";
 import { answerDeclineOf, declineOf } from "./declines";
-import type { PackSource } from "./pack";
+import { brandLinesOf, type PackSource } from "./pack";
 
 /**
  * Ask the room after its independent review (PR A): each case here passed before its fix and must
  * not now. Made-up brands, people and figures only.
  */
 
-const one = (text: string, quote: string, line = quote, brand = "Acme") =>
-  checkAnswer({ answerable: true, sentences: [{ text, source: "S1", quote }] }, { sources: [{ id: "S1", kind: "deck", slide: 3, lines: [line] } satisfies PackSource] }, brand);
+// Round 2, B: answers are extractive. The model only picks quotes; the page shows the whole sentence
+// of the brand's own line that holds each, word for word, so a negation, the order and another
+// company's name all survive.
+const faq = (lines: string[]): PackSource[] => [{ id: "S1", kind: "faq", lines }];
+const picks = (...quotes: string[]) => ({ answerable: true, picks: quotes.map((quote) => ({ source: "S1", quote })) });
 
-describe("1. a sentence is tied to its quote", () => {
-  it("hands off a sentence whose words aren't in its quote", () => {
-    expect(one("Acme is profitable and has no debt", "The team is 12")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("Acme has two million paying customers", "Acme has 12 paying customers")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("Acme was ranked 1st", "Acme was ranked by clinics")).toMatchObject({ ok: false, why: "ungrounded" });
+describe("B. answers are the brand's own sentences, shown as written", () => {
+  it.each([
+    ["We do not sell customer data.", "sell customer data"],
+    ["Acme is not profitable yet.", "profitable yet"],
+    ["Rival Corp charges $50 a month.", "charges $50 a month"],
+    ["We grew revenue 40% last year while churn fell to 5%.", "churn fell to 5%"],
+    ["We grew revenue 40% last year while churn fell to 5%.", "grew revenue 40%"],
+  ])("shows %s whole for the pick %s", (line, quote) => {
+    expect(checkAnswer(picks(quote), { sources: faq([line]) })).toEqual({ ok: true, parts: [{ text: line, source: { kind: "faq" } }] });
   });
 
-  it("keeps currency, scale, percent, ordinals and number words in a figure", () => {
-    expect(one("Acme helps $2 million in revenue", "Acme helps 2 founders", "Acme helps 2 founders in revenue million")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("12 million users", "12 people", "12 people million users")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("Sales reached €5m", "Sales reached $5m")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("Retention is 40%", "Retention is 40 clinics", "Retention is 40 clinics")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(one("Acme was ranked first", "Acme was ranked 2nd", "Acme was ranked 2nd first")).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(figuresIn("$2 million, 40%, £14,200, 3x, 1st, two dozen, half")).toEqual(["USD|2000000", "|40|%", "GBP|14200", "|3|x", "|1|th", "|24", "|0.5"]);
-    expect(figuresIn("$5m")).toEqual(figuresIn("$5 million"));
-    expect(figuresIn("€5m")).not.toEqual(figuresIn("$5m"));
+  it("shows only the sentence that holds the pick, once even when picked twice, and never model text", () => {
+    const line = "Acme has 12 staff. We do not sell customer data. Ask Alex for more.";
+    const raw = { answerable: true, text: "Acme sells data", picks: [{ source: "S1", quote: "sell customer data", text: "Acme sells data" }, { source: "S1", quote: "do not sell" }] };
+    expect(checkAnswer(raw, { sources: faq([line]) })).toEqual({ ok: true, parts: [{ text: "We do not sell customer data.", source: { kind: "faq" } }] });
   });
 
-  it("still answers a sentence written from its quote, with small linking words and the brand's name", () => {
-    expect(one("188 clinics used Acme in the last 14 days", "188 clinics used Acme in the last 14 days")).toMatchObject({ ok: true });
-    expect(one("Acme's board minutes are on their way", "Board minutes: On its way")).toMatchObject({ ok: true });
-    expect(one("It works with dental clinics", "Acme works with dental clinics and vets")).toMatchObject({ ok: true });
-    expect(one("Sales reached $5 million", "Sales reached $5m")).toMatchObject({ ok: true });
+  it("hands off a pick that spans two sentences, isn't there, or names no material", () => {
+    const line = "Acme has 12 staff. We do not sell customer data.";
+    expect(checkAnswer(picks("12 staff. We do not"), { sources: faq([line]) })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer(picks("sells customer data"), { sources: faq([line]) })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer({ answerable: true, picks: [{ source: "S9", quote: "12 staff" }] }, { sources: faq([line]) })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer({ answerable: false, picks: [] }, { sources: faq([line]) })).toMatchObject({ ok: false, why: "not_answerable" });
   });
 
-  it("takes bare domains and paths out of a sentence", () => {
-    expect(tidySentence("See acme.example.test/secret for more")).toBe("See for more");
-    expect(tidySentence("Revenue grew 2.5 times")).toBe("Revenue grew 2.5 times");
+  it("hands off more than 3 picks, or sentences too long to show", () => {
+    const lines = ["One clinic pays.", "Two clinics pay.", "Three clinics pay.", "Four clinics pay."];
+    expect(checkAnswer(picks("One clinic pays", "Two clinics pay", "Three clinics pay", "Four clinics pay"), { sources: faq(lines) })).toMatchObject({ ok: false, why: "too_long" });
+    const long = `Acme ${"helps small clinics book patients ".repeat(14)}today.`;
+    expect(checkAnswer(picks("helps small clinics"), { sources: faq([long]) })).toMatchObject({ ok: false, why: "too_long" });
+  });
+
+  it("never shows a sentence holding a link or an email address, and turns down raise terms", () => {
+    expect(checkAnswer(picks("our pricing page"), { sources: faq(["See our pricing page at acme.example.test/pricing."]) })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer(picks("write to us"), { sources: faq(["Please write to us at hello@acme.example.test."]) })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer(picks("raising £1m"), { sources: faq(["Acme is raising £1m on a safe."]) })).toEqual({ ok: false, why: "declined", declineKind: "terms" });
+  });
+});
+
+describe("C. brand map lines carry their meaning", () => {
+  const map = {
+    identity: { statement: "Acme runs bookings for small clinics.", category: "Clinic software", isNot: ["a consulting agency", "a marketplace. Or a booking agent"] },
+    names: [
+      { name: "clinics", kind: "audience" },
+      { name: "vets", kind: "audience" },
+      { name: "Bookings", kind: "product" },
+      { name: "reminders", kind: "use_case" },
+    ],
+  } as never;
+
+  it("builds whole sentences for each kind of line", () => {
+    expect(brandLinesOf(map, "statement", "Acme")).toEqual(["Acme runs bookings for small clinics."]);
+    expect(brandLinesOf(map, "category", "Acme")).toEqual(["Category: Clinic software"]);
+    expect(brandLinesOf(map, "audiences", "Acme")).toEqual(["Who Acme is for: clinics, vets"]);
+    expect(brandLinesOf(map, "products", "Acme")).toEqual(["Products: Bookings"]);
+    expect(brandLinesOf(map, "use_cases", "Acme")).toEqual(["Used for: reminders"]);
+    expect(brandLinesOf(map, "is_not", "Acme")).toEqual(["Acme is not a consulting agency", "Acme is not a marketplace. Or a booking agent"]);
+  });
+
+  it("shows an \"is not\" line only ever with its \"is not\"", () => {
+    const sources: PackSource[] = [{ id: "S1", kind: "brand", brandKey: "is_not", lines: brandLinesOf(map, "is_not", "Acme") }];
+    expect(checkAnswer(picks("a consulting agency"), { sources })).toEqual({ ok: true, parts: [{ text: "Acme is not a consulting agency", source: { kind: "brand" } }] });
+    expect(checkAnswer(picks("Or a booking agent"), { sources })).toEqual({ ok: true, parts: [{ text: "Acme is not a marketplace. Or a booking agent", source: { kind: "brand" } }] });
+    expect(materialsForPrompt({ sources })).toContain("[S1] brand: what it is not");
   });
 });
 

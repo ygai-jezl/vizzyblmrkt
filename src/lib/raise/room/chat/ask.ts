@@ -2,7 +2,7 @@ import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { countAction } from "@/lib/plans/meter";
 import type { TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { answerFromPack } from "./answer";
+import { answerFromPack, replyOf } from "./answer";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type RoomPack } from "./pack";
 import { questionStillWanted, saveRoomQuestion, takeLinkDayQuestion, takeMonthQuestion } from "./store";
@@ -39,7 +39,9 @@ export interface AskInput {
 export interface AskResult {
   question: string;
   outcome: RoomOutcome;
+  /** What the investor reads: for an answer, the brand's own sentences, one a line. */
   reply: string;
+  /** For an answer, one per line of the reply, in order. */
   sources: AnswerSource[];
   labels: string[];
   declineKind?: DeclineKind;
@@ -51,7 +53,7 @@ export interface AskDeps {
   now?: () => Date;
   generate?: typeof generateJsonWithSchema;
   /** The pack (tests pass their own). */
-  pack?: (ctx: TenantContext, input: { personId: string | null; lines: RoomChatSettings["lines"]; deckId: string | null }) => Promise<Pick<RoomPack, "sources">>;
+  pack?: (ctx: TenantContext, input: { personId: string | null; lines: RoomChatSettings["lines"]; deckId: string | null; brand: string }) => Promise<Pick<RoomPack, "sources">>;
   log?: (line: Record<string, unknown>) => void;
 }
 
@@ -90,7 +92,7 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   } else if (declined) {
     result = end("declined", declinedReply(declined, who), { declineKind: declined });
   } else {
-    const pack = await (deps.pack ?? ((c, i) => readRoomPack(c, i, { db: deps.db })))(ctx, { personId: input.personId, lines: input.settings.lines, deckId: input.settings.deckId ?? null });
+    const pack = await (deps.pack ?? ((c, i) => readRoomPack(c, i, { db: deps.db })))(ctx, { personId: input.personId, lines: input.settings.lines, deckId: input.settings.deckId ?? null, brand: input.brand });
     if (!pack.sources.length) {
       result = end("handed_off", ROOM_REPLY_WORDS.handOff(who));
     } else if (!(await takeMonthQuestion(ctx, storeDeps))) {
@@ -101,7 +103,8 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
       if (a.called) await countAction(ctx, "room_answer", 1, { db: deps.db });
       if (a.outcome === "answered") {
         made = a.made;
-        result = end("answered", a.reply, { sources: a.sources });
+        // The brand's own sentences, one a line, each with its source.
+        result = end("answered", replyOf(a.parts), { sources: a.parts.map((x) => x.source) });
       } else if (a.outcome === "declined") result = end("declined", declinedReply(a.declineKind, who), { declineKind: a.declineKind });
       else result = end("handed_off", ROOM_REPLY_WORDS.handOff(who));
     }

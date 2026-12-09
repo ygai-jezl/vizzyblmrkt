@@ -45,7 +45,8 @@ const PACK: PackSource[] = [
   { id: "S2", kind: "faq", context: "Do you work with dentists?", lines: ["Acme works with dental clinics and vets, not hospitals."] },
   { id: "S3", kind: "room", lines: ["Cap table: Ready", "Board minutes: On its way"] },
 ];
-const answer = (sentences: Array<{ text: string; source: string; quote: string }>, answerable = true) => JSON.stringify({ answerable, sentences });
+// The model only picks quotes (round 2): any text it writes is never shown.
+const answer = (picked: Array<{ text?: string; source: string; quote: string }>, answerable = true) => JSON.stringify({ answerable, picks: picked.map(({ source, quote }) => ({ source, quote })) });
 const yes = async () => true;
 const no = async () => false;
 
@@ -121,37 +122,27 @@ describe("what code turns down", () => {
 });
 
 describe("the word for word check", () => {
-  it("answers from a quote in one line, with every number in its quote", () => {
-    const r = checkAnswer(JSON.parse(answer([{ text: "61 of the 188 clinics that used Acme pay for it", source: "S1", quote: "188 clinics used Acme in the last 14 days" }])), { sources: PACK });
-    expect(r.ok).toBe(false); // 61 is not in that quote
-    const ok = checkAnswer(JSON.parse(answer([{ text: "188 clinics used Acme in the last 14 days, and 61 of them pay", source: "S1", quote: "61 of them pay" }])), { sources: PACK });
-    expect(ok.ok).toBe(false); // 188 is not in that quote
-    const good = checkAnswer(
-      JSON.parse(
-        answer([
-          { text: "188 clinics used Acme in the last 14 days.", source: "S1", quote: "188 clinics used Acme in the last 14 days" },
-          { text: "61 of them pay.", source: "S1", quote: "61 of them pay" },
-        ]),
-      ),
-      { sources: PACK },
-    );
-    expect(good).toEqual({ ok: true, reply: "188 clinics used Acme in the last 14 days. 61 of them pay.", sources: [{ kind: "deck", slide: 6 }] });
+  it("shows the brand's own lines for the quotes picked, each with its source", () => {
+    const good = checkAnswer(JSON.parse(answer([{ source: "S1", quote: "188 clinics used Acme in the last 14 days" }, { source: "S1", quote: "61 of them pay" }])), { sources: PACK });
+    expect(good).toEqual({
+      ok: true,
+      parts: [
+        { text: "188 clinics used Acme in the last 14 days", source: { kind: "deck", slide: 6 } },
+        { text: "61 of them pay", source: { kind: "deck", slide: 6 } },
+      ],
+    });
   });
 
-  it("refuses a made up number, a stitched quote, an unknown source and nothing answerable", () => {
-    expect(checkAnswer(JSON.parse(answer([{ text: "200 clinics pay", source: "S1", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(checkAnswer(JSON.parse(answer([{ text: "Since 2019, 61 of them pay", source: "S1", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(checkAnswer(JSON.parse(answer([{ text: "Clinics pay", source: "S1", quote: "last 14 days 61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
-    expect(checkAnswer(JSON.parse(answer([{ text: "Clinics pay", source: "S9", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
+  it("refuses a stitched quote, an unknown source and nothing answerable", () => {
+    expect(checkAnswer(JSON.parse(answer([{ source: "S1", quote: "last 14 days 61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
+    expect(checkAnswer(JSON.parse(answer([{ source: "S9", quote: "61 of them pay" }])), { sources: PACK })).toMatchObject({ ok: false, why: "ungrounded" });
     expect(checkAnswer(JSON.parse(answer([], false)), { sources: PACK })).toMatchObject({ ok: false, why: "not_answerable" });
     expect(checkAnswer("not json", { sources: PACK })).toMatchObject({ ok: false, why: "not_answerable" });
   });
 
-  it("turns down an answer that strays into terms, and takes links out", () => {
+  it("turns down a shown sentence with raise terms", () => {
     const pack: PackSource[] = [{ id: "S1", kind: "deck", slide: 9, lines: ["Raising £500k on a SAFE"] }];
-    expect(checkAnswer(JSON.parse(answer([{ text: "Acme is raising £500k on a SAFE", source: "S1", quote: "Raising £500k on a SAFE" }])), { sources: pack }, "Acme")).toEqual({ ok: false, why: "declined", declineKind: "terms" });
-    const r = checkAnswer(JSON.parse(answer([{ text: "The board minutes are on its way at https://drive.example.test/x", source: "S3", quote: "Board minutes: On its way" }])), { sources: PACK }, "Acme");
-    expect(r).toMatchObject({ ok: true, reply: "The board minutes are on its way at." });
+    expect(checkAnswer(JSON.parse(answer([{ source: "S1", quote: "Raising £500k on a SAFE" }])), { sources: pack })).toEqual({ ok: false, why: "declined", declineKind: "terms" });
   });
 
   it("fences the materials and keeps an FAQ's question as context, never as a line to quote", () => {
@@ -178,7 +169,7 @@ describe("one question", () => {
   it("answers from the pack, keeps it with its sources, its stamp and a time to live of 180 days", async () => {
     const generate = reply(answer([{ text: "188 clinics used Acme in the last 14 days.", source: "S1", quote: "188 clinics used Acme in the last 14 days" }]));
     const r = await go("How many clinics use Acme?", {}, { generate });
-    expect(r).toMatchObject({ ok: true, result: { outcome: "answered", reply: "188 clinics used Acme in the last 14 days.", labels: ["From the deck, slide 6"] } });
+    expect(r).toMatchObject({ ok: true, result: { outcome: "answered", reply: "188 clinics used Acme in the last 14 days", labels: ["From the deck, slide 6"] } });
     expect(generate).toHaveBeenCalledTimes(1);
     expect(generate.mock.calls[0]![1]).toMatchObject({ region: "us", temperature: 0 });
     const [kept] = await questions();
@@ -286,7 +277,7 @@ describe("what it answers from", () => {
     await roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready", link: "https://drive.example.test/cap", note: "the real cap table" }, { db, granted: yes, now: () => NOW });
     db.seed("brand_maps", `bm_ten_acme`, { tenantId: "ten_acme", rev: 1, identity: { name: "Acme", category: "Clinic software", statement: "Acme runs bookings for small clinics." }, subjects: [], names: [], suggestions: [] });
 
-    const pack = await readRoomPack(ACME, { personId: sent, lines: ["category"], deckId: null }, { db });
+    const pack = await readRoomPack(ACME, { personId: sent, lines: ["category"], deckId: null, brand: "Acme" }, { db });
     const text = JSON.stringify(pack.sources);
     expect(text).toContain("188 clinics used Acme in the last 14 days");
     expect(text).not.toContain("300 clinics");
@@ -299,7 +290,7 @@ describe("what it answers from", () => {
     expect(pack.deck).toMatchObject({ n: 1, sent: true });
     expect(pack).toMatchObject({ faqAnswers: 1, faqDrafts: 1 });
     // Nobody sent one: the deck the brand chose for them, at its newest version.
-    const main = await readRoomPack(ACME, { personId: jo, lines: [], deckId: deck.value.id }, { db });
+    const main = await readRoomPack(ACME, { personId: jo, lines: [], deckId: deck.value.id, brand: "Acme" }, { db });
     expect(JSON.stringify(main.sources)).toContain("300 clinics");
     expect(main.deck).toMatchObject({ n: 2, sent: false, title: "Acme seed" });
   });
@@ -314,21 +305,21 @@ describe("the deck for anyone not sent one (review fix 5)", () => {
 
   it("gives no deck to someone not sent one while the choice is None, even with decks there", async () => {
     await deckOf("Acme seed", "investor", "188 clinics use Acme");
-    const pack = await readRoomPack(ACME, { personId: jo, lines: [], deckId: null }, { db });
+    const pack = await readRoomPack(ACME, { personId: jo, lines: [], deckId: null, brand: "Acme" }, { db });
     expect(pack.deck).toBeNull();
     expect(pack.sources.filter((s) => s.kind === "deck")).toEqual([]);
   });
 
   it("gives the chosen deck's newest version, and never a lender deck unless it is the one chosen", async () => {
     const lender = await deckOf("Acme loan pack", "lender", "Repaying from 40 clinics");
-    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: null }, { db })).deck).toBeNull();
+    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: null, brand: "Acme" }, { db })).deck).toBeNull();
     const seed = await deckOf("Acme seed", "investor", "188 clinics use Acme");
     await saveRaiseVersion(ACME, seed, { baseVersion: 1, slides: [slide({ headline: "300 clinics use Acme" })], by: "usr_admin", note: "Newer" }, { db, now: () => NOW });
-    const chosen = await readRoomPack(ACME, { personId: jo, lines: [], deckId: seed }, { db });
+    const chosen = await readRoomPack(ACME, { personId: jo, lines: [], deckId: seed, brand: "Acme" }, { db });
     expect(chosen.deck).toMatchObject({ docId: seed, n: 2, title: "Acme seed" });
     expect(JSON.stringify(chosen.sources)).toContain("300 clinics");
     expect(JSON.stringify(chosen.sources)).not.toContain("Repaying");
-    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: lender }, { db })).deck).toMatchObject({ docId: lender });
+    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: lender, brand: "Acme" }, { db })).deck).toMatchObject({ docId: lender });
   });
 
   it("follows the choice when Deck sent names a deck or version that has gone", async () => {
@@ -337,9 +328,9 @@ describe("the deck for anyone not sent one (review fix 5)", () => {
     const gone = await w.add({ email: "sam@birch.example.test", first: "Sam", stage: "contacted", deckSent: `Acme old, version 1, Clean look (${other})` });
     const missingVersion = await w.add({ email: "kim@birch.example.test", first: "Kim", stage: "contacted", deckSent: `Acme seed, version 9, Clean look (${seed})` });
     await deleteRaiseDoc(ACME, other, { db });
-    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: null }, { db })).deck).toBeNull();
-    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: seed }, { db })).deck).toMatchObject({ docId: seed, sent: false });
-    expect((await readRoomPack(ACME, { personId: missingVersion, lines: [], deckId: null }, { db })).deck).toBeNull();
+    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: null, brand: "Acme" }, { db })).deck).toBeNull();
+    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: seed, brand: "Acme" }, { db })).deck).toMatchObject({ docId: seed, sent: false });
+    expect((await readRoomPack(ACME, { personId: missingVersion, lines: [], deckId: null, brand: "Acme" }, { db })).deck).toBeNull();
   });
 
   it("is chosen on the panel, from the brand's decks, and What it knows names it", async () => {
@@ -424,7 +415,7 @@ describe("the room page's box", () => {
     await ask("Who else is investing?");
     const page = await visit();
     expect(page.html).toContain("How many clinics use Acme?");
-    expect(page.html).toContain("188 clinics used Acme in the last 14 days.");
+    expect(page.html).toContain('<p class="a">188 clinics used Acme in the last 14 days</p><p class="src">From the deck, slide 6</p>');
     expect(page.html).toContain("From the deck, slide 6");
     expect(page.html).toContain(ROOM_REPLY_WORDS.declined.other_investors("Alex").replace(/'/g, "&#39;"));
   });
@@ -508,7 +499,7 @@ describe("Room › Ask the room", () => {
   it("Try it answers as their link would, keeps nothing and returns no sources' ids", async () => {
     await chatOn();
     const r = await roomChatChange(ACME, { op: "try", personId: jo, question: "How many clinics use Acme?" }, deps({ generate: reply(answer([{ text: "61 of them pay.", source: "S1", quote: "61 of them pay" }])) }));
-    expect(r).toEqual({ status: 200, body: { result: { question: "How many clinics use Acme?", outcome: "answered", reply: "61 of them pay.", labels: ["From the deck, slide 6"] } } });
+    expect(r).toEqual({ status: 200, body: { result: { question: "How many clinics use Acme?", outcome: "answered", reply: "61 of them pay", labels: ["From the deck, slide 6"] } } });
     expect(await questions()).toEqual([]);
     expect(await roomChatChange(ACME, { op: "try", personId: "ct_" + "0".repeat(40), question: "q" }, deps())).toMatchObject({ status: 404 });
   });

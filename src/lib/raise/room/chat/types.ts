@@ -20,9 +20,11 @@ export const ROOM_CHAT_LIMITS = {
   thread: 20,
   /** The longest reply kept or shown. */
   reply: 1200,
-  /** Sentences in one answer. */
-  sentences: 4,
-  /** The shortest quote a sentence may rest on, in compared characters (quoteKey). */
+  /** Quotes the model may pick for one answer: each shows one of the brand's own sentences. */
+  picks: 3,
+  /** The longest of the brand's sentences an answer shows. */
+  sentence: 400,
+  /** The shortest quote a pick may be, in compared characters (quoteKey). */
   quoteMin: 8,
   quoteMax: 400,
   /** The name a hand off gives ("That's one for Alex directly"). */
@@ -112,8 +114,10 @@ export interface RoomQuestion {
 /** A question and its reply as a room page shows them. */
 export interface ThreadItem {
   question: string;
-  reply: string;
   outcome: RoomOutcome;
-  /** "From the deck, slide 6", "From Acme's FAQ". */
-  labels: string[];
+  /**
+   * What the page shows under the question: for an answer, each of the brand's own sentences with
+   * where it comes from ("From the deck, slide 6", "From Acme's FAQ"); otherwise the one reply.
+   */
+  parts: Array<{ text: string; label: string | null }>;
 }

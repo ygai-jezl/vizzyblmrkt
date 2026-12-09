@@ -239,8 +239,12 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
           {tried ? (
             <div className="space-y-1 text-sm" aria-live="polite">
               <p className="text-xs text-neutral-500">{W.outcome(tried.outcome)}</p>
-              <p>{tried.reply}</p>
-              {tried.labels.length ? <p className="text-xs text-neutral-500">{tried.labels.join(" · ")}</p> : null}
+              {tried.reply.split("\n").map((text, i) => (
+                <div key={i}>
+                  <p>{text}</p>
+                  {tried.outcome === "answered" && tried.labels[i] ? <p className="text-xs text-neutral-500">{tried.labels[i]}</p> : null}
+                </div>
+              ))}
             </div>
           ) : null}
         </div>

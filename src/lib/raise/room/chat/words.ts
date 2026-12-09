@@ -49,7 +49,7 @@ export function sourceLabel(kind: SourceKind, brand: string, slide?: number): st
 /** The box on the investor's room page. */
 export const ROOM_ASK_WORDS = {
   title: (brand: string) => `Ask ${brand}`,
-  line: (brand: string) => `Answers come only from ${brand}'s own materials. Not advice, not an offer.`,
+  line: (brand: string) => `Answers are ${brand}'s own words from its materials, shown as written, with where they come from. Not advice, not an offer.`,
   label: (brand: string) => `Ask a question about ${brand}`,
   ask: "Ask",
   notice: (brand: string, days: number = 180) => `Ask ${brand} is an AI. ${brand} keeps your questions and answers for ${days} days and reads them.`,

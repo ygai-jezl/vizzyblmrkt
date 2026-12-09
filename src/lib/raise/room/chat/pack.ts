@@ -35,6 +35,8 @@ export interface PackSource {
   kind: SourceKind;
   /** The deck's slide number, from 1. */
   slide?: number;
+  /** Which brand map line it is, so the prompt names it (a line about what the brand is not reads as that). */
+  brandKey?: BrandLineKey;
   /** A line of context the model reads but may not quote (an FAQ's question). */
   context?: string;
   /** What may be quoted, one line each. */
@@ -81,21 +83,29 @@ async function deckFor(ctx: TenantContext, personId: string | null, chosen: stri
 }
 
 /** The words of one ticked brand map line, one line each. */
-export function brandLinesOf(map: Pick<BrandMap, "identity" | "names">, key: BrandLineKey): string[] {
-  const names = (kind: string) => map.names.filter((n) => n.kind === kind).map((n) => n.name);
+/**
+ * One ticked brand map line as whole sentences that carry their meaning, each shown as one: the
+ * statement as written, "Category: X", "Who <Brand> is for: X", "Products: X", "Used for: X", and
+ * "<Brand> is not X" for each thing it is not, so that line can never be shown without its "is not".
+ * Empty when the map has nothing for it.
+ */
+export function brandLinesOf(map: Pick<BrandMap, "identity" | "names">, key: BrandLineKey, brand: string): string[] {
+  const list = (kind: string) => map.names.filter((n) => n.kind === kind).map((n) => n.name.trim()).filter(Boolean).join(", ");
+  const labelled = (label: string, value: string) => (value.trim() ? [`${label}: ${value.trim()}`] : []);
+  const who = brand.trim() || "It";
   switch (key) {
     case "statement":
-      return [map.identity.statement];
+      return map.identity.statement.trim() ? [map.identity.statement.trim()] : [];
     case "category":
-      return [map.identity.category];
+      return labelled("Category", map.identity.category);
     case "audiences":
-      return names("audience");
+      return labelled(`Who ${who} is for`, list("audience"));
     case "products":
-      return names("product");
+      return labelled("Products", list("product"));
     case "use_cases":
-      return names("use_case");
+      return labelled("Used for", list("use_case"));
     case "is_not":
-      return map.identity.isNot;
+      return map.identity.isNot.map((x) => x.trim()).filter(Boolean).map((x) => `${who} is not ${x}`);
   }
 }
 
@@ -105,7 +115,7 @@ const clean = (lines: readonly string[]) => lines.map((l) => l.replace(/\s+/g, "
  * The pack for one investor's link (personId), or for anyone not sent a deck (null). `deckId`: the
  * brand's choice of deck for anyone not sent one, or null for None.
  */
-export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[]; deckId: string | null }, deps: PackDeps = {}): Promise<RoomPack> {
+export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[]; deckId: string | null; brand: string }, deps: PackDeps = {}): Promise<RoomPack> {
   const [deck, faq, room, map] = await Promise.all([
     deckFor(ctx, input.personId, input.deckId, deps).catch(() => null),
     readFaq(ctx, deps.db).catch(() => []),
@@ -131,10 +141,10 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
   if (map?.state === "ok") {
     for (const key of BRAND_LINE_KEYS) {
       if (!input.lines.includes(key)) continue;
-      const lines = clean(brandLinesOf(map.map, key));
+      const lines = clean(brandLinesOf(map.map, key, input.brand));
       if (!lines.length) continue;
       brandLines += 1;
-      add({ kind: "brand", lines });
+      add({ kind: "brand", brandKey: key, lines });
     }
   }
 
@@ -152,5 +162,5 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
 export async function brandLinesAvailable(ctx: TenantContext, deps: PackDeps = {}): Promise<BrandLineKey[]> {
   const read = await readBrandMap(ctx, deps.db).catch(() => null);
   if (read?.state !== "ok") return [];
-  return BRAND_LINE_KEYS.filter((k) => clean(brandLinesOf(read.map, k)).length > 0);
+  return BRAND_LINE_KEYS.filter((k) => clean(brandLinesOf(read.map, k, "")).length > 0);
 }

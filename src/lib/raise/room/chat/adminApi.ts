@@ -81,7 +81,7 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
   const [inc, room, tenant] = await Promise.all([roomChatIncluded(ctx, deps), readChatRoom(ctx, deps), (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null)]);
   const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "", deckId: room?.chat?.deckId ?? null };
   const [pack, available, decks] = await Promise.all([
-    readRoomPack(ctx, { personId: null, lines: settings.lines, deckId: settings.deckId }, { db: deps.db }),
+    readRoomPack(ctx, { personId: null, lines: settings.lines, deckId: settings.deckId, brand: tenant?.tenantName ?? "" }, { db: deps.db }),
     brandLinesAvailable(ctx, { db: deps.db }),
     listRaiseDocs(ctx, { db: deps.db }).catch(() => []),
   ]);

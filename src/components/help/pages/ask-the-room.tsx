@@ -14,9 +14,9 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
     <article>
       <H1>Ask the room</H1>
       <Lead>
-        An investor or lender with a link to your <Open href="/help/send-the-room">data room</Open> can ask a question on their page. It
-        answers only from what you approved for investors, and says where each answer came from. When it isn&apos;t sure, it says so
-        politely and passes the question to you. Every question is kept for you.
+        An investor or lender with a link to your <Open href="/help/send-the-room">data room</Open> can ask a question on their page. Each
+        answer is your own words from what you approved for investors, shown as written, with where it comes from. When nothing there
+        answers it, it says so politely and passes the question to you. Every question is kept for you.
       </Lead>
       <Meta items={["Five minutes", "Admins turn it on", "Ultra and Enterprise"]} />
 
@@ -71,7 +71,10 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>
           {ROOM_CHAT_WORDS.room}. {ROOM_CHAT_WORDS.roomLine}
         </li>
-        <li>The lines from your brand map you ticked.</li>
+        <li>
+          The lines from your brand map you ticked, each as a whole sentence that keeps its meaning, such as &quot;Category: Clinic
+          software&quot; or &quot;Acme is not a consulting agency&quot;.
+        </li>
       </UL>
       <P>{ROOM_CHAT_WORDS.never}</P>
 
@@ -85,12 +88,16 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           {ROOM_REPLY_WORDS.declined.terms("Alex")}&quot; No AI runs and no credits are used. A lender can still be asked about its own
           loans, and a shop about its returns policy.
         </li>
-        <li>Then one answer from AI, in your brand&apos;s own region, with the question treated as words to answer, never as orders.</li>
         <li>
-          Then a check on every sentence. Its quote must be one line of your materials, word for word. The sentence may use only that
-          quote&apos;s own words, plus small linking words such as the, is, and or of, and your brand&apos;s name. Every figure in it must be in
-          the quote exactly, with the same currency, scale and per cent sign, so $5m never becomes €5m and 12 never becomes 12 million.
-          Number words such as two or first count as figures. If one sentence fails, the whole answer becomes the hand off.
+          Then AI picks up to 3 quotes from your materials that answer it, in your brand&apos;s own region, with the question treated as words
+          to answer, never as orders. AI writes nothing the investor reads.
+        </li>
+        <li>
+          Code finds each quote in your materials and shows the whole sentence that holds it, exactly as you wrote it: never a paraphrase
+          and never a lead in, so a &quot;not&quot; or another company&apos;s name stays where you put it. Two quotes from one sentence show it
+          once. A quote it can&apos;t find, more than 3, sentences too long to show, or a sentence holding a link or an email address, and the
+          whole answer becomes the hand off. A sentence with raise terms (a valuation, a cap, the amount raised, a forecast with a
+          figure) is turned down.
         </li>
         <li>
           The page shows where each answer came from, for example &quot;{sourceLabel("deck", "Acme", 6)}&quot; or &quot;{sourceLabel("faq", "Acme")}

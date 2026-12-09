@@ -6,7 +6,7 @@ import type { Made } from "@/lib/types/loopStamp";
 import { claimLifecycleSend, forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import type { ProductConnection } from "@/lib/types/productConnection";
+import type { ConsentBasis, ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type {
   DeliveryMode,
@@ -22,6 +22,9 @@ import { effectiveBasis } from "@/lib/connect/profile";
 import type { ProductContext } from "@/lib/connect/protocol";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { isSuppressedFor } from "@/lib/email/suppression";
+import { consentGate, noShadow, ShadowTally } from "@/lib/email/consentGate";
+import { recordLiveProductGrant } from "@/lib/consent/record";
+import type { ConsentInputs } from "@/lib/email/consentCheck";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { lifecycleUnsubscribeLinks, resolvePrivacyUrl } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
@@ -140,6 +143,8 @@ export class RunCache {
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
+  /** Consent check shadow (CONSENT_CHECK_SHADOW_ENABLED): the run's disagreements, logged when it ends. */
+  readonly consent = new ShadowTally();
 
   constructor(
     private readonly ctx: TenantContext,
@@ -199,6 +204,8 @@ interface RunScope {
   policy: SendPolicy;
   settings: LifecycleSettings;
   nowMs: number;
+  /** Their consent record as this run read it (shadow and check), so a marketing email asks it again without a read. */
+  consentInputs?: ConsentInputs | null;
 }
 
 /**
@@ -217,7 +224,11 @@ export async function processEnrolment(
   try {
     return await processWith(ctx, enrolmentId, deps, { ...opts, cache });
   } finally {
-    await cache.counts.flush();
+    try {
+      await cache.counts.flush();
+    } finally {
+      cache.consent.flush();
+    }
   }
 }
 
@@ -286,8 +297,22 @@ async function processWith(
     // API v2: exclusion and the product's opt-out are stored state — no context pull needed.
     if (user.excluded) return await stop(`excluded: ${user.excluded.reason}`);
     if (user.subscribed === false) return await stop("unsubscribed_in_product");
-    if (user.email && (await isSuppressedFor(ctx, user.email, settings.category.key, deps.db))) {
-      return await stop("unsubscribed");
+    // Their opt-outs (and, with F2's switches, the consent record for this product's service
+    // email: a stop on everything, this category's one-click; the product's own no was checked above).
+    // A journey in shadow delivery mails the operator, so shadow neither reads nor counts it.
+    let consentInputs: ConsentInputs | null | undefined;
+    if (user.email) {
+      const email = user.email;
+      const consent = await consentGate(
+        ctx,
+        "product_journey",
+        { email, purpose: "product_email", scope: `product:${connection.id}`, service: true, topic: settings.category.key, productAllows: true },
+        async () => !(await isSuppressedFor(ctx, email, settings.category.key, deps.db)),
+        { db: deps.db, tally: cache.consent, ...(lowestMode(leased.mode, journey.deliveryMode, lifecycleModeCeiling()) === "shadow" ? noShadow() : {}) },
+      );
+      // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the stop keeps why.
+      if (!consent.ok) return await stop(consent.by === "record" ? `consent: ${consent.why ?? "never_agreed"}` : "unsubscribed");
+      consentInputs = consent.inputs ?? undefined;
     }
     // A journey that started when a date passed stops once that date has moved on (they came
     // back). Here from the stored state; again below from the product's live answer.
@@ -322,6 +347,7 @@ async function processWith(
       policy,
       settings,
       nowMs,
+      consentInputs,
     };
 
     const startCursor = leased.cursor?.nodeId ?? null;
@@ -498,8 +524,9 @@ async function deliver(
   // Marketing needs a basis this connection accepts; service mail doesn't. Without
   // one the email is skipped, so it never goes out late when consent arrives
   // (flag off: held until then, however long that takes).
+  let basis: ConsentBasis | null = null;
   if (item.messageClass === "marketing") {
-    const basis = context?.consent?.basis
+    basis = context?.consent?.basis
       ? effectiveBasis(context.consent.basis, user.email, connection)
       : (user.consent?.basis ?? "none");
     if (!allowsMarketing(connection.consentPolicy, basis)) {
@@ -515,6 +542,22 @@ async function deliver(
   if (mode === "shadow") {
     if (!journey.shadowInbox) return holdFor(HOLD_MS, "no_shadow_inbox");
     to = journey.shadowInbox;
+  }
+  // A marketing class email to the person asks the record too (F2): an admin's Withdraw or their
+  // own stop ends it, while the product's service emails keep going. The product's live basis, just
+  // checked, counts as its agreement while no stop names the email (productLive), and is kept on
+  // the record when the record has none. Shadow delivery mails the operator, so it isn't asked.
+  if (item.messageClass === "marketing" && mode !== "shadow") {
+    const consent = await consentGate(
+      ctx,
+      "product_journey_marketing",
+      { email: user.email, purpose: "product_email", scope: `product:${connection.id}`, marketingClass: true, topic: settings.category.key, productAllows: true, productLive: true },
+      () => true,
+      { db: deps.db, tally: s.cache.consent, inputs: s.consentInputs ?? undefined },
+    );
+    // Skipped, never held: the journey goes on to its service emails, as a missing basis does.
+    if (!consent.ok) return { kind: "skipped", reason: `consent: ${consent.why ?? "never_agreed"}` };
+    if (consent.by === "record" && !consent.proof && basis) await recordLiveProductGrant(ctx, connection, user, basis, { db: deps.db });
   }
   const tenant = await s.cache.tenant();
   const sender = lifecycleSender(tenant, settings.sender);
@@ -861,7 +904,11 @@ export async function drainLifecycleTenant(
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker));
   // The run's counts, in one write for the brand (learning loops step 5).
-  await cache.counts.flush();
+  try {
+    await cache.counts.flush();
+  } finally {
+    cache.consent.flush();
+  }
 
   const webhooks =
     clock() < deadline

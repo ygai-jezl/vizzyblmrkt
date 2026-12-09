@@ -62,6 +62,8 @@ export interface HelpBodyProps {
   consentRecord?: boolean;
   /** A person's page shows their firm, and Companies links each person (isPersonFirmPanelEnabled()). */
   personFirm?: boolean;
+  /** Every send asks the consent record, and skips say why (isConsentCheckEnabled(), piece F2). */
+  consentCheck?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */

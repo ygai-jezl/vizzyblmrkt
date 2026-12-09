@@ -284,3 +284,44 @@ describe("sendEmail — delivery safety (timeouts, ambiguity, tracking, headers)
     expect(r).toEqual({ sent: false, provider: "resend", reason: "timeout", ambiguous: true });
   });
 });
+
+describe("sendEmail via Resend: one-click unsubscribe with the consent check on (piece F2)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  let body: Record<string, unknown> | null;
+  beforeEach(() => {
+    body = null;
+    vi.stubEnv("MANDRILL_API_KEY", "");
+    vi.stubEnv("RESEND_API_KEY", "re-key");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: { body: string }) => {
+        body = JSON.parse(init.body) as Record<string, unknown>;
+        return new Response(JSON.stringify({ id: "re_1" }), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const msg = { to: "a@b.test", subject: "Hi", html: "x", listUnsubscribe: { url: "https://app.example.com/api/unsubscribe?u=tok", oneClick: true } };
+
+  it("off: sent exactly as today, with no headers", async () => {
+    expect(await sendEmail(msg)).toEqual({ sent: true, provider: "resend", id: "re_1" });
+    expect(body).not.toHaveProperty("headers");
+  });
+
+  it("on: the same List-Unsubscribe headers the Mandrill path sends", async () => {
+    for (const s of [...RECORD, "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
+    await sendEmail(msg);
+    expect(body?.headers).toEqual({
+      "List-Unsubscribe": "<https://app.example.com/api/unsubscribe?u=tok>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    });
+    // No link, or one that could break a header: no headers.
+    await sendEmail({ ...msg, listUnsubscribe: undefined });
+    expect(body).not.toHaveProperty("headers");
+    await sendEmail({ ...msg, listUnsubscribe: { url: "https://x.test/a\r\nBcc: z@x.test" } });
+    expect(body).not.toHaveProperty("headers");
+  });
+});

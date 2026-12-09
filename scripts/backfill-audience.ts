@@ -100,7 +100,8 @@ async function main() {
       // Sequential on purpose: a one-time job, well under MailChimp's rate caps,
       // and easy to read in the log if a single address rejects.
       for (const s of withEmail) {
-        const r = await syncSignupToAudience(ctx, c, s);
+        // Never with an agreement of its own: with the consent check on, the record decides.
+        const r = await syncSignupToAudience(ctx, c, s, { withAgreement: false });
         if (r.ok) {
           synced += 1;
         } else {

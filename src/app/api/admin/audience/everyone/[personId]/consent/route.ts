@@ -39,8 +39,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ person
 
 /**
  * The consent record's PATCH (CONSENT_RECORD_ENABLED): same origin, the switch, a session, the
- * admin role, then `{ how, note? }`. Anyone in this brand, added by hand or not; another brand's
- * person and nobody answer 404. Recorded already: 200, nothing written.
+ * admin role, then `{ how, note?, overrideStop? }`. Anyone in this brand, added by hand or not;
+ * another brand's person and nobody answer 404. Over a stop the person made themselves (their own
+ * unsubscribe from everything, a spam report) it answers 409 person_stopped with the stop, unless
+ * `overrideStop` confirms they told the admin they want email again. Recorded already: 200.
  */
 async function recordForAnyone(req: Request, params: Promise<{ personId: string }>): Promise<Response> {
   const gate = await consentAdmin(req, { mutate: true });
@@ -54,6 +56,8 @@ async function recordForAnyone(req: Request, params: Promise<{ personId: string 
     throw err;
   });
   if (r.outcome === "rejected") {
+    // Their own stop stands: the admin confirms they told them they want email again (overrideStop).
+    if (r.error === "person_stopped") return NextResponse.json({ error: "person_stopped", stop: r.stop }, { status: 409, headers: noStore });
     return NextResponse.json({ error: r.error === "no_user" ? "forbidden" : "not_found" }, { status: r.error === "no_user" ? 403 : 404, headers: noStore });
   }
   return NextResponse.json({ consent: r.item, recorded: r.outcome === "recorded" }, { headers: noStore });

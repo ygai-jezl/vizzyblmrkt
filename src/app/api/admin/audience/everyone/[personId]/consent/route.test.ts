@@ -126,6 +126,39 @@ describe("PATCH Record that they agreed, for anyone", () => {
   });
 });
 
+describe("PATCH Record that they agreed, over a stop the person made (F2)", () => {
+  it("asks the admin to confirm over their own unsubscribe from everything, and records once confirmed", async () => {
+    seedPerson(ADA);
+    const { recordConsent } = await import("@/lib/tenant");
+    const at = new Date(Date.now() - 60_000).toISOString();
+    await recordConsent({ tenantId: "ten_A", region: "us", source: "system" }, { personId: ADA, stop: "brand", how: "unsubscribed", source: "one_click", at });
+    const refused = await agree(ADA, { how: "email_reply" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "person_stopped", stop: { kind: "unsubscribed", at } });
+    expect(consentRows()).toHaveLength(1);
+    // The card shows it before anyone presses anything.
+    const page = (await (await whole(ADA)).json()) as { person: { consent?: { personStop?: unknown } } };
+    expect(page.person.consent?.personStop).toEqual({ kind: "unsubscribed", at });
+    const ok = await agree(ADA, { how: "email_reply", overrideStop: true });
+    expect(ok.status).toBe(200);
+    expect(consentRows()).toHaveLength(2);
+    // Their stop is lifted for all of the brand's marketing now: no more asking.
+    expect(((await (await whole(ADA)).json()) as { person: { consent?: { personStop?: unknown } } }).person.consent?.personStop).toBeNull();
+  });
+
+  it("asks over an unsubscribe row the record never had, and over a spam report", async () => {
+    seedPerson(ADA);
+    const { suppressionDocId } = await import("@/lib/email/suppression");
+    db.seed("email_suppressions", suppressionDocId("ten_A", "ada@example.com"), { tenantId: "ten_A", email: "ada@example.com", reason: "spam", createdAt: "2026-10-01T00:00:00.000Z" });
+    const refused = await agree(ADA, { how: "in_person" });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { stop: { kind: string } }).stop.kind).toBe("spam");
+    // Someone with no stop of their own is recorded at once, as before.
+    seedPerson(SAM);
+    expect((await agree(SAM, { how: "in_person" })).status).toBe(200);
+  });
+});
+
 describe("POST Withdraw, where piece B offered it (people added by hand)", () => {
 
   it("refuses anyone not added by hand, and anyone with nothing recorded, as B did: no send reads the record yet", async () => {
@@ -166,6 +199,45 @@ describe("POST Withdraw, where piece B offered it (people added by hand)", () =>
     expect((await withdraw(SAM, {})).status).toBe(404);
     session.getAdminContext.mockResolvedValue(admin);
     expect((await withdraw(SAM, { note: 42 })).status).toBe(400);
+    expect(consentRows()).toEqual([]);
+  });
+});
+
+describe("POST Withdraw with F2's check on (decision 5): for anyone, stopping all marketing email", () => {
+  beforeEach(() => vi.stubEnv("CONSENT_CHECK_ENABLED", "true"));
+
+  it("withdraws for someone who wasn't added by hand: a stop on marketing, kept once, with what it stops on the Proof", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-11-21T09:00:00.000Z"));
+    seedPerson(ADA);
+    await agree(ADA, { how: "in_person" });
+    const before = ((await (await proof(ADA, "marketing_email|brand")).json()) as { proof: Record<string, unknown> }).proof;
+    expect(before).toMatchObject({ withdraw: true, withdrawStops: true });
+    vi.setSystemTime(Date.parse("2026-11-21T10:00:00.000Z"));
+    const res = await withdraw(ADA, { note: "Asked us to stop" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ withdrawn: true, consent: { stop: "marketing", recordedBy: "u_admin" } });
+    expect(recordOf(ADA).stops).toEqual([expect.objectContaining({ stop: "marketing", source: "hand" })]);
+    // B's entry is only for people added by hand.
+    expect((db.raw("contacts", ADA) as { consent?: unknown }).consent).toBeUndefined();
+    // Withdrawn already: nothing written, and the Proof no longer offers it.
+    expect(await (await withdraw(ADA, {})).json()).toMatchObject({ withdrawn: false });
+    expect(consentRows()).toHaveLength(2);
+    expect(((await (await proof(ADA, "marketing_email|brand")).json()) as { proof: Record<string, unknown> }).proof).toMatchObject({ withdraw: false });
+    // The page's header says why they can't be emailed, from the record.
+    const page = (await (await whole(ADA)).json()) as { person: { canEmail?: unknown; consent?: { live?: boolean } } };
+    expect(page.person.canEmail).toEqual({ ok: false, why: "withdrew", some: false });
+    expect(page.person.consent?.live).toBe(true);
+  });
+
+  it("still needs an admin, and Vizzy's canvas token is no session", async () => {
+    seedPerson(ADA);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await withdraw(ADA, {})).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(null);
+    const token = { "x-canvas-context": "a-real-looking.token" };
+    expect((await withdraw(ADA, {}, token)).status).toBe(401);
+    expect((await agree(ADA, { how: "in_person" }, token)).status).toBe(401);
     expect(consentRows()).toEqual([]);
   });
 });

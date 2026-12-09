@@ -109,7 +109,11 @@ export default async function SiteConfirmPage({
           <input type="hidden" name="token" value={token ?? ""} />
           {view.backAgain ? (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-              {t("siteConfirm.backAgain", { brand })}
+              {view.only
+                ? view.withdrawn
+                  ? t("siteConfirm.backAgainWithdrawn", { name })
+                  : t("siteConfirm.backAgainOne", { brand, name })
+                : t("siteConfirm.backAgain", { brand })}
             </p>
           ) : null}
           <button

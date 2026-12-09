@@ -8,6 +8,7 @@ import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
 import { sendMetadata } from "@/lib/email/sends";
 import { isSuppressed } from "@/lib/email/suppression";
+import { signupGate, type ShadowTally } from "@/lib/email/consentGate";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -204,7 +205,12 @@ export function personalCopy(sent: Pick<Sent, "html" | "text" | "privacyUrl">, u
  * email. The email is the kept one, with the kept From line; only the unsubscribe link is theirs.
  * It goes once: `emailSentAt` on the job guards a retry after a later failure.
  */
-export async function processRaiseUpdateJob(ctx: TenantContext, job: EmailJob, db?: FirestoreLike, deps: Omit<SendDeps, "db" | "loadTenant"> = {}): Promise<"done" | "hold"> {
+export async function processRaiseUpdateJob(
+  ctx: TenantContext,
+  job: EmailJob,
+  db?: FirestoreLike,
+  deps: Omit<SendDeps, "db" | "loadTenant"> & { consentTally?: ShadowTally } = {},
+): Promise<"done" | "hold"> {
   if (!isRaiseUpdatesEnabled()) return "hold";
   if (job.emailSentAt) return "done";
   const repos = forTenant(ctx, db);
@@ -213,8 +219,32 @@ export async function processRaiseUpdateJob(ctx: TenantContext, job: EmailJob, d
   const signupId = String(job.payload.signupId ?? "");
   if (!(u.sent.to ?? []).includes(signupId)) return "done";
   const signup = await repos.signups.getById(signupId);
-  if (!signup?.email || signup.status !== "verified_active" || signup.unsubscribedAt) return "done";
-  if (await isSuppressed(ctx, signup.email, db)) return "done";
+  if (!signup?.email || signup.status !== "verified_active") return "done";
+  const to = signup.email;
+  const consent = await signupGate(
+    ctx,
+    "investor_update",
+    { ...signup, email: to },
+    () => repos.campaigns.getById(job.campaignId),
+    async () => !signup.unsubscribedAt && !(await isSuppressed(ctx, to, db)),
+    { db, tally: deps.consentTally, heldSince: job.consentHeldSince ?? null, ...(deps.now ? { nowMs: deps.now().getTime() } : {}) },
+  );
+  // A confirmed sign-up the record says nothing about waits and is tried again, for up to 7 days from
+  // the first hold (kept on the job, set once); then the job keeps the record's reason below.
+  if (!consent.ok && consent.hold) {
+    if (consent.heldSince !== (job.consentHeldSince ?? null)) await repos.emailJobs.update(job.id, { consentHeldSince: consent.heldSince });
+    return "hold";
+  }
+  // Unsubscribed from the updates themselves (confirming the list again clears it), whatever the record says.
+  if (consent.ok && consent.by === "record" && signup.unsubscribedAt) {
+    await repos.emailJobs.update(job.id, { consentSkip: "unsubscribed" });
+    return "done";
+  }
+  if (!consent.ok) {
+    // With the check on (CONSENT_CHECK_ENABLED) the record decides, and the job keeps why.
+    if (consent.by === "record") await repos.emailJobs.update(job.id, { consentSkip: consent.why ?? "never_agreed" });
+    return "done";
+  }
   const campaign = await repos.campaigns.getById(job.campaignId);
   if (!campaign || signup.campaignId !== campaign.id) return "done";
 

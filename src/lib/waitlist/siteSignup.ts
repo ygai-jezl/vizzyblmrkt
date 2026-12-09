@@ -12,6 +12,9 @@ import { resolveSender } from "@/lib/email/sender";
 import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { liftUnsubscribe, suppressionReasonOf } from "@/lib/email/suppression";
+import { consentGate } from "@/lib/email/consentGate";
+import { mayEmail } from "@/lib/email/consentCheck";
+import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
@@ -36,7 +39,10 @@ import { SITE_SIGNUP_LIMITS, type SiteSignupReply, type SiteSignupRequest } from
  *
  * Rules: at most one confirmation per address per launch a day; an address that
  * bounced or reported the brand as spam is never emailed; someone who unsubscribed
- * gets the confirmation, and confirming lifts their (brand-wide) unsubscribe.
+ * gets the confirmation, and confirming lifts their (brand-wide) unsubscribe. With the
+ * consent check on (CONSENT_CHECK_ENABLED, decision 3), confirming turns on this launch
+ * only: the unsubscribe row stays and the record's newer agreement for this place is
+ * what lets its emails go.
  */
 
 export interface SiteSignupDeps {
@@ -52,6 +58,16 @@ export type SiteSignupOutcome =
   | { ok: false; error: "launch_closed" | "unauthorized" | "email_unavailable" };
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * With the consent check on: what stops this launch's emails now, if it is their own unsubscribe or
+ * the team's Withdraw, so confirming is coming back. Confirming again then turns on this launch only.
+ */
+async function stopHere(ctx: TenantContext, email: string, campaignId: string, db?: FirestoreLike): Promise<"unsubscribed" | "withdrew" | null> {
+  const r = await mayEmail(ctx, { email, purpose: "marketing_email", scope: `idea:${campaignId}` }, { db });
+  return !r.ok && (r.why === "unsubscribed" || r.why === "withdrew") ? r.why : null;
+}
+const stoppedHere = async (ctx: TenantContext, email: string, campaignId: string, db?: FirestoreLike) => (await stopHere(ctx, email, campaignId, db)) !== null;
 
 /** A provider that may have taken the message counts as sent: never risk a second email. */
 function wasSent(r: EmailResult): boolean {
@@ -120,7 +136,16 @@ export async function addSiteSignup(
 
   const email = normalizeEmail(body.email);
   const suppressed = await suppressionReasonOf(ctx, email, deps.db);
-  if (suppressed === "spam" || suppressed === "hard_bounce") {
+  // The confirmation is transactional: only a spam report or a hard bounce on the address stops it,
+  // today and with the consent check on (F2), when the record's answer reads the same row.
+  const consent = await consentGate(
+    ctx,
+    "site_confirm",
+    { email, purpose: "transactional" },
+    () => suppressed !== "spam" && suppressed !== "hard_bounce",
+    { db: deps.db },
+  );
+  if (!consent.ok) {
     return { ok: true, reply: { status: "not_sent", reason: "blocked" } };
   }
 
@@ -154,7 +179,7 @@ export async function addSiteSignup(
   if (signup.status === "offboarded" || signup.status === "deleted") {
     return { ok: true, reply: { status: "not_sent", reason: "removed" } };
   }
-  const backAgain = suppressed === "unsubscribe";
+  const backAgain = isConsentCheckEnabled() ? await stoppedHere(ctx, email, campaign.id, deps.db) : suppressed === "unsubscribe";
   if (signup.status === "verified_active" && !backAgain) {
     return { ok: true, reply: { status: "already_confirmed" } };
   }
@@ -179,8 +204,11 @@ export async function addSiteSignup(
 // ---- The Confirm subscription page ------------------------------------------------
 
 export type SiteConfirmState =
-  /** Ready to confirm. `backAgain`: they unsubscribed before; confirming lifts it brand-wide. */
-  | { state: "ready"; backAgain: boolean; locale: string | null }
+  /**
+   * Ready to confirm. `backAgain`: they unsubscribed before; confirming lifts it brand-wide, or with
+   * the consent check on (`only`) turns on this launch only.
+   */
+  | { state: "ready"; backAgain: boolean; only?: boolean; withdrawn?: boolean; locale: string | null }
   | { state: "done"; locale: string | null }
   | { state: "blocked" }
   | { state: "invalid" };
@@ -209,10 +237,17 @@ export async function peekSiteConfirm(
   if (!signup) return { state: "invalid" };
   const reason = await suppressionReasonOf(ctx, signup.email, db);
   if (reason === "spam" || reason === "hard_bounce") return { state: "blocked" };
+  const locale = signup.locale ?? null;
+  // With the consent check on, confirming turns on this launch only, a link only list's too.
+  if (isConsentCheckEnabled()) {
+    const stop = await stopHere(ctx, signup.email!, campaignId, db);
+    if (signup.status === "verified_active" && !stop) return { state: "done", locale };
+    // After the team's Withdraw the page never says they unsubscribed, nor that other emails stay off.
+    return { state: "ready", backAgain: stop !== null, only: true, ...(stop === "withdrew" ? { withdrawn: true } : {}), locale };
+  }
   // Joining a link only list (investor updates) never lifts an unsubscribe from all the brand's emails.
   const linkOnly = (await forTenant(ctx, db).campaigns.getById(campaignId))?.linkOnly === true;
   const backAgain = reason === "unsubscribe" && !linkOnly;
-  const locale = signup.locale ?? null;
   if (signup.status === "verified_active" && !backAgain) return { state: "done", locale };
   return { state: "ready", backAgain, locale };
 }
@@ -257,7 +292,10 @@ export async function confirmSiteSignup(
   // A link only list (investor updates) never lifts an unsubscribe from all the brand's emails (the
   // newsletter's rule, that signing up again lifts it, doesn't apply): they are confirmed on the
   // list, and no update reaches them while that unsubscribe stands.
-  const backAgain = reason === "unsubscribe" && !campaign.linkOnly;
+  // With the consent check on (decision 3): coming back to this launch, a link only list's too,
+  // from the record; the unsubscribe row stays.
+  const check = isConsentCheckEnabled();
+  const backAgain = check ? await stoppedHere(ctx, signup.email!, campaign.id, deps.db) : reason === "unsubscribe" && !campaign.linkOnly;
   const now = iso(deps.nowMs ?? Date.now());
   const wasConfirmed = signup.status === "verified_active";
   const claimed = await repo.signups.claim(signup.id, (cur) => {
@@ -270,14 +308,16 @@ export async function confirmSiteSignup(
   const locale = signup.locale ?? null;
   if (!claimed) return wasConfirmed ? { outcome: "already", campaign, locale } : { outcome: "invalid" };
 
-  // Lifting the row stays as it is while sends read it (F2 changes that); the record keeps the stop.
-  if (backAgain) await liftUnsubscribe(ctx, signup.email!, deps.db);
+  // While sends read the row (the consent check off), lifting it is what turns their email back on,
+  // for all of the brand. With the check on the row stays: the record's newer agreement for this
+  // launch turns on this launch only, and the stop keeps holding everywhere else.
+  if (backAgain && !check) await liftUnsubscribe(ctx, signup.email!, deps.db);
   // Consent in one place (CONSENT_RECORD_ENABLED): a grant for this idea only, newer than any
   // earlier unsubscribe, which stays as an event. A link only list's page is its confirmation link.
   const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
   if (!wasConfirmed) {
-    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain });
-    await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now });
+    // The agreement is recorded inside, before the journey and the sync.
+    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now } });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
   // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
@@ -285,8 +325,8 @@ export async function confirmSiteSignup(
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {
-    await syncSignupToAudience(ctx, campaign, claimed, { resubscribe: true });
-    if (await launchHasWeeklyStep(ctx, campaign, deps.db)) await syncSignupToWeekly(ctx, campaign, claimed, { resubscribe: true });
+    await syncSignupToAudience(ctx, campaign, claimed, { resubscribe: true, withAgreement: true });
+    if (await launchHasWeeklyStep(ctx, campaign, deps.db)) await syncSignupToWeekly(ctx, campaign, claimed, { resubscribe: true, withAgreement: true });
   } catch (err) {
     console.warn(`[site-signups] re-adding ${campaign.id} to the newsletter failed:`, err);
   }

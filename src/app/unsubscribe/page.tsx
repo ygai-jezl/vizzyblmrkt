@@ -4,7 +4,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { resolvePrivacyUrl } from "@/lib/email/footer";
-import { isSuppressed, isSuppressedFor } from "@/lib/email/suppression";
+import { preferenceState } from "@/lib/email/unsubscribeState";
 import { UnsubscribeConfirm } from "./UnsubscribeConfirm";
 
 export const runtime = "nodejs";
@@ -62,15 +62,13 @@ export default async function UnsubscribePage({
   const privacyUrl = resolvePrivacyUrl(tenant);
   const categoryLabel = verified.version === 2 ? verified.claims.categoryLabel : null;
 
-  // Show the current state so a re-visit after a one-click unsubscribe reads right.
+  // Show the current state so a re-visit after a one-click unsubscribe reads right; with the consent
+  // check on, from the record, so someone who confirmed again sees the button (src/lib/email/unsubscribeState.ts).
   let allOff = false;
   let categoryOff = false;
   if (tenant) {
     const ctx: TenantContext = { tenantId: tenant.id, region: tenant.region, source: "system" };
-    allOff = await isSuppressed(ctx, claims.email).catch(() => false);
-    if (verified.version === 2 && !allOff) {
-      categoryOff = await isSuppressedFor(ctx, claims.email, verified.claims.category).catch(() => false);
-    }
+    ({ allOff, categoryOff } = await preferenceState(ctx, verified));
   }
 
   return (

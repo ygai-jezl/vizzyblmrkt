@@ -2656,7 +2656,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "consent_record",
     name: "Consent record",
     description:
-      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; sends read it from piece F2. Piece B's hand entries are part of it.",
+      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it.",
     place: "customers",
     status: "built",
     madeBy: [],
@@ -2683,7 +2683,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { paths: [{ ...EXPORT_PERSON, when: `${ONE_VIEW}: the record on the person, and every consent.recorded row in their events` }] },
     search: { none: PEOPLE_WORDS },
-    numbers: { gap: "who can be emailed for an idea or a send is counted from the record in piece F2 (get_audience_counts and the pre-send counts)" },
+    numbers: { gap: "with the check on, get_audience_counts gives each launch's canEmail and the confirms before a send count who gets it, both from the record; no meaning names it yet" },
   },
   {
     id: "view",

@@ -2,11 +2,18 @@ import { C, H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { REACH_WORDS } from "@/lib/consent/words";
 import { ideaWord } from "@/lib/nav/terms";
 
-/** With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. */
-export default function InviteYourWaitlistHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+/**
+ * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With every
+ * send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED, F2) the
+ * confirm counts who gets it.
+ */
+export default function InviteYourWaitlistHelp({ ideaWords = isIdeaWordsEnabled(), consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
+  const live = consentRecord && consentCheck;
   return (
     <article>
       <H1>Invite your waitlist</H1>
@@ -98,6 +105,14 @@ export default function InviteYourWaitlistHelp({ ideaWords = isIdeaWordsEnabled(
         Only verified people are invited. A wave skips anyone already invited from this {w.one} and anyone without an email
         address. Vizzy can draft a wave for you: it shows as <strong>Drafted by Vizzy</strong> and waits for you to send it.
       </P>
+      {live ? (
+        <P>
+          Each invite also asks the person&apos;s <Open href="/help/your-audience#consent">consent record</Open>. When you press{" "}
+          <strong>Send invites</strong>, the confirm shows how many of the people picked for this wave get it, and why not for the
+          rest. Press <strong>Invite</strong> and the number to send. Anyone the record stops is skipped with the reason and stays
+          on the waitlist.
+        </P>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -127,6 +142,7 @@ export default function InviteYourWaitlistHelp({ ideaWords = isIdeaWordsEnabled(
             "Your only connection is staging. Connect your live app, or set its Environment to Production on its Settings tab.",
           ],
           ["Add your app's sign-up link in Products › Settings.", "Follow the Unlock invites steps above."],
+          ...(live ? ([[REACH_WORDS.nobody, "Everyone picked has a reason not to get it. Check the reasons, or pick people who agreed."]] as Array<[string, string]>) : []),
           [
             "Invite links aren't set up yet.",
             "Whoever runs your YouGrow needs to set an invite link signing key (INVITE_LINK_SIGNING_KEY). If you run it yourself, see the setup guide in the repository.",

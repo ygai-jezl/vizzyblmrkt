@@ -24,6 +24,8 @@
   "siteConfirm.lead": "ボタンを押すと {name} の配信が始まります。",
   "siteConfirm.button": "購読を確認",
   "siteConfirm.backAgain": "以前に配信を停止されています。確認すると、{brand} からのすべてのメールが再び届くようになります。",
+  "siteConfirm.backAgainOne": "以前に配信を停止されています。確認すると、{name} が再び届くようになります。{brand} からのその他のメールは停止されたままです。",
+  "siteConfirm.backAgainWithdrawn": "確認すると、{name} が再び届くようになります。",
   "siteConfirm.doneTitle": "購読が完了しました",
   "siteConfirm.doneLead": "ご確認ありがとうございます。{name} が受信トレイに届きます。",
   "siteConfirm.invalidTitle": "このリンクは使用できません",

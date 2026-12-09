@@ -5,12 +5,13 @@ import { reachText, stageText } from "./personStage";
 import { isOneViewEnabled } from "./flags";
 import { loadWholePerson } from "./wholePerson";
 import { forTenant } from "@/lib/tenant";
-import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { consentNames } from "@/lib/consent/load";
 import { consentCard, proofSummary } from "@/lib/consent/view";
 import { limitedSentence, WHY_SENTENCE } from "@/lib/consent/words";
 import { decideWith, readConsentInputs } from "@/lib/email/consentCheck";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
+import { readRecord } from "@/lib/ontology/consent";
 
 /**
  * What Vizzy may know about ONE person: their situation, not who they are.
@@ -58,7 +59,8 @@ export interface PersonBrief {
     can: "yes" | "limited" | "no";
     marketing: boolean;
     why: string | null;
-    proof?: { purpose: string; place: string; how: string; on: string } | null;
+    /** With F3's words on (CONSENT_WORDING_ENABLED), `version`: the version of the words they agreed to, never the words. */
+    proof?: { purpose: string; place: string; how: string; on: string; version?: string } | null;
   };
   /**
    * The consent record (CONSENT_RECORD_ENABLED), as history: each place with something recorded,
@@ -279,6 +281,8 @@ export interface ConsentSummary {
   how: string;
   /** The day it last changed, as a plain date. */
   on: string | null;
+  /** With F3's words on (CONSENT_WORDING_ENABLED): the version of the words an agreement kept, never the words. */
+  version?: string;
 }
 
 /**
@@ -303,9 +307,15 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
     launches: (contact.campaigns ?? []).filter((l) => l.status !== "deleted").map((l) => ({ campaignId: l.campaignId, status: l.status })),
     products: (contact.products ?? []).map((p) => p.connectionId),
   });
+  // F3: an agreement names the version of the words it kept (looked up by version, never the words).
+  const wording = isConsentWordingEnabled();
+  const versions = wording ? new Map(readRecord(contact.consents).entries.map((e) => [`${e.purpose}|${e.scope}`, e.textVersion])) : null;
   const record: ConsentSummary[] = card.rows
     .filter((r) => r.proof)
-    .map((r) => ({ purpose: r.purpose, place: r.place, state: r.state, how: r.how, on: r.at ? r.at.slice(0, 10) : null }));
+    .map((r) => {
+      const version = r.tone === "green" ? versions?.get(r.key) : null;
+      return { purpose: r.purpose, place: r.place, state: r.state, how: r.how, on: r.at ? r.at.slice(0, 10) : null, ...(version ? { version } : {}) };
+    });
   const withRecord = { ...brief, consent: scrubAll(record, scrub) };
   const address = contact.email ?? user?.email ?? null;
   if (!isConsentCheckEnabled() || !user || !address) return withRecord;
@@ -317,7 +327,7 @@ async function withConsentRecord(ctx: TenantContext, brief: PersonBrief, whole: 
   const service = decideWith(inputs, { purpose: "product_email", scope, service: true, productAllows: user.subscribed !== false });
   const answer = marketing.ok ? marketing : service.ok ? marketing : service;
   const can = marketing.ok ? "yes" : service.ok ? "limited" : "no";
-  const proof = proofSummary(inputs, answer.proof, names);
+  const proof = proofSummary(inputs, answer.proof, names, { version: wording });
   return {
     ...withRecord,
     canEmail: {

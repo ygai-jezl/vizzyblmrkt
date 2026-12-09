@@ -405,10 +405,15 @@ export function proofSummary(
   record: { entries: readonly ConsentEntry[]; stops: readonly ConsentStop[] },
   eventId: string | null,
   names: ConsentNames,
-): { purpose: string; place: string; how: string; on: string } | null {
+  /** F3 (CONSENT_WORDING_ENABLED): name the version of the words they agreed to, never the words. */
+  opts: { version?: boolean } = {},
+): { purpose: string; place: string; how: string; on: string; version?: string } | null {
   if (!eventId) return null;
   const entry = record.entries.find((e) => e.eventId === eventId);
-  if (entry) return { purpose: PURPOSE_LABEL[entry.purpose], place: placeName(entry.scope, names), how: howText(entry.how, entry.basis), on: entry.at.slice(0, 10) };
+  if (entry) {
+    const summary = { purpose: PURPOSE_LABEL[entry.purpose], place: placeName(entry.scope, names), how: howText(entry.how, entry.basis), on: entry.at.slice(0, 10) };
+    return opts.version && entry.textVersion ? { ...summary, version: entry.textVersion } : summary;
+  }
   const st = record.stops.find((s) => s.eventId === eventId);
   if (!st) return null;
   const topic = st.stop.startsWith("topic:") ? st.stop.slice("topic:".length) : null;

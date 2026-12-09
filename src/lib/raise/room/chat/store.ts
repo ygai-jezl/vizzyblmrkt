@@ -176,7 +176,8 @@ export async function setPersonChat(ctx: TenantContext, personId: string, on: bo
     ctx,
     (current) => {
       const off = (current?.off ?? []).filter((id) => id !== personId);
-      return { on: current?.on ?? false, lines: current?.lines ?? [], ...(current?.name ? { name: current.name } : {}), off: on ? off : [...off, personId], at, ...(ctx.userId ? { by: ctx.userId } : {}) };
+      // Everything else in the settings stays as it is.
+      return { ...(current ?? { on: false, lines: [] }), off: on ? off : [...off, personId], at, ...(ctx.userId ? { by: ctx.userId } : {}) };
     },
     deps,
   );

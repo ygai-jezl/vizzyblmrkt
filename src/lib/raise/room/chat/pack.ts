@@ -1,6 +1,6 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { readBrandMap } from "@/lib/brandMap/store";
-import { listRaiseDocs, readRaiseDoc } from "@/lib/raise/docs/store";
+import { readRaiseDoc } from "@/lib/raise/docs/store";
 import { slideTextParts } from "@/lib/raise/docs/text";
 import type { Slide } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
@@ -17,9 +17,10 @@ import { BRAND_LINE_KEYS, type BrandLineKey, type SourceKind } from "./types";
 /**
  * What Ask the room may answer from (ROOM_CHAT_ENABLED): the pack, built on the server for one
  * investor's link and nothing else. Only what the brand approved for investors:
- * - the deck version this person was sent (their Deck sent value names it); nobody sent one, the
- *   brand's main deck (newest, not a fund's copy) at its newest version. What a viewer reads on each
- *   slide, never its speaker notes;
+ * - the deck version this person was sent (their Deck sent value names it). Anyone not sent one, or
+ *   whose Deck sent names a deck or version that has gone, gets the deck the brand chose for them on
+ *   Ask the room, at its newest version, or no deck when it chose None. Never some other deck. What
+ *   a viewer reads on each slide, never its speaker notes;
  * - FAQ answers a person wrote or accepted, never one Vizzy drafted and nobody accepted;
  * - the room's item names and status (Ready or On its way), never a file, its link, where it lives
  *   or a note;
@@ -42,8 +43,8 @@ export interface PackSource {
 
 export interface RoomPack {
   sources: PackSource[];
-  /** The deck it read: the one this person was sent, or the main deck, or none. */
-  deck: { docId: string; n: number; slides: number; sent: boolean } | null;
+  /** The deck it read: the one this person was sent, or the brand's choice for anyone else, or none. */
+  deck: { docId: string; title: string; n: number; slides: number; sent: boolean } | null;
   faqAnswers: number;
   /** Answers Vizzy drafted that nobody accepted yet: never in the pack. */
   faqDrafts: number;
@@ -59,8 +60,8 @@ export interface PackDeps {
 /** An FAQ answer a person wrote or accepted: Vizzy's own drafts wait until someone does. */
 export const approvedAnswer = (q: FaqQuestion): boolean => !!q.answer?.trim() && !!q.answerBy && q.answerBy !== "vizzy";
 
-/** The slides a person was sent, or the main deck's newest, with where they came from. */
-async function deckFor(ctx: TenantContext, personId: string | null, deps: PackDeps): Promise<{ docId: string; n: number; slides: Slide[]; sent: boolean } | null> {
+/** The slides a person was sent, else the brand's choice at its newest version, else none. */
+async function deckFor(ctx: TenantContext, personId: string | null, chosen: string | null, deps: PackDeps): Promise<{ docId: string; title: string; n: number; slides: Slide[]; sent: boolean } | null> {
   if (personId) {
     const [person, list] = await Promise.all([
       forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null) as Promise<Record<string, unknown> | null>,
@@ -71,14 +72,12 @@ async function deckFor(ctx: TenantContext, personId: string | null, deps: PackDe
     if (sent) {
       const doc = await readRaiseDoc(ctx, sent.docId, deps).catch(() => null);
       const version = doc?.versions.find((v) => v.n === sent.n);
-      if (doc && version) return { docId: doc.id, n: version.n, slides: version.slides, sent: true };
+      if (doc && version) return { docId: doc.id, title: version.title, n: version.n, slides: version.slides, sent: true };
     }
   }
-  const decks = await listRaiseDocs(ctx, deps).catch(() => []);
-  const main = decks.find((d) => !d.fund);
-  if (!main) return null;
-  const doc = await readRaiseDoc(ctx, main.id, deps).catch(() => null);
-  return doc ? { docId: doc.id, n: doc.version, slides: doc.current.slides, sent: false } : null;
+  if (!chosen) return null;
+  const doc = await readRaiseDoc(ctx, chosen, deps).catch(() => null);
+  return doc ? { docId: doc.id, title: doc.title, n: doc.version, slides: doc.current.slides, sent: false } : null;
 }
 
 /** The words of one ticked brand map line, one line each. */
@@ -102,10 +101,13 @@ export function brandLinesOf(map: Pick<BrandMap, "identity" | "names">, key: Bra
 
 const clean = (lines: readonly string[]) => lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
 
-/** The pack for one investor's link (personId), or for the brand as a whole (null: Try it with no one picked). */
-export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[] }, deps: PackDeps = {}): Promise<RoomPack> {
+/**
+ * The pack for one investor's link (personId), or for anyone not sent a deck (null). `deckId`: the
+ * brand's choice of deck for anyone not sent one, or null for None.
+ */
+export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[]; deckId: string | null }, deps: PackDeps = {}): Promise<RoomPack> {
   const [deck, faq, room, map] = await Promise.all([
-    deckFor(ctx, input.personId, deps).catch(() => null),
+    deckFor(ctx, input.personId, input.deckId, deps).catch(() => null),
     readFaq(ctx, deps.db).catch(() => []),
     readRoom(ctx, deps.db).catch(() => null),
     input.lines.length ? readBrandMap(ctx, deps.db).catch(() => null) : Promise.resolve(null),
@@ -138,7 +140,7 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
 
   return {
     sources,
-    deck: deck ? { docId: deck.docId, n: deck.n, slides: deck.slides.length, sent: deck.sent } : null,
+    deck: deck ? { docId: deck.docId, title: deck.title, n: deck.n, slides: deck.slides.length, sent: deck.sent } : null,
     faqAnswers: approved.length,
     faqDrafts: faq.filter((q) => !!q.answer?.trim() && q.answerBy === "vizzy").length,
     roomItems: items.length,

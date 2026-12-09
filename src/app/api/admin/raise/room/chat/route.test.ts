@@ -63,7 +63,7 @@ describe("/api/admin/raise/room/chat", () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "");
     const ok = await post({ op: "settings", on: true });
     expect(ok.status).toBe(200);
-    expect((await ok.json()).settings).toEqual({ on: true, lines: [], name: "" });
+    expect((await ok.json()).settings).toEqual({ on: true, lines: [], name: "", deckId: null });
   });
 
   it("refuses a cross site request", async () => {

@@ -183,7 +183,7 @@ export async function roomAsk(token: string, form: { question: string }, req: { 
   if (!req.sameOrigin) return back("failed");
   const r = await askTheRoom(
     v.ctx,
-    { question: form.question, personId: v.personId, roomLinkId: roomLinkIdOf(token), brand: v.tenant.tenantName, settings: { lines: v.room.chat?.lines ?? [], name: v.room.chat?.name }, keep: true },
+    { question: form.question, personId: v.personId, roomLinkId: roomLinkIdOf(token), brand: v.tenant.tenantName, settings: { lines: v.room.chat?.lines ?? [], name: v.room.chat?.name, deckId: v.room.chat?.deckId }, keep: true },
     { db: deps.db, ...(deps.now ? { now: deps.now } : {}), ...(deps.generate ? { generate: deps.generate } : {}), ...(deps.pack ? { pack: deps.pack } : {}), ...(deps.log ? { log: deps.log } : {}) },
   ).catch((err: unknown) => {
     console.warn(`[raise] room question failed tenant=${v.ctx.tenantId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);

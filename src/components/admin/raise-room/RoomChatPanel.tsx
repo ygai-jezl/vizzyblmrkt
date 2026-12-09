@@ -108,7 +108,27 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
               {W.deck}
               <span className="block text-xs text-neutral-500">{W.deckLine}</span>
             </span>
-            <span className="tabular-nums text-neutral-600 dark:text-neutral-400">{W.slides(read.knows.slides)}</span>
+            <span className="tabular-nums text-neutral-600 dark:text-neutral-400">
+              {read.knows.deck ? `${W.deckOf(read.knows.deck.title, read.knows.deck.n)} · ${W.slides(read.knows.slides)}` : W.noDeck}
+            </span>
+          </li>
+          <li className={ROW}>
+            <label className="flex flex-wrap items-center gap-2">
+              <span>{W.deckChoice}</span>
+              <select
+                value={read.settings.deckId ?? ""}
+                disabled={!canEdit || busy}
+                onChange={(e) => void change({ op: "settings", deckId: e.target.value || null })}
+                className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
+              >
+                <option value="">{W.deckNone}</option>
+                {read.decks.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title} ({d.kind})
+                  </option>
+                ))}
+              </select>
+            </label>
           </li>
           <li className={ROW}>
             <span>

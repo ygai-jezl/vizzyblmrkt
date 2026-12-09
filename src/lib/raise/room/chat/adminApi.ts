@@ -4,6 +4,8 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
+import { listRaiseDocs, readRaiseDoc } from "@/lib/raise/docs/store";
+import { RAISE_DOC_ID } from "@/lib/raise/docs/types";
 import { readRoomLinks, type LinkDeps } from "../links";
 import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
@@ -54,10 +56,12 @@ export interface RoomChatRead {
   included: boolean;
   /** The brand has a privacy policy the box can link to. */
   privacy: boolean;
-  settings: { on: boolean; lines: BrandLineKey[]; name: string };
+  settings: { on: boolean; lines: BrandLineKey[]; name: string; deckId: string | null };
+  /** The brand's decks, for the choice of deck for anyone not sent one. */
+  decks: Array<{ id: string; title: string; kind: string }>;
   /** Brand map lines with words to give. */
   available: BrandLineKey[];
-  knows: { slides: number; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
+  knows: { deck: { id: string; title: string; n: number } | null; slides: number; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
   used: number;
   links: ChatLinkRow[];
   /** Links not listed (past the newest 50). */
@@ -75,8 +79,12 @@ async function readChatRoom(ctx: TenantContext, deps: ChatAdminDeps) {
 export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {}): Promise<ApiResult> {
   const now = deps.now?.() ?? new Date();
   const [inc, room, tenant] = await Promise.all([roomChatIncluded(ctx, deps), readChatRoom(ctx, deps), (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null)]);
-  const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "" };
-  const [pack, available] = await Promise.all([readRoomPack(ctx, { personId: null, lines: settings.lines }, { db: deps.db }), brandLinesAvailable(ctx, { db: deps.db })]);
+  const settings = { on: !!room?.chat?.on, lines: room?.chat?.lines ?? [], name: room?.chat?.name ?? "", deckId: room?.chat?.deckId ?? null };
+  const [pack, available, decks] = await Promise.all([
+    readRoomPack(ctx, { personId: null, lines: settings.lines, deckId: settings.deckId }, { db: deps.db }),
+    brandLinesAvailable(ctx, { db: deps.db }),
+    listRaiseDocs(ctx, { db: deps.db }).catch(() => []),
+  ]);
   const all = Object.entries(room?.links ?? {}).sort((a, b) => b[1].at.localeCompare(a[1].at));
   const off = new Set(room?.chat?.off ?? []);
   const shown = all.slice(0, L.panelLinks);
@@ -92,8 +100,9 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
     included: inc.kit && inc.chat,
     privacy: !!brandPrivacyUrl(tenant),
     settings,
+    decks: decks.map((d) => ({ id: d.id, title: d.title, kind: d.fund ? `${d.kindLabel}, ${d.fund}` : d.kindLabel })),
     available,
-    knows: { slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
+    knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
     used: monthUse(room, now),
     links,
     more: Math.max(0, all.length - shown.length),
@@ -108,6 +117,8 @@ const Body = z.discriminatedUnion("op", [
       on: z.boolean().optional(),
       lines: z.array(z.enum(BRAND_LINE_KEYS)).max(BRAND_LINE_KEYS.length).optional(),
       name: z.string().max(L.name * 2).optional(),
+      /** The deck for anyone not sent one; null: None. */
+      deckId: z.string().regex(RAISE_DOC_ID).nullable().optional(),
     })
     .strict(),
   z.object({ op: z.literal("link"), personId: z.string().regex(ROOM_PERSON_ID), on: z.boolean() }).strict(),
@@ -139,12 +150,15 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
       const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
       if (!brandPrivacyUrl(tenant)) return { status: 409, body: { error: "no_privacy" } };
     }
+    if (body.deckId && !(await readRaiseDoc(ctx, body.deckId, { db: deps.db }).catch(() => null))) return { status: 404, body: { error: "deck_gone" } };
     const at = (deps.now?.() ?? new Date()).toISOString();
     const r = await changeChatSettings(
       ctx,
       (current): RoomChatSettings => {
         const name = body.name !== undefined ? cleanName(body.name) : (current?.name ?? "");
+        const deckId = body.deckId !== undefined ? body.deckId : (current?.deckId ?? null);
         return {
+          ...(deckId ? { deckId } : {}),
           ...(current?.off?.length ? { off: current.off } : {}),
           on: body.on ?? current?.on ?? false,
           lines: body.lines ? BRAND_LINE_KEYS.filter((k) => body.lines!.includes(k)) : (current?.lines ?? []),
@@ -172,7 +186,7 @@ export async function roomChatChange(ctx: TenantContext, raw: unknown, deps: Cha
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const r = await askTheRoom(
     ctx,
-    { question: body.question, personId: body.personId, roomLinkId: null, brand: tenant?.tenantName ?? "", settings: { lines: room?.chat?.lines ?? [], name: room?.chat?.name }, keep: false },
+    { question: body.question, personId: body.personId, roomLinkId: null, brand: tenant?.tenantName ?? "", settings: { lines: room?.chat?.lines ?? [], name: room?.chat?.name, deckId: room?.chat?.deckId }, keep: false },
     { db: deps.db, ...(deps.now ? { now: deps.now } : {}), ...(deps.generate ? { generate: deps.generate } : {}), ...(deps.pack ? { pack: deps.pack } : {}), ...(deps.log ? { log: deps.log } : {}) },
   );
   if (!r.ok) return { status: 400, body: { error: r.error } };

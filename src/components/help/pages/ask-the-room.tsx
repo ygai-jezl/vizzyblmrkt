@@ -61,7 +61,10 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
 
       <H2 id="what-it-knows">What it answers from</H2>
       <UL>
-        <li>{ROOM_CHAT_WORDS.deck}. {ROOM_CHAT_WORDS.deckLine} What each slide shows, never your speaker notes.</li>
+        <li>
+          {ROOM_CHAT_WORDS.deck}. {ROOM_CHAT_WORDS.deckLine} Choose it under <strong>{ROOM_CHAT_WORDS.deckChoice}</strong>: it starts as{" "}
+          <strong>{ROOM_CHAT_WORDS.deckNone}</strong>. What each slide shows, never your speaker notes.
+        </li>
         <li>
           {ROOM_CHAT_WORDS.faq}. {ROOM_CHAT_WORDS.faqLine(0)}
         </li>

@@ -31,7 +31,7 @@ export interface AskInput {
   /** Their link's id in room_questions; with `keep`, the question is kept under it. */
   roomLinkId: string | null;
   brand: string;
-  settings: Pick<RoomChatSettings, "lines" | "name">;
+  settings: Pick<RoomChatSettings, "lines" | "name" | "deckId">;
   /** True on a room page: the question is kept and counts toward the link's 20. False for Try it. */
   keep: boolean;
 }
@@ -51,7 +51,7 @@ export interface AskDeps {
   now?: () => Date;
   generate?: typeof generateJsonWithSchema;
   /** The pack (tests pass their own). */
-  pack?: (ctx: TenantContext, input: { personId: string | null; lines: RoomChatSettings["lines"] }) => Promise<Pick<RoomPack, "sources">>;
+  pack?: (ctx: TenantContext, input: { personId: string | null; lines: RoomChatSettings["lines"]; deckId: string | null }) => Promise<Pick<RoomPack, "sources">>;
   log?: (line: Record<string, unknown>) => void;
 }
 
@@ -90,7 +90,7 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   } else if (declined) {
     result = end("declined", declinedReply(declined, who), { declineKind: declined });
   } else {
-    const pack = await (deps.pack ?? ((c, i) => readRoomPack(c, i, { db: deps.db })))(ctx, { personId: input.personId, lines: input.settings.lines });
+    const pack = await (deps.pack ?? ((c, i) => readRoomPack(c, i, { db: deps.db })))(ctx, { personId: input.personId, lines: input.settings.lines, deckId: input.settings.deckId ?? null });
     if (!pack.sources.length) {
       result = end("handed_off", ROOM_REPLY_WORDS.handOff(who));
     } else if (!(await takeMonthQuestion(ctx, storeDeps))) {

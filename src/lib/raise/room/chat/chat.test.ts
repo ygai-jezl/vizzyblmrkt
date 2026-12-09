@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { exportWholePerson } from "@/lib/audience/personExport";
-import { createRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
+import { createRaiseDoc, deleteRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
 import { slide } from "@/lib/raise/docs/testing/fixtures";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { addFaqQuestions, answerFaqQuestion } from "@/lib/raise/said/faq";
@@ -286,7 +286,7 @@ describe("what it answers from", () => {
     await roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready", link: "https://drive.example.test/cap", note: "the real cap table" }, { db, granted: yes, now: () => NOW });
     db.seed("brand_maps", `bm_ten_acme`, { tenantId: "ten_acme", rev: 1, identity: { name: "Acme", category: "Clinic software", statement: "Acme runs bookings for small clinics." }, subjects: [], names: [], suggestions: [] });
 
-    const pack = await readRoomPack(ACME, { personId: sent, lines: ["category"] }, { db });
+    const pack = await readRoomPack(ACME, { personId: sent, lines: ["category"], deckId: null }, { db });
     const text = JSON.stringify(pack.sources);
     expect(text).toContain("188 clinics used Acme in the last 14 days");
     expect(text).not.toContain("300 clinics");
@@ -298,10 +298,61 @@ describe("what it answers from", () => {
     expect(text).not.toContain("the real cap table");
     expect(pack.deck).toMatchObject({ n: 1, sent: true });
     expect(pack).toMatchObject({ faqAnswers: 1, faqDrafts: 1 });
-    // Nobody sent one: the main deck's newest version.
-    const main = await readRoomPack(ACME, { personId: jo, lines: [] }, { db });
+    // Nobody sent one: the deck the brand chose for them, at its newest version.
+    const main = await readRoomPack(ACME, { personId: jo, lines: [], deckId: deck.value.id }, { db });
     expect(JSON.stringify(main.sources)).toContain("300 clinics");
-    expect(main.deck).toMatchObject({ n: 2, sent: false });
+    expect(main.deck).toMatchObject({ n: 2, sent: false, title: "Acme seed" });
+  });
+});
+
+describe("the deck for anyone not sent one (review fix 5)", () => {
+  const deckOf = async (title: string, audience: "investor" | "lender", headline: string) => {
+    const r = await createRaiseDoc(ACME, { audience, stage: audience === "lender" ? "loan" : "seed", title, slides: [slide({ headline })], sources: [], outline: audience === "lender" ? "lender_loan" : "investor_seed", by: "usr_admin", note: "First" }, { db, now: () => NOW });
+    if (!r.ok) throw new Error("no deck");
+    return r.value.id;
+  };
+
+  it("gives no deck to someone not sent one while the choice is None, even with decks there", async () => {
+    await deckOf("Acme seed", "investor", "188 clinics use Acme");
+    const pack = await readRoomPack(ACME, { personId: jo, lines: [], deckId: null }, { db });
+    expect(pack.deck).toBeNull();
+    expect(pack.sources.filter((s) => s.kind === "deck")).toEqual([]);
+  });
+
+  it("gives the chosen deck's newest version, and never a lender deck unless it is the one chosen", async () => {
+    const lender = await deckOf("Acme loan pack", "lender", "Repaying from 40 clinics");
+    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: null }, { db })).deck).toBeNull();
+    const seed = await deckOf("Acme seed", "investor", "188 clinics use Acme");
+    await saveRaiseVersion(ACME, seed, { baseVersion: 1, slides: [slide({ headline: "300 clinics use Acme" })], by: "usr_admin", note: "Newer" }, { db, now: () => NOW });
+    const chosen = await readRoomPack(ACME, { personId: jo, lines: [], deckId: seed }, { db });
+    expect(chosen.deck).toMatchObject({ docId: seed, n: 2, title: "Acme seed" });
+    expect(JSON.stringify(chosen.sources)).toContain("300 clinics");
+    expect(JSON.stringify(chosen.sources)).not.toContain("Repaying");
+    expect((await readRoomPack(ACME, { personId: jo, lines: [], deckId: lender }, { db })).deck).toMatchObject({ docId: lender });
+  });
+
+  it("follows the choice when Deck sent names a deck or version that has gone", async () => {
+    const seed = await deckOf("Acme seed", "investor", "188 clinics use Acme");
+    const other = await deckOf("Acme old", "investor", "12 clinics use Acme");
+    const gone = await w.add({ email: "sam@birch.example.test", first: "Sam", stage: "contacted", deckSent: `Acme old, version 1, Clean look (${other})` });
+    const missingVersion = await w.add({ email: "kim@birch.example.test", first: "Kim", stage: "contacted", deckSent: `Acme seed, version 9, Clean look (${seed})` });
+    await deleteRaiseDoc(ACME, other, { db });
+    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: null }, { db })).deck).toBeNull();
+    expect((await readRoomPack(ACME, { personId: gone, lines: [], deckId: seed }, { db })).deck).toMatchObject({ docId: seed, sent: false });
+    expect((await readRoomPack(ACME, { personId: missingVersion, lines: [], deckId: null }, { db })).deck).toBeNull();
+  });
+
+  it("is chosen on the panel, from the brand's decks, and What it knows names it", async () => {
+    const seed = await deckOf("Acme seed", "investor", "188 clinics use Acme");
+    const deps = { db, granted: yes, chatGranted: yes, rateLimited: async () => false, loadTenant: async (id: string) => tenantOf(id), now: () => NOW };
+    const before = (await roomChatRead(ACME, deps)).body as RoomChatRead;
+    expect(before.settings.deckId).toBeNull();
+    expect(before.knows.deck).toBeNull();
+    expect(before.decks).toEqual([expect.objectContaining({ id: seed, title: "Acme seed" })]);
+    const r = await roomChatChange(ACME, { op: "settings", deckId: seed }, deps);
+    expect((r.body as RoomChatRead).knows.deck).toEqual({ id: seed, title: "Acme seed", n: 1 });
+    expect(await roomChatChange(ACME, { op: "settings", deckId: "rd_aaaaaaaaaaaa" }, deps)).toMatchObject({ status: 404, body: { error: "deck_gone" } });
+    expect(((await roomChatChange(ACME, { op: "settings", deckId: null }, deps)).body as RoomChatRead).settings.deckId).toBeNull();
   });
 });
 
@@ -423,7 +474,7 @@ describe("Room › Ask the room", () => {
     expect(await roomChatChange(ACME, { op: "settings", on: true }, deps({ loadTenant: async (id: string) => tenantOf(id, { emailSenderConfig: { domains: [] } }) }))).toMatchObject({ status: 409, body: { error: "no_privacy" } });
     const r = await roomChatChange(ACME, { op: "settings", on: true, lines: ["category", "statement"], name: "Alex alex@acme.example.test" }, deps());
     expect(r.status).toBe(200);
-    expect((r.body as RoomChatRead).settings).toEqual({ on: true, lines: ["statement", "category"], name: "Alex" });
+    expect((r.body as RoomChatRead).settings).toEqual({ on: true, lines: ["statement", "category"], name: "Alex", deckId: null });
     // The room's own items and links stay as they were.
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([jo]);
   });

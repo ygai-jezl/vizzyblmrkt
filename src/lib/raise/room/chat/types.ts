@@ -57,6 +57,8 @@ export const RoomChatSettingsSchema = z.object({
   lines: z.array(z.enum(BRAND_LINE_KEYS)).max(BRAND_LINE_KEYS.length),
   /** The name a hand off gives; none: "the <brand> team". */
   name: z.string().max(ROOM_CHAT_LIMITS.name).optional(),
+  /** The deck for anyone not sent one, or whose Deck sent names a deck or version that has gone; none: no deck. */
+  deckId: z.string().regex(/^rd_[a-z0-9]{12}$/).optional(),
   /** People it is off for, by person id: kept here, not on their link, so Switch off and Make link keep it off. */
   off: z.array(z.string().regex(/^ct_[0-9a-f]{40}$/)).max(500).optional(),
   at: z.string().max(40),

@@ -381,6 +381,99 @@ help `/help/email-sending`, `/help/launch-and-waitlist`, `/help/investor-updates
 `/help/onboarding-journeys`, `/help/invite-your-waitlist`, `/help/troubleshooting`,
 `/help/your-audience` and `/help/people`.
 
+### Addendum, F3: what people agree to (2026-12-09)
+
+Context: F3 of the same plan. Until now no public form said what people agree to, a sign-up kept
+no words, and new ideas needed no confirming in any region. One server switch, off, in the
+Waitlists and invites group: `CONSENT_WORDING_ENABLED`, which needs `CONSENT_RECORD_ENABLED`
+(without it, it behaves as off). No new collection, composite index, rule, service, secret or
+dependency.
+
+Decided:
+
+1. **The statements are one setting in the settings log**, `consent:wording`: an idea's sign-up, a
+   newsletter's (a list ticked Just a list), the offers box, and an idea's own words
+   (`idea:<campaignId>`), one item each, archived and never removed. It has **no home document**:
+   `SETTINGS_HOMES` maps it to null and its newest version is the setting. A save reads the version
+   it was made from and the next one by id (no query inside the transaction) and creates only the
+   version; a read takes the newest on the log's own (tenantId, subject, rev DESC) index. So there
+   is no second history and no new collection, and Settings › History lists every version, read
+   only (kind `wording`). Each save changes one statement.
+2. **A version id is what a proof keeps, never the words**: the rev that saved a statement's words
+   (`4`), or YouGrow's own words by edition and kind (`d1.signup`, `d1.newsletter`, `d1.offers`). An
+   edition's words never change; new default words are a new edition. `{brand}` and `{idea}` are
+   filled in when shown. The defaults follow `writingRules.ts` and name the brand and the idea.
+3. **Where they show**, with the switch on: under the button on the hosted page and the embed (every
+   shape), and under Confirm subscription on the Confirm page, each with a link to the brand's
+   privacy policy ("Privacy Policy" in the page's language). A link only list keeps its own line.
+   **The offers box** (decision 6) is a second, unticked checkbox for `marketing_email|brand`, off
+   until the brand turns it on in Settings › Sending.
+4. **Proof**: a form sends back the version it showed, and the box's only when ticked. The sign-up
+   keeps them (`consentTextVersion`, `consentOffersVersion`) and its agreement records them: at once
+   on an idea that needs no confirming, else at the confirm (the email link uses the sign-up's; the
+   Confirm page sends its own). A ticked box is its own grant, `marketing_email|brand`, with the
+   box's version, recorded with the idea's and keyed beside it. A sent version YouGrow has words for
+   (of the right kind) is kept, since the words may have changed since the page loaded; anything else
+   is replaced by the one shown now. A form never refuses a sign-up for it. The Proof sheet looks the
+   words up by version, with when that version came in, and says when YouGrow has none.
+5. **Own forms**: `POST /api/v2/signups` takes an optional `consentVersion`, accepted always (an SDK
+   sending it to a copy with the switch off must not fail) and kept only while the switch is on, as
+   sent: a string of up to 40 letters, digits, dots, dashes or underscores, else read as not sent. The
+   site confirm records it as `formVersion` beside the Confirm page's own `textVersion`; null means
+   the form sent none ("Your own form, words not sent."), and one YouGrow has no words for is shown as
+   such. The Node SDK gains `signups.add` (a launch's site key), its types checked against the
+   contract; its version is not bumped.
+6. **Confirming by region** (decision 9): with the switch on, the new idea form of a brand whose data
+   region is the EU starts with double opt-in ticked and says why; the admin can untick it. Other
+   regions start as before and no existing idea changes. An idea's settings say why under the toggle
+   while it is on in an EU brand. The rule is `confirm_by_region` in `RULE_DECISIONS`, a none line in
+   the learning registry: it follows the law and the brand's region, not results.
+7. **Vizzy reads only**: the person brief's consent summary, and the proof behind `canEmail`, name the
+   version of an agreement's words, never the words or an address. No agent route can change them.
+
+Turned down:
+
+- A collection of its own for the statements, or a home in another setting's collection: the log
+  already keeps every version, and a home would have been a second copy of the newest one.
+- Live statements on the brand record and the idea: the brand record is in the control database, so
+  it can't share a transaction with the regional log, and two places for one setting drift.
+- Copying the words into each event: a proof names a version, and the version keeps the words for good.
+- Restoring a version from History: a restore can change several statements at once, and a version id
+  names one statement's words; the words are changed on Settings › Sending instead.
+- Storing the names used when shown: the Proof fills in the brand's and the idea's names as they are now.
+- Words per language: the statements show in the language they are written in.
+- The words on a link only list (investor updates), which keeps its own line under its form.
+
+Gaps we accept:
+
+- The Proof fills in `{brand}` and `{idea}` with today's names: a renamed idea shows its new name in
+  older proofs.
+- A page that sends a version YouGrow has no words for (a stale or edited page) is recorded with the
+  version shown now, not the one it claimed.
+- The offers box ticked on a page loaded before the brand turned the box off is still recorded, with
+  the version that page showed, since they saw it and ticked it.
+- The new idea form is the only way to make an idea that the region rule starts; the investor
+  updates list always confirms anyway.
+
+Before the prod flip (outside the code): a dev check of the hosted page, the embed and an own-form
+confirm with the switch on; then whether the words change what the privacy policy or the DPA
+promise; then the private prod flip. A dev Vizzy redeploy is not needed: the brief's new field is
+read as data.
+
+Rollback: switch it off. The forms lose the words and the box, the Settings card, the idea card and
+the History kind go, and the region rule stops; recorded versions stay on events and sign-ups,
+harmless, and the Proof goes back to saying the words weren't kept.
+
+Where: `src/lib/consent/wording.ts`, `src/lib/consent/wordingStore.ts`,
+`src/lib/consent/wordingAdmin.ts`, `src/lib/consent/confirmByRegion.ts`, `src/lib/consent/record.ts`,
+`src/lib/tenant/settingsLog.ts`, `src/app/api/admin/consent-wording/route.ts`, the sign-up route,
+`src/lib/waitlist/siteSignup.ts`, `siteConfirmHttp.ts`, `siteSignupContract.ts`, the hosted page, the
+embed and the Confirm page, `src/components/waitlist/SignupForm.tsx`,
+`src/components/admin/ConsentWordingCard.tsx`, `ConsentWordingIdeaCard.tsx`, `NewLaunchForm.tsx`,
+the Proof sheet, `sdk/node/src/index.ts`; help `/help/email-sending`, `/help/launch-and-waitlist`,
+`/help/newsletter-from-your-site`, `/help/connect-your-product`, `/help/your-audience` and
+`/help/history-and-restore`.
+
 ---
 
 ## ADR-0042 · The weekly retro: once a week the copy reads itself, writes one entry for the people who run it, and suggests up to 3 tasks (learning loops step 6) (2026-12-04)

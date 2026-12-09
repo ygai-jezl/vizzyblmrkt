@@ -108,3 +108,17 @@ def test_the_search_line_sends_another_businesss_result_to_its_principle():
 def test_each_outside_kind_the_search_line_names_is_a_kind_search_returns(kind):
     # A kind renamed in the app (as idea became idea_board) must be renamed on the search line too.
     assert kind in sc.KINDS
+
+
+# Every other kind is the brand's own writing. A kind the app adds (vizzyKinds.test.ts keeps KINDS in
+# step) fails here until it is put on one side, so a new outside kind is never read as the brand's own.
+OWN_KINDS = (
+    "article", "newsletter", "ebook", "post", "template", "journey_email", "broadcast", "brand_kit",
+    "subject", "situation", "question", "note", "repo_map", "image", "learned", "raise_doc", "list",
+)
+
+
+def test_every_search_kind_is_either_outside_text_or_the_brands_own():
+    today = set(sc.KINDS) - {"idea"}  # "idea" is idea_board's older name, read as idea_board
+    assert set(OUTSIDE_KINDS) | set(OWN_KINDS) == today
+    assert not set(OUTSIDE_KINDS) & set(OWN_KINDS)

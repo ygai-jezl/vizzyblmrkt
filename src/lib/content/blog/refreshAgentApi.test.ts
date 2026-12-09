@@ -82,6 +82,11 @@ describe("review_article and newer sources (PUBLISHER_REFRESH_ENABLED)", () => {
     expect((await read()).note).toBe(NOTE);
     for (const s of ["COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED"]) vi.stubEnv(s, "true");
     expect((await read()).note).toBe(NOTE + NEWER_SOURCE_NOTE);
+    // A brand without both grants is told nothing of them.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "article_refresh,publisher_articles");
+    const ungranted = (await agentReadReview(ctx, "plan_123", { db, loadTenant: async (id) => ({ id, grantedFeatures: ["article_refresh"] }) as never })).body as { note: string };
+    expect(ungranted.note).toBe(NOTE);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "");
     // A ready review whose change stands on a newer source the press led to.
     db.seed("article_reviews", "ar_plan_123", {
       tenantId: "ten_A",

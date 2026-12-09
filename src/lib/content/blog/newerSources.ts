@@ -1,5 +1,7 @@
 import { inTime } from "@/lib/competitors/points";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { embeddingBatch } from "@/lib/plans/meter";
+import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { MONTH_ROWS } from "@/lib/publishers/articleStore";
 import { watchedCompetitorSites } from "@/lib/publishers/competitorNames";
 import { checkPressSources, MAX_PRESS_FETCHES, pagesToRead, pressArticlesAnswering, usablePress, type PressArticle, type PressDeps } from "@/lib/publishers/press";
@@ -7,6 +9,7 @@ import { listPublishers } from "@/lib/publishers/store";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
 import type { FreshnessNewerSource, PressSource } from "@/lib/types/contentPlan";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import { parsePublisherArticle, type PublisherArticle } from "@/lib/types/publisher";
@@ -131,6 +134,16 @@ export function ownYear(a: Pick<LiveArticle, "plan" | "hub">): { year: number; t
 /** The addresses a live article already cites: its brief's sources and the links in its copy. Pure. */
 export function citedBy(a: Pick<LiveArticle, "plan" | "hub">): Set<string> {
   return new Set([...(a.plan.blog?.sources ?? []).map((s) => s.url), ...inlineLinks(a.hub.body).map((l) => l.href)].map(citedKey));
+}
+
+/**
+ * Whether newer sources are on for the signed-in brand: the switch, and both its grants (article
+ * refresh and publisher articles). A read that fails counts as off.
+ */
+export async function newerSourcesOnFor(ctx: Pick<TenantContext, "tenantId">, load?: (id: string) => Promise<Tenant | null>): Promise<boolean> {
+  if (!isPublisherRefreshEnabled()) return false;
+  const [press, refresh] = await Promise.all([brandCanUse(ctx, "publisher_articles", load), brandCanUse(ctx, "article_refresh", load)]).catch(() => [false, false]);
+  return press && refresh;
 }
 
 /** The years a fact names: a 4 digit number from 1990 to `maxYear`, standing alone (not a share), oldest first. Pure. */

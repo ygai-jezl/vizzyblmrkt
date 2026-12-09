@@ -133,4 +133,17 @@ describe("list_articles_due and a newer source (PUBLISHER_REFRESH_ENABLED)", () 
     for (const s of ["COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) vi.stubEnv(s, "true");
     expect(((await agentArticlesDue(A, { db })).body as { note: string }).note).toBe(NOTE + THEIR_POINTS_NOTE + NEWER_SOURCE_NOTE);
   });
+
+  it("says nothing of newer sources to a brand without both grants, or whose record can't be read", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    for (const s of ["BLOG_REFRESH_ENABLED", "COMPETITORS_ENABLED", "PUBLISHERS_ENABLED", "PUBLISHER_ARTICLES_ENABLED", "PUBLISHER_SOURCES_ENABLED", "PUBLISHER_REFRESH_ENABLED"]) vi.stubEnv(s, "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "article_refresh,publisher_articles");
+    const note = async (loadTenant: (id: string) => Promise<never>) => ((await agentArticlesDue(A, { db, loadTenant })).body as { note: string }).note;
+    for (const granted of [[], ["article_refresh"], ["publisher_articles"]]) {
+      expect(await note(async (id) => ({ id, grantedFeatures: granted }) as never), granted.join(",")).toBe(NOTE);
+    }
+    expect(await note(async () => Promise.reject(new Error("down")))).toBe(NOTE);
+    expect(await note(async (id) => ({ id, grantedFeatures: ["article_refresh", "publisher_articles"] }) as never)).toBe(NOTE + NEWER_SOURCE_NOTE);
+  });
 });

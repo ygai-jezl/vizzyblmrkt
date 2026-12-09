@@ -2,11 +2,12 @@ import { autopilotHolds } from "@/lib/autopilot/planLock";
 import { isBlogRefreshChatEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
-import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { ArticleReviewDoc } from "@/lib/types/articleRefresh";
+import type { Tenant } from "@/lib/types/tenant";
+import { newerSourcesOnFor } from "./newerSources";
 import { refreshHref } from "./freshnessHref";
 import { readFreshnessWatch } from "./freshnessPages";
 import { mayStartReview } from "./refreshGate";
@@ -38,8 +39,11 @@ export const THEIR_POINTS_NOTE =
 export const NEWER_SOURCE_NOTE =
   " With newer sources on, evidence can also be a newer figure a publication the brand watches reported, checked on its original page: a change standing on one cites the original, never the publication that reported it.";
 
-/** The note, with what each kind of evidence that is switched on adds. */
-export const reviewNote = () => NOTE + (isRefreshTheirPointsEnabled() ? THEIR_POINTS_NOTE : "") + (isPublisherRefreshEnabled() ? NEWER_SOURCE_NOTE : "");
+/** The note, with what each kind of evidence that is on adds: newer sources' only for a brand with both its grants. */
+export async function reviewNote(ctx: TenantContext, deps: { loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<string> {
+  const press = await newerSourcesOnFor(ctx, deps.loadTenant).catch(() => false);
+  return NOTE + (isRefreshTheirPointsEnabled() ? THEIR_POINTS_NOTE : "") + (press ? NEWER_SOURCE_NOTE : "");
+}
 
 export async function reviewAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBlogRefreshChatEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -61,7 +65,7 @@ async function articleOf(ctx: TenantContext, articleId: string, deps: { db?: Fir
   return { planId: page.planId, workspaceId: page.workspaceId, title: watch?.due.find((d) => d.planId === articleId)?.title ?? "" };
 }
 
-function view(review: ArticleReviewDoc | null, article: { planId: string; workspaceId: string; title: string }, extra: { reviewsLeftThisMonth?: number; started?: boolean } = {}) {
+function view(review: ArticleReviewDoc | null, article: { planId: string; workspaceId: string; title: string }, note: string, extra: { reviewsLeftThisMonth?: number; started?: boolean } = {}) {
   const evidence = new Map((review?.evidence ?? []).map((e) => [e.id, e] as const));
   const body = {
     articleId: article.planId,
@@ -89,17 +93,17 @@ function view(review: ArticleReviewDoc | null, article: { planId: string; worksp
       : null,
     ...extra,
     link: refreshHref(article),
-    note: reviewNote(),
+    note,
   };
   return { ...body, meanings: meaningsOf(numberKeys(body)) };
 }
 
 /** Where the article's review is: GET. */
-export async function agentReadReview(ctx: TenantContext, articleId: string, deps: { db?: FirestoreLike } = {}): Promise<ApiResult> {
+export async function agentReadReview(ctx: TenantContext, articleId: string, deps: { db?: FirestoreLike; loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<ApiResult> {
   if (!ArticleId.test(articleId)) return { status: 400, body: { error: "invalid_input" } };
   const article = await articleOf(ctx, articleId, deps);
   if (!article) return { status: 404, body: { error: "not_found" } };
-  return { status: 200, body: view(await readReview(ctx, article.planId, deps), article) };
+  return { status: 200, body: view(await readReview(ctx, article.planId, deps), article, await reviewNote(ctx, deps)) };
 }
 
 /** Start a review, or move the running one a step: POST. */
@@ -124,5 +128,5 @@ export async function agentReviewArticle(ctx: TenantContext, raw: unknown, deps:
     left = Math.max(0, may.limit - may.used - (r.started ? 1 : 0));
   }
   review = (await advanceReview(ctx, article.planId, { deadlineMs: Date.now() + STEP_MS }, deps)) ?? review;
-  return { status: 200, body: view(review, article, { started, ...(left !== undefined ? { reviewsLeftThisMonth: left } : {}) }) };
+  return { status: 200, body: view(review, article, await reviewNote(ctx, deps), { started, ...(left !== undefined ? { reviewsLeftThisMonth: left } : {}) }) };
 }

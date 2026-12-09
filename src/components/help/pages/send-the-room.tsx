@@ -9,7 +9,7 @@ import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS
  * page's words are quoted from src/lib/raise/room/words.ts, so the page says what the screens say.
  * The examples use a made-up app, Acme, and a made-up investor, Jo Example at Meadow Seed Fund.
  */
-export default function SendTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Send your data room</H1>
@@ -70,7 +70,7 @@ export default function SendTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           your own tool. A Missing item shows &quot;{ROOM_PAGE_WORDS.onItsWay}&quot;.
         </li>
         <li>It is live: mark an item Ready and it is there the next time they open the link.</li>
-        {isRoomChatEnabled() ? (
+        {roomChat ? (
           <li>
             With <Open href="/help/ask-the-room">Ask the room</Open> on, a box where they ask questions, answered only from what you approved
             for investors.

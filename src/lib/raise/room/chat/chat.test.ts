@@ -352,6 +352,8 @@ describe("the deck for anyone not sent one (review fix 5)", () => {
     const r = await roomChatChange(ACME, { op: "settings", deckId: seed }, deps);
     expect((r.body as RoomChatRead).knows.deck).toEqual({ id: seed, title: "Acme seed", n: 1 });
     expect(await roomChatChange(ACME, { op: "settings", deckId: "rd_aaaaaaaaaaaa" }, deps)).toMatchObject({ status: 404, body: { error: "deck_gone" } });
+    // Turning one investor off keeps the choice.
+    expect(((await roomChatChange(ACME, { op: "link", personId: jo, on: false }, deps)).body as RoomChatRead).settings.deckId).toBe(seed);
     expect(((await roomChatChange(ACME, { op: "settings", deckId: null }, deps)).body as RoomChatRead).settings.deckId).toBeNull();
   });
 });

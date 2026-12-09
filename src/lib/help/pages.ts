@@ -69,6 +69,8 @@ export interface HelpBodyProps {
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */
   lookResults?: boolean;
+  /** Investors can ask questions on their room page (isRoomChatEnabled()). */
+  roomChat?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

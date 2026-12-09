@@ -34,7 +34,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         unlocks={
           <>
             <li>Questions answered on the investor&apos;s own room page, with the source of each answer</li>
-            <li>Every question kept for you for 180 days, answered or not</li>
+            <li>Every question kept for you for 180 days by default, answered or not</li>
             <li>Terms, valuation, returns, advice and other investors never discussed</li>
           </>
         }
@@ -110,7 +110,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="kept">What is kept, and for how long</H2>
       <UL>
         <li>Each question, what the page showed, whether it was answered, passed on or turned down, and what it rests on.</li>
-        <li>Kept 180 days, then deleted.</li>
+        <li>Kept 180 days by default, then deleted.</li>
         <li>Deleted with the person when you erase them.</li>
         <li>
           When you switch their link off, tick <strong>{ROOM_CHAT_WORDS.deleteQuestions}</strong> to delete them at once.

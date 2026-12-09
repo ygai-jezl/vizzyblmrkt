@@ -15,6 +15,7 @@ import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
 import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
+import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
     );
   }
   if (room && tab === "room") {
-    const read = (await roomRead(ctx)).body as RoomRead;
+    const read = ((await roomRead(ctx).catch(() => null))?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false };
     return (
       <div className="max-w-4xl space-y-6">
         <RaiseTabs on="room" updates={updates} room />

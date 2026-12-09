@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ROOM_API } from "@/lib/raise/room/paths";
-import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
+import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
 import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, ROOM_WHERE_WORDS as WH, ROOM_WORDS as W, roomMessage } from "@/lib/raise/room/words";
 
 /**
@@ -13,6 +13,16 @@ import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, RO
  */
 
 type Draft = { status: RoomStatus; link: string; where: RoomWhere | ""; note: string };
+
+/** The fields a Save changes: only those that differ from the item as the page last read it. */
+export function itemChanges(item: Pick<RoomItemView, "status" | "link" | "where" | "note">, draft: Draft): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  if (draft.status !== item.status) out.status = draft.status;
+  if (draft.link.trim() !== (item.link ?? "")) out.link = draft.link.trim();
+  if ((draft.where || null) !== item.where) out.where = draft.where || null;
+  if (draft.note.trim() !== (item.note ?? "")) out.note = draft.note.trim();
+  return out;
+}
 
 async function post(body: unknown): Promise<{ ok: boolean; room?: Room; error?: string }> {
   try {
@@ -62,7 +72,9 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
 
   async function saveEdit(item: RoomItemView) {
     if (!draft) return;
-    const ok = await change({ op: "item", id: item.id, status: draft.status, link: draft.link, where: draft.where || null, note: draft.note });
+    // Only what was changed, so two admins editing one item don't undo each other's other fields.
+    const body = itemChanges(item, draft);
+    const ok = Object.keys(body).length ? await change({ op: "item", id: item.id, ...body }) : true;
     if (ok) {
       setEditing(null);
       setDraft(null);
@@ -127,8 +139,8 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
                     </span>
                     <span className={`rounded-full px-2 text-xs ${pill[item.status]}`}>{ST[item.status]}</span>
                     {item.where ? <span className="text-xs text-neutral-500">{WH[item.where]}</span> : null}
-                    {item.link ? (
-                      <a href={item.link} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 underline dark:text-blue-300">
+                    {opensFile(item) ? (
+                      <a href={item.link ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 underline dark:text-blue-300">
                         {W.open}
                       </a>
                     ) : null}

@@ -9,6 +9,9 @@ import { RoomDocSchema, type RoomDoc } from "./types";
  * read by its id (no index) and changed in a transaction. Deck lists and the deck count read kind
  * "deck" only, so a room never shows as a deck or counts toward the limit. Only through
  * forTenant(ctx).
+ *
+ * A change never writes what the schema wouldn't read back, never starts from empty when a kept room
+ * doesn't read (that would lose its items), and writes nothing when it is refused.
  */
 
 /** The brand's one room doc: its id from the brand, so it is never made twice. */
@@ -19,6 +22,7 @@ export function roomDocId(tenantId: string): string {
 const repoOf = (ctx: TenantContext, db?: FirestoreLike) => forTenant(ctx, db).raiseDocs;
 
 export type RoomState = Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt">;
+type RoomBody = Omit<RoomState, "updatedAt">;
 
 /** The brand's room, or null before anything was saved (or when what is kept doesn't read). */
 export async function readRoom(ctx: TenantContext, db?: FirestoreLike): Promise<RoomState | null> {
@@ -26,29 +30,52 @@ export async function readRoom(ctx: TenantContext, db?: FirestoreLike): Promise<
   return p.success ? { kit: p.data.kit, items: p.data.items, custom: p.data.custom, updatedAt: p.data.updatedAt } : null;
 }
 
-const EMPTY: Omit<RoomState, "updatedAt"> = { kit: "investor", items: {}, custom: [] };
+const empty = (): RoomBody => ({ kit: "investor", items: {}, custom: [] });
+
+/** Why a change wrote nothing: refused by `change`, a kept room that doesn't read, or a result that wouldn't read back. */
+export type RoomChangeError = "refused" | "unreadable" | "invalid";
+
+class Stop extends Error {
+  constructor(readonly why: RoomChangeError) {
+    super(why);
+  }
+}
+
+/** The next room as it would be kept, or a Stop when the schema wouldn't read it back. */
+function checked(ctx: TenantContext, next: RoomBody, at: string): RoomState {
+  const p = RoomDocSchema.safeParse({ id: roomDocId(ctx.tenantId), tenantId: ctx.tenantId, kind: "room", ...next, updatedAt: at });
+  if (!p.success) throw new Stop("invalid");
+  return { kit: p.data.kit, items: p.data.items, custom: p.data.custom, updatedAt: at };
+}
 
 /**
  * One change to the room in a transaction, making it the first time. `change` gets the room as it is
- * (empty before the first save) and returns the next one, or null to write nothing. Returns the room
- * after the change.
+ * (empty before the first save) and returns the next one, or null to refuse. Nothing is written when
+ * it refuses, when the kept room doesn't read, or when the result wouldn't read back.
  */
-export async function changeRoom(ctx: TenantContext, change: (room: Omit<RoomState, "updatedAt">) => Omit<RoomState, "updatedAt"> | null, at: string, db?: FirestoreLike): Promise<RoomState | null> {
+export async function changeRoom(ctx: TenantContext, change: (room: RoomBody) => RoomBody | null, at: string, db?: FirestoreLike): Promise<{ ok: true; room: RoomState } | { ok: false; error: RoomChangeError }> {
   let out: RoomState | null = null;
-  await repoOf(ctx, db).upsert(
-    roomDocId(ctx.tenantId),
-    () => {
-      const next = change({ ...EMPTY, items: {}, custom: [] });
-      out = next ? { ...next, updatedAt: at } : null;
-      return { kind: "room", ...(next ?? EMPTY), updatedAt: at } as unknown as Omit<RaiseDoc, "id" | "tenantId">;
-    },
-    (current) => {
-      const p = RoomDocSchema.safeParse(current);
-      const now = p.success ? { kit: p.data.kit, items: p.data.items, custom: p.data.custom } : { ...EMPTY, items: {}, custom: [] };
-      const next = change(now);
-      out = next ? { ...next, updatedAt: at } : p.success ? { ...now, updatedAt: p.data.updatedAt } : null;
-      return next ? ({ kit: next.kit, items: next.items, custom: next.custom, updatedAt: at } as unknown as Partial<RaiseDoc>) : null;
-    },
-  );
-  return out;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        const next = change(empty());
+        if (!next) throw new Stop("refused");
+        out = checked(ctx, next, at);
+        return { kind: "room", kit: out.kit, items: out.items, custom: out.custom, updatedAt: at } as unknown as Omit<RaiseDoc, "id" | "tenantId">;
+      },
+      (current) => {
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) throw new Stop("unreadable");
+        const next = change({ kit: p.data.kit, items: p.data.items, custom: p.data.custom });
+        if (!next) throw new Stop("refused");
+        out = checked(ctx, next, at);
+        return { kit: out.kit, items: out.items, custom: out.custom, updatedAt: at } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (e) {
+    if (e instanceof Stop) return { ok: false, error: e.why };
+    throw e;
+  }
+  return out ? { ok: true, room: out } : { ok: false, error: "refused" };
 }

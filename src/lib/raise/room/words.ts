@@ -75,6 +75,8 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   not_included: ROOM_WORDS.notIncluded,
   forbidden: ROOM_WORDS.memberNote,
   rate_limited: "Too many changes at once. Wait a minute and try again.",
+  room_unreadable: "The room couldn't be read, so nothing was changed. Ask whoever runs your YouGrow to look at it.",
+  invalid_input: "That change can't be kept. Check the item's words and link, then try again.",
 };
 
 export function roomMessage(error: string | undefined): string {

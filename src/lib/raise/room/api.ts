@@ -106,10 +106,10 @@ const newCustomId = () => `ri_${[...randomBytes(8)].map((b) => ALPHABET[b % ALPH
 
 const knownItem = (id: string, custom: readonly { id: string }[]) => !!starterItem(id) || custom.some((c) => c.id === id);
 
-/** An item's state with nothing in it dropped, so an emptied item reads as Missing again. */
+/** An item's state with nothing in it dropped (Missing is the start, so it isn't kept), so an emptied item reads as untouched again. */
 function tidy(s: RoomItemState): RoomItemState | null {
   const { at, by, ...rest } = s;
-  const kept = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== "" && v !== false));
+  const kept = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== undefined && v !== "" && v !== false && !(k === "status" && v === "missing")));
   return Object.keys(kept).length ? ({ ...kept, at, ...(by ? { by } : {}) } as RoomItemState) : null;
 }
 
@@ -139,15 +139,19 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
     error = why;
     return null;
   };
-  const room = await changeRoom(
+  let whereWas: RoomWhere | undefined;
+  // The same list again changes nothing: answer with the room as it is.
+  if (body.op === "kit" && ((await readRoom(ctx, deps.db))?.kit ?? roomView(null).kit) === body.kit) return roomRead(ctx, deps);
+  const changed = await changeRoom(
     ctx,
     (r) => {
       switch (body.op) {
         case "kit":
-          return r.kit === body.kit ? null : { ...r, kit: body.kit };
+          return { ...r, kit: body.kit };
         case "item": {
           if (!knownItem(body.id, r.custom)) return refuse("not_found");
           const was = r.items[body.id] ?? { at };
+          whereWas = was.where;
           const next: RoomItemState = {
             ...was,
             ...(body.status ? { status: body.status } : {}),
@@ -188,6 +192,11 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
     deps.db,
   );
   if (error) return { status: error === "not_found" ? 404 : 409, body: { error } };
-  if (body.op === "item" && body.where) logRoomWhere(body.where, deps.log);
-  return { status: 200, body: { room: roomView(room), granted: true } satisfies RoomRead };
+  if (!changed.ok) {
+    // A kept room that doesn't read is left as it is, never started again from empty.
+    if (changed.error === "unreadable") return { status: 409, body: { error: "room_unreadable" } };
+    return { status: 400, body: { error: "invalid_input" } };
+  }
+  if (body.op === "item" && body.where && body.where !== whereWas) logRoomWhere(body.where, deps.log);
+  return { status: 200, body: { room: roomView(changed.room), granted: true } satisfies RoomRead };
 }

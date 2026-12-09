@@ -106,7 +106,9 @@ export function roomLink(raw: string): string | null {
     return null;
   }
   if (u.protocol !== "https:" || !u.hostname.includes(".") || u.username || u.password) return null;
-  return u.toString();
+  // Measured as kept: the URL encodes letters outside ASCII, so a pasted link can grow past the cap.
+  const kept = u.toString();
+  return kept.length > L.link ? null : kept;
 }
 
 /** A note as kept: one line, no email address or link, cut to length. Empty when nothing is left. */
@@ -183,8 +185,13 @@ export interface RoomView {
   updatedAt: string | null;
 }
 
-/** An item has been filled in when it has a status, a link or a note. */
-const filled = (s: RoomItemState | undefined) => !!s && (s.status !== undefined || !!s.link || !!s.note);
+/** Whether an item offers Open: only a Ready item with a link, as an investor's room page will show it. */
+export function opensFile(item: Pick<RoomItemView, "status" | "link">): boolean {
+  return item.status === "ready" && !!item.link;
+}
+
+/** An item has been filled in when it is Ready or Not needed, or has a link or a note. Missing is where every item starts. */
+export const filledIn = (s: RoomItemState | undefined) => !!s && ((s.status !== undefined && s.status !== "missing") || !!s.link || !!s.note);
 
 const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean): RoomItemView => ({
   id: base.id,
@@ -209,7 +216,7 @@ export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "update
   const items = doc?.items ?? {};
   const own = STARTER_LISTS[k];
   const ownIds = new Set(own.map((i) => i.id));
-  const other = STARTER_LISTS[k === "investor" ? "funding" : "investor"].filter((i) => !ownIds.has(i.id) && filled(items[i.id]));
+  const other = STARTER_LISTS[k === "investor" ? "funding" : "investor"].filter((i) => !ownIds.has(i.id) && filledIn(items[i.id]));
   const all: RoomItemView[] = [...own.map((i) => view(i, items[i.id], false)), ...other.map((i) => view(i, items[i.id], false)), ...(doc?.custom ?? []).map((c) => view(c, items[c.id], true))];
   const order = (g: RoomGroup) => ROOM_GROUPS.indexOf(g);
   const sorted = all.map((v, i) => ({ v, i })).sort((a, b) => order(a.v.group) - order(b.v.group) || a.i - b.i).map((x) => x.v);

@@ -270,7 +270,8 @@ export const ContactSchema = z.object({
   /**
    * Raise kit (RAISE_LOOK_RESULTS_ENABLED): the deck and version their first I sent it named, written
    * once by src/lib/raise/said/sent.ts and never changed, so Which looks land counts each investor
-   * under the deck that opened the door. Internal: never a field on the People list.
+   * under the deck that opened the door. Internal: never a field on the People list. Personal data
+   * about them: in their export (the whole contact, src/lib/audience/personExport.ts) and erased with them.
    */
   raiseFirstSent: z.object({ docId: z.string(), n: z.number().int().min(1), at: z.string() }).optional(),
   /** A write path owes this person a sync; the lifecycle tick drains these. */

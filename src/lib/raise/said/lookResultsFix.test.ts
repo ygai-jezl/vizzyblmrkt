@@ -8,6 +8,7 @@ import { preSeedSlides, weeksOf, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { agentRaisePipeline } from "@/lib/raise/pipeline/agentApi";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { carryLookResults } from "@/components/admin/raise-deck/lookCarry";
+import { exportWholePerson } from "@/lib/audience/personExport";
 import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckSentValue } from "./deckSent";
 import { callLooks, readLookResults } from "./lookResults";
@@ -71,6 +72,14 @@ describe("I sent it keeps the first send", () => {
     const off = await w.add({ email: "off@fund.example.test" });
     expect((await sentRequest(w.ctx, { personId: off, docId: main, n: 1 }, deps)).status).toBe(200);
     expect(db.raw("contacts", off)!.raiseFirstSent).toBeUndefined();
+  });
+
+  it("is in the person's data export, as personal data about them", async () => {
+    const deps = { db, now: () => NOW, loadTenant: async () => null };
+    const id = await w.add({ email: "export@fund.example.test" });
+    await sentRequest(w.ctx, { personId: id, docId: main, n: 1 }, deps);
+    const r = await exportWholePerson(w.ctx, id, { db });
+    expect(r.found && (r.document.person as Record<string, unknown>).raiseFirstSent).toEqual({ docId: main, n: 1, at: NOW.toISOString() });
   });
 });
 

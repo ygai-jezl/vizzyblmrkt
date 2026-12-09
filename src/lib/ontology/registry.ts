@@ -752,7 +752,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: [],
     home: "brand",
     personal: "people",
-    stores: [regional("contacts")],
+    stores: [regional("contacts", "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), in their export and erased with them")],
     links: [
       { to: "signup", via: "campaigns[].signupId", many: true },
       { to: "product_user", via: "products[].productUserId", many: true },

@@ -150,8 +150,11 @@ describe("publisher articles read since the last look", () => {
     seedArticle(db, A, RW, "0000000000000001");
     seedArticle(db, A, RW, "0000000000000002", { publishedAt: null, day: "2026-12-02" });
     seedArticle(db, A, RW, "0000000000000003", { publishedAt: "2026-11-29", readMonth: "2026-11" });
-    // Not counted: not read, no figure that leads anywhere, published before the window though read since,
-    // a publisher no longer watched, another brand's.
+    // Dated, with no time, the day the window starts on: counted, though the window starts at 09:00.
+    seedArticle(db, A, RW, "0000000000000009", { publishedAt: "2026-11-25", readMonth: "2026-11" });
+    // Not counted: the day before, not read, no figure that leads anywhere, published before the window
+    // though read since, a publisher no longer watched, another brand's.
+    seedArticle(db, A, RW, "000000000000000a", { publishedAt: "2026-11-24", readMonth: "2026-11" });
     seedArticle(db, A, RW, "0000000000000004", { status: "failed" });
     seedArticle(db, A, RW, "0000000000000005", { stats: [{ figure: "15%", about: "", quote: "", theirOwn: false, source: null }] });
     seedArticle(db, A, RW, "0000000000000006", { publishedAt: "2026-11-20", readAt: "2026-12-02T08:00:00.000Z" });
@@ -159,6 +162,7 @@ describe("publisher articles read since the last look", () => {
     seedArticle(db, B, RW, "0000000000000008");
     const got = await newPublisherArticles(A, "2026-11-25T09:00:00.000Z", NOW, { db });
     expect(got.map((t) => [t.found.article.id.slice(-2), t.day, t.found.publisher.name])).toEqual([
+      ["09", "2026-11-25", "Runners' Weekly"],
       ["03", "2026-11-29", "Runners' Weekly"],
       ["01", "2026-12-01", "Runners' Weekly"],
       ["02", "2026-12-02", "Runners' Weekly"],

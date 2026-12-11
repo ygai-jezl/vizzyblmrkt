@@ -95,6 +95,20 @@ export function lookSince(prior: LookRecord | undefined, now: Date): string | nu
   return new Date(Math.min(now.getTime(), Math.max(from, last - KEEP_UP.LAG_DAYS * DAY_MS))).toISOString();
 }
 
+/**
+ * Whether an article published (else found) on `day` is in a look's window: from `since` to a day
+ * past now. A day with no time counts from the start of the day `since` is on, since it can't be
+ * placed before or after `since` within it: else the articles dated the day a watch began, or began
+ * again, would fall before every window from then on, and never be compared. Pure.
+ */
+export function inLookWindow(day: string | null | undefined, since: string, now: Date): boolean {
+  const ms = msOf(day);
+  if (ms === null) return false;
+  const after = msOf(since) ?? now.getTime();
+  const from = isDayOnly(day!) ? after - (after % DAY_MS) : after;
+  return ms >= from && ms <= now.getTime() + DAY_MS;
+}
+
 /** The key of a pair compared: our live article and their article. */
 export const pairKey = (planId: string, theirId: string) => `${planId}/${theirId}`;
 
@@ -119,7 +133,6 @@ const FIELDS = ["competitorId", "status", "version", "readBy", "title", "url", "
  */
 export async function newCompetitorArticles(ctx: TenantContext, since: string, now: Date, deps: { db?: FirestoreLike } = {}): Promise<TheirNewArticle[]> {
   const repo = forTenant(ctx, deps.db).competitorArticles;
-  const after = msOf(since) ?? now.getTime();
   const [rows, competitors] = await Promise.all([
     Promise.all(monthsSince(since, now).map((m) => repo.findFields(FIELDS, { where: [["readMonth", "==", m]], limit: MONTH_LIMIT }))).then((r) => r.flat()),
     listCompetitors(ctx, { db: deps.db }),
@@ -134,8 +147,7 @@ export async function newCompetitorArticles(ctx: TenantContext, since: string, n
     // Read for its points: a page read at version 4 or later, with some.
     if (a.status !== "read" || a.readBy === "google" || (a.version ?? 0) < 4 || !points.length || !names.has(a.competitorId)) continue;
     const day = a.publishedAt ?? a.queuedAt;
-    const ms = msOf(day);
-    if (ms === null || ms < after || ms > now.getTime() + DAY_MS) continue;
+    if (!inLookWindow(day, since, now)) continue;
     out.push({
       id: a.id,
       competitorId: a.competitorId,

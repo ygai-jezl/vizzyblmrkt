@@ -65,6 +65,19 @@ describe("GET /api/agent/results/email for one launch or journey", () => {
     }
   });
 
+  it("says an id Firestore reserves is not found, for a launch or a journey", async () => {
+    // The fake database takes "__x__", which real Firestore refuses to read, so these rows prove
+    // the route answers before it reads.
+    const db = fake.db as FakeFirestore;
+    db.seed("campaigns", "__x__", { tenantId: "ten_A", waitlistName: "Reserved", createdAt: T0 });
+    db.seed("lifecycle_journeys", "__x__", { tenantId: "ten_A", status: "active", audience: { kind: "waitlist", campaignId: "bread-club" }, draft: { pools: [] } });
+    for (const scope of ["launch", "journey"]) {
+      for (const id of ["__x__", ".", ".."]) {
+        expect(await read(A, `scope=${scope}&id=${id}`)).toEqual({ status: 404, body: NOT_FOUND });
+      }
+    }
+  });
+
   it("says an unknown journey id is not found", async () => {
     expect(await read(A, "scope=journey&id=lcj_missing")).toEqual({ status: 404, body: NOT_FOUND });
   });

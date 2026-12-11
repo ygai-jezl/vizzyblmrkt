@@ -102,6 +102,20 @@ describe("email results", () => {
     expect(src.computeHybridEmailAnalytics).not.toHaveBeenCalled();
     expect(src.summariseEmailSends).not.toHaveBeenCalled();
   });
+
+  it("says an id Firestore reserves is not found for a launch or a journey, before any read", async () => {
+    // The fake database takes reserved ids, which real Firestore refuses, so a row under one proves
+    // the answer comes before the read.
+    (fake.db as FakeFirestore).seed("campaigns", "__x__", { tenantId: "ten_fernleaf", waitlistName: "Reserved" });
+    for (const scope of ["launch", "journey"] as const) {
+      for (const id of [".", "..", "__x__"]) {
+        expect(await emailResults(ctx, { scope, id })).toEqual({ status: 404, body: { error: "not_found" } });
+      }
+    }
+    expect(src.computeHybridEmailAnalytics).not.toHaveBeenCalled();
+    expect(src.journeyAnalytics).not.toHaveBeenCalled();
+    expect(src.summariseEmailSends).not.toHaveBeenCalled();
+  });
 });
 
 describe("email tests on a launch (WAITLIST_AB_WINNER_ENABLED)", () => {

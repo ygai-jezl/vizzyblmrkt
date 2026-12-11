@@ -13,3 +13,15 @@ import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
 export function isRoomChatEnabled(): boolean {
   return isRaiseRoomLinksEnabled() && process.env.ROOM_CHAT_ENABLED === "true";
 }
+
+/**
+ * Ask the room's questions for the team (ROOM_QUESTIONS_ENABLED, needs ROOM_CHAT_ENABLED): each
+ * investor's questions on their page, with Right or Wrong on an answer and Answer it on one it
+ * couldn't answer (shown on their room page, and added to the FAQ), Review's rows for a question it
+ * couldn't answer and for the same question from three investors, the month's counts on Ask the room,
+ * and Vizzy reading them and drafting an FAQ answer. Off, none of that shows, and the replies an
+ * investor reads never say their question was passed on, since nobody can read it in YouGrow.
+ */
+export function isRoomQuestionsEnabled(): boolean {
+  return isRoomChatEnabled() && process.env.ROOM_QUESTIONS_ENABLED === "true";
+}

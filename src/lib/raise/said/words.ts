@@ -46,6 +46,7 @@ export const INTRO_WORDS = {
 
 /** Errors the intro and I sent it routes answer with, in words. */
 export const SAID_MESSAGES: Record<string, string> = {
+  gap_left: "Fill in each [Add: ] part Vizzy left, or take it out, then save.",
   setup_needed: "Press Set up for raising in Settings › Data model first: it adds Deck sent.",
   no_email: "They have no email address. Send it on LinkedIn instead.",
   no_linkedin: "They have no LinkedIn profile. Send it by email instead.",

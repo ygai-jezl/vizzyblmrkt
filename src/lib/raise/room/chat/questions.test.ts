@@ -19,6 +19,7 @@ import { roomChatRead, type RoomChatRead } from "./adminApi";
 import { askTheRoom } from "./ask";
 import { readRoomPack } from "./pack";
 import { askedByThree, countQuestions, faqWording, wordsHash } from "./questions";
+import { approvedAnswer } from "./pack";
 import { personQuestionsRead, ROOM_QUESTIONS_NOTE, roomQuestionChange, roomQuestionsAgentChange, roomQuestionsAgentGate, roomQuestionsAgentRead, type PersonQuestionRow } from "./questionsApi";
 import { decideRoomThree, ROOM_THREE_ACTION, roomQuestionReviewItems } from "./review";
 import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion, setPersonChat, type NewQuestion } from "./store";
@@ -796,5 +797,23 @@ describe("review of the FAQ words tidy", () => {
   it("never capitalises a word that has its own capitals", () => {
     expect(faqWording("iPhone app: when?", [])).toBe("iPhone app: when?");
     expect(faqWording("eBay sellers too?", [])).toBe("eBay sellers too?");
+  });
+});
+
+describe("review of the gap guard", () => {
+  it("refuses every spelling of a gap in Answer it", async () => {
+    const q = await asked("Jo", "Do you have a pilot in Japan?");
+    for (const t of ["[Add pilot status] We sell in the UK.", "(Add: pilot status) We sell in the UK.", "\uff3bAdd: pilot\uff3d We sell in the UK.", "[Add\uff1apilot] We sell in the UK."]) {
+      expect(await answer(q.id, t), t).toEqual({ status: 400, body: { error: "gap_left" } });
+    }
+  });
+
+  it("never lets Ask the room quote an FAQ answer with a gap, and never reads a gap's figure as a claim", async () => {
+    await addFaqQuestions(ACME, ["How many clinics pay?"], { db, now: NOW });
+    const [entry] = await readFaq(ACME, db);
+    await answerFaqQuestion(ACME, { id: entry!.id, answer: "[Add: how many clinics pay].", by: "usr_admin" }, { db, now: NOW });
+    expect(approvedAnswer((await readFaq(ACME, db))[0]!)).toBe(false);
+    const q = await asked("Jo", "How many of your clinics pay?");
+    expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q.id, answer: "[Add: how many of your 40 clinics pay] We sell in the UK." }, deps())).status).toBe(200);
   });
 });

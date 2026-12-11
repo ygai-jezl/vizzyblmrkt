@@ -41,10 +41,5 @@ export function questionStatus(r: Pick<PersonQuestionRow, "outcome" | "declineKi
   return W.notAnswered;
 }
 
-/** A gap Vizzy left for the team to fill: "[Add: whether you have a pilot in Japan]", any spacing or case. */
-const GAP = /\[\s*add\s*:/gi;
-
-/** How many [Add: ...] gaps a draft or an answer still has. An answer with one never reaches an investor or the FAQ. Pure. */
-export function gapsIn(text: string): number {
-  return (text.match(GAP) ?? []).length;
-}
+/** How many [Add: ...] gaps a draft or an answer still has (src/lib/raise/gaps.ts). */
+export { gapsIn } from "@/lib/raise/gaps";

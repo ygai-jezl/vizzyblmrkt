@@ -1,22 +1,38 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { BRAND_LINE_WORDS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_CHAT_WORDS, ROOM_REPLY_WORDS, sourceLabel } from "@/lib/raise/room/chat/words";
+import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
+import {
+  BRAND_LINE_WORDS,
+  ROOM_ASK_WORDS,
+  ROOM_CHAT_MESSAGES,
+  ROOM_CHAT_WORDS,
+  ROOM_COUNTS_WORDS,
+  ROOM_QUESTIONS_MESSAGES,
+  ROOM_QUESTIONS_REVIEW_WORDS,
+  ROOM_QUESTIONS_WORDS,
+  answeredByLabel,
+  replyWords,
+  sourceLabel,
+} from "@/lib/raise/room/chat/words";
 
 /**
  * /help/ask-the-room, shown only while ROOM_CHAT_ENABLED is on. The panel's, the room page's and the
  * replies' words are quoted from src/lib/raise/room/chat/words.ts, so the page says what the screens
- * say. The examples use a made-up app, Acme, its founder Alex, and a made-up investor, Jo Example at
- * Meadow Seed Fund.
+ * say. With ROOM_QUESTIONS_ENABLED, the replies say a question was passed on, and the page adds how
+ * the team reads and answers them. The examples use a made-up app, Acme, its founder Alex, and a
+ * made-up investor, Jo Example at Meadow Seed Fund.
  */
-export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuestionsEnabled() }: HelpBodyProps = {}) {
+  const R = replyWords(roomQuestions);
   return (
     <article>
       <H1>Ask the room</H1>
       <Lead>
         An investor or lender with a link to your <Open href="/help/send-the-room">data room</Open> can ask a question on their page. Each
         answer is your own words from what you approved for investors, shown as written, with where it comes from. When nothing there
-        answers it, it says so politely and passes the question to you. Every question is kept for you.
+        answers it, it says so politely{roomQuestions ? " and passes the question to you" : " and sends them to you"}. Every question is kept for you
+        {roomQuestions ? ", on their page and in Review, where you answer it once for every investor" : ""}.
       </Lead>
       <Meta items={["Five minutes", "Admins turn it on", "Ultra and Enterprise"]} />
 
@@ -36,6 +52,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
             <li>Questions answered on the investor&apos;s own room page, with the source of each answer</li>
             <li>Every question kept for you for 180 days by default, answered or not</li>
             <li>Terms, valuation, returns, advice and other investors never discussed</li>
+            {roomQuestions ? <li>Your own answer under a question it couldn&apos;t answer, and in your FAQ for the next investor</li> : null}
           </>
         }
       />
@@ -50,8 +67,8 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           <strong>{BRAND_LINE_WORDS.statement}</strong> or <strong>{BRAND_LINE_WORDS.category}</strong>.
         </li>
         <li>
-          Type your name in <strong>{ROOM_CHAT_WORDS.nameLabel}</strong>, so a hand off says &quot;{ROOM_REPLY_WORDS.handOff("Alex")}&quot;. Left
-          empty, it says &quot;{ROOM_REPLY_WORDS.handOff("the Acme team")}&quot;
+          Type your name in <strong>{ROOM_CHAT_WORDS.nameLabel}</strong>, so a hand off says &quot;{R.handOff("Alex")}&quot;. Left
+          empty, it says &quot;{R.handOff("the Acme team")}&quot;
         </li>
         <li>
           Try a few questions with <strong>{ROOM_CHAT_WORDS.tryTitle("Jo Example")}</strong>. It answers exactly as Jo&apos;s link would, and
@@ -85,7 +102,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           else is in, who is leading, the cap table), terms (the valuation or pre, a cap, a SAFE or note, price per share, ownership, a
           discount for the investor), a lender&apos;s terms (interest rate, repayment terms, collateral), returns (money back, a multiple,
           an exit or a sale), legal, tax or investment advice, and forecasts. For example &quot;
-          {ROOM_REPLY_WORDS.declined.terms("Alex")}&quot; No AI runs and no credits are used. A lender can still be asked about its own
+          {R.declined.terms("Alex")}&quot; No AI runs and no credits are used. A lender can still be asked about its own
           loans, and a shop about its returns policy.
         </li>
         <li>
@@ -114,7 +131,7 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         </li>
         <li>Their own earlier questions and answers on that link, newest last. Never anyone else&apos;s.</li>
         <li>
-          Under the box: &quot;{ROOM_ASK_WORDS.notice("Acme")}&quot; and a link to your privacy policy.
+          Under the box: &quot;{roomQuestions ? ROOM_ASK_WORDS.notice("Acme") : ROOM_ASK_WORDS.noticeKept("Acme")}&quot; and a link to your privacy policy.
         </li>
       </UL>
 
@@ -134,10 +151,66 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>{ROOM_CHAT_WORDS.caps(41)}.</li>
         <li>Each question is at most 500 characters.</li>
         <li>
-          At a cap the investor reads &quot;{ROOM_REPLY_WORDS.capped("Alex")}&quot; and the question is still kept for you.
+          At a cap the investor reads &quot;{R.capped("Alex")}&quot; and the question is still kept for you.
         </li>
         <li>A question AI reads uses AI credits, whether it answers or passes it on. One turned down or over a cap uses none.</li>
       </UL>
+
+      {roomQuestions ? (
+        <>
+          <H2 id="their-questions">Read and answer their questions</H2>
+          <P>
+            On an investor&apos;s page, <strong>{ROOM_QUESTIONS_WORDS.title("Jo")}</strong> lists what they asked, newest first, with how each
+            ended: {ROOM_QUESTIONS_WORDS.answered} and where it came from, {ROOM_QUESTIONS_WORDS.notAnswered}, or turned down and why. Everyone on
+            your team sees it; admins act on it.
+          </P>
+          <UL>
+            <li>
+              On an answer, press <strong>{ROOM_QUESTIONS_WORDS.right}</strong> or <strong>{ROOM_QUESTIONS_WORDS.wrong}</strong>. Jo never sees
+              it. A Wrong points you to the FAQ answer or the deck it came from, so the next investor gets a better one.
+            </li>
+            <li>
+              On one it couldn&apos;t answer, press <strong>{ROOM_QUESTIONS_WORDS.answerIt}</strong> and write your answer. Jo sees it under their
+              question on their room page as &quot;{answeredByLabel("Alex")}&quot;. It also goes into your FAQ with the question&apos;s words,
+              never who asked, so Ask the room answers the next investor from it.
+            </li>
+            <li>
+              Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy drafts an FAQ answer from what you told it and your deck, and it
+              is used only once you accept it.
+            </li>
+          </UL>
+
+          <H2 id="in-review">In Review</H2>
+          <UL>
+            <li>
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.section}</strong>: each question it couldn&apos;t answer in the last 30 days. Press{" "}
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.open}</strong> to open their page, <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>, or{" "}
+              <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> to take it out of Review. It stays on their page.
+            </li>
+            <li>
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that your deck
+              doesn&apos;t answer. Questions answered from the same FAQ answer count as the same, and so do ones asked in the same words. Press{" "}
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> for a draft with a line that answers it, or{" "}
+              <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong>.
+            </li>
+            <li>Review&apos;s count in the sidebar is how you hear about new questions. YouGrow doesn&apos;t email your team about them.</li>
+          </UL>
+
+          <H2 id="this-month">This month&apos;s numbers</H2>
+          <P>
+            Under <strong>{ROOM_CHAT_WORDS.capsTitle}</strong> on Ask the room, <strong>{ROOM_COUNTS_WORDS.title}</strong> counts the
+            month&apos;s questions by how they ended, the turned down ones by why, and your Right and Wrong, for example &quot;
+            {ROOM_COUNTS_WORDS.verdicts(12, 1)}&quot;. Numbers only.
+          </P>
+
+          <H2 id="vizzy">Ask Vizzy</H2>
+          <P>
+            Ask Vizzy what investors asked this month, or what Jo asked from their page. It reads the questions by person, never by
+            name, treats their words as data, and never repeats one investor&apos;s question to another. It drafts FAQ answers; it never
+            writes to an investor.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="one-investor">Turn it off for one investor</H2>
       <P>
@@ -160,6 +233,12 @@ export default function AskTheRoomHelp({ ideaWords }: HelpBodyProps = {}) {
           [ROOM_CHAT_MESSAGES.off_full!, "Ask the room can be off for up to 500 investors one by one."],
           [ROOM_ASK_WORDS.long, "What an investor sees when their question is too long."],
           [ROOM_ASK_WORDS.failed, "What an investor sees when their question didn't arrive from their page. Nothing was kept."],
+          ...(roomQuestions
+            ? ([
+                [ROOM_QUESTIONS_MESSAGES.faq_full!, "Answer it adds the question to your FAQ, which keeps 40."],
+                [ROOM_QUESTIONS_MESSAGES.not_found!, "Their questions were deleted, with the person or their link, after you opened the page."],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
 

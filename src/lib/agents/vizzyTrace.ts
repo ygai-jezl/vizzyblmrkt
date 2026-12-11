@@ -2,9 +2,9 @@ import { isoWeekOf } from "@/lib/connectors/period";
 import { addToVizzyWeek } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CounterTree } from "@/lib/types/loopDay";
-import { ENGINE_CODES, MODEL_RE, THINK, TOOL_STATUS, VizzyStampSchema, type EngineCode, type ModelCalls, type ToolCalls, type ToolStatus, type TurnOutcome, type TurnTrace, type VizzyStamp } from "@/lib/types/vizzyTrace";
+import { ENGINE_CODES, MODEL_RE, THINK, TOOL_STATUS, TURN_PACKS_MAX, VizzyStampSchema, type EngineCode, type ModelCalls, type ToolCalls, type ToolStatus, type TurnOutcome, type TurnTrace, type VizzyStamp } from "@/lib/types/vizzyTrace";
 import type { VertexEvent } from "./agentRuntime";
-import { isVizzyTraceEnabled } from "./flags";
+import { isStampInputsEnabled, isVizzyTraceEnabled } from "./flags";
 
 /**
  * Each Vizzy chat turn counted for its brand by the version of Vizzy that answered it
@@ -16,8 +16,9 @@ import { isVizzyTraceEnabled } from "./flags";
  * the whole version (vz), as Vizzy's stamp names them (src/lib/types/vizzyTrace.ts); its model
  * calls by model, with the thinking setting each carried and the tokens; its calls by agent; its
  * tool calls and replies by tool; what the engine said went wrong; and hand offs between agents.
- * A turn with no stamp counts under "none". Never message text, tool arguments or replies, error
- * messages, or any id of a person, chat or trace.
+ * A turn with no stamp counts under "none". With STAMP_INPUTS_ENABLED, also what the turn's inputs
+ * came to (src/lib/agents/inputs.ts): counts only, never a pack or part hash. Never message text,
+ * tool arguments or replies, error messages, or any id of a person, chat or trace.
  *
  * Reading an event never throws, whatever the stream sends, and the count never throws either, so
  * a bad event or a failed write can never break a person's turn. Server only.
@@ -45,6 +46,8 @@ export function newTurnTrace(): TurnTrace {
     hand: 0,
     mixed: false,
     u: { bad_stamp: 0, unknown_tool: 0, trace_error: 0 },
+    packs: new Map(),
+    packsLeftOut: new Set(),
   };
 }
 
@@ -145,6 +148,14 @@ export function traceEvent(evt: unknown, trace: TurnTrace): void {
     if (!trace.stamp) trace.stamp = { vz: stamp.vz, core: stamp.core, code: stamp.code };
     else if (trace.stamp.vz !== stamp.vz) trace.mixed = true;
     for (const [name, hash] of Object.entries(stamp.tools ?? {})) trace.toolHash.set(name, hash);
+    // The pack of inputs in force at this call, with its part tokens the first time a stamp gives them.
+    if (stamp.pack) {
+      const had = trace.packs.get(stamp.pack);
+      if (had === undefined) {
+        if (trace.packs.size < TURN_PACKS_MAX) trace.packs.set(stamp.pack, stamp.parts ? [...stamp.parts] : null);
+        else trace.packsLeftOut.add(stamp.pack);
+      } else if (had === null && stamp.parts) trace.packs.set(stamp.pack, [...stamp.parts]);
+    }
   }
 
   // A model call: a stamped response, or one that reported tokens.
@@ -212,6 +223,8 @@ export function vizzyWeekTree(trace: TurnTrace, outcome: TurnOutcome, mode: "thi
     tool,
     eng: { ...trace.eng },
     hand: trace.hand,
+    // What the turn's inputs came to, once kept (STAMP_INPUTS_ENABLED): counts only, zeros left out by the write.
+    ...(trace.inputs && isStampInputsEnabled() ? { inputs: { ...trace.inputs } } : {}),
     u: {
       ...trace.u,
       // A turn Vizzy answered with model calls but no stamp; a turn that never reached Vizzy isn't one.

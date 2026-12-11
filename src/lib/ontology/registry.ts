@@ -1627,6 +1627,31 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { meanings: ["turns", "tokens"], tool: "get_learning" },
   },
   {
+    id: "inputs_list",
+    name: "What went into an answer",
+    description:
+      "Which inputs one Vizzy answer or one article draft used, by id only: the keys the chat's envelope carried, the brand facts, notes, learned items, brand map questions and search hits each of Vizzy's tools read, and a hash for each reply or line with no id. Each list is named by its pack hash, which Vizzy's stamp and the draft's stamp carry, and each part a tool read by its own hash. Ids and hashes only, never words, never a person's id (a person in view is kept as present only) and never a memory's id. A brand-locked read of whether each input is the same, changed or gone is a gap for agents: code in the app reads it (readInputs), and it is to be looked at again when the comparison of Vizzy's answers is planned.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional("loop_days", "`in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant"),
+      side("loop_days", "src/lib/tenant/loops.ts", {
+        note: "each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on",
+      }),
+    ],
+    links: [],
+    events: [],
+    erase: { none: "ids only, gone 400 days after last use" },
+    export: { none: NOT_PERSONAL },
+    search: { none: "ids and hashes, never text" },
+    // get_learning's `vizzy` section counts, per week, the turns whose answers named inputs and the
+    // lists kept, failed, mismatched or too big, while STAMP_INPUTS_ENABLED is on.
+    numbers: { meanings: ["turns"], tool: "get_learning" },
+  },
+  {
     id: "loop_lane",
     name: "Learning lane bookkeeping",
     description:

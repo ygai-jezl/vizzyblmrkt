@@ -3,7 +3,9 @@ import { TenantIsolationError, TenantValidationError } from "./errors";
 import {
   addToLoopDay,
   addToVizzyWeek,
+  inputsTtlAt,
   isoWeekStart,
+  keepLoopDoc,
   LOOP_DAYS,
   loopDayId,
   loopDayTtlAt,
@@ -134,6 +136,45 @@ describe("Vizzy's week", () => {
     db.seed(LOOP_DAYS, "vw:ten_hearth:2026-W46", { tenantId: "ten_lumen", d: { turns: 4 } });
     expect(await readVizzyWeeks(hearth, ["2026-W46"], db)).toEqual([null]);
     await expect(readVizzyWeeks(hearth, ["last week"], db)).rejects.toBeInstanceOf(TenantValidationError);
+  });
+});
+
+describe("the inputs' documents (in: and ip:)", () => {
+  const DAY = 86_400_000;
+  const NOW = new Date("2026-12-03T10:00:00.000Z");
+
+  it("names each by the brand's id and a 12 hex hash, and refuses anything else", () => {
+    expect(loopDayId.inputs("ten_hearth", "0123456789ab")).toBe("in:ten_hearth:0123456789ab");
+    expect(loopDayId.part("ten_hearth", "abcdefabcdef")).toBe("ip:ten_hearth:abcdefabcdef");
+    for (const bad of ["abcdef", "0123456789AB", "0123456789abc", "0123456789a:", ""]) {
+      expect(() => loopDayId.inputs("ten_hearth", bad), bad).toThrow(TenantValidationError);
+      expect(() => loopDayId.part("ten_hearth", bad), bad).toThrow(TenantValidationError);
+    }
+    expect(() => loopDayId.part("ten_a:ten_b", "abcdefabcdef")).toThrow(TenantValidationError);
+    expect(inputsTtlAt(NOW).getTime()).toBe(NOW.getTime() + 400 * DAY);
+  });
+
+  it("writes one if absent, never changes what it holds, and moves its time to live on only once it is a week old", async () => {
+    const db = new FakeFirestore();
+    const id = loopDayId.part(hearth.tenantId, "abcdefabcdef");
+    const keep = (d: Record<string, unknown>, now: Date) => keepLoopDoc(hearth, id, d, { ttlAt: inputsTtlAt(now), refreshMs: 7 * DAY }, db);
+    expect(await keep({ s: 1, refs: ["bf:bf_1"] }, NOW)).toBe("created");
+    expect(await keep({ s: 1, refs: ["changed"] }, new Date(NOW.getTime() + 6 * DAY))).toBe("fresh");
+    expect(await keep({ s: 1, refs: ["changed"] }, new Date(NOW.getTime() + 7 * DAY))).toBe("refreshed");
+    expect(db.raw(LOOP_DAYS, id)).toEqual({ tenantId: "ten_hearth", d: { s: 1, refs: ["bf:bf_1"] }, ttlAt: inputsTtlAt(new Date(NOW.getTime() + 7 * DAY)) });
+    expect(db.writeCountFor(LOOP_DAYS, id)).toBe(2);
+  });
+
+  it("never writes over another brand's document", async () => {
+    const db = new FakeFirestore();
+    const theirs = loopDayId.part(lumen.tenantId, "abcdefabcdef");
+    await keepLoopDoc(lumen, theirs, { s: 1 }, { ttlAt: inputsTtlAt(NOW), refreshMs: 7 * DAY }, db);
+    await expect(keepLoopDoc(hearth, theirs, { s: 1 }, { ttlAt: inputsTtlAt(NOW), refreshMs: 7 * DAY }, db)).rejects.toBeInstanceOf(TenantIsolationError);
+    // A document under Hearth's id that another brand wrote is never moved on.
+    const planted = loopDayId.part(hearth.tenantId, "111111111111");
+    db.seed(LOOP_DAYS, planted, { tenantId: "ten_lumen", d: { s: 1 }, ttlAt: NOW });
+    await expect(keepLoopDoc(hearth, planted, { s: 1 }, { ttlAt: inputsTtlAt(NOW), refreshMs: 7 * DAY }, db)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw(LOOP_DAYS, planted)).toEqual({ tenantId: "ten_lumen", d: { s: 1 }, ttlAt: NOW });
   });
 });
 

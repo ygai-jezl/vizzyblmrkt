@@ -167,6 +167,10 @@ export const KEPT_OFF = {
   LIFECYCLE_PERSON_BRIEF: { addon: "vizzy", why: "Vizzy reading one person needs the agent" },
   LIFECYCLE_PERSON_PLANS: { addon: "vizzy", why: "a plan per person needs the agent" },
   VIZZY_TRACE_ENABLED: { addon: "vizzy", why: "counts each Vizzy turn by Vizzy's version for its brand, with no words and no person; needs the agent" },
+  STAMP_INPUTS_ENABLED: {
+    addon: "vizzy",
+    why: "keeps which ids each Vizzy answer and article draft used, never words; needs the agent deployed with VIZZY_STAMP_ENABLED=true, which addon:vizzy doesn't set",
+  },
   SEARCH_INDEX_ENABLED: { addon: "search", why: "needs the search databases (Firestore Enterprise)" },
   SEARCH_ENABLED: { addon: "search", why: "needs the search databases (Firestore Enterprise)" },
   SEARCH_RERANK_ENABLED: { addon: null, why: "reorders US brands' results with Google's Ranking API; needs the Discovery Engine API and discoveryengine.rankingConfigs.rank for the runtime service account" },

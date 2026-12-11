@@ -8,8 +8,11 @@ import type { ModelTokens } from "./usageMeter";
  * with VIZZY_STAMP_ENABLED=true (agents/root_agent). It holds short hashes and names only:
  * which version of Vizzy answered (vz, and its prompt and code parts), the agent and its hash, the
  * model actually sent, the thinking setting actually applied, the ADK version and the tools the
- * response called. Never words. The app reads it only through VizzyStampSchema.safeParse, which is
- * closed: every part has a strict shape, and anything else is dropped.
+ * response called. With STAMP_INPUTS_ENABLED, when the turn's envelope carried `packEnv`, it also
+ * names the pack of inputs in force at that call (`pack`, 12 hex), and the first time a pack shows in
+ * the turn, its part tokens (`parts`: src/lib/agents/inputs.ts). Never words. The app reads it only
+ * through VizzyStampSchema.safeParse, which is closed: every part has a strict shape, and anything
+ * else is dropped.
  *
  * Pure: shapes only.
  */
@@ -32,6 +35,15 @@ export type Think = (typeof THINK)[number];
 /** The most tools one stamp names. */
 export const STAMP_TOOLS_MAX = 32;
 
+/** A pack of inputs: 12 lower case hex digits. */
+export const PACK_RE = /^[0-9a-f]{12}$/;
+/** A part token: a part's hash, or a tool reply with no part as `<name>#<hash>` after `t:`. */
+export const PART_TOKEN_RE = /^(?:[0-9a-f]{12}|t:[a-z][a-z0-9_]{0,63}#[0-9a-f]{6})$/;
+/** The most part tokens one stamp names. */
+export const STAMP_PARTS_MAX = 32;
+/** The most packs a turn keeps. */
+export const TURN_PACKS_MAX = 8;
+
 const Hash = z.string().regex(HASH_RE);
 
 export const VizzyStampSchema = z.object({
@@ -52,8 +64,10 @@ export const VizzyStampSchema = z.object({
     .record(z.string().regex(NAME_RE), Hash)
     .refine((t) => Object.keys(t).length <= STAMP_TOOLS_MAX)
     .optional(),
-  /** Reserved for a later piece: the hash of a pack Vizzy read. Read, never counted yet. */
-  pack: Hash.optional(),
+  /** The hash of the inputs in force at this call (STAMP_INPUTS_ENABLED): the envelope's part and the parts read so far this turn. */
+  pack: z.string().regex(PACK_RE).optional(),
+  /** The pack's part tokens, sent the first time a pack shows in a turn, and only when there are at most STAMP_PARTS_MAX. */
+  parts: z.array(z.string().regex(PART_TOKEN_RE)).max(STAMP_PARTS_MAX).optional(),
 });
 export type VizzyStamp = z.infer<typeof VizzyStampSchema>;
 
@@ -77,6 +91,16 @@ export type EngineCode = (typeof ENGINE_CODES)[number];
 /** Classes of a tool's reply status. */
 export const TOOL_STATUS = ["ok", "error", "unavailable", "needs", "other"] as const;
 export type ToolStatus = (typeof TOOL_STATUS)[number];
+
+/**
+ * What a turn's inputs came to (STAMP_INPUTS_ENABLED), counted on Vizzy's week:
+ * - with: the turn's stamps named a pack; without: it was stamped with none;
+ * - kept: packs kept as lists (written now or there already); failed: packs whose write failed;
+ * - mismatch: packs that didn't add up from the envelope part and their tokens, never kept;
+ * - over: packs never kept for size: their tokens never came (over STAMP_PARTS_MAX), or past TURN_PACKS_MAX.
+ */
+export const INPUTS_COUNTS = ["with", "without", "kept", "failed", "mismatch", "over"] as const;
+export type InputsCounts = Record<(typeof INPUTS_COUNTS)[number], number>;
 
 /** What the trace keeps of things it could not count as they came. */
 export const TRACE_UNCOUNTED = ["no_stamp", "bad_stamp", "mixed", "unknown_tool", "trace_error"] as const;
@@ -115,4 +139,10 @@ export interface TurnTrace {
   /** A later stamp named another vz than the first. */
   mixed: boolean;
   u: Record<Exclude<TraceUncounted, "no_stamp" | "mixed">, number>;
+  /** The packs the turn's stamps named, at most TURN_PACKS_MAX, each with the first part tokens a stamp gave it (null until one does). */
+  packs: Map<string, string[] | null>;
+  /** Packs past TURN_PACKS_MAX, left out: counted, never kept. */
+  packsLeftOut: Set<string>;
+  /** What the turn's inputs came to, once the chat route kept them (src/lib/agents/inputs.ts keepTurnInputs). */
+  inputs?: InputsCounts;
 }

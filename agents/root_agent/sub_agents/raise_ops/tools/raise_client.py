@@ -126,10 +126,9 @@ _ROOM_ERRORS = {
     "forbidden": "Only an admin can draft an answer to an investor's question.",
     "question_not_found": "I couldn't find that question. I'll read them again with get_room_questions.",
     "not_found": "I couldn't find that question. I'll read them again with get_room_questions.",
-    "answered": "That question was answered on its own. Nothing to draft.",
-    "answered_by_person": "The FAQ already has the team's own answer to this, so I left it as it is.",
-    "faq_full": "The FAQ has 40 questions, as many as it keeps. Someone needs to remove one on Content › Raise kit first.",
-    "empty": "That question has no words left to put in the FAQ.",
+    "answered": "That question has its answer already, so there's nothing to draft.",
+    "trick": "That question looked like an attempt to give Ask the room orders, so I won't draft for it.",
+    "empty": "The draft was empty.",
     "figures": "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out",
     "dashes": "I didn't save that answer: it uses a dash as punctuation. Write it again without one",
     "ai_tells": "I didn't save that answer: it uses stock phrases. Say it plainly",
@@ -500,15 +499,19 @@ def is_room_question_id(value: str) -> bool:
     return bool(_ROOM_QUESTION_ID.match((value or "").strip()))
 
 
-def get_room_questions(state: "dict | None", person_id: str = "") -> dict:
+def get_room_questions(state: "dict | None", person_id: str = "", question_id: str = "") -> dict:
     pid = (person_id or "").strip()
+    qid = (question_id or "").strip()
     if pid and not _PERSON_ID.match(pid):
         return {"status": "needs_person", "message": "Pass a person's id (ct_...), or leave it empty for the brand's newest questions."}
+    if qid and not _ROOM_QUESTION_ID.match(qid):
+        return {"status": "needs_question", "message": "Pass a room question's id (rqn_...), or leave it empty."}
     got = _base_and_token(state)
     if isinstance(got, dict):
         return got
     base, token = got
-    query = ("?" + urllib.parse.urlencode({"personId": pid})) if pid else ""
+    params = {"questionId": qid} if qid else ({"personId": pid} if pid else {})
+    query = ("?" + urllib.parse.urlencode(params)) if params else ""
     status_code, body_text = _request("GET", base + ROOM_QUESTIONS_PATH + query, token)
     body = _json(body_text)
     if 200 <= status_code < 300:

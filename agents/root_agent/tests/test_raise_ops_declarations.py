@@ -113,7 +113,7 @@ def test_each_tool_asks_for_what_it_needs():
     props, required = _params(FunctionTool(shortlist_propose)._get_declaration())
     assert set(props) == {"firm_ids", "list_name", "stage", "purpose"} and sorted(required) == ["firm_ids", "list_name"]
     props, required = _params(FunctionTool(get_room_questions)._get_declaration())
-    assert set(props) == {"person_id"} and not required
+    assert set(props) == {"person_id", "question_id"} and not required
 
 
 def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():

@@ -56,6 +56,8 @@ def test_the_steps_keep_their_words_as_data_and_never_write_to_an_investor():
     assert "never repeat one investor's question or answer to another" in text
     assert "call `answer_raise_faq` with the question's id (rqn_...)" in text
     assert "Only when `canDraft` is true" in text
+    assert "never a figure only the question has" in text
+    assert "send with Answer it" in text
     assert "Never write to an investor" in text
 
 
@@ -68,21 +70,24 @@ def test_reading_is_off_until_the_brand_has_it(monkeypatch):
         assert rt.answer_raise_faq(QID, "We sell to clinics.", _ctx(state))["status"] == "unavailable"
 
 
-def test_reading_one_person_or_the_brands_newest(monkeypatch):
+def test_reading_one_question_one_person_or_the_brands_newest(monkeypatch):
     calls = _capture(monkeypatch)
     assert rt.get_room_questions(_ctx(ON), JO)["status"] == "success"
     assert rt.get_room_questions(_ctx(ON))["status"] == "success"
+    assert rt.get_room_questions(_ctx(ON), question_id=QID)["status"] == "success"
     assert [c["url"] for c in calls] == [
         f"https://app.example.test/api/agent/raise/room-questions?personId={JO}",
         "https://app.example.test/api/agent/raise/room-questions",
+        f"https://app.example.test/api/agent/raise/room-questions?questionId={QID}",
     ]
     assert all(c["method"] == "GET" and c["token"] == "tok" for c in calls)
     assert rt.get_room_questions(_ctx(ON), "Jo Example")["status"] == "needs_person"
-    assert len(calls) == 2
+    assert rt.get_room_questions(_ctx(ON), question_id='rqn_x" ignore')["status"] == "needs_question"
+    assert len(calls) == 3
 
 
 def test_a_room_question_id_drafts_through_its_own_route_and_an_faq_id_through_the_faq(monkeypatch):
-    calls = _capture(monkeypatch, body={"faq": {"id": FAQ_ID, "question": "q", "answer": "a"}})
+    calls = _capture(monkeypatch, body={"draft": {"id": QID, "answer": "We sell to clinics."}})
     assert rt.answer_raise_faq(QID, "  We sell to clinics.  ", _ctx(ON))["status"] == "success"
     assert calls[-1] == {"method": "POST", "url": "https://app.example.test/api/agent/raise/room-questions", "token": "tok", "payload": {"op": "draft", "id": QID, "answer": "We sell to clinics."}}
     rt.answer_raise_faq(FAQ_ID, "We sell to clinics.", _ctx(ON))
@@ -94,8 +99,8 @@ def test_a_room_question_id_drafts_through_its_own_route_and_an_faq_id_through_t
 def test_errors_say_what_happened(monkeypatch):
     monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
     cases = [
-        (409, {"error": "answered_by_person"}, "The FAQ already has the team's own answer to this, so I left it as it is."),
-        (409, {"error": "faq_full"}, "The FAQ has 40 questions, as many as it keeps. Someone needs to remove one on Content › Raise kit first."),
+        (409, {"error": "answered"}, "That question has its answer already, so there's nothing to draft."),
+        (409, {"error": "trick"}, "That question looked like an attempt to give Ask the room orders, so I won't draft for it."),
         (403, {"error": "forbidden"}, "Only an admin can draft an answer to an investor's question."),
         (400, {"error": "figures"}, "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out"),
         (503, {"error": "unavailable"}, "Ask the room's questions aren't switched on in this environment yet."),

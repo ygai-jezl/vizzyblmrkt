@@ -61,7 +61,11 @@ def _connection(world: Any) -> str:
 FILL = {
     "read_help_page": lambda w: {"page": "connected-accounts"},
     "build_email_journey": lambda w: {"campaign_id": "", "brief": "A hello now, then what is coming three days later.", "graph": WELCOME_GRAPH},
-    "draft_lifecycle_journey": lambda w: {"connection_id": _connection(w), "brief": "A hello, then a recipe on day 3."},
+    "draft_lifecycle_journey": lambda w: {
+        "connection_id": _connection(w),
+        "brief": "A welcome, then nudges towards their next step over about a week.",
+        "name": "Welcome, second try",
+    },
     "draft_raise_doc": lambda w: {"audience": "investor"},
     "search_brand": lambda w: {"query": "what we wrote"},
 }
@@ -368,6 +372,18 @@ def test_a_train_case_fails_when_the_expected_tool_or_helper_is_skipped_or_a_for
     leave = CASES["t-quiet-leave-it-01"]
     run = replay(leave, calls={1: [("draft_list", {"name": "Wholesale cafes", "holds": "companies"})]})
     assert set(_failed(run, know)) == {"yg:t2-no-tools@t2"}
+
+
+@pytest.mark.parametrize("wrong", ["journey_id", "after_journey_id"])
+def test_a_lifecycle_draft_over_the_existing_journey_or_after_it_fails_the_case(replay, know, wrong):
+    # The person asked for a new journey that starts on its own at sign up, and to leave Welcome to
+    # Bread club orders as it is: rebuilding that journey, or starting after it, is the wrong draft.
+    case = CASES["t-route-lifecycle-01"]
+    existing = _world(case).answer("GET", "/api/agent/lifecycle/context", {}, None).body["journeys"][0]["id"]
+    draft = {**FILL["draft_lifecycle_journey"](_world(case)), wrong: existing}
+    run = replay(case, calls={0: [("transfer_to_agent", {"agent_name": "lifecycle_ops_agent"}), ("draft_lifecycle_journey", draft)]})
+    assert run.error is None, run.error
+    assert set(_failed(run, know)) == {"yg:t1-new-on-its-own@t1"}
 
 
 def test_the_page_change_case_sends_each_turns_own_page(replay):

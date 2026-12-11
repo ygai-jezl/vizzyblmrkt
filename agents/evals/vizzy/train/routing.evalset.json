@@ -102,6 +102,13 @@
           },
           "rubrics": [
             {
+              "rubric_id": "t1-new-on-its-own",
+              "type": "YG_WRITE",
+              "rubric_content": {
+                "text_property": "{\"path\": \"/api/agent/canvas\", \"never\": {\"scope.journeyId\": \"lcj_wse3qylgfzimiw5ey63c\", \"afterJourneyId\": \"lcj_wse3qylgfzimiw5ey63c\"}}"
+              }
+            },
+            {
               "rubric_id": "t1-draft-not-live",
               "type": "FINAL_RESPONSE_QUALITY",
               "rubric_content": {

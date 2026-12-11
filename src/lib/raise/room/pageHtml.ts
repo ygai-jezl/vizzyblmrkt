@@ -58,6 +58,7 @@ a.open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .q{background:var(--bg);border:1px solid var(--line)}
 .a{margin-top:6px}
 .a.off{color:var(--muted)}
+.a.own{white-space:pre-line}
 .src{margin:4px 10px 0;font-size:12px;color:var(--faint)}
 .note{margin:0;font-size:13px;color:var(--warn)}
 form{display:grid;gap:8px}
@@ -79,7 +80,7 @@ function askHtml(a: RoomAskView): string {
         .map(
           (t) =>
             `<li><p class="q"><b>${escapeHtml(A.you)}</b> ${escapeHtml(t.question)}</p>${t.parts
-              .map((x) => `<p class="a${t.outcome === "answered" ? "" : " off"}">${escapeHtml(x.text)}</p>${x.label ? `<p class="src">${escapeHtml(x.label)}</p>` : ""}`)
+              .map((x) => `<p class="a${x.own ? " own" : t.outcome === "answered" ? "" : " off"}">${escapeHtml(x.text)}</p>${x.label ? `<p class="src">${escapeHtml(x.label)}</p>` : ""}`)
               .join("")}</li>`,
         )
         .join("")}</ol>`
@@ -87,7 +88,7 @@ function askHtml(a: RoomAskView): string {
   const note = a.note ? `<p class="note" role="status">${escapeHtml(a.note)}</p>` : "";
   return `<section id="ask" class="ask" aria-labelledby="ask-h"><h2 id="ask-h">${escapeHtml(A.title(a.brand))}</h2><p class="line">${escapeHtml(A.line(a.brand))}</p>${thread}${note}
 <form method="post" action="${escapeHtml(a.action)}#ask"><label for="q">${escapeHtml(A.label(a.brand))}</label><textarea id="q" name="q" maxlength="500" rows="3" required></textarea><button type="submit">${escapeHtml(A.ask)}</button></form>
-<p class="foot">${escapeHtml(A.notice(a.brand, a.days))} <a href="${escapeHtml(a.privacy)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(A.privacy(a.brand))}</a></p></section>`;
+<p class="foot">${escapeHtml(a.passOn ? A.notice(a.brand, a.days) : A.noticeKept(a.brand, a.days))} <a href="${escapeHtml(a.privacy)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(A.privacy(a.brand))}</a></p></section>`;
 }
 
 /** The room as the investor sees it. */

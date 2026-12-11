@@ -11,7 +11,8 @@ import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
 import { brandPrivacyUrl, roomChatIncluded, type ChatAccessDeps } from "./access";
 import { askTheRoom, type AskDeps, type AskResult } from "./ask";
-import { isRoomChatEnabled } from "./flags";
+import { isRoomChatEnabled, isRoomQuestionsEnabled } from "./flags";
+import { roomCounts, type RoomCounts } from "./questions";
 import { brandLinesAvailable, readRoomPack } from "./pack";
 import { changeChatSettings, monthUse, setPersonChat } from "./store";
 import { BRAND_LINE_KEYS, ROOM_CHAT_LIMITS as L, type BrandLineKey, type RoomChatSettings } from "./types";
@@ -63,6 +64,10 @@ export interface RoomChatRead {
   available: BrandLineKey[];
   knows: { deck: { id: string; title: string; n: number } | null; slides: number; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
   used: number;
+  /** This month's questions by how they ended, and the team's Right and Wrong (ROOM_QUESTIONS_ENABLED; null when off). */
+  counts: RoomCounts | null;
+  /** The team reads the questions in YouGrow (ROOM_QUESTIONS_ENABLED), so the panel's words say questions are passed on. */
+  questions: boolean;
   links: ChatLinkRow[];
   /** Links not listed (past the newest 50). */
   more: number;
@@ -103,6 +108,8 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
     available,
     knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
     used: await monthUse(ctx, deps),
+    counts: isRoomQuestionsEnabled() ? await roomCounts(ctx, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }).catch(() => null) : null,
+    questions: isRoomQuestionsEnabled(),
     links,
     more: Math.max(0, all.length - shown.length),
   };

@@ -13,6 +13,9 @@ import { introContext } from "@/lib/raise/said/introContext";
 import { RoomSendPanel } from "@/components/admin/raise-room/RoomSendPanel";
 import { linkOriginFromHeaders, roomSendContext } from "@/lib/raise/room/sendApi";
 import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
+import { RoomQuestionsPanel } from "@/components/admin/raise-room/RoomQuestionsPanel";
+import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
+import { personQuestionsRead } from "@/lib/raise/room/chat/questionsApi";
 import { headers } from "next/headers";
 import { WholePersonView } from "@/components/admin/audience/WholePersonView";
 
@@ -34,8 +37,11 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
     const intro = isRaiseReasonsEnabled() && ctx.role === "admin" ? await introContext(ctx, personId).catch(() => null) : null;
     // RAISE_ROOM_LINKS_ENABLED: an admin's Send the room, for someone on the board.
     const room = isRaiseRoomLinksEnabled() && ctx.role === "admin" ? await roomSendContext(ctx, personId, { origin: linkOriginFromHeaders(await headers()) }).catch(() => null) : null;
+    // ROOM_QUESTIONS_ENABLED: what they asked Ask the room, for everyone on the team (admins act on it).
+    const questions = isRoomQuestionsEnabled() ? await personQuestionsRead(ctx, personId).catch(() => null) : null;
     const introNode = intro?.onBoard && (intro.email || intro.profile) ? <IntroPanel initial={intro} /> : null;
     const roomNode = room ? <RoomSendPanel initial={room} /> : null;
+    const questionsNode = questions ? <RoomQuestionsPanel initial={questions} isAdmin={ctx.role === "admin"} /> : null;
     return (
       <WholePersonView
         personId={personId}
@@ -49,10 +55,11 @@ export default async function PersonPage({ params }: { params: Promise<{ personI
         vizzyFields={isVizzyFieldsEnabled()}
         lists={isListsEnabled()}
         intro={
-          introNode || roomNode ? (
+          introNode || roomNode || questionsNode ? (
             <>
               {introNode}
               {roomNode}
+              {questionsNode}
             </>
           ) : null
         }

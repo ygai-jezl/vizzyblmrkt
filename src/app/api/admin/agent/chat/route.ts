@@ -34,6 +34,7 @@ import { profileRevFor } from "@/lib/onboarding/profileRev";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
 import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
+import { roomQuestionsForVizzy } from "@/lib/raise/room/chat/vizzy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -123,8 +124,11 @@ export async function POST(req: Request) {
   const raiseReasons = await raiseReasonsForVizzy(ctx);
   // Investors that fit (RAISE_SHORTLIST_ENABLED): Raise Ops shortlists the board's firms only on "1".
   const raiseShortlist = await raiseShortlistForVizzy(ctx);
+  // Ask the room's questions (ROOM_QUESTIONS_ENABLED): Raise Ops reads them and drafts FAQ answers only on "1".
+  const raiseRoomQuestions = await roomQuestionsForVizzy(ctx);
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist }) + message;
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions }) +
+    message;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

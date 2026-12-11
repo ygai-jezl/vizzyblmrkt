@@ -51,6 +51,8 @@ export interface RoomAskView {
   /** What the last post said, when it was refused. */
   note: string | null;
   thread: ThreadItem[];
+  /** The team reads the questions in YouGrow (ROOM_QUESTIONS_ENABLED), so the notice says so. */
+  passOn?: boolean;
 }
 
 export function roomPageView(room: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, who: { brand: string; logo: string | null; name: string | null; firm: string | null }): RoomPageView {

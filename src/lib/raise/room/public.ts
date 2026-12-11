@@ -11,7 +11,8 @@ import { brandPrivacyUrl, roomChatAllowed, type ChatAccessDeps } from "./chat/ac
 import { askTheRoom, type AskDeps } from "./chat/ask";
 import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
 import type { SourceKind } from "./chat/types";
-import { handoffName, roomAskNote, sourceLabel } from "./chat/words";
+import { isRoomQuestionsEnabled } from "./chat/flags";
+import { answeredByLabel, handoffName, roomAskNote, sourceLabel } from "./chat/words";
 import { isRaiseRoomLinksEnabled } from "./flags";
 import { roomTokenHash, tokenMatchesHash } from "./links";
 import { roomBusyHtml, roomGoneHtml, roomPageHtml } from "./pageHtml";
@@ -140,26 +141,41 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
   if (open) {
     const brand = tenant.tenantName;
     const rows = await readLinkQuestions(ctx, roomLinkIdOf(token), { db: deps.db }).catch(() => []);
+    const who = handoffName(brand, v.room.chat?.name);
+    // ROOM_QUESTIONS_ENABLED: the team reads the questions, and its own answers show here.
+    const passOn = isRoomQuestionsEnabled();
     ask = {
       brand,
       action: `/room/${token}`,
       privacy: open.privacy,
       days: vizzyChatDays(),
       note: roomAskNote(req.note),
-      thread: rows.map((r) => ({ question: r.question, outcome: r.outcome, parts: threadParts(r, brand) })),
-      who: handoffName(brand, v.room.chat?.name),
+      thread: rows.map((r) => ({ question: r.question, outcome: r.outcome, parts: threadParts(r, brand, passOn ? who : null) })),
+      who,
+      passOn,
     };
   }
   return { status: 200, html: roomPageHtml({ ...view, ask }) };
 }
 
-/** What the page shows under a question: an answer's sentences, each with its source, or the one reply. */
-export function threadParts(r: { reply: string; outcome: string; sources: Array<{ kind: SourceKind; slide?: number }> }, brand: string): Array<{ text: string; label: string | null }> {
-  if (r.outcome !== "answered") return [{ text: r.reply, label: null }];
-  return r.reply.split("\n").map((text, i) => {
-    const s = r.sources[i];
-    return { text, label: s ? sourceLabel(s.kind, brand, s.slide) : null };
-  });
+/**
+ * What the page shows under a question: an answer's sentences, each with its source, or the one reply.
+ * With `who` (ROOM_QUESTIONS_ENABLED), a team member's own answer follows, labelled "<who> answered".
+ */
+export function threadParts(
+  r: { reply: string; outcome: string; sources: Array<{ kind: SourceKind; slide?: number }>; answer?: { text: string } | null },
+  brand: string,
+  who: string | null = null,
+): Array<{ text: string; label: string | null; own?: boolean }> {
+  const parts =
+    r.outcome !== "answered"
+      ? [{ text: r.reply, label: null }]
+      : r.reply.split("\n").map((text, i) => {
+          const s = r.sources[i];
+          return { text, label: s ? sourceLabel(s.kind, brand, s.slide) : null };
+        });
+  const own = who && r.answer?.text?.trim();
+  return own ? [...parts, { text: own, label: answeredByLabel(who), own: true }] : parts;
 }
 
 /**

@@ -56,6 +56,8 @@ const newQuestionId = () => {
 /** How two questions compare: lower case, letters and digits only. */
 export const sameQuestion = (a: string, b: string) => norm(a) === norm(b);
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A question's words as sameQuestion compares them, for grouping questions asked the same way. */
+export const questionKey = (s: string): string => norm(s);
 
 /** A question as kept: one line, no email address or link, cut to length. Empty when nothing is left. */
 export function cleanQuestion(q: string): string {
@@ -139,6 +141,106 @@ export async function addFaqQuestions(ctx: TenantContext, asked: readonly string
     opts.db,
   );
   return { questions, ...result };
+}
+
+export type AnswerFaqResult =
+  | { ok: true; question: FaqQuestion; created: boolean; previous: Pick<FaqQuestion, "answer" | "answerBy" | "made"> | null }
+  | { ok: false; error: "faq_full" | "empty" }
+  | { ok: false; error: "stale" | "faq_exists"; existing: Pick<FaqQuestion, "id" | "q" | "answer"> };
+
+/**
+ * Answer it's FAQ write (Ask the room, ROOM_QUESTIONS_ENABLED), in one transaction: the FAQ question
+ * the room question joined (`joinedId`, while it is still there), else the one with the words the team
+ * member confirmed (sameQuestion), else a new one in those words while there is room, gets their
+ * answer. `expect` is the FAQ question they were shown and its answer. A newer answer is never written
+ * over unseen: when the one found is the one they were shown and its answer changed since, "stale";
+ * when it is another one that already has an answer, "faq_exists". Either way it hands back that FAQ
+ * question as it is now, so they can see it and send again against it. A new one starts at a count of
+ * 1, for the room question that joins it; the caller undoes it (undoFaqAnswer) when that join doesn't
+ * happen, and adds one to an existing one only when it does.
+ */
+export async function answerFaqFor(
+  ctx: TenantContext,
+  input: { joinedId?: string | null; wording: string; answer: string; by: string; expect: { id: string; answer: string | null } | null },
+  opts: { db?: FirestoreLike; now?: Date } = {},
+): Promise<AnswerFaqResult> {
+  const q = cleanQuestion(input.wording);
+  const answer = input.answer.trim().slice(0, L.answer);
+  if (!q || !answer) return { ok: false, error: "empty" };
+  const at = (opts.now ?? new Date()).toISOString();
+  let out: AnswerFaqResult = { ok: false, error: "empty" };
+  await changeFaq(
+    ctx,
+    (list) => {
+      const found = (input.joinedId ? list.find((x) => x.id === input.joinedId) : undefined) ?? list.find((x) => sameQuestion(x.q, q));
+      if (found) {
+        const now = found.answer?.trim() ?? "";
+        const shown = input.expect?.id === found.id;
+        if (now !== answer && now !== (shown ? (input.expect!.answer?.trim() ?? "") : "")) {
+          out = { ok: false, error: shown ? "stale" : "faq_exists", existing: { id: found.id, q: found.q, ...(found.answer ? { answer: found.answer } : {}) } };
+          return null;
+        }
+        const { answer: oldAnswer, answerBy: oldBy, made: oldMade, ...rest } = found;
+        const next: FaqQuestion = { ...rest, answer, answerBy: input.by };
+        out = { ok: true, question: next, created: false, previous: { ...(oldAnswer ? { answer: oldAnswer } : {}), ...(oldBy ? { answerBy: oldBy } : {}), ...(oldMade ? { made: oldMade } : {}) } };
+        return list.map((x) => (x.id === found.id ? next : x));
+      }
+      if (list.length >= L.questions) {
+        out = { ok: false, error: "faq_full" };
+        return null;
+      }
+      const made: FaqQuestion = { id: newQuestionId(), q, count: 1, answer, answerBy: input.by, at };
+      out = { ok: true, question: made, created: true, previous: null };
+      return [...list, made];
+    },
+    at,
+    opts.db,
+  );
+  return out;
+}
+
+/**
+ * Undo an Answer it write whose room question didn't take it (the question was erased, answered by
+ * Ask the room meanwhile, or joined elsewhere by another tab): a question it made goes, an answer it
+ * changed goes back to what it was. Only while the FAQ still holds this write's answer and the count
+ * this write left (`count`), so it never undoes someone's later change, and never removes or reverts
+ * a question another room question has joined since.
+ */
+export async function undoFaqAnswer(
+  ctx: TenantContext,
+  w: { id: string; answer: string; count: number; created: boolean; previous: Pick<FaqQuestion, "answer" | "answerBy" | "made"> | null },
+  opts: { db?: FirestoreLike; now?: Date } = {},
+): Promise<void> {
+  const at = (opts.now ?? new Date()).toISOString();
+  await changeFaq(
+    ctx,
+    (list) => {
+      const found = list.find((x) => x.id === w.id);
+      if (!found || (found.answer?.trim() ?? "") !== w.answer.trim() || found.count !== w.count) return null;
+      if (w.created) return list.filter((x) => x.id !== w.id);
+      const { answer: _a, answerBy: _b, made: _m, ...rest } = found;
+      return list.map((x) => (x.id === w.id ? { ...rest, ...(w.previous ?? {}) } : x));
+    },
+    at,
+    opts.db,
+  );
+}
+
+/** One more ask on a question, when a room question joins it. False when it is gone. */
+export async function countFaqQuestion(ctx: TenantContext, id: string, opts: { db?: FirestoreLike; now?: Date } = {}): Promise<boolean> {
+  const at = (opts.now ?? new Date()).toISOString();
+  let found = false;
+  await changeFaq(
+    ctx,
+    (list) => {
+      if (!list.some((x) => x.id === id)) return null;
+      found = true;
+      return list.map((x) => (x.id === id ? { ...x, count: x.count + 1, at } : x));
+    },
+    at,
+    opts.db,
+  );
+  return found;
 }
 
 /** Set or clear one question's answer; null when there is no such question. */

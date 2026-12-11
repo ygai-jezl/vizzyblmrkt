@@ -33,6 +33,15 @@ export const ROOM_CHAT_LIMITS = {
   off: 500,
   /** Links the Ask the room panel lists, newest first. */
   panelLinks: 50,
+  /** A team member's own answer to a question (ROOM_QUESTIONS_ENABLED): as long as an FAQ answer. */
+  answer: 1200,
+  /** Questions a person's page reads, and shows (newest first). */
+  personRead: 200,
+  personShown: 50,
+  /** Questions Review and the month's counts read, newest first. */
+  recentRead: 1000,
+  /** Review rows for questions it couldn't answer. */
+  reviewRows: 20,
 } as const;
 
 /** Brand map lines a founder may tick for investors to be answered from. */
@@ -50,6 +59,9 @@ export type DeclineKind = (typeof DECLINE_KINDS)[number];
 /** Where an answer's words came from. */
 export const SOURCE_KINDS = ["deck", "faq", "room", "brand"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/** An FAQ question's id, as src/lib/raise/said/faq.ts makes it (kept here so this file stays client safe; questions.test.ts checks they match). */
+export const FAQ_ID = /^fq_[a-z0-9]{8}$/;
 
 /** A link's id in room_questions: from its token's hash, never a working address. */
 export const ROOM_LINK_ID = /^rl_[0-9a-f]{20}$/;
@@ -116,6 +128,8 @@ export const AnswerSourceSchema = z.object({
   kind: z.enum(SOURCE_KINDS),
   /** The deck's slide number, from 1. */
   slide: z.number().int().min(1).max(40).optional(),
+  /** The FAQ question whose answer it quoted (an FAQ source only). */
+  faq: z.string().regex(FAQ_ID).optional(),
 });
 export type AnswerSource = z.infer<typeof AnswerSourceSchema>;
 
@@ -131,10 +145,25 @@ export interface RoomQuestion {
   outcome: RoomOutcome;
   declineKind?: DeclineKind;
   sources: AnswerSource[];
-  /** Looked like an attempt to give the chat orders: kept for the log, never learned from. */
+  /** Looked like an attempt to give the chat orders: kept for the log, never learned from, never in the FAQ. */
   trick: boolean;
+  /** Over a cap: the link's 20 a day ("link"), or the brand's 300 a month ("brand"). Questions over a link's cap stay out of Review. */
+  cap?: "link" | "brand";
   /** The answer's loop stamp, or why it has none (answered questions only). */
   made?: Record<string, unknown>;
+  /**
+   * The FAQ question it joined (ROOM_QUESTIONS_ENABLED): set once, in the same transaction that keeps a
+   * team member's answer with the FAQ wording they confirmed, so it is counted in the FAQ once.
+   */
+  faqId?: string;
+  /** A team member's own answer (Answer it), shown under the question on the investor's room page. */
+  answer?: { text: string; by: string; at: string };
+  /** Vizzy's draft of an answer, for a team member to check in Answer it. Never shown to the investor, never in the FAQ by itself. */
+  draft?: { text: string; at: string; made?: Record<string, unknown> };
+  /** A team member's Right or Wrong on an answer it gave (null once taken back). Never shown to the investor. */
+  verdict?: { right: boolean; by: string; at: string } | null;
+  /** Not now on its Review row: the row goes, the question stays on their page. */
+  notNow?: { by: string; at: string };
   createdAt: string;
   /** When Firestore's time to live removes it: createdAt plus VIZZY_CHAT_DAYS. */
   ttlAt: Date;
@@ -144,9 +173,10 @@ export interface RoomQuestion {
 export interface ThreadItem {
   question: string;
   outcome: RoomOutcome;
+  /** ROOM_QUESTIONS_ENABLED: a team member's own answer is the last part, labelled "<who> answered". */
   /**
    * What the page shows under the question: for an answer, each of the brand's own sentences with
    * where it comes from ("From the deck, slide 6", "From Acme's FAQ"); otherwise the one reply.
    */
-  parts: Array<{ text: string; label: string | null }>;
+  parts: Array<{ text: string; label: string | null; own?: boolean }>;
 }

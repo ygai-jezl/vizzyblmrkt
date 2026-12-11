@@ -69,6 +69,7 @@ export const RULE_DECISIONS = {
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
+  room_asked_three: { label: "The same question from three investors", file: "src/lib/raise/room/chat/questions.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
@@ -292,7 +293,7 @@ export const LOOPS = {
   ),
   waitlist_voice: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
   room_chat: none(
-    "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer.",
+    "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer, Answer it included, and Right or Wrong is kept for the team and changes nothing by itself.",
   ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
@@ -369,6 +370,10 @@ export const LOOPS = {
     LATER,
   ),
   room_decline: none("Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking."),
+  room_asked_three: gap(
+    "A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; whether the team asked Vizzy for a new version or chose Not now is kept on each card, and whether a new deck version stops the question being asked is not counted yet.",
+    LATER,
+  ),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),

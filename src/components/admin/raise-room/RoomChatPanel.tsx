@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { RoomChatRead } from "@/lib/raise/room/chat/adminApi";
 import { BRAND_LINE_KEYS, ROOM_CHAT_LIMITS, type BrandLineKey, type RoomOutcome } from "@/lib/raise/room/chat/types";
-import { BRAND_LINE_WORDS, ROOM_CHAT_WORDS as W, roomChatMessage } from "@/lib/raise/room/chat/words";
+import { BRAND_LINE_WORDS, DECLINE_KIND_WORDS, ROOM_CHAT_WORDS as W, ROOM_COUNTS_WORDS as N, roomChatMessage } from "@/lib/raise/room/chat/words";
+import { DECLINE_KINDS } from "@/lib/raise/room/chat/types";
 import { ROOM_CHAT_API } from "@/lib/raise/room/paths";
 
 /**
@@ -84,7 +85,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
               {read.settings.on ? W.on : W.off}
             </span>
           </h2>
-          <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">{W.line}</p>
+          <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">{read.questions ? W.line : W.lineDirect}</p>
         </div>
         {canEdit ? (
           <button type="button" className={BUTTON} disabled={busy} onClick={() => void change({ op: "settings", on: !read.settings.on })}>
@@ -189,6 +190,28 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
       <div>
         <h3 className="text-sm font-semibold">{W.capsTitle}</h3>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.caps(read.used)}</p>
+        {read.counts ? (
+          <div className="space-y-0.5 pt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{N.title}</h3>
+            {read.counts.asked ? (
+              <>
+                <p>
+                  {[N.asked(read.counts.asked), N.answered(read.counts.answered), N.notAnswered(read.counts.notAnswered), N.turnedDown(read.counts.turnedDown), N.overCap(read.counts.overCap)].join(" · ")}
+                </p>
+                {read.counts.turnedDown ? (
+                  <p className="text-xs">
+                    {DECLINE_KINDS.filter((k) => read.counts!.byKind[k])
+                      .map((k) => N.byKind(DECLINE_KIND_WORDS[k], read.counts!.byKind[k]!))
+                      .join(" · ")}
+                  </p>
+                ) : null}
+                {read.counts.right || read.counts.wrong ? <p className="text-xs">{N.verdicts(read.counts.right, read.counts.wrong)}</p> : null}
+              </>
+            ) : (
+              <p>{N.none}</p>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div>
@@ -238,7 +261,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
           </button>
           {tried ? (
             <div className="space-y-1 text-sm" aria-live="polite">
-              <p className="text-xs text-neutral-500">{W.outcome(tried.outcome)}</p>
+              <p className="text-xs text-neutral-500">{W.outcome(tried.outcome, read.questions)}</p>
               {tried.reply.split("\n").map((text, i) => (
                 <div key={i}>
                   <p>{text}</p>

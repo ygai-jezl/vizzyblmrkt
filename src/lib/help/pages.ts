@@ -73,6 +73,8 @@ export interface HelpBodyProps {
   lookResults?: boolean;
   /** Investors can ask questions on their room page (isRoomChatEnabled()). */
   roomChat?: boolean;
+  /** The team reads and answers those questions, in Review and with Vizzy (isRoomQuestionsEnabled()). */
+  roomQuestions?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

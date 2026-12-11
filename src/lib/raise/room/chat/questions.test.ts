@@ -23,6 +23,7 @@ import { personQuestionsRead, ROOM_QUESTIONS_NOTE, roomQuestionChange, roomQuest
 import { decideRoomThree, ROOM_THREE_ACTION, roomQuestionReviewItems } from "./review";
 import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion, setPersonChat, type NewQuestion } from "./store";
 import { FAQ_ID, type RoomQuestion } from "./types";
+import { reviewCountOf } from "@/lib/review/summary";
 import { roomQuestionsForVizzy } from "./vizzy";
 import { ROOM_ASK_WORDS, ROOM_DIRECT_WORDS, ROOM_QUESTIONS_REVIEW_WORDS, ROOM_QUESTIONS_WORDS, ROOM_REPLY_WORDS, answeredByLabel } from "./words";
 
@@ -634,6 +635,72 @@ describe("review round 2", () => {
   it("tells Vizzy a draft waits on the question (a read that fails is in questionsApi.read.test.ts)", async () => {
     expect(ROOM_QUESTIONS_NOTE).toContain("waits on the question");
     expect(ROOM_QUESTIONS_NOTE).not.toContain("on the FAQ as yours");
+  });
+});
+
+describe("review round 3", () => {
+  /** Run `during` between a write's FAQ transaction and its row's claim: inside the claim, after its read. */
+  const between = (during: () => Promise<void>) => {
+    db.onBeforeCommit = () => {
+      db.onBeforeCommit = during;
+    };
+  };
+
+  it("never removes an FAQ question another room question joined after this write made it", async () => {
+    const jo = await asked("Jo", "Is there a demo?");
+    const sam = await asked("Sam", "Is there a demo?");
+    between(async () => {
+      // Sam's identical question joins the FAQ question Jo's answer just made, then Jo is erased.
+      const [made] = await readFaq(ACME, db);
+      expect((await answer(sam.id, "Yes, on a call.", { faqQuestion: "Is there a demo?", faqSeen: { id: made!.id, answer: made!.answer ?? null } })).status).toBe(200);
+      await forTenant(ACME, db).roomQuestions.delete(jo.id);
+    });
+    expect((await answer(jo.id, "Yes, on a call.", { faqQuestion: "Is there a demo?" })).status).toBe(404);
+    const faq = await readFaq(ACME, db);
+    expect(faq).toEqual([expect.objectContaining({ q: "Is there a demo?", count: 2, answer: "Yes, on a call." })]);
+    expect((await forTenant(ACME, db).roomQuestions.getById(sam.id))?.faqId).toBe(faq[0]!.id);
+  });
+
+  it("never removes it either when another tab joined this row elsewhere and someone else joined this one", async () => {
+    const jo = await asked("Jo", "Is there a demo?");
+    const sam = await asked("Sam", "Is there a demo?");
+    between(async () => {
+      const [made] = await readFaq(ACME, db);
+      await answer(sam.id, "Yes, on a call.", { faqQuestion: "Is there a demo?", faqSeen: { id: made!.id, answer: made!.answer ?? null } });
+      // Jo's other tab joins Jo's question to an FAQ question in other words first.
+      await answer(jo.id, "From the other tab.", { faqQuestion: "Can I see a demo?" });
+    });
+    expect((await answer(jo.id, "Yes, on a call.", { faqQuestion: "Is there a demo?" })).status).toBe(200);
+    const faq = await readFaq(ACME, db);
+    expect(faq.find((f) => f.q === "Is there a demo?")).toMatchObject({ count: 2, answer: "Yes, on a call." });
+    expect((await forTenant(ACME, db).roomQuestions.getById(sam.id))?.faqId).toBe(faq.find((f) => f.q === "Is there a demo?")!.id);
+  });
+
+  it("never puts an existing FAQ question's earlier answer back once another room question joined it", async () => {
+    await addFaqQuestions(ACME, ["Is there a demo?"], { db, now: NOW });
+    const [entry] = await readFaq(ACME, db);
+    await answerFaqQuestion(ACME, { id: entry!.id, answer: "Old answer.", by: "usr_member" }, { db, now: NOW });
+    const jo = await asked("Jo", "Is there a demo?");
+    const sam = await asked("Sam", "Is there a demo?");
+    between(async () => {
+      expect((await answer(sam.id, "Yes, on a call.", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Yes, on a call." } })).status).toBe(200);
+      await forTenant(ACME, db).roomQuestions.delete(jo.id);
+    });
+    expect((await answer(jo.id, "Yes, on a call.", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Old answer." } })).status).toBe(404);
+    expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "Yes, on a call.", count: 2 });
+  });
+
+  it("takes out two letter names like Jo, and Jo's, but never an ordinary short word", () => {
+    const names = ["Jo Example", "Jo", "Example", "Meadow Seed Fund"];
+    expect(faqWording("Hi, Jo from Meadow here", names)).toBe("Hi, from here");
+    expect(faqWording("Jo's question: is it live?", names)).toBe("question: is it live?");
+    expect(faqWording("Ed, Al and Li ask: do you work with Wu or Yu?", ["Ed", "Al", "Li", "Wu", "Yu"])).toBe("and ask: do you work with or?");
+    expect(faqWording("Is it up to us to do it?", ["Is", "It", "Up", "To", "Us", "Do"])).toBe("Is it up to us to do it?");
+  });
+
+  it("counts an asked card out of Review's number while it still shows", () => {
+    const item = (askedAt: string | null) => ({ roomThree: { id: "aa_x", rev: 1, questionId: null, askedAt } });
+    expect(reviewCountOf({ aiLines: 2, items: [item(null), item("2026-12-11T10:00:00.000Z"), {}] })).toBe(4);
   });
 });
 

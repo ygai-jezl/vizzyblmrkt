@@ -202,16 +202,21 @@ export async function answerFaqFor(
 /**
  * Undo an Answer it write whose room question didn't take it (the question was erased, answered by
  * Ask the room meanwhile, or joined elsewhere by another tab): a question it made goes, an answer it
- * changed goes back to what it was. Only while the FAQ still holds this write's answer, so it never
- * undoes someone's later change.
+ * changed goes back to what it was. Only while the FAQ still holds this write's answer and the count
+ * this write left (`count`), so it never undoes someone's later change, and never removes or reverts
+ * a question another room question has joined since.
  */
-export async function undoFaqAnswer(ctx: TenantContext, w: { id: string; answer: string; created: boolean; previous: Pick<FaqQuestion, "answer" | "answerBy" | "made"> | null }, opts: { db?: FirestoreLike; now?: Date } = {}): Promise<void> {
+export async function undoFaqAnswer(
+  ctx: TenantContext,
+  w: { id: string; answer: string; count: number; created: boolean; previous: Pick<FaqQuestion, "answer" | "answerBy" | "made"> | null },
+  opts: { db?: FirestoreLike; now?: Date } = {},
+): Promise<void> {
   const at = (opts.now ?? new Date()).toISOString();
   await changeFaq(
     ctx,
     (list) => {
       const found = list.find((x) => x.id === w.id);
-      if (!found || (found.answer?.trim() ?? "") !== w.answer.trim()) return null;
+      if (!found || (found.answer?.trim() ?? "") !== w.answer.trim() || found.count !== w.count) return null;
       if (w.created) return list.filter((x) => x.id !== w.id);
       const { answer: _a, answerBy: _b, made: _m, ...rest } = found;
       return list.map((x) => (x.id === w.id ? { ...rest, ...(w.previous ?? {}) } : x));

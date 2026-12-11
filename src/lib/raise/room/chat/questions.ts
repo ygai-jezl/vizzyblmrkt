@@ -88,7 +88,7 @@ const PHONES = [/\+\s?\d(?:[\s().-]*\d){6,}/g, /\(\d{3}\)\s?\d{3}[\s.-]\d{4}\b/g
  */
 const COMMON = new Set(
   (
-    "a an and are as at be best bill black brown can capital chase do does early east fair field first for fund funds general global gold grant green " +
+    "a an and are as at be best bill black brown by can capital chase do does early east fair field first for fund funds general global go gold grant green he hi if me my no or so up us " +
     "group growth has have hill holdings hope how in invest investment investments investors is it joy king labs lake long make mark may more new " +
     "next north of on one park partner partners price rich river rose seed short sky south stage stone the to venture ventures was we west what when " +
     "where white who why will with wood young your"
@@ -100,7 +100,8 @@ const word = (x: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(x)}(?:'s|’
 /**
  * The words Answer it offers for the FAQ: the question without an email address, a link, a phone
  * number, or the person's own names or firm (`names`): each name of two words or more as written, and
- * each word of 3 letters or more that isn't an ordinary word too (COMMON), any case, with a possessive.
+ * each word of 2 letters or more that isn't an ordinary word too (COMMON), any case, with a possessive,
+ * so Jo, Ed, Al, Li, Wu and Yu go.
  * So "Will Price" goes, but never "Will the price go up"; "Meadow Seed Fund" goes, but never "the seed
  * fund". The team member checks and confirms them; nothing goes into the FAQ without that. Pure.
  */
@@ -109,7 +110,7 @@ export function faqWording(question: string, names: readonly (string | null | un
   for (const p of PHONES) out = out.replace(p, " ");
   const given = names.map((n) => n?.trim().replace(/\s+/g, " ") ?? "").filter(Boolean);
   const whole = given.filter((n) => n.includes(" "));
-  const parts = given.flatMap((n) => n.split(" ")).filter((x) => x.length >= 3 && !COMMON.has(x.toLowerCase()));
+  const parts = given.flatMap((n) => n.split(" ")).filter((x) => x.length >= 2 && !COMMON.has(x.toLowerCase()));
   for (const n of [...new Set([...whole, ...parts])].sort((a, b) => b.length - a.length)) out = out.replace(word(n), "$1 ");
   return out
     .replace(/\s+([,.?!;:])/g, "$1")
@@ -193,7 +194,7 @@ export async function answerRoomQuestion(ctx: TenantContext, id: string, input: 
     deps,
   );
   if (faq) {
-    const write = { id: faq.question.id, answer: text, created: faq.created, previous: faq.previous };
+    const write = { id: faq.question.id, answer: text, count: faq.question.count, created: faq.created, previous: faq.previous };
     if (!done.ok || (faq.created && !joinedNow) || joinedElsewhere) await undoFaqAnswer(ctx, write, { db: deps.db, now });
     else if (joinedNow && !faq.created) await countFaqQuestion(ctx, faq.question.id, { db: deps.db, now });
   }

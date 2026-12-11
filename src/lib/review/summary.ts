@@ -1340,9 +1340,17 @@ export async function countReview(
   const hit = key ? countCache.get(key) : undefined;
   if (hit && now - hit.at < COUNT_TTL_MS) return hit.total;
   const review = await loadReview(ctx, { lifecycle: opts.lifecycle, includeContent: !db, workCount: false }, db);
-  const total = review.aiLines + review.items.length;
+  const total = reviewCountOf(review);
   if (key) countCache.set(key, { at: now, total });
   return total;
+}
+
+/**
+ * What Review's number counts: the AI lines and every item, except an Asked by three card the team
+ * already asked Vizzy about, which stays in Review for its 14 days but waits on no one. Pure.
+ */
+export function reviewCountOf(review: { aiLines: number; items: readonly Pick<ReviewItem, "roomThree">[] }): number {
+  return review.aiLines + review.items.filter((i) => !i.roomThree?.askedAt).length;
 }
 
 /** Forget one brand's cached counts, every role and owner flag, after something that changes them (a change marked seen). */

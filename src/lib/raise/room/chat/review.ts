@@ -31,7 +31,9 @@ import { ROOM_QUESTIONS_REVIEW_WORDS as W } from "./words";
  *   not; a card goes after 14 days. The words are read as Review opens. Ask Vizzy for a new version
  *   is kept on the card (approved, with who and when), then opens Vizzy on the newest question by its
  *   id; the card stays in Review with the day it was asked until its 14 days are up, since nothing is
- *   made until a person saves a version, and it can't be asked twice. Not now declines it, asked or not.
+ *   made until a person saves a version, and it can't be asked twice. It no longer counts toward
+ *   Review's number, and it stays approved, since the tick declines only proposed actions. Not now
+ *   declines it, asked or not.
  */
 
 export const ROOM_THREE_ACTION = "raise_room_three.suggest";

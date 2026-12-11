@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SentVersionSchema } from "@/lib/consent/wording";
 
 /**
  * POST /api/v2/signups (LAUNCH_SITE_SIGNUPS_ENABLED): what a brand's server sends to
@@ -28,6 +29,14 @@ export const SiteSignupRequestSchema = z
     locale: z.string().trim().max(35).optional(),
     /** Where on your site they signed up, e.g. blog/gemini-utms. */
     source: z.string().trim().min(1).max(200).optional(),
+    /**
+     * The version of YouGrow's words your form showed, from Settings › Sending › What people agree
+     * to (e.g. "4" or "d1.newsletter"), kept as their proof once they confirm. Optional, and never a
+     * reason to refuse a sign-up: a version YouGrow has links to its words, an unknown one is kept as
+     * sent, and anything that isn't a version id (up to 40 letters, digits, dots, dashes or
+     * underscores) reads as not sent. Read while CONSENT_WORDING_ENABLED is on; accepted always.
+     */
+    consentVersion: SentVersionSchema,
   })
   .strict();
 export type SiteSignupRequest = z.infer<typeof SiteSignupRequestSchema>;

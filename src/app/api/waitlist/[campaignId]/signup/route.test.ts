@@ -47,12 +47,15 @@ const m = vi.hoisted(() => ({
   styledThrows: false,
   campaign: null as Record<string, unknown> | null,
   consentOnSignup: vi.fn(async () => undefined),
+  consentOnOffersTick: vi.fn(async () => undefined),
   updateSignup: vi.fn(async () => undefined),
   /** The address's own block, as the consent check reads it (F2). */
   block: null as "spam" | "hard_bounce" | null,
   /** Their own unsubscribe from everything stands (F2). */
   stopped: false,
   readConsentInputs: vi.fn(),
+  /** What people agree to, as the settings log holds it (F3). */
+  wording: null as unknown,
 }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant")>();
@@ -62,6 +65,7 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
     forTenant: () => ({ campaigns: { getById: async () => m.campaign ?? CAMPAIGN }, signups: { delete: m.deleteSignup, update: m.updateSignup } }),
     creditReferral: vi.fn(),
     getTenantById: vi.fn(async () => m.tenant),
+    readSetting: vi.fn(async () => m.wording),
   };
 });
 vi.mock("@/lib/email", () => ({ sendEmail: m.sendEmail }));
@@ -82,7 +86,7 @@ vi.mock("@/lib/security/recaptcha", () => ({ verifyRecaptcha: vi.fn(async () => 
 vi.mock("@/lib/mailchimp", () => ({ syncSignupToAudience: vi.fn() }));
 vi.mock("@/lib/journey/router", () => ({ enrolSignupInWaitlistJourney: vi.fn() }));
 vi.mock("@/lib/crm/contactService", () => ({ recordSignupContact: vi.fn() }));
-vi.mock("@/lib/consent/record", () => ({ consentOnSignup: m.consentOnSignup }));
+vi.mock("@/lib/consent/record", () => ({ consentOnSignup: m.consentOnSignup, consentOnOffersTick: m.consentOnOffersTick }));
 // The consent check's read (F2): the record says nothing, and the address's block is the test's.
 vi.mock("@/lib/email/consentCheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/consentCheck")>();
@@ -127,6 +131,7 @@ beforeEach(() => {
   m.sendEmail.mockResolvedValue({ sent: true, provider: "mandrill", id: "m_1" });
   m.block = null;
   m.stopped = false;
+  m.wording = null;
   m.readConsentInputs.mockImplementation(async (_ctx: unknown, people: unknown[]) =>
     people.map(() => ({ entries: [], stops: [], addressBlock: m.block, awaitingIdeas: new Set<string>() })),
   );
@@ -239,6 +244,79 @@ describe("POST /api/waitlist/[campaignId]/signup: the consent record", () => {
     m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active" }), totalSignups: 12 });
     await post({ email: "maya@example.com" });
     expect(m.consentOnSignup).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: what people agree to (CONSENT_WORDING_ENABLED, F3)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const on = () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+  };
+  const extraOf = () => (m.createSignup.mock.calls[0] as unknown[])[3] as { extra?: Record<string, unknown> };
+
+  it("off: a page rendered while it was on still signs up, and nothing new is kept", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    const res = await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: "d1.offers" });
+    expect(res.status).toBe(201);
+    expect(extraOf().extra).toBeUndefined();
+    expect(m.consentOnOffersTick).not.toHaveBeenCalled();
+    // Other unknown fields are still refused.
+    expect((await post({ email: "maya@example.com", score: 99 })).status).toBe(400);
+  });
+
+  it("on: keeps the version of the words the form showed on the sign-up, and the box's only when ticked", async () => {
+    on();
+    m.wording = { value: { items: [{ key: "offers", label: "Offers tick box", text: null, version: null, on: true }] }, rev: 1, updatedAt: null };
+    expect((await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: "d1.offers" })).status).toBe(201);
+    expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: "d1.offers" });
+    m.createSignup.mockClear();
+    await post({ email: "maya@example.com", consentVersion: "d1.signup" });
+    expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: null });
+  });
+
+  it("on: ignores a sent tick while the brand has the box off, so a made-up post agrees to nothing", async () => {
+    on();
+    for (const forged of ["d1.offers", "1"]) {
+      m.createSignup.mockClear();
+      await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: forged });
+      expect(extraOf().extra).toEqual({ consentTextVersion: "d1.signup", consentOffersVersion: null });
+    }
+  });
+
+  it("on: never refuses a sign-up for its version; keeps one as sent, and none when none or no version id was sent", async () => {
+    on();
+    for (const [sent, kept] of [["d1.offers", "d1.offers"], ["99", "99"], ["<b>bad</b>", null], ["x".repeat(80), null], [42, null], ["07700900123", null], [undefined, null]] as Array<[unknown, string | null]>) {
+      m.createSignup.mockClear();
+      expect((await post({ email: "maya@example.com", ...(sent === undefined ? {} : { consentVersion: sent }) })).status, String(sent)).toBe(201);
+      expect(extraOf().extra, String(sent)).toEqual({ consentTextVersion: kept, consentOffersVersion: null });
+    }
+  });
+
+  it("on: someone already on the list who ticks the box: recorded now when confirmed, kept for the confirm when not", async () => {
+    on();
+    m.wording = { value: { items: [{ key: "offers", label: "Offers tick box", text: null, version: null, on: true }] }, rev: 1, updatedAt: null };
+    m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "verified_active" }), totalSignups: 12 });
+    await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: "d1.offers" });
+    expect(m.consentOnOffersTick).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_A" }), expect.objectContaining({ id: "sig_1" }), "d1.offers");
+    expect(m.updateSignup).not.toHaveBeenCalled();
+    m.consentOnOffersTick.mockClear();
+    m.createSignup.mockResolvedValue({ alreadyJoined: true, signup: signup({ status: "unverified" }), totalSignups: 12 });
+    await post({ email: "maya@example.com", consentVersion: "d1.signup", offersVersion: "d1.offers" });
+    expect(m.consentOnOffersTick).not.toHaveBeenCalled();
+    expect(m.updateSignup).toHaveBeenCalledWith("sig_1", { consentOffersVersion: "d1.offers" });
+    // No tick: nothing.
+    m.updateSignup.mockClear();
+    await post({ email: "maya@example.com", consentVersion: "d1.signup" });
+    expect(m.updateSignup).not.toHaveBeenCalled();
+    expect(m.consentOnOffersTick).not.toHaveBeenCalled();
+  });
+
+  it("on: a link only list keeps its own line, and its form sends no version", async () => {
+    on();
+    m.campaign = { ...CAMPAIGN, linkOnly: true, usesSignupVerification: true };
+    await post({ email: "maya@example.com" });
+    expect(extraOf().extra).toBeUndefined();
   });
 });
 

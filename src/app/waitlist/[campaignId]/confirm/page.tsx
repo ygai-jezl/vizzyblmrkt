@@ -11,6 +11,7 @@ import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { confirmPageServes } from "@/lib/waitlist/siteConfirmHttp";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { peekSiteConfirm, type SiteConfirmState } from "@/lib/waitlist/siteSignup";
+import { shownWords } from "@/lib/consent/wordingStore";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,6 +74,9 @@ export default async function SiteConfirmPage({
   const name = resolveProductName(campaign);
   const brand = tenant?.tenantName?.trim() || name;
   const buttonColor = campaign.configurationStyleJson?.widgetButtonColor ?? "#111827";
+  // What pressing Confirm agrees to (CONSENT_WORDING_ENABLED, piece F3), with the offers box; off,
+  // or for a link only list, which keeps its own line: nothing new.
+  const wording = view.state === "ready" && !campaign.linkOnly ? await shownWords(ctx, campaign, tenant).catch(() => null) : null;
 
   const title =
     view.state === "ready"
@@ -107,6 +111,7 @@ export default async function SiteConfirmPage({
           className="flex flex-col items-center gap-4"
         >
           <input type="hidden" name="token" value={token ?? ""} />
+          {wording ? <input type="hidden" name="consentVersion" value={wording.statement.version} /> : null}
           {view.backAgain ? (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               {view.only
@@ -116,6 +121,12 @@ export default async function SiteConfirmPage({
                 : t("siteConfirm.backAgain", { brand })}
             </p>
           ) : null}
+          {wording?.offers ? (
+            <label className="flex items-start gap-2 text-left text-sm">
+              <input type="checkbox" name="offersVersion" value={wording.offers.version} className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300" />
+              <span>{wording.offers.words}</span>
+            </label>
+          ) : null}
           <button
             type="submit"
             className="rounded-md px-5 py-2.5 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
@@ -123,6 +134,19 @@ export default async function SiteConfirmPage({
           >
             {t("siteConfirm.button")}
           </button>
+          {wording ? (
+            <p className="text-xs text-neutral-500">
+              {wording.statement.words}
+              {wording.privacyUrl ? (
+                <>
+                  {" "}
+                  <a href={wording.privacyUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                    {t("email.footer.privacy")}
+                  </a>
+                </>
+              ) : null}
+            </p>
+          ) : null}
         </form>
       ) : null}
     </main>

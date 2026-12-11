@@ -186,6 +186,23 @@ describe("loadPersonBrief for a whole person (the one view)", () => {
     expect(off.brief).not.toHaveProperty("consent");
   });
 
+  it("with F3's words on, an agreement names the version of the words it kept, never the words", async () => {
+    vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    const db = await wholeWorld();
+    seedUser(db, "ada_1", { email: "ada@customer.test", emailNormalized: "ada@customer.test", firstName: "Ada", lastName: "Byron" });
+    await syncPerson(ctx, "ada@customer.test", { db, nowMs: T0 });
+    const id = personIdOf(ctx.tenantId, "ada@customer.test");
+    await recordConsent(system, { personId: id, purpose: "marketing_email", scope: "idea:camp1", state: "granted", basis: "consent", how: "confirmed_by_email", source: "confirm_link", at: iso(T0), textVersion: "4" }, { db });
+    const consentOf = async () => ((await loadPersonBrief(ctx, id, { db, nowMs: T0 + MIN })) as unknown as { brief: { consent?: Array<Record<string, unknown>> } }).brief.consent;
+    expect((await consentOf())?.[0]).not.toHaveProperty("version");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    expect((await consentOf())?.[0]).toMatchObject({ state: "Agreed", version: "4" });
+    // A stop since: the row is no longer an agreement, so it names no version.
+    await recordConsent(system, { personId: id, purpose: "marketing_email", scope: "idea:camp1", state: "withdrawn", basis: null, how: "withdrawn", source: "hand", at: iso(T0 + MIN) }, { db });
+    expect((await consentOf())?.[0]).not.toHaveProperty("version");
+  });
+
   it("with F2's check on, canEmail is the record's answer for their product, with why and the proof behind it, never a name or address", async () => {
     vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
     const db = await wholeWorld();

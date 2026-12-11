@@ -161,3 +161,36 @@ describe("a link only list (investor updates)", () => {
     await expect(renderHostedPage(LIST.id, {}, "fr")).rejects.toThrow("NOT_FOUND");
   });
 });
+
+describe("what people agree to (CONSENT_WORDING_ENABLED, piece F3)", () => {
+  const RECORD = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED"];
+  const WORDS = "Get early access and updates about Fernlight from Acme by email. Unsubscribe any time.";
+
+  it("shows nothing new with the switch off, or the record off", async () => {
+    vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "https://acme.example/privacy");
+    const before = await render({}, null);
+    expect(before).not.toContain(WORDS);
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    expect(await render({}, null)).toBe(before);
+  });
+
+  it("says what they agree to under the button, with the privacy policy, and no box unless the brand turns it on", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "https://acme.example/privacy");
+    const html = (await render({}, null)).replace(/&#x27;/g, "'");
+    expect(html).toContain(WORDS);
+    expect(html.indexOf(WORDS)).toBeGreaterThan(html.indexOf("Join the waitlist"));
+    expect(html).toContain('href="https://acme.example/privacy"');
+    expect(html).toContain("Privacy Policy");
+    expect(html).not.toContain('type="checkbox"');
+  });
+
+  it("never shows them on a link only list, which keeps its own line", async () => {
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
+    const html = renderToStaticMarkup((await renderHostedPage(LIST.id, {}, null)) as ReactElement);
+    expect(html).not.toContain("Unsubscribe any time.");
+  });
+});

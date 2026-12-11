@@ -1,7 +1,9 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { WORDING_WORDS } from "@/lib/consent/words";
+import { DEFAULT_WORDING, WORDING_LABELS } from "@/lib/consent/wording";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 
@@ -9,9 +11,15 @@ import { ideaWord } from "@/lib/nav/terms";
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With
  * consent in one place on (`consentRecord`, CONSENT_RECORD_ENABLED) it says each unsubscribe is
  * kept as proof, and with every send asking the record (`consentCheck`, CONSENT_CHECK_ENABLED, F2)
- * what each email checks before it goes.
+ * what each email checks before it goes. With what people agree to on (`consentWording`,
+ * CONSENT_WORDING_ENABLED, F3) it explains Settings › Sending › What people agree to.
  */
-export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
+export default function EmailSendingHelp({
+  ideaWords = isIdeaWordsEnabled(),
+  consentRecord = isConsentRecordEnabled(),
+  consentCheck = isConsentCheckEnabled(),
+  consentWording = isConsentWordingEnabled(),
+}: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const live = consentRecord && consentCheck;
   return (
@@ -84,6 +92,46 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), con
           Press <strong>Save sender</strong>.
         </li>
       </Steps>
+
+      {consentWording ? (
+        <>
+          <H2 id="what-people-agree-to">{WORDING_WORDS.title}</H2>
+          <P>
+            Under <strong>{WORDING_WORDS.title}</strong> on the same page are the words every sign-up form shows under its button,
+            and the Confirm page under Confirm subscription, beside a link to your <strong>Privacy Policy URL</strong>. Until you
+            change them, YouGrow&apos;s own words name your brand and the {w.one}, such as &quot;{DEFAULT_WORDING[1]!.signup}&quot;
+          </P>
+          <UL>
+            <li>
+              <strong>{WORDING_LABELS.signup}</strong> is what {w.a}&apos;s waitlist says, and <strong>{WORDING_LABELS.newsletter}</strong> what a
+              list ticked Just a list says. Press <strong>{WORDING_WORDS.edit}</strong>, change the words and press{" "}
+              <strong>{WORDING_WORDS.save}</strong>. Write {"{brand}"} and {"{idea}"} where the names go.{" "}
+              <strong>{WORDING_WORDS.useDefault}</strong> takes YouGrow&apos;s words back.
+            </li>
+            <li>
+              <strong>{WORDING_LABELS.offers}</strong> is a second box on your forms for all of your marketing email. It stays off until you
+              tick <strong>{WORDING_WORDS.offersOn}</strong>, and it is never ticked for anyone. Someone who ticks it is recorded as
+              agreeing to all of your marketing, with the box&apos;s own words.
+            </li>
+            <li>
+              <strong>{WORDING_WORDS.handLabel}</strong> lists the ways your team can record that someone agreed. It is a fixed list.
+            </li>
+            <li>
+              {WORDING_WORDS.versions} The version shows beside each statement, and every change is in{" "}
+              <Open href="/help/history-and-restore">Settings › History</Open>, read only.
+            </li>
+            <li>Each {w.one} can have words of its own, on its Settings tab.</li>
+            <li>Everyone on the team can read these. {WORDING_WORDS.adminsOnly}</li>
+            <li>
+              Without a Privacy Policy URL of your own, forms link to the default one your YouGrow was set up with, as email footers do,
+              and the card asks you to add yours.
+            </li>
+          </UL>
+          <P>
+            The words are shown in the language you write them in, whatever language the page is in.
+          </P>
+        </>
+      ) : null}
 
       {live ? (
         <>
@@ -161,6 +209,13 @@ export default function EmailSendingHelp({ ideaWords = isIdeaWordsEnabled(), con
             "Live verification needs an email provider (MANDRILL_API_KEY) configured.",
             "Whoever runs your YouGrow needs to add an email provider key. If you run it yourself, see the setup guide in the repository.",
           ],
+          ...(consentWording
+            ? ([
+                [WORDING_WORDS.changed, "Someone saved a change to what people agree to while you were editing. Look at the newest words, then change them again."],
+                [WORDING_WORDS.adminsOnly, "Ask an admin of your brand to change the words."],
+                [WORDING_WORDS.invalid, "Keep the words on one line, under 300 characters, with no angle brackets, then save again."],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
 

@@ -88,6 +88,8 @@ export const COMPONENTS: Record<string, Component> = {
       firstName: "Used in the greeting.",
       locale: "The language of their emails, e.g. `en-GB`; kept when the launch offers it.",
       source: "Where on your site they signed up, e.g. `blog/first-post`.",
+      consentVersion:
+        "Optional. The version of the words your form showed, as Settings › What people agree to lists it, e.g. `4` or `d1.newsletter`; kept as their proof once they confirm, and only while this YouGrow has What people agree to turned on. Never a reason to refuse the sign-up: one YouGrow doesn't have is kept as sent, and anything that isn't a version id (up to 40 letters, digits, dots, dashes or underscores, at most 6 digits alone) is read as not sent.",
     },
   },
   ContextResponse: {

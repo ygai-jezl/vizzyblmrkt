@@ -16,7 +16,7 @@ import {
   type RecordedPurpose,
 } from "@/lib/ontology/consent";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
-import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AGREED, STATE_ALWAYS, WHY_LABEL, whereText } from "./words";
+import { allOf, CONSENT_WORDS, consentFootnote, howText, offersWhereText, PURPOSE_LABEL, STATE_AGREED, STATE_ALWAYS, WHY_LABEL, whereText } from "./words";
 
 /**
  * The consent record as people read it (CONSENT_RECORD_ENABLED): the Consent card's rows, one per
@@ -290,8 +290,17 @@ export interface ConsentProof {
   /** Who on the team recorded it, when someone did. */
   by: string | null;
   note: string | null;
-  /** The words they saw and its version (F3); null until then. */
-  words: { text: string; version: string } | null;
+  /** The words they saw and its version (F3); null until then. `since`: when that version came in. */
+  words: { text: string; version: string; since?: string | null } | null;
+  /**
+   * F3 (CONSENT_WORDING_ENABLED): a version was kept, but YouGrow has no words for it. The version id.
+   */
+  wordsMissing?: string;
+  /**
+   * F3: a sign-up from the brand's own form: the version that form named and its words. `version`
+   * null: the form sent none; `text` null: YouGrow has no words for that version.
+   */
+  ownForm?: { version: string | null; text: string | null };
   history: Array<{ id: string; at: string; text: string; tone: Exclude<ConsentTone, "always"> }>;
   /**
    * Withdraw is offered where piece B offers it: a marketing row of someone added by hand whose
@@ -313,8 +322,14 @@ export interface ProofInput {
   who: string | null;
   /** Team members' names by user id. */
   people: Readonly<Record<string, string>>;
-  /** A version's words, from F3's settings; none yet. */
+  /** A version's words, from F3's settings, with the names filled in; null when YouGrow has none. */
   wordsFor?: (version: string) => string | null;
+  /** When a version's words came in (F3); null for YouGrow's own. */
+  sinceFor?: (version: string) => string | null;
+  /** What people agree to is on (CONSENT_WORDING_ENABLED): the proof says what it can't show, and the own form's words. */
+  wording?: boolean;
+  /** F3: all of the brand's marketing agreed to with the offers box: the idea whose form had it. */
+  offersIdea?: string | null;
   awaitingConfirm: boolean;
   /** Someone added by hand whose recorded agreement stands (B's entry granted): Withdraw is offered. */
   handAgreed: boolean;
@@ -351,7 +366,13 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     const version = !isStop(i) && i.textVersion ? ` (version ${i.textVersion})` : "";
     return { id: i.eventId, at: i.at, text: `${head}, ${w.detail}${version}`, tone: w.tone };
   });
-  const words = entry?.textVersion ? { version: entry.textVersion, text: input.wordsFor?.(entry.textVersion) ?? "" } : null;
+  const words = entry?.textVersion ? { version: entry.textVersion, text: input.wordsFor?.(entry.textVersion) ?? "", since: input.sinceFor?.(entry.textVersion) ?? null } : null;
+  const shownWords = words && words.text ? words : null;
+  // F3: what a sign-up from their own form sent (only F3's records say; older ones stay silent).
+  const ownForm =
+    input.wording && entry?.source === "site_confirm" && entry.formVersion !== undefined
+      ? { version: entry.formVersion ?? null, text: entry.formVersion ? (input.wordsFor?.(entry.formVersion) ?? null) : null }
+      : null;
   const place = placeName(scope, input.names);
   const shown = now.shown;
   return {
@@ -363,10 +384,12 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     who: input.who ?? CONSENT_WORDS.noAddress,
     when: shown?.at ?? null,
     how: shown ? howText(shown.how, "basis" in shown ? shown.basis : null) : CONSENT_WORDS.neverAsked,
-    where: shown ? whereText(shown.source, place) : "",
+    where: shown ? (input.offersIdea && shown === entry && scope === "brand" ? offersWhereText(shown.source, input.offersIdea) : whereText(shown.source, place)) : "",
     by: shown?.recordedBy ? (input.people[shown.recordedBy] ?? FORMER_TEAM_MEMBER) : null,
     note: shown?.note ?? null,
-    words: words && words.text ? words : null,
+    words: shownWords,
+    ...(input.wording && entry?.textVersion && !shownWords ? { wordsMissing: entry.textVersion } : {}),
+    ...(ownForm ? { ownForm } : {}),
     history: lines.reverse(),
     withdraw: purpose === "marketing_email" && (input.live ? !marketingWithdrawn(entries, stops) : input.handAgreed),
     elsewhere: input.elsewhere,
@@ -384,10 +407,15 @@ export function proofSummary(
   record: { entries: readonly ConsentEntry[]; stops: readonly ConsentStop[] },
   eventId: string | null,
   names: ConsentNames,
-): { purpose: string; place: string; how: string; on: string } | null {
+  /** F3 (CONSENT_WORDING_ENABLED): name the version of the words they agreed to, never the words. */
+  opts: { version?: boolean } = {},
+): { purpose: string; place: string; how: string; on: string; version?: string } | null {
   if (!eventId) return null;
   const entry = record.entries.find((e) => e.eventId === eventId);
-  if (entry) return { purpose: PURPOSE_LABEL[entry.purpose], place: placeName(entry.scope, names), how: howText(entry.how, entry.basis), on: entry.at.slice(0, 10) };
+  if (entry) {
+    const summary = { purpose: PURPOSE_LABEL[entry.purpose], place: placeName(entry.scope, names), how: howText(entry.how, entry.basis), on: entry.at.slice(0, 10) };
+    return opts.version && entry.textVersion ? { ...summary, version: entry.textVersion } : summary;
+  }
   const st = record.stops.find((s) => s.eventId === eventId);
   if (!st) return null;
   const topic = st.stop.startsWith("topic:") ? st.stop.slice("topic:".length) : null;

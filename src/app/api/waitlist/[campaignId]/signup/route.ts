@@ -11,7 +11,7 @@ import { transactionalTag } from "@/lib/email/sends";
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import {
-  SignupInputSchema,
+  SignupInputWithWordsSchema,
   validateSignupAgainstCampaign,
 } from "@/lib/waitlist/signupInput";
 import { createSignup } from "@/lib/waitlist/signupService";
@@ -24,10 +24,11 @@ import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { syncSignupToAudience } from "@/lib/mailchimp";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
-import { consentOnSignup } from "@/lib/consent/record";
+import { consentOnOffersTick, consentOnSignup } from "@/lib/consent/record";
 import { consentGate } from "@/lib/email/consentGate";
 import { personStopped } from "@/lib/email/consentCheck";
-import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { keptOffersVersion, keptVersion, offersBoxOn } from "@/lib/consent/wordingStore";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -64,9 +65,13 @@ export async function POST(
     return NextResponse.json({ error: WAITLIST_CLOSED }, { status: 409 });
   }
 
-  // Shape validation (strict: rejects unknown fields).
+  // Shape validation (strict: rejects unknown fields). A form rendered while CONSENT_WORDING_ENABLED
+  // was on (F3) also sends the version of the words it showed, and the offers box's when ticked: both
+  // are always accepted, so a page still open after the switch goes off never fails, and read only
+  // while it is on.
   const body: unknown = await req.json().catch(() => null);
-  const parsed = SignupInputSchema.safeParse(body);
+  const wordingOn = isConsentWordingEnabled() && !campaign.linkOnly;
+  const parsed = SignupInputWithWordsSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -117,6 +122,17 @@ export async function POST(
     tenant,
   });
 
+  // What they agreed to (F3): the version the page sent, as sent (none sent: none kept, never
+  // today's in its place), and the offers box's only when they ticked it while the brand has the box
+  // on. Kept on the sign-up as ids, never the words, and recorded with their agreement.
+  let words: { consentTextVersion: string | null; consentOffersVersion: string | null } | null = null;
+  if (wordingOn) {
+    words = {
+      consentTextVersion: keptVersion(parsed.data.consentVersion),
+      consentOffersVersion: keptOffersVersion(parsed.data.offersVersion, parsed.data.offersVersion ? await offersBoxOn(ctx).catch(() => false) : false),
+    };
+  }
+
   // With the consent check on (piece F2): an address whose own unsubscribe from everything or spam
   // report stands is asked to confirm, as a site sign-up is, instead of agreeing at once. Only a
   // confirmed agreement lifts a stop they made. A record that can't be read changes nothing.
@@ -132,6 +148,7 @@ export async function POST(
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
     locale: visitorLocale,
+    ...(words ? { extra: words } : {}),
   });
 
   // Double opt-in: an unverified signup gets a confirmation email; the referrer
@@ -248,6 +265,12 @@ export async function POST(
   // find it. Never fails the sign-up.
   if (!result.alreadyJoined && result.signup.status === "verified_active") {
     await consentOnSignup(ctx, result.signup, "sign_up_form");
+  }
+  // Someone already on the list who ticked the offers box this time (F3): recorded now when their
+  // sign-up is confirmed, else kept on it for their confirm. Never fails the sign-up.
+  if (result.alreadyJoined && words?.consentOffersVersion) {
+    if (result.signup.status === "verified_active") await consentOnOffersTick(ctx, result.signup, words.consentOffersVersion);
+    else if (result.signup.status === "unverified") await forTenant(ctx).signups.update(result.signup.id, { consentOffersVersion: words.consentOffersVersion }).catch(() => {});
   }
 
   // No-verification campaigns are verified_active immediately → sync to the

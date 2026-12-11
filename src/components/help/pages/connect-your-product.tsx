@@ -9,16 +9,20 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
  * With real numbers in Raise kit decks (`raiseNumbers`, isRaiseNumbersEnabled()) it says how a deck counts active people.
+ * With what people agree to on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says how a sign-up from
+ * your own form names the words it showed (`consentVersion`), with the Node SDK too.
  */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
   catalogHistory = isCatalogHistoryEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
+  consentWording = isConsentWordingEnabled(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -196,6 +200,14 @@ export default function ConnectYourProductHelp({
             list? Use {ideaWords ? "a waitlist" : "a launch"}&apos;s site key, not <C>users.update</C>. See{" "}
             <Open href="/help/newsletter-from-your-site">Newsletter from your own site</Open>.
           </P>
+          {consentWording ? (
+            <P>
+              Your own sign-up form can name the words it showed: send their version from Settings › Sending › What people agree to
+              as <C>consentVersion</C> with each sign-up, or pass it to <C>signups.add</C> in the Node SDK, made with the site key. It
+              never stops a sign-up, and without it the person&apos;s Proof says your own form didn&apos;t send its words. See{" "}
+              <Open href="/help/newsletter-from-your-site#agree">Say what they agree to</Open>.
+            </P>
+          ) : null}
           <WhoGetsWhichEmails ideaWords={ideaWords} />
         </>
       ) : null}

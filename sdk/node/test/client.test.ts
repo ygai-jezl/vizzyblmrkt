@@ -447,6 +447,29 @@ describe("users.get, users.delete and events.track", () => {
   });
 });
 
+describe("signups.add", () => {
+  it("posts one sign-up from your own site with the site key, consentVersion and all, and returns the answer", async () => {
+    const { fetch, calls } = fakeApi(reply(202, { status: "confirmation_sent" }), reply(200, { status: "not_sent", reason: "recently_sent" }));
+    const site = client(fetch);
+    const body = { email: "sam@example.com", source: "blog/pricing", consentVersion: "4" };
+    await expect(site.signups.add(body)).resolves.toEqual({ status: "confirmation_sent" });
+    expect(calls[0]).toMatchObject({ method: "POST", url: "https://yougrow.ai/api/v2/signups" });
+    expect(JSON.parse(calls[0]!.body!)).toEqual(body);
+    expect(calls[0]!.headers).toEqual({ authorization: BASIC, accept: "application/json", "content-type": "application/json" });
+    // Without consentVersion: nothing is added for it.
+    await expect(site.signups.add({ email: "sam@example.com" })).resolves.toEqual({ status: "not_sent", reason: "recently_sent" });
+    expect(JSON.parse(calls[1]!.body!)).toEqual({ email: "sam@example.com" });
+  });
+
+  it("throws a 400 with its fields, and retries a 503 like any other call", async () => {
+    const bad = fakeApi(reply(400, { error: "invalid", fields: [{ path: "email", message: "not an email address" }] }));
+    await expect(client(bad.fetch).signups.add({ email: "nope" })).rejects.toMatchObject({ status: 400, code: "invalid", fields: [{ path: "email" }] });
+    const busy = fakeApi(reply(503, { error: "email_unavailable" }), reply(202, { status: "confirmation_sent" }));
+    await expect(client(busy.fetch).signups.add({ email: "sam@example.com" })).resolves.toEqual({ status: "confirmation_sent" });
+    expect(busy.calls).toHaveLength(2);
+  });
+});
+
 describe("the client", () => {
   it("sends to `${origin}/api/v2/…`, https or localhost only", async () => {
     const { fetch, calls } = fakeApi(reply(200, { applied: true, user: state("u1") }), reply(200, { recorded: true, duplicate: false }));

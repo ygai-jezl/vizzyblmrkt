@@ -8,8 +8,10 @@ import { teamMemberNames, type UserLookup } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import type { Contact } from "@/lib/types/contact";
-import { consentProof, type ConsentNames, type ConsentProof } from "./view";
-import { isConsentCheckEnabled } from "./flags";
+import { consentProof, placeName, type ConsentNames, type ConsentProof } from "./view";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "./flags";
+import { fillWords, ideaMatch, isVersionId, OFFERS_MATCH } from "./wording";
+import { wordingNames, wordsOfVersion } from "./wordingStore";
 
 /**
  * Reads for the consent record's screens (CONSENT_RECORD_ENABLED): the names its places need, and
@@ -91,6 +93,11 @@ export async function loadConsentProof(
   ]);
   const idea = ideaOf(scope);
   const live = (contact.campaigns ?? []).filter((l) => l.status !== "deleted");
+  // F3: the words of the versions this row kept, looked up by version (never copied into the event),
+  // with the names filled in as the forms fill them, as they are now.
+  const wording = isConsentWordingEnabled();
+  const kept = wording ? await keptWords(ctx, contact.consents, key, names, deps.db) : null;
+  const words = kept?.words ?? null;
   return consentProof({
     key,
     record: contact.consents,
@@ -104,5 +111,47 @@ export async function loadConsentProof(
     elsewhere: live.length > 0 || (contact.products ?? []).length > 0,
     // With the consent check on (decision 5): Withdraw for anyone, stopping all marketing email.
     live: isConsentCheckEnabled(),
+    ...(words
+      ? {
+          wording: true,
+          wordsFor: (v: string) => words.get(v)?.text ?? null,
+          sinceFor: (v: string) => words.get(v)?.since ?? null,
+          ...(kept?.offersIdea ? { offersIdea: kept.offersIdea } : {}),
+        }
+      : {}),
   });
+}
+
+/**
+ * The words of the versions a row kept (what they saw, and what their own form named), by version id,
+ * each only for the statements its place could show (`ideaMatch`, `OFFERS_MATCH`), with `{brand}` and
+ * `{idea}` filled in by `wordingNames`, as the forms fill them. All of the brand's marketing from a
+ * sign-up (the offers box) is filled with that sign-up's idea, named in `offersIdea` for its Where.
+ */
+async function keptWords(
+  ctx: TenantContext,
+  record: unknown,
+  key: string,
+  names: ConsentNames,
+  db?: FirestoreLike,
+): Promise<{ words: Map<string, { text: string; since: string | null }>; offersIdea: string | null }> {
+  const entry = readRecord(record).entries.find((e) => `${e.purpose}|${e.scope}` === key);
+  const words = new Map<string, { text: string; since: string | null }>();
+  if (!entry) return { words, offersIdea: null };
+  const repo = forTenant(ctx, db);
+  const signupId = entry.scope === "brand" ? (entry.refs?.signupId ?? null) : null;
+  const campaignId = ideaOf(entry.scope) ?? (signupId ? ((await repo.signups.getById(signupId).catch(() => null))?.campaignId ?? null) : null);
+  const [tenant, campaign] = await Promise.all([
+    getTenantById(ctx.tenantId, ...(db ? [db] : [])).catch(() => null),
+    campaignId ? repo.campaigns.getById(campaignId).catch(() => null) : Promise.resolve(null),
+  ]);
+  const fill = campaign ? wordingNames(tenant, campaign) : { brand: names.brand, idea: placeName(entry.scope, names) };
+  const match = entry.scope === "brand" ? OFFERS_MATCH : campaignId ? ideaMatch(campaignId) : null;
+  if (match) {
+    for (const v of new Set([entry.textVersion, entry.formVersion].filter(isVersionId))) {
+      const w = await wordsOfVersion(ctx, v, match, db).catch(() => null);
+      if (w) words.set(v, { text: fillWords(w.text, fill), since: w.since });
+    }
+  }
+  return { words, offersIdea: signupId && campaign ? fill.idea : null };
 }

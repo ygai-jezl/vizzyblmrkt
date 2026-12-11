@@ -14,7 +14,7 @@ import { emailLinkOrigin } from "@/lib/email/footer";
 import { liftUnsubscribe, suppressionReasonOf } from "@/lib/email/suppression";
 import { consentGate } from "@/lib/email/consentGate";
 import { mayEmail } from "@/lib/email/consentCheck";
-import { isConsentCheckEnabled } from "@/lib/consent/flags";
+import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
@@ -27,6 +27,7 @@ import { generateVerificationToken, normalizeEmail } from "./identifiers";
 import { createSignup } from "./signupService";
 import { afterVerify } from "./afterVerify";
 import { consentOnSignup } from "@/lib/consent/record";
+import { confirmPageWords } from "@/lib/consent/wordingStore";
 import { recordSiteKeyUse } from "./siteKeys";
 import { SITE_SIGNUP_LIMITS, type SiteSignupReply, type SiteSignupRequest } from "./siteSignupContract";
 
@@ -149,6 +150,9 @@ export async function addSiteSignup(
     return { ok: true, reply: { status: "not_sent", reason: "blocked" } };
   }
 
+  // What their own form named (CONSENT_WORDING_ENABLED, F3): kept as sent, recorded when they
+  // confirm, so the proof links it to YouGrow's words or says it has none. None: words not sent.
+  const formVersion = isConsentWordingEnabled() ? { consentFormVersion: body.consentVersion ?? null } : {};
   const { signup, alreadyJoined } = await createSignup(
     ctx,
     campaign,
@@ -160,7 +164,7 @@ export async function addSiteSignup(
       hostedPageBaseUrl: origin,
       tenantId: ctx.tenantId,
       locale: resolveVisitorLocale({ explicit: body.locale, campaign, tenant }),
-      extra: { joinedVia: "site", siteSource: body.source ?? null, confirmationSentAt: now },
+      extra: { joinedVia: "site", siteSource: body.source ?? null, confirmationSentAt: now, ...formVersion },
     },
   );
 
@@ -190,7 +194,8 @@ export async function addSiteSignup(
     if (cur.confirmationSentAt && nowMs - Date.parse(cur.confirmationSentAt) < SITE_SIGNUP_LIMITS.resendAfterMs) return null;
     // Asking a confirmed person again gets a fresh token; an unconfirmed one keeps theirs.
     const freshToken = cur.status === "verified_active" || !cur.verificationToken;
-    return { confirmationSentAt: now, ...(freshToken ? { verificationToken: generateVerificationToken() } : {}) };
+    // The form they used this time is the one their confirm agrees to.
+    return { confirmationSentAt: now, ...formVersion, ...(freshToken ? { verificationToken: generateVerificationToken() } : {}) };
   });
   if (!claimed) return { ok: true, reply: { status: "not_sent", reason: "recently_sent" } };
   const sent = await sendConfirmation(ctx, campaign, tenant, claimed, claimed.verificationToken!, origin, deps);
@@ -275,12 +280,16 @@ export type SiteConfirmResult =
   | { outcome: "already"; campaign: Campaign; locale: string | null }
   | { outcome: "blocked" | "invalid" };
 
-/** Someone pressed Confirm subscription. Safe to repeat. */
+/**
+ * Someone pressed Confirm subscription. Safe to repeat. `sent` (F3): the version of the words the
+ * page showed and the offers box's when they ticked it, as the page's form sent them.
+ */
 export async function confirmSiteSignup(
   ctx: TenantContext,
   campaignId: string,
   token: string,
   deps: { db?: FirestoreLike; nowMs?: number } = {},
+  sent: { consentVersion?: string | null; offersVersion?: string | null } = {},
 ): Promise<SiteConfirmResult> {
   const repo = forTenant(ctx, deps.db);
   const campaign = await repo.campaigns.getById(campaignId);
@@ -298,11 +307,15 @@ export async function confirmSiteSignup(
   const backAgain = check ? await stoppedHere(ctx, signup.email!, campaign.id, deps.db) : reason === "unsubscribe" && !campaign.linkOnly;
   const now = iso(deps.nowMs ?? Date.now());
   const wasConfirmed = signup.status === "verified_active";
+  // What the page showed them (CONSENT_WORDING_ENABLED): kept on the sign-up with the confirm, so a
+  // retry of a lost write (F2's hold) records the same words, and on the agreement; never the words.
+  const words = await confirmPageWords(ctx, campaign, sent, deps.db).catch(() => null);
+  const kept = words ? { consentTextVersion: words.textVersion, consentOffersVersion: words.offersVersion } : {};
   const claimed = await repo.signups.claim(signup.id, (cur) => {
     if (cur.verificationToken !== token) return null;
     const back = backAgain ? { resubscribedAt: now, unsubscribedAt: null } : {};
-    if (cur.status === "unverified") return { verified: true, status: "verified_active", ...back };
-    if (cur.status === "verified_active" && backAgain) return back;
+    if (cur.status === "unverified") return { verified: true, status: "verified_active", ...back, ...kept };
+    if (cur.status === "verified_active" && backAgain) return { ...back, ...kept };
     return null;
   });
   const locale = signup.locale ?? null;
@@ -317,11 +330,11 @@ export async function confirmSiteSignup(
   const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
   if (!wasConfirmed) {
     // The agreement is recorded inside, before the journey and the sync.
-    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now } });
+    await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now, ...(words ? { words } : {}) } });
     return { outcome: "confirmed", campaign, backAgain, locale };
   }
   // Confirmed before and back again: keyed by this moment, never by the sign-up's first grant.
-  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true });
+  await consentOnSignup(ctx, claimed, consentSource, { db: deps.db, nowIso: now, again: true, ...(words ? { words } : {}) });
   // Confirmed before, unsubscribed, now back: onto the list again, and the weekly list
   // if the journey has a weekly step (it won't take them a second time).
   try {

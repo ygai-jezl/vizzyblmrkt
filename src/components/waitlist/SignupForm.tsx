@@ -45,6 +45,22 @@ interface Props {
   /** Resolved message catalog + locale for the visitor's language. */
   messages: MessageCatalog;
   locale: string;
+  /**
+   * What people agree to (CONSENT_WORDING_ENABLED, piece F3): the words under the button with a link
+   * to the privacy policy, and the optional offers box, never ticked for them. Each is sent back as
+   * its version id. Absent: the form is as it was.
+   */
+  consent?: SignupConsent;
+}
+
+/** The words a form shows and the version ids it sends back. */
+export interface SignupConsent {
+  words: string;
+  version: string;
+  privacyUrl: string | null;
+  /** "Privacy Policy" in the page's language. */
+  privacyLabel: string;
+  offers: { words: string; version: string } | null;
 }
 
 interface SuccessState {
@@ -90,6 +106,7 @@ export function SignupForm({
   messages,
   locale,
   questionLabels,
+  consent,
 }: Props) {
   const t = (key: string, vars?: Record<string, string | number>) =>
     translate(messages, key, vars);
@@ -101,6 +118,7 @@ export function SignupForm({
   const [status, setStatus] = useState<"idle" | "submitting" | "error" | "success">("idle");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessState | null>(null);
+  const [offers, setOffers] = useState(false);
 
   // Join CTA corner radius. The docked variant keeps rounded-full (it's docked
   // inside a pill-shaped input); full + mini honour the founder's shape choice.
@@ -143,6 +161,11 @@ export function SignupForm({
     }
     // The language this visitor is viewing the widget in (server re-validates).
     body.locale = locale;
+    // The version of the words they saw, and the offers box's only when they ticked it.
+    if (consent) {
+      body.consentVersion = consent.version;
+      if (offers && consent.offers) body.offersVersion = consent.offers.version;
+    }
 
     try {
       const recaptchaToken = await getRecaptchaToken("signup");
@@ -249,6 +272,7 @@ export function SignupForm({
             {status === "submitting" ? "…" : t("widget.signup.join")}
           </button>
         </div>
+        {consent ? <ConsentLines consent={consent} offers={offers} onOffers={setOffers} /> : null}
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
       </form>
     );
@@ -276,6 +300,7 @@ export function SignupForm({
             {status === "submitting" ? t("widget.signup.joining") : t("widget.signup.join")}
           </button>
         </div>
+        {consent ? <ConsentLines consent={consent} offers={offers} onOffers={setOffers} /> : null}
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
       </form>
     );
@@ -344,6 +369,8 @@ export function SignupForm({
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
+      {consent?.offers ? <OffersBox words={consent.offers.words} checked={offers} onChange={setOffers} /> : null}
+
       <button
         type="submit"
         disabled={status === "submitting"}
@@ -352,7 +379,45 @@ export function SignupForm({
       >
         {status === "submitting" ? t("widget.signup.joining") : joinButtonLabel}
       </button>
+      {consent ? <ConsentWords consent={consent} /> : null}
     </form>
+  );
+}
+
+/** The offers box (F3, decision 6): its own purpose, never ticked for them. */
+function OffersBox({ words, checked, onChange }: { words: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300" />
+      <span>{words}</span>
+    </label>
+  );
+}
+
+/** What they agree to, under the button, with the privacy policy beside it. */
+function ConsentWords({ consent }: { consent: SignupConsent }) {
+  return (
+    <p className="text-xs text-neutral-500">
+      {consent.words}
+      {consent.privacyUrl ? (
+        <>
+          {" "}
+          <a href={consent.privacyUrl} target="_blank" rel="noopener noreferrer" className="underline">
+            {consent.privacyLabel}
+          </a>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+/** The compact forms' lines under their one row: the box, then the words. */
+function ConsentLines({ consent, offers, onOffers }: { consent: SignupConsent; offers: boolean; onOffers: (v: boolean) => void }) {
+  return (
+    <div className="space-y-1">
+      {consent.offers ? <OffersBox words={consent.offers.words} checked={offers} onChange={onOffers} /> : null}
+      <ConsentWords consent={consent} />
+    </div>
   );
 }
 

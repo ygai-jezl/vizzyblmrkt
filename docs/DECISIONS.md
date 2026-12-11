@@ -4,6 +4,168 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0045 · What went in: the ids each Vizzy answer and article draft read, kept in the brand's region, with only hashes on Vizzy's stamp (piece 15) (2026-12-11)
+
+Context: Vizzy's stamp (ADR-0037) says which Vizzy answered a turn, and the test set (ADR-0044)
+scores it, but nothing said what an answer read. So a changed answer couldn't be told apart from a
+changed brand fact, note or learned look, and the model drill and the retro couldn't compare like
+with like. The owner approved this with the plan on 7 Dec 2026 (autopilot piece 15, folded into
+piece 6, picks 8 and 9). One switch, `STAMP_INPUTS_ENABLED` (server, RUNTIME, off). No new service,
+dependency, route, index, rules change, time to live policy, secret or Vizzy tool (root stays at 49).
+One new callback on all 5 agents. One help line while the switch is on.
+
+### Decided
+
+1. **The name.** "The inputs" in code (`src/lib/agents/inputs.ts`, mirrored in
+   `agents/root_agent/harness/inputs.py`), "what went in" in the docs. "Context pack" already names
+   `get_brand_context`'s pack, so it isn't reused; that pack is one kind of input. The stamp keeps
+   the key ADR-0037 reserved, `pack`, now the hash of the inputs. The scorecard's `inputs` key (the
+   hashes of the worlds and the envelope a test run read) is another thing and keeps its name.
+2. **A ref is `kind:id@ver`,** from one closed list of 14 kinds (`INPUT_KINDS`): the envelope
+   (`env`), a whole reply (`r`), the business profile (`bp`), a brand fact (`bf`), a note (`note`), a
+   learned look (`lv`), a Learned list entry (`ll`), a brand map question, subject and rev (`q`,
+   `sub`, `map`), a search hit (`hit`), a line with no id (`cl`), a knowledge source (`know`) and a
+   proof asset (`proof`). Printable ASCII and at most 80 characters; anything else is kept as
+   `kind:#<12 hex>`, never cut. Ids and hashes only: no words, a person in view is `env:personId=1`
+   (present, never who), and no memory id, since Vizzy's chat reads no Memory Bank. Each covered
+   reply also gives an `r:` hash of the whole reply, so a reply whose ids stayed but whose words
+   moved (a context pack's figures, the image style, the profile's answers) still reads as changed.
+3. **Two 12 hex hashes.** A part is sha256 over `ip1` and its sorted unique refs, joined by `\x1f`.
+   A pack is sha256 over `pack1`, `e:` and the envelope's part, then the sorted unique part tokens.
+   12, not the stamp's usual 6: 6 collides inside one brand within a few thousand packs. Both
+   languages test the same examples, `agents/root_agent/tests/data/inputs.golden.json`, a real file
+   outside every gate hash.
+4. **A Vizzy turn: the ids stay in the brand's region, and Vizzy only holds hashes.** With
+   `STAMP_INPUTS_ENABLED` and `VIZZY_TRACE_ENABLED` both on:
+   - the four covered agent routes, on GET (the business profile's chat and full views, brand notes,
+     the context pack and the image style), keep their part as `ip:<tenant>:<part>` if absent and add
+     `packPart` to the reply (`withInputs`). A part that can't be kept is left out, never the reply;
+   - the chat route reads back the envelope it built, works out its part (`envelopeInputs`) and adds
+     `packEnv` as the envelope's last key. The refs come from every key but the brand, the person,
+     the region, the trace id and the token, so a key added later is covered with no change here;
+     the page's name goes in as a hash;
+   - Vizzy's `collect_inputs`, an after tool callback on all 5 agents, takes `packPart` off every
+     reply before the model reads it, whether or not the stamp is on, and notes one token per
+     function call id in temp state: the part, or `t:<tool>#<6 hex>` for a dict reply with none. By
+     call id, because ADK runs one response's calls at once and merges their state, so a list would
+     lose a call that finished out of order. With nothing to take off it returns None, so the reply
+     is the same;
+   - the envelope callback keeps `packEnv` in temp state under the invocation's id, never in the
+     saved session, so a value from an earlier turn, or one an older Vizzy saved, never counts;
+   - the profile callback keeps the profile's part beside its cached block, in
+     `callbacks/business_profile.py`, so the root's prompt hash `core` doesn't move;
+   - the stamp adds `pack` for the inputs in force at that model call, and `parts` (at most 32
+     tokens) the first time that pack shows in the turn. Over 32, the pack goes alone;
+   - the chat route's existing `finally` rebuilds each pack the stamps named (at most 8 a turn) from
+     its own envelope part and the stamp's tokens, and keeps it as `in:<tenant>:<pack>` with the
+     envelope's refs and the tokens. One that doesn't add up is counted as a mismatch and never kept.
+     The counts land on the week's `vw:` document in the same write as the turn's own count.
+5. **An article draft.** With `STAMP_INPUTS_ENABLED` on (no trace needed), the writer's citable blog
+   path keeps its own list (`keepInputs` in `generateNode.ts`): the context pack's refs, the brand
+   map's rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor
+   angle, the coverage and the brief. Its pack is the hash of that list's own part with no tokens.
+   The pack rides on the draft's stamp, only when it still fits in 512 bytes, since a stamp over the
+   cap is dropped from the node, and on its AI original, through `fillPlan.ts` and `aiOriginals.ts`,
+   the one path every writer takes. The stamp scan (`src/lib/loops/stampedWriters.test.ts`) gains a
+   second rule: each stamped store passes the pack or names a reason from `NO_PACK_REASONS`. Images
+   are `inputs_in_stamp` (their stamp already names the learned look, version and prompt); the other
+   five stores are `inputs_later`.
+6. **Where they are kept.** In `loop_days`, in the brand's region, through `forTenant`, as two new
+   prefixes, `in:` and `ip:`, built in `loopDayId` and held to their own brand by `ownId`. Written
+   if absent; `ttlAt` is 400 days after last use (`LOOP_RULES.inputsDays`, as `vizzyWeekDays`), moved
+   on at most once a week, by an in-process list of the last 10,000 ids and by the stored `ttlAt`.
+   At most 200 refs a part, so a document stays well under 16 KB. The time to live on
+   `loop_days.ttlAt` and the index exemptions on `d` and `ttlAt` already cover them. The ontology has
+   them as their own type, `inputs_list`.
+7. **How they are read.** `readInputs(ctx, pack)` reads each ref again by id and says same, changed
+   (by its `@ver`), gone or unknown: brand facts, notes, Learned list entries, image looks and the
+   profile's rev. A removed brand fact stays gone, since its words go for good. Every other kind is
+   unknown. A document past its `ttlAt` reads as not there, since Firestore deletes expired documents
+   only within a day or so. `npx tsx scripts/inputs-read.ts --tenant <id> --pack <12 hex>` reads one,
+   read only. The agent readable path is `get_learning`'s `vizzy` section: a week that counted any
+   gives its `inputs` (with, without, kept, failed, mismatch, over), and while the switch is on the
+   answer says what they mean. No tool hands out the ids.
+8. **The stamp grows.** ADR-0037 said about 200 bytes, with `pack` reserved and never sent. A stamp
+   with 8 tools is about 380 bytes; with a pack and 3 parts about 470; the most it can be, 32 tokens,
+   is under 3 KB (a test pins it). `VizzyStampSchema.pack` widens from 6 to 12 hex and `parts` is
+   added; `s` stays 1. `version.py` keeps the new shapes itself and imports nothing of its own, since
+   the test runner loads it by file.
+9. **Off is as before.** With the switch off, no reply gains `packPart`, no envelope gains
+   `packEnv`, no stamp carries a pack, no draft's stamp or AI original carries one, nothing is kept,
+   and `get_learning`'s answer and the help pages read as before.
+
+### Order
+
+In each environment: the app first, since it must read a 12 hex `pack` before any Vizzy sends one
+(the old schema counts the whole stamp as `bad_stamp`); then Vizzy, deployed with `collect_inputs`
+and `VIZZY_STAMP_ENABLED=true`; then the switch. A copy whose settings turn new switches on by
+themselves holds this one off until Vizzy is deployed. A Vizzy without `collect_inputs` behind the
+switch would pass `packPart` to its model inside replies: harmless, but noise.
+
+### The test set
+
+The worlds are generated again with the switch on, so the profile's chat and full views carry a real
+`packPart`, and Vizzy's profile callback takes it off. The runner's envelope
+(`agents/evals/yg_eval/envelope.py`) is part of the runner and sends no `packEnv`, so test runs stamp
+no pack and the scorecard's `packs` stays 0. Changing the runner here would fail the gate with
+"split". Next, in order: a runner pull request that sends `packEnv` (loading
+`agents/root_agent/harness/inputs.py` by file), then a Vizzy pull request that adds a golden envelope
+with it. The worlds have no brand notes, context pack or image style routes yet, so `--omit` moves
+only the profile's part.
+
+### Turned down
+
+- **Calling it the context pack** and renaming `get_brand_context`'s pack: two things under one name.
+- **Ids on the stamp or in Vizzy's session:** the stamp leaves the region with the stream, and the
+  session is kept where Vizzy runs for 180 days. Hashes only.
+- **One kind per envelope key** (`locale:`, `journey:` and so on): `env:<key>=<value>` covers any key
+  added later, with no change to keep in step.
+- **A plugin for `collect_inputs`:** ADR-0037's reason holds, so it is a callback on each agent.
+- **6 hex hashes:** they collide too soon.
+- **An id on each competitor angle:** it would change a reply the browser reads; a hash per angle
+  does the job.
+
+### Gaps we accept
+
+- Knowledge chunks have no ids: a knowledge reply counts by its hash in a turn, and by source
+  address in a draft. Chunk ids are later work.
+- Vizzy's own drafts (lifecycle drafts, invite waves) and five of the stamped stores carry no pack
+  yet. Only the citable blog path of the writer reads a context pack, so other drafts keep a shorter
+  list.
+- A turn's pack covers that turn's replies; earlier turns are covered by earlier stamps in the chat.
+- A cold profile cache on a new Vizzy instance gives no profile part for that call, so its pack
+  differs.
+- Over 32 tokens a stamp carries the pack alone, and the turn's list isn't kept (counted as over).
+- `npm run selfhost`'s `addon:vizzy` turns this switch on with Vizzy's others but doesn't set
+  `VIZZY_STAMP_ENABLED`. Until it is set, covered replies keep parts that no turn names, which go at
+  their time to live (`docs/self-host.md`).
+- A brand-locked read of a pack's same, changed and gone counts isn't in brand search or a tool. To
+  look at again when the comparison of Vizzy's answers (piece 13) is planned.
+- The help line lives on What YouGrow learned, which isn't listed with image style versions and the
+  learning loops both off, as ADR-0037's.
+- The stamp's size on Agent Runtime's stream isn't measured.
+- Replaying a real answer needs its words, which only the chat's session holds (ADR-0035). The inputs
+  say whether each one is the same, changed or gone; they can't bring back an old input's words.
+
+### Rollback
+
+Turn `STAMP_INPUTS_ENABLED` off: the next turn's envelope carries no `packEnv`, so Vizzy stops
+stamping packs at once, replies lose `packPart`, drafts keep no list, and `get_learning` drops the
+inputs' words (a week already counted keeps its numbers). The `in:` and `ip:` documents go at their
+time to live. `collect_inputs` stays and finds nothing to take off. With the switch off first, the
+app and Vizzy can be reverted in either order.
+
+Where: `src/lib/agents/inputs.ts`, `src/lib/agents/flags.ts`, `src/lib/brandContext/packRefs.ts`
+and `pack.ts`; the four covered routes and their `agentApi.ts` files; `src/app/api/admin/agent/chat/route.ts`;
+`src/lib/types/vizzyTrace.ts`, `src/lib/agents/vizzyTrace.ts`, `src/lib/types/loopStamp.ts`,
+`src/lib/types/loopDay.ts`, `src/lib/tenant/loops.ts`, `src/lib/loops/agentApi.ts`;
+`src/lib/content/create/` (`generateNode.ts`, `fillPlan.ts`, `aiOriginals.ts`);
+`scripts/inputs-read.ts`; `agents/root_agent/harness/` (`inputs.py`, `turn_stamp.py`, `version.py`),
+`agents/root_agent/callbacks/` (`context_envelope.py`, `business_profile.py`) and the 5 `agent.py`
+files; the help page `what-yougrow-learned.tsx`; `docs/self-host.md`.
+
+---
+
 ## ADR-0044 · Vizzy's test set: 41 public cases, one runner, a scorecard on every change to what Vizzy is or reads, and a gate the base commit runs (2026-12-08)
 
 Context: Vizzy had hundreds of Python tests that CI never ran and no test set, so nothing stopped
@@ -57,9 +219,10 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
    view of Vizzy (its tools' first lines and the two guardrail lines). A judge sample that misses a
    point is asked again once, then the case run is `errored`, never a pass.
 8. **Four profiles in `vizzy/gate.json`:** quick (iterating, never a gate), pr (safety once, code
-   checks only, about $0.90 at today's prices), gate (train, safety and the sealed holdout, daily on
-   dev's tip in the private workflow) and full (weekly, for the baseline and the noise). What each
-   needs to pass is in `agents/evals/README.md`.
+   checks only, about $0.90 at today's prices), gate (train, safety and the sealed holdout, on dev's
+   tip in the private workflow, started by hand before a promotion) and full (started by hand, for
+   the baseline and the noise). While YouGrow bootstraps, no run is on a schedule (the owner, 11 Dec
+   2026). What each needs to pass is in `agents/evals/README.md`.
 9. **A scorecard per Vizzy version and setting,** in `agents/evals/scorecards/<code>/`, closed JSON
    that lists each case's result per run and never a pass flag, with the hashes of the runner, Vizzy,
    the worlds, the envelope and each set, and what the run cost.
@@ -91,7 +254,7 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
   last Vizzy deployed rather than the code being scored, and spends a brand's credits. A check of
   the deployed engine is later work.
 - **A full gate on every pull request:** about $800 a month at today's pace; the `pr` profile on
-  each Vizzy change plus a daily gate on dev's tip is about $350.
+  each Vizzy change, with gate and full runs started by hand, costs much less.
 - **Signed scorecards:** a key outside the repo and a secret in CI. The rerun and review cover it.
 - **ADK's simulated users:** they need jinja2, cost a model call per turn and have no expected
   tool path to score. Multi-turn cases are fixed conversations.
@@ -1213,7 +1376,8 @@ one opt in step in `infra/agent/setup.sh`.
    `vz`, `core`, `code`, the agent as `name#hash`, the model, the thinking setting, the ADK version
    and the tools the reply called. ADK merges `custom_metadata` into the event it streams. About
    200 bytes, hashes and names only. Both callbacks are on all 5 agents. `pack` is reserved for a
-   later piece and not sent.
+   later piece and not sent. ADR-0045 sends it, 12 hex, with `parts`, while the inputs are on: a
+   stamp is then up to about 3 KB.
 2. **A tool's client code is covered by `code`, not by the tool's hash.** A tool's hash moves only
    when what the model reads of it moves, so the count says whether a tool's description changed.
    A fix to a tool's body, its `*_client.py`, a callback or the wiring moves `code` and `vz` only.

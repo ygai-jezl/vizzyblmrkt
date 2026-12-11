@@ -173,6 +173,8 @@ export interface HelpBodyProps {
   vizzyChatDays?: number | null;
   /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), a server switch: the drawer gets it from the admin shell). */
   vizzyTrace?: boolean;
+  /** Which ids each article draft, and each Vizzy answer while vizzyTrace is on, used are kept (isStampInputsEnabled(), a server switch: the drawer gets it from the admin shell). */
+  stampInputs?: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), a server switch: the drawer gets it from the admin shell). */
   loopsRetro?: boolean;
 }

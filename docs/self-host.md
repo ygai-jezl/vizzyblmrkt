@@ -201,6 +201,31 @@ Say how long you keep chats in your privacy policy.
   refuses to run while a .env file sits in agents/root_agent, since the deploy would upload it and
   read it as the engine's settings.
 
+**What went in (the inputs).** `STAMP_INPUTS_ENABLED` keeps which of a brand's things each article
+draft and each Vizzy answer read, so a later look can say whether each one is the same, changed or
+gone (ADR-0045). It is off until you turn it on.
+
+- What is kept: ids only. Brand facts, notes, learned items, brand map questions and subjects,
+  search hits and what the chat's envelope carried (the language, the chat mode, the launch or
+  journey in view) go in by id; a line with no id, a knowledge address, a proof asset and the name of
+  the page the person is on go in as a short hash. Never their words, never the id of a person in view (only that one was), and no
+  memory.
+- Where and how long: in the brand's own region, in `loop_days` (ids starting `in:` for one answer's
+  or one draft's list, and `ip:` for what one tool reply read), deleted 400 days after last use by
+  the same time to live on `loop_days.ttlAt` as Vizzy's weekly counts. No new index or time to live.
+- Vizzy only ever holds hashes: the app keeps the ids and adds their hash (`packPart`) to each
+  covered reply, Vizzy takes it off before its model reads the reply, and its stamp carries the
+  hashes back. `get_learning`'s `vizzy` section counts, per week, the turns that carried them.
+- Article drafts need only this switch. Vizzy's answers also need `VIZZY_TRACE_ENABLED` on, and
+  Vizzy deployed from this version with `VIZZY_STAMP_ENABLED=true` in your agent settings. Deploy
+  the app first, then Vizzy, then turn the switch on. A Vizzy from before this version would pass
+  `packPart` to its model inside replies: harmless, but noise.
+- `addon:vizzy` turns this switch on with Vizzy's other switches, but doesn't set
+  `VIZZY_STAMP_ENABLED`. Until you add it and deploy the agent again, what each covered reply read
+  is kept but no answer names it. Set `STAMP_INPUTS_ENABLED` to `"false"` in your settings file if
+  you don't want that. To stop, set it to `"false"`: the next turn carries nothing, and what was
+  kept goes at its time to live.
+
 **Vizzy's test set.** Before you deploy a change to Vizzy, you can score it on the 41 public cases
 in `agents/evals` (two made-up brands; [agents/evals/README.md](../agents/evals/README.md) has what
 they check and what pass means).

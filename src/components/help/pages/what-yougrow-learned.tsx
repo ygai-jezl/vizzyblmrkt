@@ -15,7 +15,7 @@ import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textChec
 import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { chatDaysWords, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
+import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -36,20 +36,31 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * 400 days after their week (LOOP_RULES.vizzyWeekDays); the counts only page gets the same line
  * under its own Where it is kept. With the weekly retro on (LOOPS_RETRO_ENABLED, `loopsRetro`: the
  * drawer passes the server's, ADR-0042), Counts across brands says the people who run the copy read
- * these counts in it too, and links /help/weekly-retro.
+ * these counts in it too, and links /help/weekly-retro. With the inputs on (STAMP_INPUTS_ENABLED,
+ * `stampInputs`: the drawer passes the server's), Where it is kept also says which ids each article
+ * draft used are kept, and each Vizzy answer too while the weekly counts are on (a turn's inputs
+ * need both switches), and that they go 400 days after last use (LOOP_RULES.inputsDays); the counts
+ * only page shows Where it is kept for either line.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
 const VIZZY_WEEKS_KEPT =
   "How each version of Vizzy did for your brand is counted each week, in your brand's region: its replies, errors, the tools and helpers it used and the tokens, with no words and no names. Vizzy can read these counts. They go 400 days after their week.";
+/**
+ * Where it is kept's line while the inputs are on (STAMP_INPUTS_ENABLED). A Vizzy answer's inputs
+ * are kept only while Vizzy's weekly counts are on too, so without them it names article drafts only.
+ */
+const inputsKept = (vizzyAnswers: boolean) =>
+  `Which brand facts, notes, learned items and other sources each ${vizzyAnswers ? "Vizzy answer and article draft" : "article draft"} used is kept in your brand's region, by id and never their words. Each list goes 400 days after it was last used.`;
 export default function WhatYouGrowLearnedHelp({
   loops = isLoopsEnabled(),
   imageVersions = isImageStyleVersionsOn(),
   vizzyChatDays = vizzyChatExpiryDays(),
   vizzyTrace = isVizzyTraceEnabled(),
   loopsRetro = isLoopsRetroOn(),
+  stampInputs = isStampInputsEnabled(),
 }: HelpBodyProps = {}) {
-  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} />;
+  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -209,6 +220,7 @@ export default function WhatYouGrowLearnedHelp({
           {vizzyChatDays ? `, and each chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts.` : "."}
         </li>
         {vizzyTrace ? <li>{VIZZY_WEEKS_KEPT}</li> : null}
+        {stampInputs ? <li>{inputsKept(vizzyTrace)}</li> : null}
       </UL>
 
       <H2 id="vizzy">Ask Vizzy</H2>
@@ -289,9 +301,9 @@ function CountsAcrossBrands({ holdback, loopsRetro }: { holdback: boolean; loops
 
 /**
  * The page while only the learning loops are on: the counts across brands, and Vizzy's read of the
- * brand's own. With Vizzy's weekly counts on, it also says where they are kept.
+ * brand's own. With Vizzy's weekly counts or the inputs on, it also says where they are kept.
  */
-function CountsOnly({ vizzyTrace, loopsRetro }: { vizzyTrace: boolean; loopsRetro: boolean }) {
+function CountsOnly({ vizzyTrace, loopsRetro, stampInputs }: { vizzyTrace: boolean; loopsRetro: boolean; stampInputs: boolean }) {
   return (
     <article>
       <H1>What YouGrow learned</H1>
@@ -301,11 +313,12 @@ function CountsOnly({ vizzyTrace, loopsRetro }: { vizzyTrace: boolean; loopsRetr
       </Lead>
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
-      {vizzyTrace ? (
+      {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>
           <UL>
-            <li>{VIZZY_WEEKS_KEPT}</li>
+            {vizzyTrace ? <li>{VIZZY_WEEKS_KEPT}</li> : null}
+            {stampInputs ? <li>{inputsKept(vizzyTrace)}</li> : null}
           </UL>
         </>
       ) : null}

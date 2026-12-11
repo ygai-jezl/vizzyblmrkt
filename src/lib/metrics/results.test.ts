@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { MEANINGS, meaningsOf, numberKeys, type Meaning } from "./meanings";
 
-// The analytics the screens use are mocked: these tests check what Vizzy gets from them.
+// The analytics the screens use are mocked: these tests check what Vizzy gets from them. Whether
+// a launch exists is read from the in-memory database.
+const fake = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => fake.db,
+}));
 const src = vi.hoisted(() => ({
   loadEmailInsights: vi.fn(),
   computeHybridEmailAnalytics: vi.fn(),
@@ -24,6 +31,10 @@ const TOTALS = { sends: 3, totalOpens: 9, totalClicks: 2, hardBounces: 1, softBo
 
 beforeEach(() => {
   vi.clearAllMocks();
+  const db = new FakeFirestore();
+  db.seed("campaigns", "c1", { tenantId: "ten_fernleaf", waitlistName: "Spring repotting" });
+  db.seed("campaigns", "c_other", { tenantId: "ten_other", waitlistName: "Not this brand's" });
+  fake.db = db;
   src.summariseEmailSends.mockResolvedValue({ totals: TOTALS, complete: true });
   src.loadEmailInsights.mockResolvedValue({
     basis: "last 30 days",
@@ -82,6 +93,14 @@ describe("email results", () => {
     expect((await emailResults(ctx, { scope: "launch" })).status).toBe(400);
     src.journeyAnalytics.mockResolvedValue({ status: 404, body: { error: "not_found" } });
     expect((await emailResults(ctx, { scope: "journey", id: "nope" })).status).toBe(404);
+  });
+
+  it("says a launch the brand doesn't have is not found, another brand's too, and reads nothing for it", async () => {
+    for (const id of ["nope", "c_other"]) {
+      expect(await emailResults(ctx, { scope: "launch", id })).toEqual({ status: 404, body: { error: "not_found" } });
+    }
+    expect(src.computeHybridEmailAnalytics).not.toHaveBeenCalled();
+    expect(src.summariseEmailSends).not.toHaveBeenCalled();
   });
 });
 

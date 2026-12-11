@@ -25,7 +25,7 @@ import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion
 import { FAQ_ID, type RoomQuestion } from "./types";
 import { reviewCountOf } from "@/lib/review/summary";
 import { roomQuestionsForVizzy } from "./vizzy";
-import { ROOM_ASK_WORDS, ROOM_DIRECT_WORDS, ROOM_QUESTIONS_REVIEW_WORDS, ROOM_QUESTIONS_WORDS, ROOM_REPLY_WORDS, answeredByLabel } from "./words";
+import { ROOM_ASK_WORDS, ROOM_COUNTS_WORDS, ROOM_DIRECT_WORDS, ROOM_QUESTIONS_REVIEW_WORDS, ROOM_QUESTIONS_WORDS, ROOM_REPLY_WORDS, answeredByLabel } from "./words";
 
 /**
  * Ask the room's questions for the team (ROOM_QUESTIONS_ENABLED, PR B): the replies that say a question
@@ -437,7 +437,7 @@ describe("the month's counts", () => {
     await asked("Kit", "Last month?", {}, 12);
     await roomQuestionChange(ACME, { op: "verdict", id: a.id, verdict: "right" }, deps());
     const read = (await roomChatRead(ACME, { db, now: () => NOW, granted: yes, chatGranted: yes, loadTenant: async (id) => tenantOf(id) })).body as RoomChatRead;
-    expect(read.counts).toEqual({ month: "2026-12", asked: 5, answered: 1, notAnswered: 1, turnedDown: 2, overCap: 1, byKind: { terms: 1, other_investors: 1 }, right: 1, wrong: 0, capped: false });
+    expect(read.counts).toEqual({ month: "2026-12", asked: 5, answered: 1, notAnswered: 1, turnedDown: 2, overCap: 1, teamAnswered: 0, byKind: { terms: 1, other_investors: 1 }, right: 1, wrong: 0, capped: false });
     vi.stubEnv("ROOM_QUESTIONS_ENABLED", "");
     const off = (await roomChatRead(ACME, { db, now: () => NOW, granted: yes, chatGranted: yes, loadTenant: async (id) => tenantOf(id) })).body as RoomChatRead;
     expect([off.counts, off.questions]).toEqual([null, false]);
@@ -730,5 +730,20 @@ describe("the FAQ words read as a question once a name is out (dev check, 11 Dec
 
   it("keeps a question that is only a greeting as it was, for the team to word", () => {
     expect(faqWording("Hi there!", eve)).toBe("Hi there!");
+  });
+});
+
+describe("the month's numbers keep Ask the room's own answers apart from the team's (dev check, 11 Dec)", () => {
+  it("counts a question the team answered as one Ask the room couldn't, and says how many the team answered", () => {
+    const at = "2026-12-11T10:00:00.000Z";
+    const rows = [
+      { outcome: "handed_off", declineKind: null, verdict: null, createdAt: at, answer: { text: "Yes.", at, by: "usr_a" } },
+      { outcome: "handed_off", declineKind: null, verdict: null, createdAt: at, answer: null },
+      { outcome: "capped", declineKind: null, verdict: null, createdAt: at, answer: { text: "Yes.", at, by: "usr_a" } },
+      { outcome: "answered", declineKind: null, verdict: null, createdAt: at, answer: null },
+    ] as unknown as Parameters<typeof countQuestions>[0];
+    expect(countQuestions(rows, "2026-12")).toMatchObject({ asked: 4, answered: 1, notAnswered: 2, overCap: 1, teamAnswered: 2 });
+    expect(ROOM_COUNTS_WORDS.teamAnswered(1)).toBe("Your team answered 1 it couldn't.");
+    expect(ROOM_COUNTS_WORDS.teamAnswered(2)).toBe("Your team answered 2 it couldn't.");
   });
 });

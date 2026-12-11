@@ -1,4 +1,5 @@
 import type { PersonQuestionRow } from "./questionsApi";
+import { DECLINE_KIND_WORDS, OUTCOME_WORDS, ROOM_QUESTIONS_WORDS as W } from "./words";
 
 /**
  * Where Answer it starts on a person's page (ROOM_QUESTIONS_ENABLED). Pure and client safe.
@@ -26,4 +27,16 @@ export function answerFormStart(row: Pick<PersonQuestionRow, "answer" | "faq" | 
     faqNow: row.faq ? { id: row.faq.id, q: row.faq.q, answer: faqAnswer } : null,
     changedSince: row.joined && !!faqAnswer && !!row.answer && row.answer.text.trim() !== faqAnswer.trim(),
   };
+}
+
+/**
+ * A question's status on the person page: how Ask the room ended it, or "Answered by your team" once
+ * a team member answered one it couldn't, never "Not answered" beside their answer. Pure.
+ */
+export function questionStatus(r: Pick<PersonQuestionRow, "outcome" | "declineKind" | "labels" | "answer">): string {
+  if (r.outcome === "answered") return r.labels.length ? `${W.answered} · ${W.from(r.labels.map((l) => l.replace(/^From /, "")).join(", "))}` : W.answered;
+  if (r.outcome === "declined") return r.declineKind ? W.turnedDown(DECLINE_KIND_WORDS[r.declineKind]) : OUTCOME_WORDS.declined;
+  if (r.answer) return W.teamAnswered;
+  if (r.outcome === "capped") return W.overCap;
+  return W.notAnswered;
 }

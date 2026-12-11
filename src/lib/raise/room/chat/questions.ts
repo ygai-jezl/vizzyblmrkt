@@ -281,6 +281,8 @@ export interface RoomCounts {
   notAnswered: number;
   turnedDown: number;
   overCap: number;
+  /** Of the not answered and over a cap ones, how many the team answered on their page. Ask the room's own answers stay in `answered`. */
+  teamAnswered: number;
   byKind: Partial<Record<DeclineKind, number>>;
   right: number;
   wrong: number;
@@ -289,8 +291,8 @@ export interface RoomCounts {
 }
 
 /** The month's numbers (UTC), from its questions. Pure. */
-export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "declineKind" | "verdict" | "createdAt">[], month: string, capped = false): RoomCounts {
-  const out: RoomCounts = { month, asked: 0, answered: 0, notAnswered: 0, turnedDown: 0, overCap: 0, byKind: {}, right: 0, wrong: 0, capped };
+export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "declineKind" | "verdict" | "createdAt" | "answer">[], month: string, capped = false): RoomCounts {
+  const out: RoomCounts = { month, asked: 0, answered: 0, notAnswered: 0, turnedDown: 0, overCap: 0, teamAnswered: 0, byKind: {}, right: 0, wrong: 0, capped };
   for (const r of rows) {
     if (!r.createdAt.startsWith(month)) continue;
     out.asked += 1;
@@ -302,6 +304,7 @@ export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "de
       const k = r.declineKind && DECLINE_KINDS.includes(r.declineKind) ? r.declineKind : null;
       if (k) out.byKind[k] = (out.byKind[k] ?? 0) + 1;
     }
+    if ((r.outcome === "handed_off" || r.outcome === "capped") && r.answer) out.teamAnswered += 1;
     if (r.verdict?.right) out.right += 1;
     else if (r.verdict) out.wrong += 1;
   }

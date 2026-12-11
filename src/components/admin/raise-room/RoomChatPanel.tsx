@@ -205,6 +205,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
                       .join(" · ")}
                   </p>
                 ) : null}
+                {read.counts.teamAnswered ? <p className="text-xs">{N.teamAnswered(read.counts.teamAnswered)}</p> : null}
                 {read.counts.right || read.counts.wrong ? <p className="text-xs">{N.verdicts(read.counts.right, read.counts.wrong)}</p> : null}
               </>
             ) : (

@@ -162,7 +162,7 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           <P>
             On an investor&apos;s page in People, <strong>{ROOM_QUESTIONS_WORDS.title("Jo")}</strong> lists what they asked, newest first,
             with how each ended: {ROOM_QUESTIONS_WORDS.answered} and where it came from, {ROOM_QUESTIONS_WORDS.notAnswered}, or turned down and
-            why. Everyone on your team sees it; admins act on it. Your copy of YouGrow needs each person&apos;s own page in People for this,
+            why. Once you answer one it couldn&apos;t, it reads {ROOM_QUESTIONS_WORDS.teamAnswered}. Everyone on your team sees it; admins act on it. Your copy of YouGrow needs each person&apos;s own page in People for this,
             and only then do the replies tell an investor their question was passed on to you.
           </P>
           <UL>
@@ -214,7 +214,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           <P>
             Under <strong>{ROOM_CHAT_WORDS.capsTitle}</strong> on Ask the room, <strong>{ROOM_COUNTS_WORDS.title}</strong> counts the
             month&apos;s questions by how they ended, the turned down ones by why, and your Right and Wrong, for example &quot;
-            {ROOM_COUNTS_WORDS.verdicts(12, 1)}&quot;. Numbers only.
+            {ROOM_COUNTS_WORDS.verdicts(12, 1)}&quot;. Answered counts only Ask the room&apos;s own answers; the ones you answered stay in
+            not answered and over a cap, with a line such as &quot;{ROOM_COUNTS_WORDS.teamAnswered(1)}&quot;. Numbers only.
           </P>
 
           <H2 id="vizzy">Ask Vizzy</H2>

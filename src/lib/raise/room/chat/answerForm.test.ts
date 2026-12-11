@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerFormStart } from "./answerForm";
+import { answerFormStart, questionStatus } from "./answerForm";
 
 /** Where Answer it starts (round 2, M1 on a fresh load): never from an answer the FAQ no longer has. */
 const row = (over: Record<string, unknown> = {}) => ({ answer: null, faq: null, joined: false, draft: null, ...over }) as Parameters<typeof answerFormStart>[0];
@@ -19,5 +19,20 @@ describe("Answer it's start", () => {
     expect(answerFormStart(row({ faq: { id: "fq_aaaaaaaa", q: "q", answer: "FAQ draft", byVizzy: true } })).text).toBe("FAQ draft");
     expect(answerFormStart(row()).text).toBe("");
     expect(answerFormStart(row()).faqNow).toBeNull();
+  });
+});
+
+describe("a question's status on the person page (dev check, 11 Dec)", () => {
+  const base = { outcome: "handed_off", declineKind: null, labels: [], answer: null } as unknown as Parameters<typeof questionStatus>[0];
+  it("says the team answered once they have, never Not answered beside their answer", () => {
+    expect(questionStatus(base)).toBe("Not answered");
+    expect(questionStatus({ ...base, answer: { text: "Yes, on a call.", at: "2026-12-11T10:00:00.000Z", byYou: true } })).toBe("Answered by your team");
+    expect(questionStatus({ ...base, outcome: "capped", answer: { text: "Yes.", at: "2026-12-11T10:00:00.000Z", byYou: false } })).toBe("Answered by your team");
+    expect(questionStatus({ ...base, outcome: "capped" })).toBe("Over the cap");
+  });
+
+  it("keeps how Ask the room itself answered or turned one down", () => {
+    expect(questionStatus({ ...base, outcome: "answered", labels: ["From Acme's FAQ"] })).toBe("Answered · From Acme's FAQ");
+    expect(questionStatus({ ...base, outcome: "declined", declineKind: "terms" })).toContain("Turned down");
   });
 });

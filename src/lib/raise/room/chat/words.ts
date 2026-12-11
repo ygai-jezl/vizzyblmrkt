@@ -187,6 +187,8 @@ export const ROOM_QUESTIONS_WORDS = {
   moreCapped: "Only their newest questions are shown.",
   answered: "Answered",
   notAnswered: "Not answered",
+  /** One Ask the room couldn't answer, that the team has answered on their page. */
+  teamAnswered: "Answered by your team",
   turnedDown: (kind: string) => `Turned down: ${kind}`,
   overCap: "Over the cap",
   from: (labels: string) => `From ${labels}`,
@@ -262,6 +264,8 @@ export const ROOM_COUNTS_WORDS = {
   overCap: (n: number) => `${n} over a cap`,
   byKind: (kind: string, n: number) => `${kind}: ${n}`,
   verdicts: (right: number, wrong: number) => `You marked ${right} right and ${wrong} wrong`,
+  /** Of the ones it couldn't answer (not answered or over a cap), how many the team answered on their page. */
+  teamAnswered: (n: number) => `Your team answered ${n} it couldn't.`,
   none: "No questions this month yet.",
 } as const;
 
@@ -371,5 +375,7 @@ export const ALL_ROOM_CHAT_STRINGS: readonly string[] = [
   ROOM_COUNTS_WORDS.overCap(0),
   ROOM_COUNTS_WORDS.byKind(DECLINE_KIND_WORDS.terms, 3),
   ROOM_COUNTS_WORDS.verdicts(12, 1),
+  ROOM_COUNTS_WORDS.teamAnswered(1),
+  ROOM_COUNTS_WORDS.teamAnswered(4),
   ...Object.values(ROOM_QUESTIONS_MESSAGES),
 ];

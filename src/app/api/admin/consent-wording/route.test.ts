@@ -78,6 +78,7 @@ describe("/api/admin/consent-wording", () => {
       rev: 0,
       canEdit: true,
       privacyUrl: "https://loaflane.example/privacy",
+      privacyOwn: true,
       hand: ["Told me in person", "Signed a form", "Replied by email", "Other"],
     });
     expect(body.rows).toEqual([
@@ -85,6 +86,14 @@ describe("/api/admin/consent-wording", () => {
       expect.objectContaining({ key: "newsletter", label: "Newsletter sign-up", version: "d1.newsletter", by: "default" }),
       expect.objectContaining({ key: "offers", label: "Offers tick box", version: "d1.offers", by: "default", on: false }),
     ]);
+  });
+
+  it("says when forms link to the deployment's default privacy policy because the brand has none of its own", async () => {
+    vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "https://yougrow.example/privacy");
+    session.getAdminContext.mockResolvedValue(other);
+    expect(await (await get()).json()).toMatchObject({ privacyUrl: "https://yougrow.example/privacy", privacyOwn: false });
+    vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "");
+    expect(await (await get()).json()).toMatchObject({ privacyUrl: null, privacyOwn: false });
   });
 
   it("makes a version on each change, refuses a stale one with 409, and makes none for no change", async () => {

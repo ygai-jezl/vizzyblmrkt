@@ -25,6 +25,7 @@ export async function putWording(body: Record<string, unknown>): Promise<{ ok: t
   if (res?.ok) return { ok: true, view: (await res.json()) as WordingView };
   if (res?.status === 409) return { ok: false, message: WORDING_WORDS.changed };
   if (res?.status === 403) return { ok: false, message: WORDING_WORDS.adminsOnly };
+  if (res?.status === 400) return { ok: false, message: WORDING_WORDS.invalid };
   return { ok: false, message: WORDING_WORDS.failed };
 }
 
@@ -158,7 +159,7 @@ export function ConsentWordingCard() {
         <p className="text-xs text-neutral-500">
           {view.privacyUrl ? (
             <>
-              {WORDING_WORDS.privacyLine} <span className="break-all">{view.privacyUrl}</span>
+              {view.privacyOwn ? WORDING_WORDS.privacyLine : WORDING_WORDS.privacyDefault} <span className="break-all">{view.privacyUrl}</span>
             </>
           ) : (
             WORDING_WORDS.noPrivacy

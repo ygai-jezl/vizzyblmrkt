@@ -229,7 +229,11 @@ export const WORDING_WORDS = {
   handLabel: "Added by hand",
   handFixed: "fixed list",
   privacyLine: "Forms link to your privacy policy:",
+  /** The brand has none of its own, so forms link to the deployment's default, as email footers do. */
+  privacyDefault: "Add your own privacy policy above. Until then forms link to this default one:",
   noPrivacy: "Add your privacy policy above, so forms can link to it.",
+  /** A save the route refused as it is (400): what to fix. */
+  invalid: "Use one line of 1 to 300 characters, without < or >.",
   adminsOnly: "Only admins can change these.",
   changed: "Someone changed these since you opened them. Look again.",
   failed: "That didn't save. Try again in a moment.",

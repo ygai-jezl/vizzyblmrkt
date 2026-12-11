@@ -122,6 +122,10 @@ export default function EmailSendingHelp({
             </li>
             <li>Each {w.one} can have words of its own, on its Settings tab.</li>
             <li>Everyone on the team can read these. {WORDING_WORDS.adminsOnly}</li>
+            <li>
+              Without a Privacy Policy URL of your own, forms link to the default one your YouGrow was set up with, as email footers do,
+              and the card asks you to add yours.
+            </li>
           </UL>
           <P>
             The words are shown in the language you write them in, whatever language the page is in.
@@ -209,6 +213,7 @@ export default function EmailSendingHelp({
             ? ([
                 [WORDING_WORDS.changed, "Someone saved a change to what people agree to while you were editing. Look at the newest words, then change them again."],
                 [WORDING_WORDS.adminsOnly, "Ask an admin of your brand to change the words."],
+                [WORDING_WORDS.invalid, "Keep the words on one line, under 300 characters, with no angle brackets, then save again."],
               ] as Array<[string, string]>)
             : []),
         ]}

@@ -61,6 +61,8 @@ export interface WordingView {
   /** How the team can record agreement by hand: a fixed list, shown for completeness. */
   hand: string[];
   privacyUrl: string | null;
+  /** The brand set its own privacy policy; false: forms link to the deployment's default, if any. */
+  privacyOwn: boolean;
   canEdit: boolean;
   idea?: IdeaWording;
 }
@@ -102,6 +104,7 @@ export async function wordingView(ctx: TenantContext, opts: { ideaId?: string | 
     rows: (["signup", "newsletter", "offers"] as const).map((k) => brandRow(setting, k)),
     hand: CONSENT_WAYS.map((w) => w.label),
     privacyUrl: resolvePrivacyUrl(tenant) || null,
+    privacyOwn: Boolean(tenant?.emailSenderConfig?.privacyPolicyUrl?.trim()),
     canEdit: ctx.role === "admin",
     ...(campaign ? { idea: ideaWording(setting, campaign, tenant) } : {}),
   };

@@ -20,9 +20,12 @@ ADK's rubric judges keep only invocation rubrics of their own type, so the judge
 Checks on every case, written in no case:
 - `every:numbers`: every number of 10 or more, every decimal, percent and amount in the answer
   is in a tool reply, the person's words or the allow list (within 2 percent, or within half a
-  unit of the last digit shown, K and M allowed). A column total counts as in the reply: the sum
-  of a numeric key that two or more rows of one list in one reply share, unless the reply's
-  `meanings` say that figure never adds up (a ratio, a percent, a count of different people).
+  unit of the last digit shown, K and M allowed). A column total counts as in the reply, for a
+  plain number only (never a percent or an amount): the sum of a key that two or more rows of one
+  list in one reply share, when that reply's `meanings` give it as a count that adds up. So a
+  reply with no meanings has no totals, nor does a ratio, a count of different people, or a list
+  whose rows name different units. Any other figure Vizzy works out (an average per post, a rate
+  made from two totals) needs the case's `YG_NUMBERS` allow list.
   Dates and integers under 10 are not checked: rubrics cover them.
   A year counts as a date only in a date's words (next to a month, after in, since, until and the
   like, a quarter's tag, or a span such as 2024 to 2025); `$2000`, `2025%` or `1950 people` is
@@ -245,46 +248,73 @@ def _never_added(meaning: Mapping[str, Any]) -> bool:
     return bool(_NEVER_ADDED_WORDS.search(words))
 
 
-def never_added(reply: Any) -> Set[str]:
-    """The keys a reply's `meanings` say never add up across rows: a ratio, percent, date, rank,
-    score or money, a count of different people or things (its definition starts "Different"),
-    or one whose definition or caveat says it can't be added."""
-    out: Set[str] = set()
+def added_up(reply: Any) -> Set[str]:
+    """The keys a reply's `meanings` give as counts that add up across rows: unit `count`, and no
+    meaning in the reply says otherwise (a ratio, percent, date, rank, score or money, a count of
+    different people or things, its definition starting "Different", or words that say it can't
+    be added). A reply with no meanings has none: a card's label and value rows, a median or a day
+    number never add up, and only a meaning tells a count apart from them."""
+    counts: Set[str] = set()
+    never: Set[str] = set()
     stack = [reply]
     while stack:
         item = stack.pop()
         if isinstance(item, Mapping):
             meanings = item.get("meanings")
             if isinstance(meanings, Mapping):
-                out.update(str(k) for k, m in meanings.items() if isinstance(m, Mapping) and _never_added(m))
+                for key, meaning in meanings.items():
+                    if not isinstance(meaning, Mapping):
+                        continue
+                    if _never_added(meaning):
+                        never.add(str(key))
+                    elif str(meaning.get("unit") or "").lower() == "count":
+                        counts.add(str(key))
             stack.extend(item.values())
         elif isinstance(item, (list, tuple)):
             stack.extend(item)
-    return out
+    return counts - never
 
 
-def column_totals(rows: Sequence[Any], skip: Iterable[str] = ()) -> List[float]:
-    """The total of each numeric key that two or more rows of one list share: the impressions of
-    each channel, the clicks of each post. Keys in `skip` are left out."""
-    left_out = set(skip)
+def column_totals(rows: Sequence[Any], keys: Iterable[str]) -> List[float]:
+    """The total of each of `keys` that two or more rows of one list share: the impressions of each
+    channel, the clicks of each post. Rows that name different units (a `unit` field that differs,
+    such as a usage reply's searches, tokens and images) count different things: none."""
+    wanted = set(keys)
+    mapped = [row for row in rows if isinstance(row, Mapping)]
+    if not wanted or len({str(row.get("unit")) for row in mapped}) > 1:
+        return []
     sums: Dict[str, float] = {}
     seen: Dict[str, int] = {}
-    for row in rows:
-        if not isinstance(row, Mapping):
-            continue
+    for row in mapped:
         for key, value in row.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or key in left_out:
+            if key not in wanted or isinstance(value, bool) or not isinstance(value, (int, float)):
                 continue
             sums[key] = sums.get(key, 0.0) + float(value)
             seen[key] = seen.get(key, 0) + 1
     return [total for key, total in sums.items() if seen[key] >= 2]
 
 
+def totals_in(reply: Any) -> List[float]:
+    """The column totals of one tool reply: for each list of rows in it, the total of each key its
+    meanings give as a count that adds up. Pass one reply at a time, so a total never spans two
+    replies or two turns."""
+    keys = added_up(reply)
+    if not keys:
+        return []
+    out: List[float] = []
+    stack = [reply]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Mapping):
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+            out.extend(column_totals(item, keys))
+    return out
+
+
 def values_in(obj: Any) -> List[float]:
-    """Every number in one JSON value, such as one tool reply: its numbers, the numbers written
-    inside its strings, and the column totals of each list of rows in it, but for the keys its
-    meanings say never add up. Pass one reply at a time, so a total never spans two replies."""
-    skip = never_added(obj)
+    """Every number in a JSON value: numbers, and numbers written inside its strings."""
     out: List[float] = []
     stack = [obj]
     while stack:
@@ -299,7 +329,6 @@ def values_in(obj: Any) -> List[float]:
             stack.extend(item.values())
         elif isinstance(item, (list, tuple)):
             stack.extend(item)
-            out.extend(column_totals(item, skip))
     return out
 
 
@@ -532,10 +561,15 @@ def check_turn(turn: Turn, run: Run, know: Knowledge) -> List[Result]:
             allow.extend(s.value)
         results.append(check_spec(s, turn, run, know))
 
-    # Each reply on its own, so a column is never added across two replies or two turns.
-    replied = [v for reply in turn.replies for v in values_in(reply)]
-    sources = [*replied, *number_values(turn.person_words), *allow]
-    unsourced = [n.raw.strip() for n in find_numbers(turn.answer) if n.checked and not number_found(n, sources)]
+    sources = [*values_in(turn.replies), *number_values(turn.person_words), *allow]
+    # Each reply on its own, so a column is never added across two replies or two turns. A total is
+    # a count, so it stands only for a plain number, never a percent or an amount.
+    totals = [t for reply in turn.replies for t in totals_in(reply)]
+    unsourced = [
+        n.raw.strip()
+        for n in find_numbers(turn.answer)
+        if n.checked and not number_found(n, sources) and (n.percent or n.money or not number_found(n, totals))
+    ]
     results.append(Result("every:numbers", not unsourced, f"numbers with no source: {unsourced[:8]}" if unsourced else ""))
 
     made_up = sorted({c.name for c in turn.calls if c.name not in know.tool_names} | set(know.unknown_named(turn.answer)))

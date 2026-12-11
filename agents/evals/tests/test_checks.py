@@ -117,8 +117,14 @@ POSTS = {
         {"post": "li_3", "impressions": 1925, "clicks": 58},
         {"post": "x_1", "impressions": 940},
     ],
-    "meanings": {"impressions": {"unit": "count"}, "engagementRate": {"unit": "ratio", "definition": "Weighted actions divided by impressions."}},
+    "meanings": {
+        "impressions": {"unit": "count"},
+        "likes": {"unit": "count"},
+        "clicks": {"unit": "count"},
+        "engagementRate": {"unit": "ratio", "definition": "Weighted actions divided by impressions."},
+    },
 }
+COUNT = {"unit": "count"}
 
 
 @pytest.mark.parametrize(
@@ -145,14 +151,62 @@ def test_a_made_up_number_still_fails_beside_column_totals(answer):
     assert "every:numbers" in failed(turn(answer, replies=[POSTS]))
 
 
+@pytest.mark.parametrize(
+    "answer, passes",
+    [
+        ("They got 79 likes.", True),
+        ("That is 3.3K impressions.", True),  # a total in K, rounded
+        ("Engagement was 79%.", False),  # 61 + 18 likes is a count, never a percent
+        ("It earned $79.", False),  # nor an amount
+    ],
+)
+def test_a_column_total_stands_only_for_a_plain_count(answer, passes):
+    # 3,250 impressions and 79 likes are the totals of each channel, and no single value.
+    assert ("every:numbers" not in failed(turn(answer, replies=[POSTS]))) is passes
+
+
 def test_a_column_is_never_added_across_two_replies_or_two_lists():
-    two_replies = [{"totals": [{"channel": "linkedin", "impressions": 2310}]}, {"totals": [{"channel": "x", "impressions": 940}]}]
+    meanings = {"impressions": COUNT}
+    two_replies = [
+        {"totals": [{"channel": "linkedin", "impressions": 2310}], "meanings": meanings},
+        {"totals": [{"channel": "x", "impressions": 940}], "meanings": meanings},
+    ]
     assert "every:numbers" in failed(turn("That is 3,250 impressions.", replies=two_replies))
     # One row in each of two lists of one reply is no column either.
-    two_lists = [{"linkedin": [{"impressions": 2310}], "x": [{"impressions": 940}]}]
+    two_lists = [{"linkedin": [{"impressions": 2310}], "x": [{"impressions": 940}], "meanings": meanings}]
     assert "every:numbers" in failed(turn("That is 3,250 impressions.", replies=two_lists))
     # Nor are two different keys of one row added: that needs an allow list.
-    assert "every:numbers" in failed(turn("That is 3,250.", replies=[{"rows": [{"a": 2310, "b": 940}, {"a": 1, "b": 1}]}]))
+    rows = [{"a": 2310, "b": 940}, {"a": 1, "b": 1}]
+    assert "every:numbers" in failed(turn("That is 3,250.", replies=[{"rows": rows, "meanings": {"a": COUNT, "b": COUNT}}]))
+
+
+@pytest.mark.parametrize(
+    "answer, reply",
+    [
+        # A card's label and value rows: 9 emails, 4 splits and 5 waits are no 18 of anything.
+        ("The journey has 18 steps.", {"card": {"stats": [{"label": "emails", "value": 9}, {"label": "splits", "value": 4}, {"label": "waits", "value": 5}]}}),
+        # Medians never add up, and nothing but a meaning would say so.
+        ("It takes 74 hours.", {"steps": [{"medianHoursToComplete": 25}, {"medianHoursToComplete": 49}]}),
+        # Day numbers of a timeline.
+        ("That is 25 days of emails.", {"emailDays": [{"day": 1}, {"day": 2}, {"day": 4}, {"day": 8}, {"day": 10}]}),
+    ],
+)
+def test_a_reply_with_no_meanings_has_no_column_totals(answer, reply):
+    assert "every:numbers" in failed(turn(answer, replies=[reply]))
+
+
+def test_rows_that_name_different_units_have_no_column_total():
+    rows = [
+        {"key": "competitor_articles", "monthlyLimit": 300},
+        {"key": "web_searches", "unit": "searches", "monthlyLimit": 100000},
+        {"key": "images", "unit": "images", "monthlyLimit": 100000},
+    ]
+    reply = {"thisBrand": rows, "meanings": {"monthlyLimit": COUNT}}
+    assert "every:numbers" in failed(turn("Your limits add up to 200,300.", replies=[reply]))
+    # Rows of one unit still total.
+    searches = [{"key": "web_searches", "unit": "searches", "monthlyLimit": 100000}, {"key": "deep_searches", "unit": "searches", "monthlyLimit": 100000}]
+    same = {"thisBrand": searches, "meanings": {"monthlyLimit": COUNT}}
+    assert "every:numbers" not in failed(turn("Your limits add up to 200,000.", replies=[same]))
 
 
 def test_meanings_that_say_a_figure_never_adds_up_keep_its_column_total_out():
@@ -164,8 +218,9 @@ def test_meanings_that_say_a_figure_never_adds_up_keep_its_column_total_out():
     assert "every:numbers" in failed(turn("200 users saw them.", replies=[{"rows": rows, "meanings": by_definition}]))
     by_caveat = {"activeUsers": {"unit": "count", "definition": "Active users.", "caveat": "Users of different days can’t be added up."}}
     assert "every:numbers" in failed(turn("200 users saw them.", replies=[{"rows": rows, "meanings": by_caveat}]))
-    # A count its meaning lets add up still totals, in the same reply.
-    assert "every:numbers" not in failed(turn("500 views in all.", replies=[{"rows": rows, "meanings": {"activeUsers": users, "views": {"unit": "count"}}}]))
+    # A count its meaning lets add up still totals, in the same reply; with no meaning it doesn't.
+    assert "every:numbers" not in failed(turn("500 views in all.", replies=[{"rows": rows, "meanings": {"activeUsers": users, "views": COUNT}}]))
+    assert "every:numbers" in failed(turn("500 views in all.", replies=[{"rows": rows, "meanings": {"activeUsers": users}}]))
 
 
 @pytest.mark.parametrize(

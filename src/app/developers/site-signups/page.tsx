@@ -75,7 +75,7 @@ export default function SiteSignupsDocs() {
           [
             "consentVersion",
             "string",
-            "Optional. The version of the words your form showed, as Settings › Sending › What people agree to lists it, e.g. 4 or d1.newsletter. Kept as their proof once they confirm. It never refuses a sign-up: a version YouGrow doesn't have is kept as sent, and anything that isn't a version id (up to 40 letters, digits, dots, dashes or underscores) is ignored.",
+            "Optional. The version of the words your form showed, as Settings › Sending › What people agree to lists it, e.g. 4 or d1.newsletter. Kept as their proof once they confirm, and only while your YouGrow has What people agree to turned on; otherwise it is accepted and ignored. It never refuses a sign-up: a version YouGrow doesn't have is kept as sent, and anything that isn't a version id (up to 40 letters, digits, dots, dashes or underscores, at most 6 digits alone) is ignored.",
           ],
         ]}
       />

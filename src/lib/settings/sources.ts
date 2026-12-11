@@ -45,8 +45,9 @@ import { BEFORE_HISTORY_TEXT } from "./words";
 export const HISTORY_KINDS = ["fields", "journeys", "catalogs", "connections", "views", "lists", "wording"] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
+/** A kind this copy knows. What people agree to is one only while its switch is on: off, it is unknown, as before F3. */
 export function isHistoryKind(v: unknown): v is HistoryKind {
-  return typeof v === "string" && (HISTORY_KINDS as readonly string[]).includes(v);
+  return typeof v === "string" && (HISTORY_KINDS as readonly string[]).includes(v) && (v !== "wording" || isConsentWordingEnabled());
 }
 
 interface KindSpec {
@@ -103,7 +104,8 @@ export type HistorySubject =
 /** `fields:person`, `journey:<id>` or `catalog:<connectionId>`, or null. */
 export function parseHistorySubject(raw: unknown): HistorySubject | null {
   if (typeof raw !== "string") return null;
-  if (isSettingsSubject(raw)) {
+  // What people agree to is a subject only while its switch is on (off: unknown, as before F3).
+  if (isSettingsSubject(raw) && (raw !== "consent:wording" || isConsentWordingEnabled())) {
     const kind = kindOfSettingsSubject(raw);
     return kind ? { kind, store: "settings", subject: raw } : null;
   }

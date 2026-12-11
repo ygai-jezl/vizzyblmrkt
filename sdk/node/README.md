@@ -151,8 +151,10 @@ YouGrow's own words). Copy those words onto your form and send their version:
 once the person confirms, their proof shows the words they saw. It is optional
 and never a reason to refuse a sign-up. Without it the proof says your own form
 didn't send its words; a version YouGrow doesn't have is kept as you sent it,
-and the proof says YouGrow doesn't have those words. It is read while the
-YouGrow you send to has what people agree to turned on.
+and the proof says YouGrow doesn't have those words. It is kept only while the
+YouGrow you send to has What people agree to turned on. `signups.add` with
+`consentVersion` needs a YouGrow that knows the field: an older one answers 400
+(`invalid`, naming `consentVersion`), so leave it out until yours has it.
 
 ## How an update merges
 

@@ -51,3 +51,21 @@ describe("a full deck's words", () => {
     }
   });
 });
+
+describe("the FAQ is easy to find (dev check, 11 Dec)", () => {
+  it("is called Your FAQ, as Ask the room calls it, and says where its questions come from", () => {
+    expect(words.FAQ_WORDS.title).toBe("Your FAQ");
+    expect(words.FAQ_WORDS.lineFor(false)).toBe("Questions investors asked, most asked first, from the replies and notes you paste into Ask Vizzy. No investor's name is on a question.");
+    expect(words.FAQ_WORDS.lineFor(true)).toBe(
+      "Questions investors asked, most asked first, from the replies and notes you paste into Ask Vizzy and the room questions you answer. No investor's name is on a question.",
+    );
+  });
+
+  it("is linked from Ask the room's count and from an answered room question", () => {
+    const chat = readFileSync("src/components/admin/raise-room/RoomChatPanel.tsx", "utf8");
+    const panel = readFileSync("src/components/admin/raise-room/RoomQuestionsPanel.tsx", "utf8");
+    expect(chat).toMatch(/href=\{RAISE_FAQ_HREF\}[^]*?W\.answers\(read\.knows\.faqAnswers\)/);
+    expect(panel).toMatch(/W\.faqJoined\(row\.faq\.q\)[^]*?href=\{RAISE_FAQ_HREF\}/);
+    expect(readFileSync("src/components/admin/raise-deck/FaqCard.tsx", "utf8")).toContain('id="faq-h"');
+  });
+});

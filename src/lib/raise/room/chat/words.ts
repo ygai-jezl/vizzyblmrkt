@@ -207,6 +207,7 @@ export const ROOM_QUESTIONS_WORDS = {
   faqLabel: "The question, as it goes into your FAQ",
   faqHint: "Check the words: take out anything that says who asked. Leave it empty to answer them only, not the FAQ.",
   faqJoined: (q: string) => `In your FAQ as "${q}".`,
+  openFaq: "Open your FAQ",
   trickNote: "This looked like an attempt to give Ask the room orders, so it never goes into your FAQ. You can still answer them on their page.",
   vizzyDraft: "Vizzy drafted this. Check it before you send it.",
   faqNow: (answer: string) => `Your FAQ answers this now: "${answer}" Sending replaces it.`,

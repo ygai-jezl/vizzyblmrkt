@@ -177,7 +177,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
             <li>
               Check <strong>{ROOM_QUESTIONS_WORDS.faqLabel}</strong>. It starts without Jo&apos;s name, firm, email, link or phone number; take
               out anything else that says who asked. Your answer goes into your FAQ under those words, so Ask the room answers the next
-              investor from it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
+              investor from it. Your FAQ is on Content, Raise kit, under your decks; the FAQ count on Ask the room and{" "}
+              <strong>{ROOM_QUESTIONS_WORDS.openFaq}</strong> on an answered question open it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
               goes into your FAQ.
             </li>
             <li>

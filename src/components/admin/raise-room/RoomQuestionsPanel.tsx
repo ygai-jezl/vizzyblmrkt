@@ -152,7 +152,12 @@ function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: stri
           {shown?.answer ? <p className="text-xs text-neutral-500">{start.changedSince ? W.changedSince : W.faqNow(shown.answer)}</p> : !row.answer && row.draft ? <p className="text-xs text-neutral-500">{W.vizzyDraft}</p> : null}
           {row.onPage ? <p className="text-xs text-neutral-500">{W.answerHint}</p> : null}
           {row.trick ? null : row.joined && row.faq ? (
-            <p className="text-xs text-neutral-500">{W.faqJoined(row.faq.q)}</p>
+            <p className="text-xs text-neutral-500">
+              {W.faqJoined(row.faq.q)}{" "}
+              <a href={RAISE_FAQ_HREF} className="text-blue-700 underline dark:text-blue-300">
+                {W.openFaq}
+              </a>
+            </p>
           ) : (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.faqLabel}</span>

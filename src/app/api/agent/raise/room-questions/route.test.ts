@@ -30,13 +30,13 @@ describe("/api/agent/raise/room-questions", () => {
     expect(api.roomQuestionsAgentChange).not.toHaveBeenCalled();
   });
 
-  it("reads one person's or the brand's newest for the token's brand, and passes a draft through", async () => {
+  it("reads one question, one person's or the brand's newest for the token's brand, and passes a draft through", async () => {
     const res = await GET(new Request(`http://localhost/api/agent/raise/room-questions?personId=${PERSON}&tenantId=ten_b`, { headers: { "x-tenant-id": "ten_b" } }));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(api.roomQuestionsAgentRead).toHaveBeenLastCalledWith(ctx, PERSON);
-    await GET(new Request("http://localhost/api/agent/raise/room-questions"));
-    expect(api.roomQuestionsAgentRead).toHaveBeenLastCalledWith(ctx, null);
+    expect(api.roomQuestionsAgentRead).toHaveBeenLastCalledWith(ctx, { personId: PERSON, questionId: null });
+    await GET(new Request("http://localhost/api/agent/raise/room-questions?questionId=rqn_abcdefgh12345678"));
+    expect(api.roomQuestionsAgentRead).toHaveBeenLastCalledWith(ctx, { personId: null, questionId: "rqn_abcdefgh12345678" });
     const body = { op: "draft", id: "rqn_abcdefgh12345678", answer: "Yes." };
     await POST(new Request("http://localhost/api/agent/raise/room-questions", { method: "POST", body: JSON.stringify(body) }));
     expect(api.roomQuestionsAgentChange).toHaveBeenLastCalledWith(ctx, body, { made: null });

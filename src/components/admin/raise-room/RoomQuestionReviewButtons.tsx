@@ -8,9 +8,10 @@ import { ROOM_QUESTIONS_REVIEW_WORDS as R, ROOM_QUESTIONS_WORDS as W, roomQuesti
 
 /**
  * Review's buttons for Ask the room (ROOM_QUESTIONS_ENABLED), for admins. A question it couldn't
- * answer: Ask Vizzy to draft (an FAQ answer, used once a person accepts it) and Not now, beside
- * Answer it, which opens their page. Asked by three: Ask Vizzy for a new version of the deck, and Not
- * now. Either decision takes the card out of Review.
+ * answer: Ask Vizzy to draft (by the question's id: Vizzy reads its words as data, and its draft waits
+ * on the question for Answer it) and Not now, beside Answer it, which opens their page. Asked by three:
+ * Ask Vizzy for a new version (by the newest question's id; the card stays, since nothing is made until
+ * a person saves a version), and Not now, which takes the card out of Review.
  */
 
 const BUTTON = "rounded-md px-3 py-1.5 text-sm text-shell-muted hover:bg-shell-hover hover:text-shell-ink disabled:opacity-50";
@@ -26,7 +27,7 @@ async function post(body: unknown): Promise<string | null> {
   }
 }
 
-function Shell({ children, error }: { children: React.ReactNode; error: string | null }) {
+function Buttons({ children, error }: { children: React.ReactNode; error: string | null }) {
   return (
     <span className="flex shrink-0 flex-col items-end gap-1">
       <span className="flex flex-wrap justify-end gap-1">{children}</span>
@@ -35,7 +36,7 @@ function Shell({ children, error }: { children: React.ReactNode; error: string |
   );
 }
 
-export function RoomQuestionButtons({ id, question }: { id: string; question: string }) {
+export function RoomQuestionButtons({ id }: { id: string }) {
   const router = useRouter();
   const shell = useShell();
   const [busy, setBusy] = useState(false);
@@ -49,43 +50,42 @@ export function RoomQuestionButtons({ id, question }: { id: string; question: st
     else router.refresh();
   }
   return (
-    <Shell error={error}>
+    <Buttons error={error}>
       {shell ? (
-        <button type="button" disabled={busy} className={BUTTON} onClick={() => shell.ask(W.vizzyAsk(id, question))}>
+        <button type="button" disabled={busy} className={BUTTON} onClick={() => shell.ask(W.vizzyAsk(id))}>
           {W.askVizzy}
         </button>
       ) : null}
       <button type="button" disabled={busy} className={BUTTON} onClick={() => void notNow()}>
         {W.notNow}
       </button>
-    </Shell>
+    </Buttons>
   );
 }
 
-export function RoomThreeButtons({ id, rev, question }: { id: string; rev: number; question: string }) {
+export function RoomThreeButtons({ id, rev, questionId }: { id: string; rev: number; questionId: string | null }) {
   const router = useRouter();
   const shell = useShell();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function decide(decision: "asked" | "dismiss") {
+  async function notNow() {
     setBusy(true);
     setError(null);
-    const e = await post({ op: "three", actionId: id, rev, decision });
+    const e = await post({ op: "three", actionId: id, rev, decision: "dismiss" });
     setBusy(false);
-    if (e) return setError(e);
-    if (decision === "asked") shell?.ask(R.vizzyThree(question));
-    router.refresh();
+    if (e) setError(e);
+    else router.refresh();
   }
   return (
-    <Shell error={error}>
-      {shell ? (
-        <button type="button" disabled={busy} className={BUTTON} onClick={() => void decide("asked")}>
+    <Buttons error={error}>
+      {shell && questionId ? (
+        <button type="button" disabled={busy} className={BUTTON} onClick={() => shell.ask(R.vizzyThree(questionId))}>
           {R.threeAsk}
         </button>
       ) : null}
-      <button type="button" disabled={busy} className={BUTTON} onClick={() => void decide("dismiss")}>
+      <button type="button" disabled={busy} className={BUTTON} onClick={() => void notNow()}>
         {W.notNow}
       </button>
-    </Shell>
+    </Buttons>
   );
 }

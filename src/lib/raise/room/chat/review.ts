@@ -1,3 +1,4 @@
+import { isOneViewEnabled } from "@/lib/audience/flags";
 import { personHref } from "@/lib/audience/paths";
 import type { EventActor } from "@/lib/ontology/events";
 import { agentActionReviewItem, getAgentAction, listOpenAgentActions, listRecentAgentActions } from "@/lib/ontology/agentActions";
@@ -9,6 +10,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
 import { RAISE_FAQ_HREF } from "../paths";
 import { roomChatIncluded, type ChatAccessDeps } from "./access";
+import { isRoomQuestionsEnabled } from "./flags";
 import { ASKED_BY_THREE, askedByThree, isUnanswered, readRecentQuestions, type AskedGroup } from "./questions";
 import { ROOM_CHAT_LIMITS as L, type RoomQuestion } from "./types";
 import { ROOM_QUESTIONS_REVIEW_WORDS as W } from "./words";
@@ -17,16 +19,19 @@ import { ROOM_QUESTIONS_REVIEW_WORDS as W } from "./words";
  * Review's rows for Ask the room (ROOM_QUESTIONS_ENABLED), only for a brand with the plan feature
  * room_chat and the Raise kit:
  *
- * - "Questions from investors": one row for each question it couldn't answer in the last 30 days that
- *   nobody answered or set aside, newest first, at most 20. Counted when Review opens from the
- *   questions themselves, so nothing else is stored, and a person's erase takes their rows. The
- *   question's words are read from the row as Review opens; no name. Answer it opens their page.
- * - "Asked by three" (RULE_DECISIONS.room_asked_three): one card when the same question came from
- *   three investors (different room links) in 30 days and the deck doesn't answer it (questions.ts
- *   askedByThree). One card a question a calendar month (its dedupe key), and none while one for it is
- *   open or one was made in the last 30 days, whatever became of it. A card goes after 14 days. It
- *   holds only the group's key, its FAQ question's id and the count; the words are read as Review
- *   opens, from the FAQ or the newest question. Ask Vizzy for a new version, and Not now.
+ * - "Questions from investors" (with the one view on, where a person's page lives): one row for each
+ *   question it couldn't answer in the last 30 days that nobody answered or set aside, newest first,
+ *   at most 3 a link and 20 in all, never one over its link's own cap or one that tried to give
+ *   orders. Counted when Review opens from the questions themselves, so nothing else is stored, and a
+ *   person's erase takes their rows. No name. Admins Answer it on their page; members Open it.
+ * - "Asked by three" (RULE_DECISIONS.room_asked_three): one card when three investors ask the same
+ *   question in 30 days and the deck doesn't answer it (questions.ts askedByThree). A card holds the
+ *   group's key, its FAQ question's id, a hash of each wording and the count, never words; a group is
+ *   the same card again when any of those match, so joining an FAQ question never makes a second
+ *   card. None while one is open or was made in the last 30 days, whatever became of it, swept or
+ *   not; a card goes after 14 days. The words are read as Review opens. Ask Vizzy for a new version
+ *   opens Vizzy on the newest question by its id and leaves the card as it is, since nothing is made
+ *   until a person saves a version; Not now declines it.
  */
 
 export const ROOM_THREE_ACTION = "raise_room_three.suggest";
@@ -34,6 +39,8 @@ export const ROOM_THREE_AGENT = "raise_room_three" as const;
 export const ROOM_THREE_REVIEW_KIND = "raise_room_three" as const;
 export const ROOM_THREE_RULE = { rule: "room_asked_three", ruleVersion: 1 } as const;
 export const ROOM_THREE_EXPIRY_DAYS = 14;
+/** Review rows for one room link, so one investor can't fill Review. */
+export const REVIEW_ROWS_PER_LINK = 3;
 const DAY_MS = 86_400_000;
 const SYSTEM: EventActor = { type: "system", id: ROOM_THREE_AGENT };
 
@@ -51,17 +58,32 @@ export function shortDay(iso: string, timeZone?: string | null): string {
   return `${get("weekday")} ${get("day")} ${get("month")}`;
 }
 
-/** One question it couldn't answer as a Review row. Pure. */
-export function questionReviewItem(q: RoomQuestion, timeZone?: string | null): ReviewItem {
+/** One question it couldn't answer as a Review row: admins answer it, members open it. Pure. */
+export function questionReviewItem(q: RoomQuestion, timeZone: string | null | undefined, admin: boolean): ReviewItem {
   return {
     id: `raise_room_question:${q.id}`,
     kind: "raise_room_question",
     title: W.title,
     detail: W.detail(q.question, shortDay(q.createdAt, timeZone)),
     href: `${personHref(q.personId)}#room-questions`,
-    action: W.open,
-    roomQuestion: { id: q.id, question: q.question },
+    action: admin ? W.open : W.openMember,
+    roomQuestion: { id: q.id },
   };
+}
+
+/** The newest questions it couldn't answer for Review: at most REVIEW_ROWS_PER_LINK a link. Pure. */
+export function reviewQuestions(rows: readonly RoomQuestion[]): RoomQuestion[] {
+  const perLink = new Map<string, number>();
+  const out: RoomQuestion[] = [];
+  for (const q of rows) {
+    if (!isUnanswered(q) || q.answer || q.notNow || q.trick || q.cap === "link") continue;
+    const n = perLink.get(q.roomLinkId) ?? 0;
+    if (n >= REVIEW_ROWS_PER_LINK) continue;
+    perLink.set(q.roomLinkId, n + 1);
+    out.push(q);
+    if (out.length >= L.reviewRows) break;
+  }
+  return out;
 }
 
 /** One card's proposal. Pure. */
@@ -72,7 +94,7 @@ export function roomThreeProposal(g: AskedGroup, tenantId: string, at: string): 
     action: ROOM_THREE_ACTION,
     target: { type: "brand", id: tenantId },
     personId: null,
-    proposal: { key: g.key, faqId: g.faqId, count: g.links, ...ROOM_THREE_RULE },
+    proposal: { key: g.key, faqId: g.faqId, words: g.words, count: g.people, ...ROOM_THREE_RULE },
     basis: null,
     signals: [],
     review: { kind: ROOM_THREE_REVIEW_KIND, href: RAISE_FAQ_HREF },
@@ -84,32 +106,52 @@ export function roomThreeProposal(g: AskedGroup, tenantId: string, at: string): 
 
 const partsOf = (a: Pick<AgentAction, "proposal">) => {
   const p = (a.proposal ?? {}) as Record<string, unknown>;
-  return { key: typeof p.key === "string" ? p.key : null, faqId: typeof p.faqId === "string" ? p.faqId : null, count: typeof p.count === "number" ? p.count : 0 };
+  return {
+    key: typeof p.key === "string" ? p.key : null,
+    faqId: typeof p.faqId === "string" ? p.faqId : null,
+    words: Array.isArray(p.words) ? p.words.filter((w): w is string => typeof w === "string") : [],
+    count: typeof p.count === "number" ? p.count : 0,
+  };
 };
 
-/** The groups with a card open now or made in the last 30 days, in any state: none gets another yet. */
-async function groupsWithARecentCard(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<Set<string>> {
-  const from = new Date(now.getTime() - ASKED_BY_THREE.days * DAY_MS).toISOString();
-  const [open, ...recent] = await Promise.all([
-    listOpenAgentActions(ctx, { action: ROOM_THREE_ACTION, limit: 50, now: now.toISOString(), db }),
-    // The same index as Work's log (action, state, createdAt desc): equality and a range on createdAt.
-    ...(["approved", "acted", "declined", "undone"] as const).map((state) => listRecentAgentActions(ctx, { action: ROOM_THREE_ACTION, state, createdFrom: from, limit: 50, db })),
-  ]);
-  return new Set([...open, ...recent.flat()].map((a) => partsOf(a).key).filter((k): k is string => Boolean(k)));
+/** What the cards made in the last 30 days are about, in any state (a proposed one past its expiry and not yet swept too). */
+interface Busy {
+  keys: Set<string>;
+  faqIds: Set<string>;
+  words: Set<string>;
 }
+
+async function recentCards(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<Busy> {
+  const from = new Date(now.getTime() - ASKED_BY_THREE.days * DAY_MS).toISOString();
+  // The same index as Work's log (action, state, createdAt desc): equality and a range on createdAt.
+  const cards = (await Promise.all((["proposed", "approved", "acted", "declined", "undone"] as const).map((state) => listRecentAgentActions(ctx, { action: ROOM_THREE_ACTION, state, createdFrom: from, limit: 50, db })))).flat();
+  const busy: Busy = { keys: new Set(), faqIds: new Set(), words: new Set() };
+  for (const c of cards) {
+    const p = partsOf(c);
+    if (p.key) busy.keys.add(p.key);
+    if (p.faqId) busy.faqIds.add(p.faqId);
+    for (const w of p.words) busy.words.add(w);
+  }
+  return busy;
+}
+
+/** Whether a group already had a card: the same key, FAQ question or any one of its wordings. Pure. */
+export const groupHadCard = (g: Pick<AskedGroup, "key" | "faqId" | "words">, busy: Busy) => busy.keys.has(g.key) || (!!g.faqId && busy.faqIds.has(g.faqId)) || g.words.some((w) => busy.words.has(w));
 
 /** Raise the Asked by three cards that are due. Returns how many were made. */
 export async function proposeRoomThree(ctx: TenantContext, rows: readonly RoomQuestion[], faq: readonly FaqQuestion[], deps: { db?: FirestoreLike; now: Date }): Promise<number> {
   const groups = askedByThree(rows, faq, deps.now);
   if (!groups.length) return 0;
-  const busy = await groupsWithARecentCard(ctx, deps.now, deps.db);
+  const busy = await recentCards(ctx, deps.now, deps.db);
   const at = deps.now.toISOString();
   let made = 0;
   for (const g of groups) {
-    if (busy.has(g.key)) continue;
+    if (groupHadCard(g, busy)) continue;
     const r = await proposeAgentAction(ctx, roomThreeProposal(g, ctx.tenantId, at), { db: deps.db });
     if (r.outcome === "created") made += 1;
-    busy.add(g.key);
+    busy.keys.add(g.key);
+    if (g.faqId) busy.faqIds.add(g.faqId);
+    for (const w of g.words) busy.words.add(w);
   }
   return made;
 }
@@ -119,6 +161,7 @@ export async function proposeRoomThree(ctx: TenantContext, rows: readonly RoomQu
  * opens). Never throws past one read: Review shows what it can.
  */
 export async function roomQuestionReviewItems(ctx: TenantContext, db?: FirestoreLike, deps: RoomReviewDeps = {}): Promise<ReviewItem[]> {
+  if (!isRoomQuestionsEnabled()) return [];
   const inc = await roomChatIncluded(ctx, deps).catch(() => ({ kit: false, chat: false }));
   if (!inc.kit || !inc.chat) return [];
   const now = deps.now?.() ?? new Date();
@@ -127,10 +170,8 @@ export async function roomQuestionReviewItems(ctx: TenantContext, db?: Firestore
     readFaq(ctx, db).catch(() => []),
     (deps.loadTenant ?? ((id: string) => getTenantById(id, db)))(ctx.tenantId).catch(() => null),
   ]);
-  const unanswered = rows
-    .filter((q) => isUnanswered(q) && !q.answer && !q.notNow && !q.trick)
-    .slice(0, L.reviewRows)
-    .map((q) => questionReviewItem(q, tenant?.timeZone));
+  // A person's page holds Answer it, so the rows need the one view.
+  const unanswered = isOneViewEnabled() ? reviewQuestions(rows).map((q) => questionReviewItem(q, tenant?.timeZone, ctx.role === "admin")) : [];
 
   await proposeRoomThree(ctx, rows, faq, { db, now }).catch((err) => {
     console.warn(`[raise] asked by three for ${ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
@@ -141,19 +182,19 @@ export async function roomQuestionReviewItems(ctx: TenantContext, db?: Firestore
   for (const a of open) {
     const p = partsOf(a);
     // The words: the FAQ question's, else the newest question of the group still kept.
-    const words = (p.faqId ? faq.find((f) => f.id === p.faqId)?.q : null) ?? newestWords(rows, faq, p.key, now);
+    const group = groupNow(rows, faq, p, now);
+    const words = (p.faqId ? faq.find((f) => f.id === p.faqId)?.q : null) ?? (group ? rows.find((r) => r.id === group.newestId)?.question : null);
     if (!words) continue;
     const item = agentActionReviewItem(a, { title: W.threeTitle(p.count), detail: W.threeDetail(words), action: W.threeOpen });
-    if (item) three.push({ ...item, roomThree: { id: a.id, rev: a.rev, question: words } });
+    if (item) three.push({ ...item, roomThree: { id: a.id, rev: a.rev, questionId: group?.newestId ?? null } });
   }
   return [...unanswered, ...three];
 }
 
-/** The newest kept question's words in a group, or null once none is kept. */
-function newestWords(rows: readonly RoomQuestion[], faq: readonly FaqQuestion[], key: string | null, now: Date): string | null {
-  if (!key) return null;
-  const g = askedByThree(rows, faq, now).find((x) => x.key === key);
-  return g ? (rows.find((r) => r.id === g.newestId)?.question ?? null) : null;
+/** A card's group as it is now (matched by key, FAQ question or a wording), or null once none of it is kept. */
+function groupNow(rows: readonly RoomQuestion[], faq: readonly FaqQuestion[], p: ReturnType<typeof partsOf>, now: Date): AskedGroup | null {
+  const busy: Busy = { keys: new Set(p.key ? [p.key] : []), faqIds: new Set(p.faqId ? [p.faqId] : []), words: new Set(p.words) };
+  return askedByThree(rows, faq, now).find((g) => groupHadCard(g, busy)) ?? null;
 }
 
 // --- Deciding a card ------------------------------------------------------------------------------
@@ -162,18 +203,15 @@ export type ApiResult = { status: number; body: unknown };
 const NOT_FOUND: ApiResult = { status: 404, body: { error: "not_found" } };
 const STALE: ApiResult = { status: 409, body: { error: "stale" } };
 
-/** Asked Vizzy for a new version (acted), or Not now (declined). Names the rev the card showed. */
-export async function decideRoomThree(ctx: TenantContext, id: string, input: { decision: "asked" | "dismiss"; rev: number }, deps: { db?: FirestoreLike; now?: () => Date } = {}): Promise<ApiResult> {
+/** Not now (declined). Names the rev the card showed. Ask Vizzy decides nothing: see the file's note. */
+export async function decideRoomThree(ctx: TenantContext, id: string, input: { decision: "dismiss"; rev: number }, deps: { db?: FirestoreLike; now?: () => Date } = {}): Promise<ApiResult> {
   if (!isAgentActionId(id)) return NOT_FOUND;
   const a = await getAgentAction(ctx, id as AgentActionId, { db: deps.db });
   if (!a || a.action !== ROOM_THREE_ACTION) return NOT_FOUND;
   if (a.state !== "proposed" || a.rev !== input.rev) return STALE;
   const by: EventActor = { type: "member", id: ctx.userId ?? null };
   const at = (deps.now?.() ?? new Date()).toISOString();
-  const r =
-    input.decision === "dismiss"
-      ? await transitionAgentAction(ctx, a.id, { to: "declined", reason: "dismissed", by, at, expectRev: input.rev }, { db: deps.db })
-      : await transitionAgentAction(ctx, a.id, { to: "acted", by, at, expectRev: input.rev, result: { askedVizzy: true } }, { db: deps.db });
+  const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "dismissed", by, at, expectRev: input.rev }, { db: deps.db });
   if (!r.ok) return r.error === "not_found" ? NOT_FOUND : STALE;
   return { status: 200, body: { ok: true } };
 }

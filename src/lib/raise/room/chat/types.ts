@@ -145,17 +145,21 @@ export interface RoomQuestion {
   outcome: RoomOutcome;
   declineKind?: DeclineKind;
   sources: AnswerSource[];
-  /** Looked like an attempt to give the chat orders: kept for the log, never learned from. */
+  /** Looked like an attempt to give the chat orders: kept for the log, never learned from, never in the FAQ. */
   trick: boolean;
+  /** Over a cap: the link's 20 a day ("link"), or the brand's 300 a month ("brand"). Questions over a link's cap stay out of Review. */
+  cap?: "link" | "brand";
   /** The answer's loop stamp, or why it has none (answered questions only). */
   made?: Record<string, unknown>;
   /**
-   * The FAQ question it joined (ROOM_QUESTIONS_ENABLED): set once, when a team member answered it or
-   * Vizzy drafted an answer for it, so it is counted in the FAQ once.
+   * The FAQ question it joined (ROOM_QUESTIONS_ENABLED): set once, in the same transaction that keeps a
+   * team member's answer with the FAQ wording they confirmed, so it is counted in the FAQ once.
    */
   faqId?: string;
   /** A team member's own answer (Answer it), shown under the question on the investor's room page. */
   answer?: { text: string; by: string; at: string };
+  /** Vizzy's draft of an answer, for a team member to check in Answer it. Never shown to the investor, never in the FAQ by itself. */
+  draft?: { text: string; at: string; made?: Record<string, unknown> };
   /** A team member's Right or Wrong on an answer it gave (null once taken back). Never shown to the investor. */
   verdict?: { right: boolean; by: string; at: string } | null;
   /** Not now on its Review row: the row goes, the question stays on their page. */

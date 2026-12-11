@@ -144,28 +144,64 @@ export async function addFaqQuestions(ctx: TenantContext, asked: readonly string
 }
 
 /**
- * The FAQ question for one question an investor asked (Ask the room, ROOM_QUESTIONS_ENABLED): the one
- * with the same words (sameQuestion), or a new one while there is room. `count`: an existing one adds
- * to its count, for a question not counted before. Only the question's words, cleaned of any email
- * address or link (cleanQuestion), never who asked. Null when the FAQ is full or nothing is left of
- * the words.
+ * Answer it's FAQ write (Ask the room, ROOM_QUESTIONS_ENABLED), in one transaction: the FAQ question
+ * the room question joined (`joinedId`, while it is still there), else the one with the words the team
+ * member confirmed (sameQuestion), else a new one in those words while there is room, gets their
+ * answer. `expect` is the FAQ question they were shown and its answer: the one found now must have
+ * that answer, or none if it isn't the one they were shown, else it refuses with "stale" (unless it
+ * already is this answer), so a newer answer is never written over unseen. Never counts: the caller
+ * adds one only once the room question is joined to it, so a retry never counts twice.
  */
-export async function faqQuestionFor(ctx: TenantContext, asked: string, opts: { count: boolean; db?: FirestoreLike; now?: Date }): Promise<FaqQuestion | null> {
-  const q = cleanQuestion(asked);
-  if (!q) return null;
+export async function answerFaqFor(
+  ctx: TenantContext,
+  input: { joinedId?: string | null; wording: string; answer: string; by: string; expect: { id: string; answer: string | null } | null },
+  opts: { db?: FirestoreLike; now?: Date } = {},
+): Promise<{ ok: true; question: FaqQuestion; created: boolean } | { ok: false; error: "stale" | "faq_full" | "empty" }> {
+  const q = cleanQuestion(input.wording);
+  const answer = input.answer.trim().slice(0, L.answer);
+  if (!q || !answer) return { ok: false, error: "empty" };
   const at = (opts.now ?? new Date()).toISOString();
-  let found: FaqQuestion | null = null;
+  let out: { ok: true; question: FaqQuestion; created: boolean } | { ok: false; error: "stale" | "faq_full" | "empty" } = { ok: false, error: "empty" };
   await changeFaq(
     ctx,
     (list) => {
-      const same = list.find((x) => sameQuestion(x.q, q));
-      if (same) {
-        found = opts.count ? { ...same, count: same.count + 1, at } : same;
-        return opts.count ? list.map((x) => (x.id === same.id ? found! : x)) : null;
+      const found = (input.joinedId ? list.find((x) => x.id === input.joinedId) : undefined) ?? list.find((x) => sameQuestion(x.q, q));
+      if (found) {
+        const now = found.answer?.trim() ?? "";
+        const seen = input.expect && input.expect.id === found.id ? (input.expect.answer?.trim() ?? "") : "";
+        if (now !== seen && now !== answer) {
+          out = { ok: false, error: "stale" };
+          return null;
+        }
+        const { answer: _a, answerBy: _b, made: _m, ...rest } = found;
+        const next: FaqQuestion = { ...rest, answer, answerBy: input.by };
+        out = { ok: true, question: next, created: false };
+        return list.map((x) => (x.id === found.id ? next : x));
       }
-      if (list.length >= L.questions) return null;
-      found = { id: newQuestionId(), q, count: 1, at };
-      return [...list, found];
+      if (list.length >= L.questions) {
+        out = { ok: false, error: "faq_full" };
+        return null;
+      }
+      const made: FaqQuestion = { id: newQuestionId(), q, count: 1, answer, answerBy: input.by, at };
+      out = { ok: true, question: made, created: true };
+      return [...list, made];
+    },
+    at,
+    opts.db,
+  );
+  return out;
+}
+
+/** One more ask on a question, when a room question joins it. False when it is gone. */
+export async function countFaqQuestion(ctx: TenantContext, id: string, opts: { db?: FirestoreLike; now?: Date } = {}): Promise<boolean> {
+  const at = (opts.now ?? new Date()).toISOString();
+  let found = false;
+  await changeFaq(
+    ctx,
+    (list) => {
+      if (!list.some((x) => x.id === id)) return null;
+      found = true;
+      return list.map((x) => (x.id === id ? { ...x, count: x.count + 1, at } : x));
     },
     at,
     opts.db,

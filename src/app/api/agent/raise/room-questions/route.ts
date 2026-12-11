@@ -9,15 +9,15 @@ const send = (r: { status: number; body: unknown }) => NextResponse.json(r.body,
 
 /**
  * For Vizzy's get_room_questions and answer_raise_faq on a room question (ROOM_QUESTIONS_ENABLED with
- * VIZZY_RAISE_ENABLED): what investors asked Ask the room. `?personId=ct_...` for one person, else the
- * brand's newest. The brand comes from the signed canvas token in `X-Canvas-Context`, never the
+ * VIZZY_RAISE_ENABLED): what investors asked Ask the room. `?questionId=rqn_...` for one question,
+ * `?personId=ct_...` for one person, else the brand's newest. The brand comes from the signed canvas token in `X-Canvas-Context`, never the
  * request. A draft is for admins.
  */
 export async function GET(req: Request) {
   const gate = await roomQuestionsAgentGate(req);
   if (!gate.ok) return send(gate.result);
-  const personId = new URL(req.url).searchParams.get("personId");
-  return send(await roomQuestionsAgentRead(gate.ctx, personId || null));
+  const params = new URL(req.url).searchParams;
+  return send(await roomQuestionsAgentRead(gate.ctx, { personId: params.get("personId"), questionId: params.get("questionId") }));
 }
 
 export async function POST(req: Request) {

@@ -46,6 +46,14 @@ describe("/api/admin/raise/room/questions", () => {
     expect(session.getAdminContext).not.toHaveBeenCalled();
   });
 
+  it("403 from another site, before the session is read", async () => {
+    const res = await route.POST(new Request("http://localhost/api/admin/raise/room/questions", { method: "POST", headers: { "content-type": "application/json", origin: "https://elsewhere.example.test" }, body: JSON.stringify(ANSWER) }));
+    expect(res.status).toBe(403);
+    const get = await route.GET(new Request(`http://localhost/api/admin/raise/room/questions?personId=${PERSON}`, { headers: { origin: "https://elsewhere.example.test", "sec-fetch-site": "cross-site" } }));
+    expect(get.status).toBe(403);
+    expect(session.getAdminContext).not.toHaveBeenCalled();
+  });
+
   it("401 signed out, a member reads but 403 on a change, and bad input 400", async () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await get()).status).toBe(401);

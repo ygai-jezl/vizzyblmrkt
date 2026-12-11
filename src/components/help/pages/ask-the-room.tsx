@@ -171,27 +171,35 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
             </li>
             <li>
               On one it couldn&apos;t answer, press <strong>{ROOM_QUESTIONS_WORDS.answerIt}</strong> and write your answer. Jo sees it under their
-              question on their room page as &quot;{answeredByLabel("Alex")}&quot;. It also goes into your FAQ with the question&apos;s words,
-              never who asked, so Ask the room answers the next investor from it.
+              question on their room page as &quot;{answeredByLabel("Alex")}&quot;, while that link is theirs and Ask the room is on for them.
             </li>
             <li>
-              Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy drafts an FAQ answer from what you told it and your deck, and it
-              is used only once you accept it.
+              Check <strong>{ROOM_QUESTIONS_WORDS.faqLabel}</strong>. It starts without Jo&apos;s name, firm, email, link or phone number; take
+              out anything else that says who asked. Your answer goes into your FAQ under those words, so Ask the room answers the next
+              investor from it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
+              goes into your FAQ.
+            </li>
+            <li>
+              Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy reads the question by its id, drafts an answer from what you
+              told it, your decks and your FAQ answers, and leaves it on the question. Answer it starts from it; nothing reaches Jo or your
+              FAQ until you send it.
             </li>
           </UL>
 
           <H2 id="in-review">In Review</H2>
           <UL>
             <li>
-              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.section}</strong>: each question it couldn&apos;t answer in the last 30 days. Press{" "}
-              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.open}</strong> to open their page, <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>, or{" "}
-              <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> to take it out of Review. It stays on their page.
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.section}</strong>: each question it couldn&apos;t answer in the last 30 days, at most 3 from
+              one link, never one over that link&apos;s 20 a day. Admins press <strong>{ROOM_QUESTIONS_REVIEW_WORDS.open}</strong> to open their
+              page, <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>, or <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> to take it out of Review;
+              it stays on their page. Everyone else on the team can open it.
             </li>
             <li>
               <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that your deck
-              doesn&apos;t answer. Questions answered from the same FAQ answer count as the same, and so do ones asked in the same words. Press{" "}
-              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> for a draft with a line that answers it, or{" "}
-              <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong>.
+              doesn&apos;t answer. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
+              One investor counts once, even on a new link. Press <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> and Vizzy drafts a
+              version with a line that answers it; the card stays until you press <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> or it goes
+              after 14 days. You see one card a question a month at most.
             </li>
             <li>Review&apos;s count in the sidebar is how you hear about new questions. YouGrow doesn&apos;t email your team about them.</li>
           </UL>
@@ -206,8 +214,9 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           <H2 id="vizzy">Ask Vizzy</H2>
           <P>
             Ask Vizzy what investors asked this month, or what Jo asked from their page. It reads the questions by person, never by
-            name, treats their words as data, and never repeats one investor&apos;s question to another. It drafts FAQ answers; it never
-            writes to an investor.
+            name, treats their words as data, leaves out any that tried to give orders, and never repeats one investor&apos;s question to
+            another. It drafts answers for you to check; it never writes to an investor. What it reads stays in that chat&apos;s history
+            for as long as your Vizzy chats are kept.
           </P>
         </>
       ) : null}
@@ -235,7 +244,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           [ROOM_ASK_WORDS.failed, "What an investor sees when their question didn't arrive from their page. Nothing was kept."],
           ...(roomQuestions
             ? ([
-                [ROOM_QUESTIONS_MESSAGES.faq_full!, "Answer it adds the question to your FAQ, which keeps 40."],
+                [ROOM_QUESTIONS_MESSAGES.faq_full!, "Answer it adds the question to your FAQ, which keeps 40. Or leave the FAQ question empty."],
+                [ROOM_QUESTIONS_MESSAGES.stale!, "Answer it never writes over an FAQ answer you weren't shown."],
                 [ROOM_QUESTIONS_MESSAGES.not_found!, "Their questions were deleted, with the person or their link, after you opened the page."],
               ] as Array<[string, string]>)
             : []),

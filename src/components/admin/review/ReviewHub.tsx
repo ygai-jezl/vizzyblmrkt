@@ -140,8 +140,8 @@ export async function ReviewHub() {
                       {item.followUp && ctx.role === "admin" ? <FollowUpButtons id={item.followUp.id} rev={item.followUp.rev} quiet={item.followUp.quiet} /> : null}
                       {item.listMove && ctx.role === "admin" ? <DismissMoveButton id={item.listMove.id} rev={item.listMove.rev} /> : null}
                       {item.threeAlike && ctx.role === "admin" ? <ThreeAlikeButtons id={item.threeAlike.id} rev={item.threeAlike.rev} next={item.threeAlike.next} /> : null}
-                      {item.roomQuestion && ctx.role === "admin" ? <RoomQuestionButtons id={item.roomQuestion.id} question={item.roomQuestion.question} /> : null}
-                      {item.roomThree && ctx.role === "admin" ? <RoomThreeButtons id={item.roomThree.id} rev={item.roomThree.rev} question={item.roomThree.question} /> : null}
+                      {item.roomQuestion && ctx.role === "admin" ? <RoomQuestionButtons id={item.roomQuestion.id} /> : null}
+                      {item.roomThree && ctx.role === "admin" ? <RoomThreeButtons id={item.roomThree.id} rev={item.roomThree.rev} questionId={item.roomThree.questionId} /> : null}
                       {item.approveLanguages && ctx.role === "admin" ? <ApproveLanguagesButton endpoint={item.approveLanguages.endpoint} revs={item.approveLanguages.revs} /> : null}
                       <Link
                         href={item.href}

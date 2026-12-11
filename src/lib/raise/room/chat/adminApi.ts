@@ -66,6 +66,8 @@ export interface RoomChatRead {
   used: number;
   /** This month's questions by how they ended, and the team's Right and Wrong (ROOM_QUESTIONS_ENABLED; null when off). */
   counts: RoomCounts | null;
+  /** The team reads the questions in YouGrow (ROOM_QUESTIONS_ENABLED), so the panel's words say questions are passed on. */
+  questions: boolean;
   links: ChatLinkRow[];
   /** Links not listed (past the newest 50). */
   more: number;
@@ -107,6 +109,7 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
     knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
     used: await monthUse(ctx, deps),
     counts: isRoomQuestionsEnabled() ? await roomCounts(ctx, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }).catch(() => null) : null,
+    questions: isRoomQuestionsEnabled(),
     links,
     more: Math.max(0, all.length - shown.length),
   };

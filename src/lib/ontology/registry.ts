@@ -1937,7 +1937,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "room_question",
     name: "Room question",
     description:
-      "A question an investor or lender asked on their private data room page (Ask the room, ROOM_CHAT_ENABLED), one record per question: their words, what the page showed them word for word, how it ended (answered from the brand's approved materials, passed on to the team, turned down by code with why, or over a cap), the kinds of material the answer rests on (the deck and its slide, the FAQ, the room's item names, the brand's own description), whether it looked like an attempt to give the chat orders, and the answer's loop stamp. With ROOM_QUESTIONS_ENABLED, also what the team did with it: their own answer (Answer it), shown under the question on that investor's page, the FAQ question it joined, a Right or Wrong on an answer it gave, and Not now on its Review row. Kept for the brand's team, never shown to another investor, and gone after VIZZY_CHAT_DAYS days (180 by default).",
+      "A question an investor or lender asked on their private data room page (Ask the room, ROOM_CHAT_ENABLED), one record per question: their words, what the page showed them word for word, how it ended (answered from the brand's approved materials, passed on to the team, turned down by code with why, or over a cap), the kinds of material the answer rests on (the deck and its slide, the FAQ, the room's item names, the brand's own description), whether it looked like an attempt to give the chat orders, and the answer's loop stamp. With ROOM_QUESTIONS_ENABLED, also what the team did with it: their own answer (Answer it), shown under the question on that investor's page while the link is theirs, the FAQ question it joined in words they confirmed, a Right or Wrong on an answer it gave, Not now on its Review row, Vizzy's draft for them to check, and which cap stopped it. Kept for the brand's team, never shown to another investor, and gone after VIZZY_CHAT_DAYS days (180 by default).",
     place: "company",
     status: "built",
     home: "brand",
@@ -1945,7 +1945,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "room_questions",
-        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, and by equality on personId for their page, erase and export. The brand's settings sit on its room doc in raise_docs",
+        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs",
       ),
       regional(
         "room_counters",
@@ -1967,7 +1967,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       gaps: [
         "the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase",
         "the team's answer, Right or Wrong and Not now keep the team member's user id (`by`), and a team member's erase leaves it there until the question goes",
-        "Answer it copies the question's words, without an email address, a link or who asked, into the brand's FAQ (raise_doc), which stays after the person's erase as the brand's own",
+        "Answer it puts the question into the brand's FAQ (raise_doc) only in words the team member confirms, offered without the person's names, firm, email, link or phone number; those words stay after the person's erase as the brand's own. A question that tried to give orders never goes in, and Vizzy's draft stays on the question until a person sends it",
+        "Vizzy's get_room_questions results are kept in that Vizzy chat's history, which goes VIZZY_CHAT_DAYS days on (180 by default) like any chat, not with the person's erase",
       ],
     },
     export: { paths: [EXPORT_PERSON] },

@@ -10,14 +10,17 @@ import { DECLINE_KIND_WORDS, OUTCOME_WORDS, ROOM_QUESTIONS_WORDS as W, roomQuest
 
 /**
  * Questions from <first name> (ROOM_QUESTIONS_ENABLED), on a person's page: what they asked Ask the
- * room on their room page, newest first. An admin marks an answer Right or Wrong, answers a question
- * it couldn't (shown on their room page as the team's, and added to the FAQ without who asked), or
- * asks Vizzy to draft an FAQ answer. Members read it. Review's Answer it opens it here (#room-questions).
+ * room on their room page, newest first. An admin marks an answer Right or Wrong, answers a question it
+ * couldn't (on their room page while it still shows the question, and into the FAQ only in words they
+ * confirm, offered without the person's name or firm), or asks Vizzy to draft an answer by the
+ * question's id. A question that tried to give orders never goes into the FAQ and has no Ask Vizzy.
+ * Members read it. Review's Answer it opens it here (#room-questions).
  */
 
 const BUTTON = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs disabled:opacity-50 dark:border-neutral-700";
 const ON = "rounded-md border border-blue-700 bg-blue-700 px-2.5 py-1 text-xs text-white disabled:opacity-50";
 const PRIMARY = "rounded-md border border-blue-700 bg-blue-700 px-3 py-1.5 text-sm text-white disabled:opacity-50";
+const INPUT = "mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-950";
 
 async function change(body: unknown): Promise<{ ok: true; row: PersonQuestionRow } | { ok: false; error?: string }> {
   try {
@@ -36,11 +39,15 @@ function status(r: PersonQuestionRow): string {
   return W.notAnswered;
 }
 
-function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; who: string; first: string | null; isAdmin: boolean }) {
+/** What Answer it starts from: the team's own answer, the FAQ's person answer, Vizzy's draft, then the FAQ's draft. */
+const startFrom = (r: PersonQuestionRow) => r.answer?.text ?? (r.faq?.answer && !r.faq.byVizzy ? r.faq.answer : null) ?? r.draft ?? r.faq?.answer ?? "";
+
+function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: string; isAdmin: boolean }) {
   const shell = useShell();
   const [row, setRow] = useState(initial);
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
+  const [faqWords, setFaqWords] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unanswered = row.outcome === "handed_off" || row.outcome === "capped";
@@ -56,9 +63,14 @@ function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; wh
   }
 
   function startAnswer() {
-    // The team's own answer, else the FAQ's answer to the same question (a person's or Vizzy's draft).
-    setText(row.answer?.text ?? row.faq?.answer ?? "");
+    setText(startFrom(row));
+    setFaqWords(row.trick ? "" : row.suggested);
     setWriting(true);
+  }
+
+  function send() {
+    const faqQuestion = row.trick ? "" : row.joined && row.faq ? row.faq.q : faqWords;
+    void run({ op: "answer", id: row.id, answer: text, faqQuestion, faqSeen: row.faq ? { id: row.faq.id, answer: row.faq.answer } : null });
   }
 
   return (
@@ -67,6 +79,7 @@ function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; wh
       <p className="text-xs text-neutral-500">
         {status(row)} · {day(row.at)}
       </p>
+      {row.trick ? <p className="text-xs text-neutral-500">{W.trickNote}</p> : null}
 
       {row.outcome === "answered" ? (
         <div className="space-y-1">
@@ -106,14 +119,15 @@ function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; wh
           <p className="whitespace-pre-line text-sm">{row.answer.text}</p>
         </div>
       ) : null}
+      {unanswered && !row.onPage ? <p className="text-xs text-neutral-500">{W.notOnPage}</p> : null}
 
       {unanswered && isAdmin && !writing ? (
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={BUTTON} disabled={busy} onClick={startAnswer}>
             {W.answerIt}
           </button>
-          {!row.answer && shell ? (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => shell.ask(W.vizzyAsk(row.id, row.question))}>
+          {!row.answer && !row.trick && shell ? (
+            <button type="button" className={BUTTON} disabled={busy} onClick={() => shell.ask(W.vizzyAsk(row.id))}>
               {W.askVizzy}
             </button>
           ) : null}
@@ -124,12 +138,21 @@ function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; wh
         <div className="space-y-1.5">
           <label className="block text-sm">
             <span className="text-xs text-neutral-500">{W.answerLabel}</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2400} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-950" />
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2400} className={INPUT} />
           </label>
-          {!row.answer && row.faq?.answer ? <p className="text-xs text-neutral-500">{row.faq.byVizzy ? W.vizzyDraft : W.fromFaq}</p> : null}
-          <p className="text-xs text-neutral-500">{W.answerHint(first)}</p>
+          {!row.answer && (row.draft || row.faq?.answer) ? <p className="text-xs text-neutral-500">{row.faq?.answer && !row.faq.byVizzy ? W.fromFaq : W.vizzyDraft}</p> : null}
+          {row.onPage ? <p className="text-xs text-neutral-500">{W.answerHint}</p> : null}
+          {row.trick ? null : row.joined && row.faq ? (
+            <p className="text-xs text-neutral-500">{W.faqJoined(row.faq.q)}</p>
+          ) : (
+            <label className="block text-sm">
+              <span className="text-xs text-neutral-500">{W.faqLabel}</span>
+              <input value={faqWords} onChange={(e) => setFaqWords(e.target.value)} maxLength={200} className={INPUT} />
+              <span className="mt-1 block text-xs text-neutral-500">{W.faqHint}</span>
+            </label>
+          )}
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={PRIMARY} disabled={busy || !text.trim()} onClick={() => void run({ op: "answer", id: row.id, answer: text })}>
+            <button type="button" className={PRIMARY} disabled={busy || !text.trim()} onClick={send}>
               {busy ? W.sending : W.send}
             </button>
             <button type="button" className={BUTTON} disabled={busy} onClick={() => setWriting(false)}>
@@ -158,13 +181,13 @@ export function RoomQuestionsPanel({ initial, isAdmin }: { initial: PersonQuesti
       {initial.rows.length ? (
         <ol className="space-y-2">
           {initial.rows.map((r) => (
-            <Row key={r.id} row={r} who={initial.who} first={initial.first} isAdmin={isAdmin} />
+            <Row key={r.id} row={r} who={initial.who} isAdmin={isAdmin} />
           ))}
         </ol>
       ) : (
         <p className="text-sm text-neutral-500">{W.none}</p>
       )}
-      {initial.more ? <p className="text-xs text-neutral-500">{W.more(initial.more)}</p> : null}
+      {initial.capped ? <p className="text-xs text-neutral-500">{W.moreCapped}</p> : initial.more ? <p className="text-xs text-neutral-500">{W.more(initial.more)}</p> : null}
     </section>
   );
 }

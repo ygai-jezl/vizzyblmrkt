@@ -85,7 +85,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
               {read.settings.on ? W.on : W.off}
             </span>
           </h2>
-          <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">{W.line}</p>
+          <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">{read.questions ? W.line : W.lineDirect}</p>
         </div>
         {canEdit ? (
           <button type="button" className={BUTTON} disabled={busy} onClick={() => void change({ op: "settings", on: !read.settings.on })}>
@@ -261,7 +261,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
           </button>
           {tried ? (
             <div className="space-y-1 text-sm" aria-live="polite">
-              <p className="text-xs text-neutral-500">{W.outcome(tried.outcome)}</p>
+              <p className="text-xs text-neutral-500">{W.outcome(tried.outcome, read.questions)}</p>
               {tried.reply.split("\n").map((text, i) => (
                 <div key={i}>
                   <p>{text}</p>

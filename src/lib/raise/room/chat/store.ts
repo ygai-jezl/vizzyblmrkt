@@ -52,6 +52,7 @@ export interface NewQuestion {
   sources: AnswerSource[];
   trick: boolean;
   made?: Record<string, unknown>;
+  cap?: "link" | "brand";
 }
 
 /** Keep one question. Its time to live is VIZZY_CHAT_DAYS days on. */
@@ -68,6 +69,7 @@ export async function saveRoomQuestion(ctx: TenantContext, q: NewQuestion, deps:
     sources: q.sources.slice(0, 8),
     trick: q.trick,
     ...(q.made ? { made: q.made } : {}),
+    ...(q.cap ? { cap: q.cap } : {}),
     createdAt: now.toISOString(),
     ttlAt: new Date(now.getTime() + vizzyChatDays() * DAY_MS),
   };

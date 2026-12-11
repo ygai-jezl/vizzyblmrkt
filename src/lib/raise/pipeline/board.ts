@@ -234,7 +234,7 @@ export async function readPipeline(
 
 /** The deps with the Follow up chips read from open follow-ups while they are on. */
 function withFollowUps<D extends BoardDeps>(deps: D, on: boolean): D {
-  return on && !deps.openFollowUps ? { ...deps, openFollowUps: (c: TenantContext) => openFollowUpPeople(c, deps.db) } : deps;
+  return on && !deps.openFollowUps ? { ...deps, openFollowUps: (c: TenantContext) => openFollowUpPeople(c, deps.db, deps.now?.()) } : deps;
 }
 
 const memberKey = (ctx: TenantContext) => `user:${ctx.tenantId}:${ctx.userId ?? "anon"}`;
@@ -332,7 +332,7 @@ export async function moveRequest(ctx: TenantContext, raw: unknown, deps: BoardD
   }
   // The person's open follow-ups clear at once: a new Stage sets them aside (follow-ups on; never throws).
   const by = { type: "member" as const, id: ctx.userId ?? null };
-  const afterMove: AfterMove = deps.afterMove ?? ((c, id, changed) => clearFollowUpsAfterWrite(c, id, changed, by, { db: deps.db }));
+  const afterMove: AfterMove = deps.afterMove ?? ((c, id, changed) => clearFollowUpsAfterWrite(c, id, changed, by, { db: deps.db, now: deps.now?.() }));
   if (r.changed.length) await afterMove(ctx, personId, r.changed).catch(() => null);
   const timeZone = (await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null))?.timeZone ?? null;
   const chips = withFollowUps(deps, isRaiseFollowupsEnabled()).openFollowUps;

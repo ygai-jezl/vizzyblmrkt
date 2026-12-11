@@ -135,7 +135,7 @@ describe("brand access with plans on", () => {
   });
 
   it("reaches the autopilot only with the Next up it needs, and leaves the autopilot's own check alone", () => {
-    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up", publisher_articles: "publishers" });
+    expect(FEATURE_NEEDS).toEqual({ article_autopilot: "next_up", publisher_articles: "publishers", room_chat: "raise_kit" });
     // No plan has the autopilot without Next up, but a brand's own grant can give it alone.
     expect(tenantMayUse(on("pro", ["article_autopilot"]), "article_autopilot")).toBe(true);
     expect(mayReachWith(on("pro", ["article_autopilot"]), "article_autopilot", true)).toBe(false);

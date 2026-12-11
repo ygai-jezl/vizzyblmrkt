@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
+import { day } from "@/components/admin/people/format";
 import { gmailComposeUrl, mailtoUrl } from "@/lib/raise/said/links";
 import { ROOM_HREF, ROOM_LINKS_API, ROOM_SENT_API } from "@/lib/raise/room/paths";
 import { ROOM_SEND_WORDS as W, ROOM_WORDS, roomSendMessage } from "@/lib/raise/room/words";
 import type { RoomSendContext } from "@/lib/raise/room/sendApi";
+import { ROOM_CHAT_WORDS } from "@/lib/raise/room/chat/words";
 
 /**
  * Send the room on a person (RAISE_ROOM_LINKS_ENABLED): their own room link (make it, copy it,
@@ -30,6 +32,7 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
   const refresh = usePersonRefresh();
   const [ctx, setCtx] = useState(initial);
   const [confirm, setConfirm] = useState<null | "off" | "new">(null);
+  const [dropQuestions, setDropQuestions] = useState(false);
   const [busy, setBusy] = useState<null | "link" | "sent">(null);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const draft = useMemo(() => (ctx.link ? { subject: W.subject(ctx.brand || null), body: W.body(ctx.firstName, ctx.link, ctx.gaps) } : null), [ctx]);
@@ -40,7 +43,8 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
     setBusy("link");
     setNote(null);
     setConfirm(null);
-    const r = await post<{ link?: string | null }>(ROOM_LINKS_API, { op, personId: ctx.personId });
+    const r = await post<{ link?: string | null }>(ROOM_LINKS_API, { op, personId: ctx.personId, ...(op === "off" && ctx.askOn && dropQuestions ? { deleteQuestions: true } : {}) });
+    setDropQuestions(false);
     setBusy(null);
     if (!r.ok) return setNote({ tone: "error", text: roomSendMessage(r.data.error) });
     const next = { ...ctx, link: r.data.link ?? null };
@@ -98,6 +102,12 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
             </button>
             {confirm ? (
               <>
+                {confirm === "off" && ctx.askOn ? (
+                  <label className="flex w-full items-center gap-1.5 text-sm">
+                    <input type="checkbox" checked={dropQuestions} onChange={(e) => setDropQuestions(e.target.checked)} />
+                    {ROOM_CHAT_WORDS.deleteQuestions}
+                  </label>
+                ) : null}
                 <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => void link(confirm)}>
                   {confirm === "off" ? W.switchOffSure : W.newLinkSure}
                 </button>
@@ -146,7 +156,7 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
         </button>
         {ctx.roomShared ? (
           <span className="text-xs text-neutral-500">
-            {W.sharedOn}: {ctx.roomShared}
+            {W.sharedOn}: {day(`${ctx.roomShared}T12:00:00.000Z`, "UTC")}
           </span>
         ) : null}
         {!ctx.setUp ? <span className="text-xs text-neutral-500">{roomSendMessage("setup_needed")}</span> : null}

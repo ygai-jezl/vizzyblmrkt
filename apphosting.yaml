@@ -1280,6 +1280,15 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Ask the room: on an investor's room page, questions answered only from the brand's approved
+  # deck, FAQ answers, room item names and the brand map lines it ticks, each sentence checked word
+  # for word, else a polite hand off; terms, returns, advice and other investors are turned down by
+  # code; every question kept 180 days (VIZZY_CHAT_DAYS). Needs RAISE_ROOM_LINKS_ENABLED; each brand
+  # needs the room_chat plan feature (Ultra and above) and the Raise kit, and turns it on itself.
+  - variable: ROOM_CHAT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

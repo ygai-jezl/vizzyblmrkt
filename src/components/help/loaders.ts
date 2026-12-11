@@ -25,6 +25,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "investor-shortlist": () => import("./pages/investor-shortlist"),
   "data-room": () => import("./pages/data-room"),
   "send-the-room": () => import("./pages/send-the-room"),
+  "ask-the-room": () => import("./pages/ask-the-room"),
   "connected-accounts": () => import("./pages/connected-accounts"),
   "connected-data": () => import("./pages/connected-data"),
   "shared-connections": () => import("./pages/shared-connections"),

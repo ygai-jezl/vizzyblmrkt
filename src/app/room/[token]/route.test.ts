@@ -61,7 +61,7 @@ describe("/room/[token]", () => {
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
       "x-robots-tag": "noindex, nofollow",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     };
     for (const res of [ok, gone, busy, head]) expect(headersOf(res)).toEqual(expected);
     expect(headersOf(await visit("HEAD", "not-a-token"))).toEqual(expected);
@@ -78,5 +78,24 @@ describe("/room/[token]", () => {
     counter.reset();
     expect((await visit("GET", token)).status).toBe(404);
     expect(counter.reads).toEqual(["room_links"]);
+  });
+
+  it("answers a question post with 303 back to the box, and a post to a dead link as a visit (ROOM_CHAT_ENABLED)", async () => {
+    vi.stubEnv("ROOM_CHAT_ENABLED", "true");
+    db.seed("tenants", "ten_acme", { tenantName: "Acme", rootDomain: "acme.example.test", status: "active", region: "us", allowedOrigins: [], billingTier: "pro", ownerId: "usr_admin", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z", emailSenderConfig: { privacyPolicyUrl: "https://acme.example.test/privacy", domains: [] } });
+    const { changeChatSettings } = await import("@/lib/raise/room/chat/store");
+    await changeChatSettings(ACME, () => ({ on: true, lines: [], at: "2026-12-09T10:00:00.000Z" }), { db });
+    const postTo = (t: string, headers: Record<string, string>) =>
+      route.POST(new Request(`http://localhost/room/${t}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "203.0.113.9", host: "localhost", ...headers }, body: "q=Who+else+is+investing%3F" }), { params: Promise.resolve({ token: t }) });
+    const res = await postTo(token, { "sec-fetch-site": "same-origin", origin: "null" });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/room/${token}#ask`);
+    expect(res.headers.get("content-security-policy")).toContain("form-action 'self'");
+    const page = await (await visit("GET", token)).text();
+    expect(page).toContain("Who else is investing?");
+    const cross = await postTo(token, { "sec-fetch-site": "cross-site" });
+    expect(cross.headers.get("location")).toBe(`/room/${token}?asked=failed#ask`);
+    const dead = await postTo("r-BBBBBBBBBBBBBBBBBBBBBBBB", { "sec-fetch-site": "same-origin" });
+    expect(dead.status).toBe(404);
   });
 });

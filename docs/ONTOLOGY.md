@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-120 types: 102 built and 18 planned.
+121 types: 103 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1490,7 +1490,7 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it.
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them).
   - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
@@ -1504,6 +1504,29 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Search: `raise_doc`
 - Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
+
+### Room question (`room_question`)
+
+A question an investor or lender asked on their private data room page (Ask the room, ROOM_CHAT_ENABLED), one record per question: their words, what the page showed them word for word, how it ended (answered from the brand's approved materials, passed on to the team, turned down by code with why, or over a cap), the kinds of material the answer rests on (the deck and its slide, the FAQ, the room's item names, the brand's own description), whether it looked like an attempt to give the chat orders, and the answer's loop stamp. Kept for the brand's team, never shown to another investor, and gone after VIZZY_CHAT_DAYS days (180 by default).
+
+- Status: built
+- Home: the brand's region
+- Personal: yes, the brand's people
+- Stores:
+  - `room_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source, the trick mark and `ttlAt` for the time to live; read by (tenantId, roomLinkId, createdAt desc) for a room page, and by equality on personId to erase or export. The brand's settings sit on its room doc in raise_docs.
+  - `room_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Ask the room's caps, off the room doc: one document per link per day (UTC) and per brand per month, with its period, the link's id and a count, never a person or words; each question takes a slot in a transaction; ttlAt removes a day's counter 3 days on and a month's 40 days on.
+- Links: `person` through personId: the investor whose room link it was asked on; `raise_doc` through the deck version, the FAQ answers and the room items it was answered from (kinds and slide numbers only) (many)
+- Person fields: `personId` (written with the row)
+- Erase:
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export
+  - `eraseRoomQuestions` in `src/lib/raise/room/chat/store.ts`, on removing the record (an admin switches the person's room link off and chooses to delete their questions)
+  - `saveRoomQuestion` in `src/lib/raise/room/chat/store.ts`, on retention (each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt)
+  - Gap: the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase
+- Export:
+  - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
+- Search: none. Questions an investor asked are for the brand's team on the person's page (PR B of Ask the room), not brand search.
+- Numbers: none. No numbers an agent reads.
+- Made by: `room_chat`, `room_decline` (see Learning)
 
 ### Investor update (`raise_update`)
 
@@ -2311,6 +2334,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a team member's erase does not find a team slide that names them: it is free text
   - Erase: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
   - Erase: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
+- Room question (`room_question`):
+  - Erase: the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase
 - Investor update (`raise_update`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: a sent update is kept, as what its readers were told
@@ -2436,11 +2461,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-133 kinds: 5 learn, 0 fleet only, 24 own, 45 gap and 59 none.
+135 kinds: 5 learn, 0 fleet only, 24 own, 45 gap and 61 none.
 
-178 call sites: 8 learn, 0 fleet only, 34 own, 54 gap and 82 none.
+180 call sites: 8 learn, 0 fleet only, 34 own, 54 gap and 84 none.
 
-Not learning: 136 of 178 call sites, under gap and none lines.
+Not learning: 138 of 180 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2725,6 +2750,8 @@ No line says this yet.
   - `workers/knowledge-scraper/src/embedUsage.ts`
 - `waitlist_voice` (AI purpose, Sign-up voice chat). The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people.
   - `src/app/api/waitlist/[campaignId]/conversation/complete/route.ts`
+- `room_chat` (AI purpose, Ask the room). Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer.
+  - `src/lib/raise/room/chat/answer.ts`
 - `canvas.invite_wave` (canvas). A launch sends only a few invite waves, so neither their size nor their copy learns, and a person sets the size and presses Send.
   - `src/lib/canvas/kinds/inviteWave.ts`
 - `canvas.content_plan` (canvas). The plan only gathers pieces, and each piece, such as an article or a post, says how it learns under its own kind of writing.
@@ -2773,6 +2800,8 @@ No line says this yet.
   - `src/lib/work/service.ts`
 - `work_delivery` (rule, Delivery line). Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.
   - `src/lib/work/delivery/line.ts`
+- `room_decline` (rule, Investor questions Ask the room turns down). Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking.
+  - `src/lib/raise/room/chat/declines.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
   - `src/lib/crm/paste/columns.ts`
 - `list_templates` (rule, Starting stages and fields for a new list). A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making.

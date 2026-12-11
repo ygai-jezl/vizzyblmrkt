@@ -221,6 +221,8 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_ENABLED ??= "true";
   // Data room links (RAISE_ROOM_LINKS_ENABLED), with its help page.
   process.env.RAISE_ROOM_LINKS_ENABLED ??= "true";
+  // Ask the room (ROOM_CHAT_ENABLED), with its help page.
+  process.env.ROOM_CHAT_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

@@ -224,10 +224,11 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Referrer-Policy", value: "no-referrer" },
-          // No script, its own inline style, images from this site only (the brand's logo), never framed.
+          // No script, its own inline style, images from this site only (the brand's logo), a form only
+          // back to this site (Ask the room's question box), never framed.
           {
             key: "Content-Security-Policy",
-            value: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            value: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
           },
         ],
       },

@@ -43,7 +43,7 @@ describe("Three alike on fund copies", () => {
     await w.add({ email: "c@example.com", stage: "passed", reason: "crowded", deckSent: sentOf(c2.value.id, 1) });
     const items = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW, granted });
     expect(items).toHaveLength(1);
-    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, db });
+    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, now: NOW.toISOString(), db });
     expect(open[0]!.proposal).toMatchObject({ docId: m, n: 1, count: 3 });
   });
 

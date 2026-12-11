@@ -1,7 +1,7 @@
 import { TENANT_FIELD } from "./repository";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { regionalStoreFor } from "./ontologyEvents";
-import type { FirestoreLike, TenantContext, TransactionLike } from "./types";
+import type { DocRefLike, FirestoreLike, TenantContext, TransactionLike } from "./types";
 import { deterministicSettingsSubjectId } from "@/lib/crm/identifiers";
 import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
 import { assertNoRemoval, describeItemChanges } from "@/lib/settings/archive";
@@ -33,6 +33,11 @@ import {
  * - prepareSettingsChange is the same save inside a transaction the caller runs, so a writer in
  *   src/lib/tenant can save a setting beside another change in the same database (a brand's part of
  *   an organisation's connection, Connectors 3). It is not exported from @/lib/tenant.
+ * - A subject whose home is null (`consent:wording`, piece F3) is kept in the log only: its newest
+ *   version is the setting. A save reads the version it was made from and the next one by id (no
+ *   query in the transaction), and creates only the version; a read takes the newest version on the
+ *   log's own (tenantId, subject, rev DESC) index. Versions are never deleted and revs have no gaps,
+ *   so "the version at baseRev is there and the next isn't" is the same check as the home's rev.
  */
 
 export const SETTINGS_VERSIONS = "settings_versions";
@@ -46,8 +51,8 @@ export const CONNECTION_PARTS = "connection_parts";
 /** Every list of a brand (piece E): its `lists` setting's collection (src/lib/tenant/listEntries.ts reads it in its transactions). */
 export const LIST_DEFINITIONS = "list_definitions";
 
-/** Where each subject's live setting is kept: one document per brand and subject, id settingsDocId. */
-export const SETTINGS_HOMES = {
+/** Where each subject with a home of its own keeps its live setting: one document per brand and subject, id settingsDocId. */
+const HOME_COLLECTIONS = {
   "fields:person": "record_field_lists",
   "fields:company": "record_field_lists",
   "connections:shared": "connection_parts",
@@ -55,7 +60,17 @@ export const SETTINGS_HOMES = {
   "views:person": "saved_views",
   // Every list of the brand with its stages and fields (piece E), one document per brand.
   lists: "list_definitions",
-} as const satisfies Record<SettingsSubject, string>;
+} as const;
+type HomedSubject = keyof typeof HOME_COLLECTIONS;
+
+/**
+ * Where each subject's live setting is kept. Null: in the log only, as its newest version, with no
+ * document of its own (so no new collection): what people agree to (piece F3), small, changed by
+ * hand now and then, and read by the public forms.
+ */
+export const SETTINGS_HOMES = { ...HOME_COLLECTIONS, "consent:wording": null } as const satisfies Record<SettingsSubject, string | null>;
+
+const hasHome = (subject: SettingsSubject): subject is HomedSubject => Object.hasOwn(HOME_COLLECTIONS, subject);
 
 /** The fields the log keeps on a setting's document beside the setting itself. */
 const LOG_FIELDS = [TENANT_FIELD, "id", "subject", "rev", "updatedAt"] as const;
@@ -87,6 +102,16 @@ function toStored<V extends SettingsList>(data: Record<string, unknown>): Stored
   };
 }
 
+/** A version as its setting: the snapshot, its rev and when it was saved. */
+function fromVersion<V extends SettingsList>(data: Record<string, unknown>): StoredSetting<V> {
+  const snapshot = (data.snapshot && typeof data.snapshot === "object" ? data.snapshot : { items: [] }) as V;
+  return {
+    value: snapshot,
+    rev: typeof data.rev === "number" ? data.rev : 0,
+    updatedAt: typeof data.savedAt === "string" ? data.savedAt : null,
+  };
+}
+
 /** The live setting, or null when it has never been saved. Another brand's document reads as none. */
 export async function readSetting<V extends SettingsList = SettingsList>(
   ctx: TenantContext,
@@ -94,7 +119,16 @@ export async function readSetting<V extends SettingsList = SettingsList>(
   db?: FirestoreLike,
 ): Promise<StoredSetting<V> | null> {
   const store = regionalStoreFor(ctx, db);
-  const snap = await store.collection(SETTINGS_HOMES[subject]).doc(settingsDocId(ctx.tenantId, subject)).get();
+  if (!hasHome(subject)) {
+    // Kept in the log only: the newest version, on the (tenantId, subject, rev DESC) index.
+    const snap = await store.collection(SETTINGS_VERSIONS).where(TENANT_FIELD, "==", ctx.tenantId).where("subject", "==", subject).orderBy("rev", "desc").limit(1).get();
+    const doc = snap.docs[0];
+    if (!doc) return null;
+    const data = doc.data() ?? {};
+    if (data[TENANT_FIELD] !== ctx.tenantId || data.subject !== subject) return null;
+    return fromVersion<V>(data);
+  }
+  const snap = await store.collection(HOME_COLLECTIONS[subject]).doc(settingsDocId(ctx.tenantId, subject)).get();
   if (!snap.exists) return null;
   const data = snap.data() ?? {};
   if (data[TENANT_FIELD] !== ctx.tenantId) return null;
@@ -156,8 +190,11 @@ export async function prepareSettingsChange<V extends SettingsList>(
 ): Promise<PreparedSettingsChange<V>> {
   const nowIso = checkChange(change);
   const rev = change.baseRev + 1;
-  const settingRef = store.collection(SETTINGS_HOMES[change.subject]).doc(settingsDocId(ctx.tenantId, change.subject));
-  const versionRef = store.collection(SETTINGS_VERSIONS).doc(settingsVersionId(ctx.tenantId, change.subject, rev));
+  const subject = change.subject;
+  const versionRef = store.collection(SETTINGS_VERSIONS).doc(settingsVersionId(ctx.tenantId, subject, rev));
+  if (!hasHome(subject)) return prepareLogOnly(ctx, change, txn, store, versionRef, nowIso);
+  const home = HOME_COLLECTIONS[subject];
+  const settingRef = store.collection(HOME_COLLECTIONS[subject]).doc(settingsDocId(ctx.tenantId, subject));
 
   // All reads first.
   const settingSnap = await txn.get(settingRef);
@@ -165,7 +202,7 @@ export async function prepareSettingsChange<V extends SettingsList>(
   let current: StoredSetting<V> | null = null;
   if (settingSnap.exists) {
     const data = settingSnap.data() ?? {};
-    if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`${SETTINGS_HOMES[change.subject]}/${settingRef.id} belongs to another tenant`);
+    if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`${home}/${settingRef.id} belongs to another tenant`);
     current = toStored<V>(data);
   }
   if ((current?.rev ?? 0) !== change.baseRev) return { ok: false, error: "settings_changed", current };
@@ -175,7 +212,60 @@ export async function prepareSettingsChange<V extends SettingsList>(
     throw new TenantValidationError(`settings_version_exists:${versionRef.id}`);
   }
 
-  const before = current?.value.items ?? [];
+  const write = versionWrite(change, rev, nowIso, current?.value.items ?? []);
+  const doc: Record<string, unknown> = { ...(change.value as unknown as Record<string, unknown>), subject: change.subject, rev, updatedAt: nowIso, [TENANT_FIELD]: ctx.tenantId };
+  return {
+    ok: true,
+    rev,
+    version: { ...write, id: versionRef.id, tenantId: ctx.tenantId },
+    stage: () => {
+      if (settingSnap.exists) txn.set(settingRef, doc);
+      else txn.create(settingRef, doc);
+      txn.create(versionRef, { ...write, [TENANT_FIELD]: ctx.tenantId });
+    },
+  };
+}
+
+/**
+ * A save of a subject kept in the log only: reads the version it was made from (none at rev 0) and the
+ * next one, by id. The next one there, or the base one missing, means the setting moved on.
+ */
+async function prepareLogOnly<V extends SettingsList>(
+  ctx: TenantContext,
+  change: SettingsChange<V>,
+  txn: TransactionLike,
+  store: FirestoreLike,
+  versionRef: DocRefLike,
+  nowIso: string,
+): Promise<PreparedSettingsChange<V>> {
+  const rev = change.baseRev + 1;
+  const baseRef = change.baseRev > 0 ? store.collection(SETTINGS_VERSIONS).doc(settingsVersionId(ctx.tenantId, change.subject, change.baseRev)) : null;
+  // All reads first.
+  const baseSnap = baseRef ? await txn.get(baseRef) : null;
+  const nextSnap = await txn.get(versionRef);
+  const own = (snap: { exists: boolean; data(): Record<string, unknown> | undefined }, id: string): Record<string, unknown> | null => {
+    if (!snap.exists) return null;
+    const data = snap.data() ?? {};
+    if (data[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`${SETTINGS_VERSIONS}/${id} belongs to another tenant`);
+    return data;
+  };
+  const next = own(nextSnap, versionRef.id);
+  if (next) return { ok: false, error: "settings_changed", current: fromVersion<V>(next) };
+  const base = baseSnap && baseRef ? own(baseSnap, baseRef.id) : null;
+  if (change.baseRev > 0 && !base) return { ok: false, error: "settings_changed", current: null };
+  const write = versionWrite(change, rev, nowIso, base ? fromVersion<V>(base).value.items : []);
+  return {
+    ok: true,
+    rev,
+    version: { ...write, id: versionRef.id, tenantId: ctx.tenantId },
+    stage: () => {
+      txn.create(versionRef, { ...write, [TENANT_FIELD]: ctx.tenantId });
+    },
+  };
+}
+
+/** The version a save writes, checked: no item lost, the caps kept. Throws as commitSettingsChange does. */
+function versionWrite<V extends SettingsList>(change: SettingsChange<V>, rev: number, nowIso: string, before: SettingsList["items"]): SettingsVersionWrite {
   assertNoRemoval(before, change.value.items);
   const { items, moreItems } = capItems(change.items ?? describeItemChanges(before, change.value.items));
   const write: SettingsVersionWrite = {
@@ -193,18 +283,7 @@ export async function prepareSettingsChange<V extends SettingsList>(
   };
   const parsed = SettingsVersionWriteSchema.safeParse(write);
   if (!parsed.success) throw badVersion(parsed.error.issues[0]);
-
-  const doc: Record<string, unknown> = { ...(change.value as unknown as Record<string, unknown>), subject: change.subject, rev, updatedAt: nowIso, [TENANT_FIELD]: ctx.tenantId };
-  return {
-    ok: true,
-    rev,
-    version: { ...write, id: versionRef.id, tenantId: ctx.tenantId },
-    stage: () => {
-      if (settingSnap.exists) txn.set(settingRef, doc);
-      else txn.create(settingRef, doc);
-      txn.create(versionRef, { ...write, [TENANT_FIELD]: ctx.tenantId });
-    },
-  };
+  return write;
 }
 
 /**

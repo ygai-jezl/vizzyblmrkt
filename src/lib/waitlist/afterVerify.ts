@@ -4,7 +4,7 @@ import type { Signup } from "@/lib/types/signup";
 import { syncSignupToAudience } from "@/lib/mailchimp";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
-import { consentOnSignup } from "@/lib/consent/record";
+import { consentOnSignup, type SignupWords } from "@/lib/consent/record";
 import type { FirestoreLike } from "@/lib/tenant/types";
 
 /**
@@ -27,8 +27,11 @@ export async function afterVerify(
   signup: Signup,
   opts: {
     resubscribe?: boolean;
-    /** The agreement this confirm records: how it was confirmed, and for a confirm again its moment. */
-    consent?: { source: "confirm_link" | "site_confirm"; nowIso?: string; db?: FirestoreLike };
+    /**
+     * The agreement this confirm records: how it was confirmed, for a confirm again its moment, and
+     * (F3) the words the Confirm page showed; a confirm by the email's link keeps the sign-up's own.
+     */
+    consent?: { source: "confirm_link" | "site_confirm"; nowIso?: string; db?: FirestoreLike; words?: SignupWords };
   } = {},
 ): Promise<void> {
   // Force verified state: the caller only gets here once the signup is confirmed,
@@ -39,7 +42,7 @@ export async function afterVerify(
     console.warn(`[crm] contact upsert on verify failed for ${campaign.id}:`, err);
   }
   // Never fails the confirmation (consentOnSignup is best-effort).
-  if (opts.consent) await consentOnSignup(ctx, signup, opts.consent.source, { db: opts.consent.db, nowIso: opts.consent.nowIso });
+  if (opts.consent) await consentOnSignup(ctx, signup, opts.consent.source, { db: opts.consent.db, nowIso: opts.consent.nowIso, ...(opts.consent.words ? { words: opts.consent.words } : {}) });
   try {
     // A confirm is a verified agreement: only a spam report or a bounce holds this sync back.
     await syncSignupToAudience(ctx, campaign, signup, { resubscribe: opts.resubscribe, withAgreement: true });

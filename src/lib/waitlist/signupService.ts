@@ -37,7 +37,7 @@ export interface CreateSignupOptions {
    */
   requireVerification?: boolean;
   /** Server-set fields the public form can never send (site sign-ups). */
-  extra?: Pick<Partial<Signup>, "joinedVia" | "siteSource" | "confirmationSentAt">;
+  extra?: Pick<Partial<Signup>, "joinedVia" | "siteSource" | "confirmationSentAt" | "consentTextVersion" | "consentOffersVersion" | "consentFormVersion">;
 }
 
 export interface SignupResult {

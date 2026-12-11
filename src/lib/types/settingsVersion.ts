@@ -21,9 +21,11 @@ import { EventActorSchema } from "./agentAction";
  * `connections:shared` (Connectors 3) is the parts a brand's organisation gives it, one item each.
  * `views:person` (piece C) is the team's saved views on People, one item each; Only me views are
  * kept outside the log. `lists` (piece E) is every list of the brand, one item each, with its stages
- * and its own fields.
+ * and its own fields. `consent:wording` (piece F3) is what people agree to: one item per statement
+ * (an idea's sign-up, a newsletter's, the offers box, and an idea's own words), kept in the log only,
+ * so its newest version is the setting (SETTINGS_HOMES).
  */
-export const SETTINGS_SUBJECTS = ["fields:person", "fields:company", "connections:shared", "views:person", "lists"] as const;
+export const SETTINGS_SUBJECTS = ["fields:person", "fields:company", "connections:shared", "views:person", "lists", "consent:wording"] as const;
 export type SettingsSubject = (typeof SETTINGS_SUBJECTS)[number];
 
 export function isSettingsSubject(v: unknown): v is SettingsSubject {

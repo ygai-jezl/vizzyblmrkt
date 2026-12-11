@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Campaign } from "@/lib/types/campaign";
+import { SentVersionSchema } from "@/lib/consent/wording";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,6 +40,18 @@ export const SignupInputSchema = z
   .strict();
 
 export type SignupInput = z.infer<typeof SignupInputSchema>;
+
+/**
+ * The same body with what the form showed (CONSENT_WORDING_ENABLED, piece F3): `consentVersion`,
+ * the version of the words under its button, and `offersVersion`, the offers box's, sent only when
+ * they ticked it. A value that isn't a version id reads as not sent, so it never refuses a sign-up.
+ * The route reads it only while the switch is on; off, these fields are unknown, as before.
+ */
+export const SignupInputWithWordsSchema = SignupInputSchema.extend({
+  consentVersion: SentVersionSchema,
+  offersVersion: SentVersionSchema,
+});
+export type SignupInputWithWords = z.infer<typeof SignupInputWithWordsSchema>;
 
 export interface ValidationResult {
   ok: boolean;

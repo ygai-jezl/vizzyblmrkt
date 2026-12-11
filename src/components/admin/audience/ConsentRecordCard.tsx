@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type { ConsentCard, ConsentCardRow, ConsentProof, ConsentTone } from "@/lib/consent/view";
-import { CONSENT_WORDS, stopStandsText } from "@/lib/consent/words";
+import { CONSENT_WORDS, stopStandsText, versionLine, WORDING_WORDS } from "@/lib/consent/words";
 import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTES, newPersonErrorText, type ConsentWay } from "@/lib/audience/newPerson";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass, Section } from "../connect/ui";
@@ -250,12 +250,29 @@ function ProofSheet({ personId, proofKey, canEdit, onClose, onWithdrawn }: { per
         {p.words ? (
           <blockquote className="rounded-md border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900">
             {p.words.text}
-            <span className="mt-1 block text-xs text-neutral-500">Version {p.words.version}</span>
+            <span className="mt-1 block text-xs text-neutral-500">{versionLine(p.words.version, p.words.since ?? null, day)}</span>
           </blockquote>
+        ) : p.wordsMissing ? (
+          <p className="text-neutral-500">{WORDING_WORDS.ownFormUnknown(p.wordsMissing)}</p>
         ) : (
           <p className="text-neutral-500">{CONSENT_WORDS.wordsUnknown}</p>
         )}
       </div>
+      {p.ownForm ? (
+        <div className="space-y-1 text-sm">
+          <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{WORDING_WORDS.ownForm}</p>
+          {p.ownForm.version === null ? (
+            <p className="text-neutral-500">{WORDING_WORDS.ownFormNotSent}</p>
+          ) : p.ownForm.text ? (
+            <blockquote className="rounded-md border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900">
+              {p.ownForm.text}
+              <span className="mt-1 block text-xs text-neutral-500">{versionLine(p.ownForm.version, null, day)}</span>
+            </blockquote>
+          ) : (
+            <p className="text-neutral-500">{WORDING_WORDS.ownFormUnknown(p.ownForm.version)}</p>
+          )}
+        </div>
+      ) : null}
       <div className="space-y-1 text-sm">
         <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">History</p>
         {p.history.length ? (

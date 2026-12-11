@@ -2,11 +2,13 @@ import { recordConsent, type RecordConsentResult } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { CONSENT_BASES, isConsentScope, isConsentStopKind, type ConsentBasisKind, type ConsentChange, type ConsentRefs, type ConsentSource, type ConsentStopKind } from "@/lib/ontology/consent";
 import { personIdForAddress, personIdForProductUser, personIdForSignup } from "@/lib/ontology/personRef";
+import type { ContactPersonId } from "@/lib/ontology/person";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { Signup } from "@/lib/types/signup";
 import type { Campaign } from "@/lib/types/campaign";
-import { isConsentRecordEnabled } from "./flags";
+import { isConsentRecordEnabled, isConsentWordingEnabled } from "./flags";
+import { isVersionId } from "./wording";
 import { grantInMailchimp } from "./mailchimpStop";
 import type { ProductConsentChange } from "./product";
 
@@ -37,6 +39,39 @@ export async function recordConsentSafely(ctx: TenantContext, change: ConsentCha
 /** How each sign-up step is said, as a short code the screens put into words. */
 const SIGNUP_HOW = { sign_up_form: "signed_up", confirm_link: "confirmed_by_email", site_confirm: "confirmed_on_site" } as const;
 
+/** What a sign-up agreed to, as version ids (F3): the words its form or the Confirm page showed, and the offers box's when ticked. */
+export interface SignupWords {
+  textVersion?: string | null;
+  offersVersion?: string | null;
+}
+
+const version = (v: string | null | undefined): string | null => (isVersionId(v) ? v : null);
+
+/**
+ * A sign-up from the brand's own form (F3): the version that form named, or null for none sent. Added
+ * to the grant only when the sign-up holds the field (written while the switch was on), so a sign-up
+ * from before says nothing about its form.
+ */
+const formVersionOf = (signup: { consentFormVersion?: string | null }) =>
+  signup.consentFormVersion !== undefined ? { formVersion: version(signup.consentFormVersion) } : {};
+
+/** The offers box's own grant (decision 6): all of the brand's marketing, with the box's version. */
+function offersGrant(personId: ContactPersonId, signupId: string, source: keyof typeof SIGNUP_HOW, at: string, textVersion: string, keyPart: string | null): ConsentChange {
+  return {
+    personId,
+    purpose: "marketing_email",
+    scope: "brand",
+    state: "granted",
+    basis: "consent",
+    how: SIGNUP_HOW[source],
+    source,
+    at,
+    refs: { signupId },
+    ...(keyPart ? { keyPart } : {}),
+    textVersion,
+  };
+}
+
 /**
  * A sign-up agreed to its idea's emails: at once on an idea that needs no confirming
  * (sign_up_form), or when they confirm by the email's link (confirm_link) or on the Confirm
@@ -44,18 +79,28 @@ const SIGNUP_HOW = { sign_up_form: "signed_up", confirm_link: "confirmed_by_emai
  * is recorded once; a site confirm, or confirming again on a sign-up confirmed before (`again`),
  * is keyed by its moment, so agreeing again after an unsubscribe is a new grant, newer than the
  * stop, for this idea only.
+ *
+ * With CONSENT_WORDING_ENABLED (F3) the grant keeps the version of the words they saw: `words`
+ * (what the Confirm page showed) or what their sign-up kept from its form; a sign-up from the
+ * brand's own form keeps the version that form named, or none (`formVersion`). A ticked offers box
+ * is its own grant, for all of the brand's marketing, with the box's version: recorded with the
+ * idea's, so at the confirm when the idea needs one.
  */
 export async function consentOnSignup(
   ctx: TenantContext,
-  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone">,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone"> & Partial<Pick<Signup, "consentTextVersion" | "consentOffersVersion" | "consentFormVersion">>,
   source: keyof typeof SIGNUP_HOW,
-  deps: Deps & { again?: boolean } = {},
+  deps: Deps & { again?: boolean; words?: SignupWords } = {},
 ): Promise<void> {
   if (!isConsentRecordEnabled() || !signup.email) return;
   const personId = personIdForSignup(ctx.tenantId, signup);
   const scope = `idea:${signup.campaignId}`;
   if (!personId || !isConsentScope(scope)) return;
   const at = deps.nowIso ?? new Date().toISOString();
+  const wording = isConsentWordingEnabled();
+  const textVersion = wording ? version(deps.words?.textVersion !== undefined ? deps.words.textVersion : signup.consentTextVersion) : null;
+  const offersVersion = wording ? version(deps.words?.offersVersion !== undefined ? deps.words.offersVersion : signup.consentOffersVersion) : null;
+  const firstKey = source === "site_confirm" || deps.again ? null : `${source}:${signup.id}`;
   await recordConsentSafely(
     ctx,
     {
@@ -68,11 +113,29 @@ export async function consentOnSignup(
       source,
       at,
       refs: { signupId: signup.id },
-      ...(source === "site_confirm" || deps.again ? {} : { keyPart: `${source}:${signup.id}` }),
+      ...(firstKey ? { keyPart: firstKey } : {}),
+      ...(wording ? { textVersion } : {}),
+      // A sign-up from the brand's own form: the version it named, or null for none sent.
+      ...(wording && source === "site_confirm" ? formVersionOf(signup) : {}),
     },
     deps,
   );
+  // The offers box (decision 6): all of the brand's marketing, its own grant with its own words.
+  if (offersVersion) await recordConsentSafely(ctx, offersGrant(personId, signup.id, source, at, offersVersion, firstKey ? `${firstKey}:offers` : null), deps);
   // With the consent check on: their Mailchimp tags follow the record (decision 7).
+  await grantInMailchimp(ctx, signup.email, { db: deps.db });
+}
+
+/**
+ * Someone already on the list, confirmed, ticked the offers box again (F3): its own grant now, for
+ * all of the brand's marketing, keyed by the moment, so a tick after a Withdraw is newer than it. A
+ * tick never lifts a stop the person made (it isn't a verified agreement). Never throws.
+ */
+export async function consentOnOffersTick(ctx: TenantContext, signup: Pick<Signup, "id" | "campaignId" | "email" | "phone">, offersVersion: string, deps: Deps = {}): Promise<void> {
+  if (!isConsentWordingEnabled() || !signup.email || !isVersionId(offersVersion)) return;
+  const personId = personIdForSignup(ctx.tenantId, signup);
+  if (!personId) return;
+  await recordConsentSafely(ctx, offersGrant(personId, signup.id, "sign_up_form", deps.nowIso ?? new Date().toISOString(), offersVersion, null), deps);
   await grantInMailchimp(ctx, signup.email, { db: deps.db });
 }
 
@@ -84,7 +147,7 @@ export async function consentOnSignup(
  */
 export async function regrantFromSignup(
   ctx: TenantContext,
-  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt">,
+  signup: Pick<Signup, "id" | "campaignId" | "email" | "phone" | "status" | "joinedVia" | "createdAt"> & Partial<Pick<Signup, "consentTextVersion" | "consentOffersVersion" | "consentFormVersion">>,
   campaign: Pick<Campaign, "usesSignupVerification" | "linkOnly"> | null,
   /** `operator`: an operator's script (the Mailchimp re-tag), run where the record is on, whatever its own environment says. */
   deps: Deps & { operator?: boolean } = {},
@@ -100,9 +163,29 @@ export async function regrantFromSignup(
   try {
     const r = await recordConsent(
       ctx,
-      { personId, purpose: "marketing_email", scope, state: "granted", basis: "consent", how: SIGNUP_HOW[source], source, at, refs: { signupId: signup.id }, keyPart: `${source}:${signup.id}` },
+      {
+        personId,
+        purpose: "marketing_email",
+        scope,
+        state: "granted",
+        basis: "consent",
+        how: SIGNUP_HOW[source],
+        source,
+        at,
+        refs: { signupId: signup.id },
+        keyPart: `${source}:${signup.id}`,
+        // F3: the words their sign-up kept (the form's, or the Confirm page's, kept by the confirm),
+        // as the lost write would have recorded them.
+        ...(isConsentWordingEnabled() ? { textVersion: version(signup.consentTextVersion) } : {}),
+        ...(isConsentWordingEnabled() && source === "site_confirm" ? formVersionOf(signup) : {}),
+      },
       { db: deps.db, nowIso: deps.nowIso, recordOnDuplicate: true },
     );
+    // F3: the offers box they ticked, written again with it (the newest change per place still wins).
+    const offers = isConsentWordingEnabled() ? version(signup.consentOffersVersion) : null;
+    if (offers) {
+      await recordConsent(ctx, offersGrant(personId, signup.id, source, at, offers, `${source}:${signup.id}:offers`), { db: deps.db, nowIso: deps.nowIso, recordOnDuplicate: true }).catch(() => null);
+    }
     return r.outcome === "recorded" ? r.onRecord : r.outcome === "duplicate" ? r.onRecord : false;
   } catch (err) {
     console.warn(`[consent] regrant not recorded tenant=${ctx.tenantId}: ${err instanceof Error ? err.name : "error"}`);

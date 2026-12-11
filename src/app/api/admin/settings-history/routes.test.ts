@@ -58,6 +58,14 @@ describe("/api/admin/settings-history", () => {
     expect((await list.GET(get("?cursor=zzz"))).status).toBe(400);
   });
 
+  it("knows what people agree to only while CONSENT_WORDING_ENABLED is on: off, it is unknown, as before", async () => {
+    expect((await list.GET(get("?kind=wording"))).status).toBe(400);
+    expect((await list.GET(get("?subject=consent:wording"))).status).toBe(400);
+    expect((await exporter.GET(get("/export?subject=consent:wording&rev=1"))).status).toBe(400);
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "CONSENT_RECORD_ENABLED", "CONSENT_WORDING_ENABLED"]) vi.stubEnv(k, "true");
+    expect((await list.GET(get("?kind=wording"))).status).toBe(200);
+  });
+
   it("lets a member list and export, but not preview or restore", async () => {
     session.getAdminContext.mockResolvedValue(member);
     expect((await list.GET(get(""))).status).toBe(200);

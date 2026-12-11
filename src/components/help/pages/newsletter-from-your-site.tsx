@@ -1,21 +1,31 @@
-import { Code, H1, H2, Lead, P, Pairs } from "@/components/developers/Doc";
+import { Code, H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { WORDING_WORDS } from "@/lib/consent/words";
 
 const CALL = `curl https://YOUR-YOUGROW/api/v2/signups \\
   -u "$YOUGROW_KEY_ID:$YOUGROW_SECRET" \\
   -H "Content-Type: application/json" \\
   -d '{"email":"sam@example.com","locale":"en-GB","source":"blog/first-post"}'`;
 
+/** The same call, naming the words the form showed (CONSENT_WORDING_ENABLED, F3). */
+const CALL_WITH_WORDS = `curl https://YOUR-YOUGROW/api/v2/signups \\
+  -u "$YOUGROW_KEY_ID:$YOUGROW_SECRET" \\
+  -H "Content-Type: application/json" \\
+  -d '{"email":"sam@example.com","source":"blog/first-post","consentVersion":"4"}'`;
+
 /**
  * Shown only while LAUNCH_SITE_SIGNUPS_ENABLED is on (src/lib/help/pages.ts). With ideas on
  * (`ideas`) the newsletter's launch is ticked Just a list; with ideas in the words (`ideaWords`) it is
  * a waitlist just for the newsletter, and launches are called ideas. "This launch is archived, so it
- * takes no new sign-ups." is the public API's own message: piece K renames the API.
+ * takes no new sign-ups." is the public API's own message: piece K renames the API. With what people
+ * agree to on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says what the Confirm page shows and
+ * how the call names the words your form showed (`consentVersion`).
  */
-export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), ideaWords = isIdeaWordsEnabled(), consentWording = isConsentWordingEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   // The newsletter's own list: a launch of its own, or a waitlist of its own while launches are called ideas.
   const list = ideaWords ? "waitlist" : "launch";
@@ -158,6 +168,32 @@ export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), i
         minute and one confirmation per address a day, but bots still fill in forms. Every field and error is in{" "}
         <Open href="/developers/site-signups">Sign-ups from your site</Open>.
       </P>
+
+      {consentWording ? (
+        <>
+          <H2 id="agree">Say what they agree to</H2>
+          <P>
+            Your box is yours, so YouGrow can&apos;t show its words there. Copy the newsletter&apos;s words from{" "}
+            <Open href="/help/email-sending#what-people-agree-to">Settings › Sending › What people agree to</Open> onto your box,
+            putting your brand&apos;s name where it says {"{brand}"} and the newsletter&apos;s where it says {"{idea}"}, with a link to
+            your privacy policy, and send their version with each sign-up as <strong>consentVersion</strong>:
+          </P>
+          <Code title="The call, naming the words">{CALL_WITH_WORDS}</Code>
+          <UL>
+            <li>Once they confirm, their Proof shows the words your box showed, by that version.</li>
+            <li>
+              Without it, the Proof says &quot;{WORDING_WORDS.ownFormNotSent}&quot; A version YouGrow doesn&apos;t have is kept as you
+              sent it, and the Proof says YouGrow doesn&apos;t have its words.
+            </li>
+            <li>It never stops a sign-up: anything that isn&apos;t a version is read as not sent.</li>
+            <li>
+              The Confirm page also shows words under <strong>Confirm subscription</strong>: this {list}&apos;s own when it has some,
+              else your brand&apos;s newsletter words, else YouGrow&apos;s, and the offers box if your brand turned it on. Those words
+              are kept with their agreement too.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       <H2 id="readers">What your readers see</H2>
       <Steps>

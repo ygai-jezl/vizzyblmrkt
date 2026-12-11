@@ -2,6 +2,7 @@ import { NewLaunchForm } from "@/components/admin/NewLaunchForm";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkEnabled } from "@/lib/work/flags";
+import { confirmWhy } from "@/lib/consent/confirmByRegion";
 
 /** The page's ?name= and ?task=: Work's Make it an idea fills the name and links the task once it exists. */
 function fromWork(sp: { name?: string | string[]; task?: string | string[] }): { name: string; ref: number | null } {
@@ -18,7 +19,8 @@ export const dynamic = "force-dynamic";
  * With the words on (isIdeaWordsEnabled()) it is New idea; the form reads the words itself.
  * Work's Make it an idea opens it as ?name=<the task's title>&task=<its ref>: while WORK_ENABLED the
  * name is filled in and the task is linked to the idea once it is made (in this brand). With Work
- * off the page opens as it always did, empty.
+ * off the page opens as it always did, empty. With CONSENT_WORDING_ENABLED on, a brand whose data is
+ * in the EU starts the idea with confirming on (decision 9), saying why.
  */
 export default async function NewLaunchPage({ searchParams }: { searchParams?: Promise<{ name?: string | string[]; task?: string | string[] }> }) {
   const ctx = await requireAdminContext();
@@ -39,6 +41,7 @@ export default async function NewLaunchPage({ searchParams }: { searchParams?: P
         hypothesis={isIdeasEnabled() && ctx.role === "admin"}
         initialName={work.name}
         workTask={work.ref !== null ? { ref: work.ref, brandId: ctx.tenantId } : null}
+        confirmWhy={confirmWhy(ctx)}
       />
     </div>
   );

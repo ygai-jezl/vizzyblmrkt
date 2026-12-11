@@ -115,6 +115,27 @@ describe("listHistory", () => {
     expect((await page({ kind: "fields" })).entries).toEqual([]);
   });
 
+  it("lists what people agree to while its switch is on, read only, one statement a version", async () => {
+    const { saveWording } = await import("@/lib/consent/wordingStore");
+    await saveWording(ctx, { key: "signup", baseRev: 0, text: "Early access to {idea}." }, { type: "member", id: "usr_maya" }, { db: w.db, nowIso: T(30) });
+    expect((await page()).kinds.map((k) => k.kind)).not.toContain("wording");
+    expect((await page()).entries.some((e) => e.kind === "wording")).toBe(false);
+    for (const n of ["CONSENT_RECORD_ENABLED", "CONSENT_WORDING_ENABLED"]) vi.stubEnv(n, "true");
+    const p = await page();
+    expect(p.kinds.map((k) => k.kind)).toContain("wording");
+    expect(p.entries.find((e) => e.kind === "wording")).toMatchObject({
+      name: "What people agree to",
+      subject: "consent:wording",
+      rev: 1,
+      by: "Maya Chen",
+      items: ["Added ‘Idea sign-up’"],
+      readOnly: "shared",
+      canRestore: false,
+      canExport: true,
+    });
+    expect((await page({ kind: "wording" })).entries.map((e) => e.rev)).toEqual([1]);
+  });
+
   it("names an owner off the team only with plans on, and never shows an address kept on an old record", async () => {
     vi.stubEnv("PLANS_ENABLED", "false");
     vi.stubEnv("CONNECTORS_SHARING_ENABLED", "false");

@@ -194,7 +194,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.",
     place: "idea",
     status: "built",
-    madeBy: ["translation"],
+    // confirm_by_region: a new idea's starting double opt-in in an EU brand (piece F3).
+    madeBy: ["translation", "confirm_by_region"],
     home: "brand",
     personal: "none",
     stores: [regional("campaigns"), regional("translations", "its launch page's words in other languages")],
@@ -238,7 +239,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "signup",
     name: "Sign-up",
     description:
-      "One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. An identity of a person.",
+      "One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. With CONSENT_WORDING_ENABLED (piece F3) it keeps what they agreed to as version ids until they confirm, never the words: the words its form showed (`consentTextVersion`), the offers box's when ticked (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form named, as sent (`consentFormVersion`). An identity of a person.",
     place: "idea",
     status: "built",
     madeBy: ["waitlist_rank", "waitlist_voice", "voice_insights"],
@@ -2604,7 +2605,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "settings_version",
     name: "Settings version",
     description:
-      "Every change to how a brand works, with who, what and why: the items that changed and the whole setting after it. A restore makes a new version on top, and a version is never changed, pruned or deleted. Kept per brand in its region, with no organisation id: piece O reads an organisation's history through its brands. Piece B's People and Company field lists are the first settings it records.",
+      "Every change to how a brand works, with who, what and why: the items that changed and the whole setting after it. A restore makes a new version on top, and a version is never changed, pruned or deleted. Kept per brand in its region, with no organisation id: piece O reads an organisation's history through its brands. Piece B's People and Company field lists are the first settings it records. What people agree to (`consent:wording`, piece F3, CONSENT_WORDING_ENABLED) has no home document: its newest version is the setting, each save changes one statement, and a sign-up's proof names the version (its rev) whose words it saw.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2616,7 +2617,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "written only through `src/lib/tenant/settingsLog.ts`, in one transaction with its setting; ids are `ss_<hash of brand and subject>_r<rev>`; `by` holds ids only, never a name or an address",
       ),
     ],
-    links: [{ to: "member", via: "by.id, when a team member saved it", many: false }],
+    links: [
+      { to: "member", via: "by.id, when a team member saved it", many: false },
+      { to: "consent_record", via: "a consent:wording version's rev, named by textVersion and formVersion (piece F3)", many: true },
+    ],
     events: [],
     erase: { gap: "no path removes a team member's user id in `by` when they leave the team; it stays an id and shows as Former team member" },
     export: { gap: "team member ids in `by` stay as ids, with no export by team member" },
@@ -2696,7 +2700,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "consent_record",
     name: "Consent record",
     description:
-      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it.",
+      "One person's consent for one purpose in one place (all of the brand's marketing, one idea's emails, or one product's journeys), and the stops beside it: their own unsubscribe from everything or a spam report (marketing and product email), an admin's Withdraw (marketing email only) and a product's one-click (one category). Kept on the person as `contacts.consents`, at most 200 keys, and written only by `src/lib/tenant/consent.ts` (CONSENT_RECORD_ENABLED). Each change is a consent.recorded event, the proof: the place, basis, source, the words' version and ids in refs (sign-up, connection, email send), never an address, an IP address or a browser. Nothing is deleted when someone changes their mind: a stop blocks every place granted before it, and agreeing again turns on only the place agreed. `decide` in `src/lib/ontology/consent.ts` is the rule; with CONSENT_CHECK_ENABLED (piece F2) every send asks it through `mayEmail` in `src/lib/email/consentCheck.ts`, with the address's opt-out rows read beside it as the safety net, and each skip keeps its reason. Piece B's hand entries are part of it. With CONSENT_WORDING_ENABLED (piece F3) a sign-up's grant keeps the version of the words its form or the Confirm page showed (`textVersion`) and, for a sign-up from the brand's own form, the version that form named or none (`formVersion`); a ticked offers box is its own grant for all of the brand's marketing with the box's version. Versions are ids, never the words: the Proof looks the words up in the settings log's `consent:wording`.",
     place: "customers",
     status: "built",
     madeBy: [],
@@ -2712,6 +2716,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "ontology_event", via: "eventId, its consent.recorded events", many: true },
       { to: "signup", via: "refs.signupId", many: false },
       { to: "email_suppression", via: "the address's own block, read beside it", many: false },
+      { to: "settings_version", via: "textVersion and formVersion, a version of consent:wording (piece F3)", many: false },
     ],
     events: ["consent.recorded"],
     erase: {

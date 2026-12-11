@@ -65,6 +65,8 @@ export interface HelpBodyProps {
   personFirm?: boolean;
   /** Every send asks the consent record, and skips say why (isConsentCheckEnabled(), piece F2). */
   consentCheck?: boolean;
+  /** What people agree to: the words on forms, their versions, the offers box (isConsentWordingEnabled(), piece F3). */
+  consentWording?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */

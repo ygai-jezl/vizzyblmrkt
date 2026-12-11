@@ -6,7 +6,7 @@ import type { CompetitorArticle } from "@/lib/types/competitor";
 import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { monitorCompetitor } from "@/lib/competitors/store";
 import type { LiveArticle } from "./freshnessPages";
-import { candidateArticles, KEEP_UP, lookSince, monthsSince, newCompetitorArticles, questionOf } from "./keepUp";
+import { candidateArticles, inLookWindow, KEEP_UP, lookSince, monthsSince, newCompetitorArticles, questionOf } from "./keepUp";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 /** Finding what competitors published since the last look, and the live articles it is about. A made-up physio clinic. */
@@ -40,6 +40,20 @@ describe("where a look counts from", () => {
     expect(lookSince({ from: "2026-12-01T09:00:00.000Z", lookedAt: "2026-12-02T09:00:00.000Z" }, NOW)).toBe("2026-12-01T09:00:00.000Z");
   });
 
+  it("counts a day with no time from the start of the day the window starts on, so the first day's articles are never lost", () => {
+    const since = "2026-12-10T00:06:10.000Z";
+    const now = new Date("2026-12-12T00:08:00.000Z");
+    expect(inLookWindow("2026-12-10", since, now)).toBe(true);
+    expect(inLookWindow("2026-12-09", since, now)).toBe(false);
+    // A time is placed exactly.
+    expect(inLookWindow("2026-12-10T00:05:00.000Z", since, now)).toBe(false);
+    expect(inLookWindow("2026-12-10T00:07:00.000Z", since, now)).toBe(true);
+    // Never more than a day ahead, and never one that can't be read.
+    expect(inLookWindow("2026-12-14", since, now)).toBe(false);
+    expect(inLookWindow(null, since, now)).toBe(false);
+    expect(inLookWindow("soon", since, now)).toBe(false);
+  });
+
   it("reads last month too while the window starts in it", () => {
     expect(monthsSince("2026-11-25T09:00:00.000Z", NOW)).toEqual(["2026-12", "2026-11"]);
     expect(monthsSince("2026-12-01T09:00:00.000Z", NOW)).toEqual(["2026-12"]);
@@ -57,6 +71,9 @@ describe("competitor articles published since the last look", () => {
     await repo.create("new", theirs(heel));
     await repo.create("undated", theirs(heel, { publishedAt: null, queuedAt: "2026-12-02T08:00:00.000Z" }));
     await repo.create("last_month", theirs(heel, { publishedAt: "2026-11-29", readMonth: "2026-11" }));
+    // Dated, with no time, the day the window starts on: counted, though the window starts at 09:00.
+    await repo.create("start_day", theirs(heel, { publishedAt: "2026-11-25", readMonth: "2026-11" }));
+    await repo.create("day_before", theirs(heel, { publishedAt: "2026-11-24", readMonth: "2026-11" }));
     // Not counted: read before points, read with none, through Google, published before the window,
     // re-read today but published long ago (never by when it was read), and a competitor no longer listed.
     await repo.create("v3", theirs(heel, { version: 3, points: undefined }));
@@ -67,9 +84,9 @@ describe("competitor articles published since the last look", () => {
     await repo.create("gone", theirs("cmp_gone0001"));
     await forTenant(B, db).competitorArticles.create("other_brand", theirs(heel) as never);
     const got = await newCompetitorArticles(A, "2026-11-25T09:00:00.000Z", NOW, { db });
-    expect(got.map((a) => a.id)).toEqual(["last_month", "new", "undated"]);
-    expect(got[1]).toMatchObject({ competitor: "Heel Clinic", day: "2026-12-01", publishedAt: "2026-12-01", points: ["Warm up before deep squats", "Clicking without pain is usually harmless"] });
-    expect(got[2]).toMatchObject({ day: "2026-12-02T08:00:00.000Z", publishedAt: null });
+    expect(got.map((a) => a.id)).toEqual(["start_day", "last_month", "new", "undated"]);
+    expect(got[2]).toMatchObject({ competitor: "Heel Clinic", day: "2026-12-01", publishedAt: "2026-12-01", points: ["Warm up before deep squats", "Clicking without pain is usually harmless"] });
+    expect(got[3]).toMatchObject({ day: "2026-12-02T08:00:00.000Z", publishedAt: null });
   });
 });
 

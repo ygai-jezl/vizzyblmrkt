@@ -9,8 +9,8 @@ import { ideaMessages } from "@/lib/ideas/words";
 import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isResultsChatEnabled } from "@/lib/metrics/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
-import { REACH_REASON, REACH_WORDS } from "@/lib/consent/words";
+import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { REACH_REASON, REACH_WORDS, WORDING_WORDS } from "@/lib/consent/words";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
 
@@ -19,14 +19,17 @@ import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "
  * launches and the status filter need the launches list too (nav v2). With ideas in the words
  * (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea; the slug and anchors stay. With
  * every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
- * F2) it says who gets each email and what a broadcast's confirm counts. The switches are read on
- * the server, so the How to drawer passes them in.
+ * F2) it says who gets each email and what a broadcast's confirm counts. With what people agree to
+ * on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says what the forms say under the button,
+ * the offers box, and why confirming starts on in an EU brand. The switches are read on the server,
+ * so the How to drawer passes them in.
  */
 export default function LaunchAndWaitlistHelp({
   ideas = isIdeasEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   consentRecord = isConsentRecordEnabled(),
   consentCheck = isConsentCheckEnabled(),
+  consentWording = isConsentWordingEnabled(),
 }: HelpBodyProps = {}) {
   const live = consentRecord && consentCheck;
   const compare = ideas && isNavV2Enabled();
@@ -92,6 +95,7 @@ export default function LaunchAndWaitlistHelp({
         </li>
         <li>
           Tick <strong>Require email verification (double opt-in)</strong> if people should confirm their email first.
+          {consentWording ? " If your brand's data is kept in the EU, it starts ticked: confirming proves each person agreed. It doesn't for a phone only list, which can't confirm by email. You can untick it." : null}
         </li>
         <li>
           Press <strong>Create {w.one}</strong>. Your {w.one} opens on its Overview, with {ideaWords ? "an" : "a"}{" "}
@@ -123,6 +127,37 @@ export default function LaunchAndWaitlistHelp({
           <UL>
             <li>A weekly newsletter asks as before, without a count.</li>
             <li>If the count can&apos;t be worked out in time, Send now asks as before, with a short warning; the tags still leave people out.</li>
+          </UL>
+        </>
+      ) : null}
+      {consentWording ? (
+        <>
+          <H2 id="agree">What people agree to</H2>
+          <P>
+            Under the button on your waitlist page and the widget, the form says what people agree to, with a link to your privacy
+            policy. When they need to confirm, the link in their email confirms them and keeps the words they saw on the form. Only
+            sign-ups from your own site see the Confirm page, which shows the words again under Confirm subscription.
+          </P>
+          <UL>
+            <li>
+              The words for every {w.one} are in <Open href="/help/email-sending#what-people-agree-to">Settings › Sending › What people agree to</Open>.
+            </li>
+            <li>
+              To give one {w.one} its own, open its <strong>Settings</strong> tab and, under <strong>{WORDING_WORDS.title}</strong>, press{" "}
+              <strong>{WORDING_WORDS.ownWords}</strong>. <strong>{WORDING_WORDS.useBrand}</strong> goes back to your brand&apos;s.
+            </li>
+            <li>
+              A change makes a new version. Everyone keeps the version they saw, and their{" "}
+              <Open href="/help/your-audience#consent">Proof</Open> shows those exact words.
+            </li>
+            <li>
+              If your brand turned on the offers box, a second box asks to get all of your marketing email too. It is never ticked for
+              them, and a tick is recorded on its own, with the box&apos;s words, when they join or confirm.
+            </li>
+            <li>
+              In a brand whose data is kept in the EU, a new {w.one} starts with double opt-in ticked, because confirming proves each
+              person agreed, and its Settings say why. A phone only {w.one} doesn&apos;t. {w.Many} you already have don&apos;t change.
+            </li>
           </UL>
         </>
       ) : null}

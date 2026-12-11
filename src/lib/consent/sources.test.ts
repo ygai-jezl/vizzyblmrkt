@@ -198,3 +198,88 @@ describe("with the consent record on", () => {
     warn.mockRestore();
   });
 });
+
+describe("a sign-up's words (CONSENT_WORDING_ENABLED, F3)", () => {
+  beforeEach(() => {
+    for (const s of SWITCHES) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const words = { ...signup, consentTextVersion: "3", consentOffersVersion: "d1.offers" };
+
+  it("keeps the version the form showed, at once on an idea that needs no confirming", async () => {
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, { ...signup, consentTextVersion: "3" }, "sign_up_form", { db, nowIso: "2026-12-01T10:00:00.000Z" });
+    expect(consentEvents(db).map((e) => e.properties)).toEqual([expect.objectContaining({ scope: "idea:camp1", textVersion: "3" })]);
+    expect(consentEvents(db)[0]!.properties).not.toHaveProperty("formVersion");
+    expect(recordOf(db).entries[0]).toMatchObject({ textVersion: "3" });
+  });
+
+  it("at the confirm link, keeps the version the sign-up kept, and the ticked box as its own grant for all of the brand", async () => {
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, words, "confirm_link", { db, nowIso: "2026-12-01T10:00:00.000Z" });
+    await consentOnSignup(ctx, words, "confirm_link", { db, nowIso: "2026-12-01T10:05:00.000Z" });
+    expect(consentEvents(db).map((e) => [(e.properties as { scope: string }).scope, (e.properties as { textVersion: string }).textVersion, e.refs])).toEqual([
+      ["idea:camp1", "3", { signupId: "sig_1" }],
+      ["brand", "d1.offers", { signupId: "sig_1" }],
+    ]);
+    const { entries, stops } = recordOf(db);
+    expect(entries.find((e) => e.scope === "brand")).toMatchObject({ state: "granted", source: "confirm_link", how: "confirmed_by_email", textVersion: "d1.offers" });
+    expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:another" })).toMatchObject({ ok: true });
+  });
+
+  it("a site confirm keeps what its own form sent: the version it named, none, or nothing for a sign-up from before", async () => {
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, { ...signup, consentFormVersion: "7" }, "site_confirm", { db, nowIso: "2026-12-01T10:00:00.000Z", words: { textVersion: "d1.newsletter" } });
+    await consentOnSignup(ctx, { ...signup, consentFormVersion: null }, "site_confirm", { db, nowIso: "2026-12-02T10:00:00.000Z", words: { textVersion: "d1.newsletter" } });
+    // Taken while the switch was off: the sign-up holds no such field, so the proof says nothing of its form.
+    await consentOnSignup(ctx, signup, "site_confirm", { db, nowIso: "2026-12-03T10:00:00.000Z", words: { textVersion: null } });
+    const props = consentEvents(db).map((e) => e.properties as Record<string, unknown>);
+    expect(props.map((p) => [p.textVersion, p.formVersion])).toEqual([
+      ["d1.newsletter", "7"],
+      ["d1.newsletter", null],
+      [null, undefined],
+    ]);
+    expect(props[2]).not.toHaveProperty("formVersion");
+  });
+
+  it("a tick from someone already on the list is its own grant, newer than an admin's Withdraw, never than their own stop", async () => {
+    const { consentOnOffersTick } = await import("./record");
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, signup, "sign_up_form", { db, nowIso: "2026-12-01T10:00:00.000Z" });
+    await recordConsentSafely(ctx, { personId: ADA, stop: "marketing", how: "withdrawn", source: "hand", at: "2026-12-02T10:00:00.000Z" }, { db });
+    const before = recordOf(db);
+    expect(decide(before.entries, before.stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: false, why: "withdrew" });
+    // The owner's answer (10 Dec): a genuine box tick lifts an admin's Withdraw, with no confirm.
+    await consentOnOffersTick(ctx, signup, "d1.offers", { db, nowIso: "2026-12-03T10:00:00.000Z" });
+    const after = recordOf(db);
+    expect(after.entries.find((e) => e.scope === "brand")).toMatchObject({ state: "granted", source: "sign_up_form", textVersion: "d1.offers" });
+    expect(decide(after.entries, after.stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: true });
+    // Their own unsubscribe from everything still needs a verified agreement.
+    await consentOnStop(ctx, "ada@customer.test", "brand", "unsubscribed", "one_click", null, { db, nowIso: "2026-12-04T10:00:00.000Z" });
+    await consentOnOffersTick(ctx, signup, "d1.offers", { db, nowIso: "2026-12-05T10:00:00.000Z" });
+    const stopped = recordOf(db);
+    expect(decide(stopped.entries, stopped.stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: false, why: "unsubscribed" });
+  });
+
+  it("never keeps something that isn't a version id", async () => {
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, { ...signup, consentTextVersion: "ada@customer.test", consentOffersVersion: "not one" }, "sign_up_form", { db });
+    expect(consentEvents(db)).toHaveLength(1);
+    expect(consentEvents(db)[0]!.properties).toMatchObject({ textVersion: null });
+  });
+
+  it("with the switch off, records as before: no version, no box", async () => {
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "false");
+    const db = new FakeFirestore();
+    seedAda(db);
+    await consentOnSignup(ctx, words, "confirm_link", { db });
+    expect(consentEvents(db)).toHaveLength(1);
+    expect(consentEvents(db)[0]!.properties).toMatchObject({ scope: "idea:camp1", textVersion: null });
+  });
+});

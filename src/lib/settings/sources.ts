@@ -9,6 +9,7 @@ import { versionDocId } from "@/lib/lifecycle/enrol";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import type { EventActor } from "@/lib/ontology/events";
 import type { CatalogRevision } from "@/lib/types/catalogRevision";
@@ -24,9 +25,9 @@ import { BEFORE_HISTORY_TEXT } from "./words";
  *
  * - The settings log (`settings_versions`): one query per subject on B's (tenantId, subject, rev
  *   DESC) index, merged in memory. Field lists, shared connections, team views on People
- *   (`views:person`, piece C, restored one view at a time) and lists (`lists`, piece E, restored one
- *   list at a time) are kinds of it. Only me views are never
- *   in the log, so never here.
+ *   (`views:person`, piece C, restored one view at a time), lists (`lists`, piece E, restored one
+ *   list at a time) and what people agree to (`consent:wording`, piece F3, read only) are kinds of
+ *   it. Only me views are never in the log, so never here.
  * - Published journey versions (`lifecycle_versions`): newest first on (tenantId, publishedAt
  *   DESC); one journey's versions are read by id, `<journeyId>_v<n>`.
  * - Catalog versions (`catalog_revisions`): newest first on (tenantId, savedAt DESC); one product's
@@ -41,11 +42,12 @@ import { BEFORE_HISTORY_TEXT } from "./words";
  * member". A source that can't be read (an index still building) is left out and the page says so.
  */
 
-export const HISTORY_KINDS = ["fields", "journeys", "catalogs", "connections", "views", "lists"] as const;
+export const HISTORY_KINDS = ["fields", "journeys", "catalogs", "connections", "views", "lists", "wording"] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
+/** A kind this copy knows. What people agree to is one only while its switch is on: off, it is unknown, as before F3. */
 export function isHistoryKind(v: unknown): v is HistoryKind {
-  return typeof v === "string" && (HISTORY_KINDS as readonly string[]).includes(v);
+  return typeof v === "string" && (HISTORY_KINDS as readonly string[]).includes(v) && (v !== "wording" || isConsentWordingEnabled());
 }
 
 interface KindSpec {
@@ -71,6 +73,9 @@ export const KINDS: Record<HistoryKind, KindSpec> = {
   views: { label: "Team views", store: "settings", subjects: ["views:person"], shown: isViewsEnabled, restore: () => true },
   // Every list's settings (LISTS_ENABLED, piece E), restored one list at a time (src/lib/lists/definitions.ts).
   lists: { label: "Lists", store: "settings", subjects: ["lists"], shown: isListsEnabled, restore: () => true },
+  // What people agree to (CONSENT_WORDING_ENABLED, piece F3): changed one statement at a time on
+  // Settings › Sending and an idea's settings, so read only here. Every version stays, as proof.
+  wording: { label: "What people agree to", store: "settings", subjects: ["consent:wording"], shown: isConsentWordingEnabled },
 };
 
 /** The kinds shown now, in filter order. */
@@ -99,7 +104,8 @@ export type HistorySubject =
 /** `fields:person`, `journey:<id>` or `catalog:<connectionId>`, or null. */
 export function parseHistorySubject(raw: unknown): HistorySubject | null {
   if (typeof raw !== "string") return null;
-  if (isSettingsSubject(raw)) {
+  // What people agree to is a subject only while its switch is on (off: unknown, as before F3).
+  if (isSettingsSubject(raw) && (raw !== "consent:wording" || isConsentWordingEnabled())) {
     const kind = kindOfSettingsSubject(raw);
     return kind ? { kind, store: "settings", subject: raw } : null;
   }
@@ -166,6 +172,7 @@ const SETTINGS_NAME: Record<SettingsSubject, string> = {
   "connections:shared": "Shared connections",
   "views:person": "Team views",
   lists: "Lists",
+  "consent:wording": "What people agree to",
 };
 
 /** What a settings subject is called in History. */

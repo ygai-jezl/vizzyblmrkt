@@ -128,6 +128,34 @@ record an event twice. A key that was already recorded resolves
 `onboarding.step_completed`, …) are state now, and sending one is refused
 (400); see [Upgrading from 0.1.x](#upgrading-from-01x).
 
+### Sign-ups from your own site
+
+A sign-up box on your own site adds people to a launch with that launch's **site
+key** (`ygl_…`, made on the launch's **Page & widget** tab under **Your own
+form**), not a product key. YouGrow
+emails them a confirmation, and they join once they press Confirm:
+
+```ts
+const site = new YouGrow({ keyId: process.env.YOUGROW_SITE_KEY_ID!, secret: process.env.YOUGROW_SITE_SECRET! });
+await site.signups.add({
+  email: form.email,
+  source: "blog/pricing",   // optional: where on your site
+  consentVersion: "4",      // optional: the version of the words your form showed
+});
+// { status: "confirmation_sent" }, or already_confirmed, or not_sent with a reason
+```
+
+`consentVersion` is the version of the words your form showed, as **Settings ›
+Sending › What people agree to** lists it (`4`, or `d1.newsletter` for
+YouGrow's own words). Copy those words onto your form and send their version:
+once the person confirms, their proof shows the words they saw. It is optional
+and never a reason to refuse a sign-up. Without it the proof says your own form
+didn't send its words; a version YouGrow doesn't have is kept as you sent it,
+and the proof says YouGrow doesn't have those words. It is kept only while the
+YouGrow you send to has What people agree to turned on. `signups.add` with
+`consentVersion` needs a YouGrow that knows the field: an older one answers 400
+(`invalid`, naming `consentVersion`), so leave it out until yours has it.
+
 ## How an update merges
 
 `users.update` sends the user's state as a JSON Merge Patch (RFC 7396):

@@ -817,3 +817,10 @@ describe("review of the gap guard", () => {
     expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q.id, answer: "[Add: how many of your 40 clinics pay] We sell in the UK." }, deps())).status).toBe(200);
   });
 });
+
+describe("Vizzy's sources for a room draft (review of the polish)", () => {
+  it("names only the decks and FAQ answers Raise Ops can read, never the brand map", () => {
+    expect(ROOM_QUESTIONS_NOTE).not.toContain("brand map");
+    expect(ROOM_QUESTIONS_NOTE).toContain("decks and FAQ answers");
+  });
+});

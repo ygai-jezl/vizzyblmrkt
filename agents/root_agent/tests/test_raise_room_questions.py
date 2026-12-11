@@ -125,3 +125,11 @@ def test_a_drafts_gaps_are_passed_on_to_the_founder(monkeypatch):
     _capture(monkeypatch, body={"draft": {"id": QID, "answer": "[Add: whether you have a pilot in Japan]."}, "gaps": 1, "note": "n"})
     out = rt.answer_raise_faq(QID, "[Add: whether you have a pilot in Japan].", _ctx(ON))
     assert out["status"] == "success" and out["gaps"] == 1
+
+
+def test_a_draft_names_only_sources_raise_ops_can_read():
+    """Review of the polish: Raise Ops has no tool for the brand map, so drafts never claim it as a source."""
+    text = " ".join(RAISE_ROOM_QUESTIONS_INSTRUCTION.split())
+    doc = " ".join((rt.answer_raise_faq.__doc__ or "").split())
+    assert "brand map" not in text and "brand map" not in doc
+    assert "`get_raise_doc`" in text and "`get_raise_faq`" in text

@@ -188,9 +188,10 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
             </li>
             <li>
               Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy reads the question by its id, drafts an answer from what you
-              told it, your decks, your FAQ answers and your brand map, and leaves it on the question. Anything those don&apos;t say, it
-              leaves as a gap such as &quot;[Add: whether you have a pilot in Japan]&quot; for you to fill, never a fact of its own; an
-              answer with a gap left can&apos;t be sent. Answer it starts from the draft; nothing reaches Jo or your FAQ until you send it.
+              told it, your decks and your FAQ answers, and leaves it on the question. Anything those don&apos;t say, it leaves as a gap
+              such as &quot;[Add: whether you have a pilot in Japan]&quot; for you to fill, never a fact of its own. Answer it starts from the
+              draft; nothing reaches Jo or your FAQ until you send it. Answer it, and saving an answer in your FAQ, both refuse an answer
+              that still has a gap, and Ask the room never quotes an FAQ answer with one.
             </li>
           </UL>
 

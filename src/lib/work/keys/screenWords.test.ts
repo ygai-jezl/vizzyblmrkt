@@ -108,6 +108,7 @@ describe("the lines that connect an app", () => {
       "read -rs YOUGROW_WORK_KEY",
       "echo",
       "export YOUGROW_WORK_KEY",
+      "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
       "npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example",
       ")",
@@ -117,6 +118,14 @@ describe("the lines that connect an app", () => {
     expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");
     expect(claude.note).toContain("The npx line installs the hook");
+    // claude mcp add refuses a name that is already there and the block runs on, so a newer key or
+    // another copy's lines would move the hook and leave Work's tools on the old key: the old
+    // connection comes off first, right before the new one goes on.
+    const removeAt = claude.lines.indexOf("claude mcp remove --scope user yougrow-work 2>/dev/null");
+    expect(removeAt).toBeGreaterThan(0);
+    expect(claude.lines[removeAt + 1]).toMatch(/^claude mcp add .* yougrow-work /);
+    expect(claude.note).toContain("so this key replaces it");
+    expect(claude.note).toContain("start a new chat to use this key");
     // A key that records no sessions never exports the key, and has no hook line.
     const noRecord = connectLines("claude_code", urls, { records: false });
     expect(noRecord.lines).toEqual([
@@ -124,11 +133,13 @@ describe("the lines that connect an app", () => {
       "printf 'Paste your Work key, then press Enter: '",
       "read -rs YOUGROW_WORK_KEY",
       "echo",
+      "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
       ")",
     ]);
     expect(noRecord.hookLine).toBeNull();
     expect(noRecord.note).not.toContain("hook");
+    expect(noRecord.note).toContain("so this key replaces it");
     // Every terminal app's lines are one block opened and closed on their own lines, with the prompt.
     for (const app of ["claude_code", "script"] as const) {
       const lines = connectLines(app, urls).lines;

@@ -219,6 +219,13 @@ export interface ConnectLines {
 const PASTE =
   "Paste them all at once. When it asks for your Work key, paste the key and press Enter: nothing shows as you paste. They run as one block, so the key stays inside it and is gone from this terminal when the block ends.";
 
+/**
+ * What the Claude Code lines' first claude line does: a key made later, or another copy's key,
+ * replaces the one Claude Code has. An open chat keeps the tools it started with.
+ */
+export const MCP_REPLACE_NOTE =
+  "The claude mcp remove line takes off a yougrow-work connection made earlier, for an older key or another copy, so this key replaces it. Chats already open keep the old one: start a new chat to use this key.";
+
 /** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =
   "The npx line installs the hook that records each Claude Code chat on this computer as a coding session: it shows what it adds to your own ~/.claude/settings.json and asks first, and keeps the key in your system keychain.";
@@ -251,17 +258,21 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
   const label = WORK_KEY_APP_LABEL[app];
   switch (app) {
     case "claude_code": {
+      // `claude mcp add` refuses a name that is already there and the block runs on, so a new key or
+      // another copy's lines moved the hook but left Work's tools on the old key. Take the old one off
+      // first; when there is none, its "not found" line is hidden.
+      const mcpRemove = "claude mcp remove --scope user yougrow-work 2>/dev/null";
       const mcpAdd = `claude mcp add --transport http --scope user yougrow-work ${urls.mcp} --header "Authorization: Bearer $${KEY_VARIABLE}"`;
-      const userScope = "User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed.";
+      const userScope = `User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed. ${MCP_REPLACE_NOTE}`;
       const intro = `Run these in your own terminal. ${PASTE}`;
-      if (o.records === false) return { app, label, intro, lines: keyBlock([mcpAdd]), hookLine: null, file: null, note: userScope };
+      if (o.records === false) return { app, label, intro, lines: keyBlock([mcpRemove, mcpAdd]), hookLine: null, file: null, note: userScope };
       const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
       const hookLine = hookUpdateLine(origin);
       return {
         app,
         label,
         intro,
-        lines: keyBlock([`export ${KEY_VARIABLE}`, mcpAdd, hookLine]),
+        lines: keyBlock([`export ${KEY_VARIABLE}`, mcpRemove, mcpAdd, hookLine]),
         hookLine,
         file: null,
         note: `${userScope} ${HOOK_LINE_NOTE}`,

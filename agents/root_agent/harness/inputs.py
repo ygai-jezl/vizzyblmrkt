@@ -7,7 +7,8 @@ sends Vizzy only their hashes, each 12 hex digits:
   `packPart`, the hash of the refs it read. collect_inputs (harness/turn_stamp.py) takes it off
   before the model sees the reply, and notes it for this turn;
 - a reply with no part counts as `t:<tool>#<h6>` (tool_token), a hash of what the model read, so a
-  later read can tell same from changed;
+  later read can tell same from changed. A cached profile block whose view came with no part counts
+  the same way, as `t:profile_block#<h6>` of its words (block_token);
 - the chat's envelope carries `packEnv`, the hash of what the envelope itself carried. Only this
   turn's envelope counts: apply_context_envelope keeps it in temp state for this invocation.
 
@@ -41,6 +42,9 @@ PARTS_MAX = 32
 PART_RE = re.compile(r"^[0-9a-f]{12}$")
 PART_TOKEN_RE = re.compile(r"^(?:[0-9a-f]{12}|t:[a-z][a-z0-9_]{0,63}#[0-9a-f]{6})$")
 TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+#: The name a profile block with no part goes by in its token (callbacks/business_profile.py).
+PROFILE_BLOCK_NAME = "profile_block"
 
 #: The reply key a covered route adds, and the envelope key the chat route adds.
 PACK_PART_KEY = "packPart"
@@ -159,6 +163,14 @@ def tool_token(name: Any, reply: Any) -> Optional[str]:
         return None
     body = {k: v for k, v in reply.items() if k != PACK_PART_KEY}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return f"t:{name}#{hashlib.sha256(text.encode('utf-8')).hexdigest()[:6]}"
+
+
+def block_token(name: Any, text: Any) -> Optional[str]:
+    """`t:<name>#<h6>` for words the model read that came with no part: the first 6 hex of the sha256
+    of the text. None for a name the app wouldn't accept, or no text."""
+    if not isinstance(name, str) or not TOOL_NAME_RE.fullmatch(name) or not isinstance(text, str) or not text:
+        return None
     return f"t:{name}#{hashlib.sha256(text.encode('utf-8')).hexdigest()[:6]}"
 
 

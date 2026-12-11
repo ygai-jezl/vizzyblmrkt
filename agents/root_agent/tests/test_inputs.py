@@ -115,6 +115,14 @@ def test_a_tool_token_hashes_the_reply_without_its_part_and_in_any_key_order():
     assert ins.tool_token("get_usage", None) is None and ins.tool_token("get_usage", "text") is None
 
 
+def test_a_block_token_hashes_the_words_and_names_only_what_the_app_accepts():
+    token = ins.block_token(ins.PROFILE_BLOCK_NAME, "What the brand told Vizzy")
+    assert re.fullmatch(r"t:profile_block#[0-9a-f]{6}", token) and ins.PART_TOKEN_RE.fullmatch(token)
+    assert ins.block_token(ins.PROFILE_BLOCK_NAME, "What the brand told Vizzy, changed") != token
+    assert ins.block_token("Bad Name", "words") is None
+    assert ins.block_token(ins.PROFILE_BLOCK_NAME, "") is None and ins.block_token(ins.PROFILE_BLOCK_NAME, None) is None
+
+
 def test_parts_go_once_a_turn_and_only_up_to_32():
     pack, parts = ins.stamp_inputs(ENV, [PART_B, PART_A, PART_A, "not a token"], [])
     assert parts == [PART_A, PART_B] and pack == ins.pack_hash(ENV, [PART_A, PART_B])
@@ -277,6 +285,17 @@ def test_the_pack_covers_this_turns_replies_and_the_profile_and_parts_go_once(st
     assert third["parts"] == sorted([PART_A, PART_B, PROFILE_PART])
     assert third["pack"] == ins.pack_hash(ENV, [PART_A, PART_B, PROFILE_PART])
     assert set(state[ins.TEMP_PACKS]["inv_1"]) == {first["pack"], third["pack"]}
+
+
+def test_a_profile_block_cached_with_no_part_still_reaches_the_pack(stamp_on):
+    # The switch went on while a block fetched with it off was cached: the block is in the prompt,
+    # so the pack names it by a hash of its words.
+    state = {ins.TEMP_PACK_ENV: {"inv_1": ENV}, "tenantId": "ten_A", "userId": "usr_1", "profileRev": "3"}
+    bpc.cache_put("ten_A", "usr_1", "3", "the block")
+    bp_cb._keep_part("ten_A", "usr_1", "3", None)
+    token = ins.block_token(ins.PROFILE_BLOCK_NAME, "the block")
+    stamp = _stamp(state)
+    assert stamp["parts"] == [token] and stamp["pack"] == ins.pack_hash(ENV, [token])
 
 
 def test_the_first_call_of_a_turn_names_the_envelopes_pack_alone(stamp_on):

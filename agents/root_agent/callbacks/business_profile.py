@@ -16,7 +16,10 @@ appended here with `llm_request.append_instructions`, in the same call.
   is logged or written to session state.
 - The chat view's `packPart` (the app's STAMP_INPUTS_ENABLED: the hash of the ids it read) is taken
   off before the block is made and kept beside the cached block, in process too, so the stamp can
-  name it among the inputs while that block is in use (profile_part_for, harness/turn_stamp.py).
+  name it among the inputs while that block is in use (profile_part_for, harness/turn_stamp.py). A
+  block in use with no part kept for it (fetched while the app's switch was off, or the app didn't
+  keep the part in time) is named by `t:profile_block#<h6>`, a hash of its words, so the stamp never
+  leaves out a block the model read.
 
 ADK types stay under TYPE_CHECKING, so this module imports without ADK.
 """
@@ -29,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..agent_logging.logger import logger
 from ..context.business_profile import PROFILE_INSTRUCTION, cache_get, cache_put, format_business_profile_block
-from ..harness.inputs import PACK_PART_KEY, is_h12
+from ..harness.inputs import PACK_PART_KEY, PROFILE_BLOCK_NAME, block_token, is_h12
 from ..tools import business_profile_client as client
 
 if TYPE_CHECKING:
@@ -59,15 +62,23 @@ def _keep_part(tenant_id: Any, user_id: Any, rev: str, part: Any) -> None:
 
 
 def profile_part_for(state: Any) -> Optional[str]:
-    """The part hash of the chat view behind the block in use for this session's brand, person and
-    rev, or None: no block cached, or the app sent no part. A cache read only. Never raises."""
+    """What names the block in use for this session's brand, person and rev: the part hash of the
+    chat view behind it, or `t:profile_block#<h6>` of the block's words when no part is kept for it.
+    None with no block cached, or an empty one with no part. A cache read only. Never raises."""
     try:
         if state is None:
             return None
         tenant_id, user_id, rev = state.get("tenantId"), state.get("userId"), state.get("profileRev")
-        if cache_get(tenant_id, user_id, rev) is None:
+        block = cache_get(tenant_id, user_id, rev)
+        if block is None:
             return None
-        return _parts.get((str(tenant_id), str(user_id), rev))
+        key = (str(tenant_id), str(user_id), rev)
+        part = _parts.get(key)
+        if is_h12(part):
+            # In step with the block's cache, which moves an entry on every read.
+            _parts.move_to_end(key)
+            return part
+        return block_token(PROFILE_BLOCK_NAME, block)
     except Exception:  # noqa: BLE001  a state that can't be read adds nothing
         return None
 

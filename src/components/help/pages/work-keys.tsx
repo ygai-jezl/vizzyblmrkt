@@ -654,6 +654,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [STOPPED_LINES.read_only, "Make a Claude Code key with Read and write back, and Record coding sessions ticked."],
           [STOPPED_LINES.sessions_off, "Make a key with Record coding sessions ticked, and revoke the old one."],
           [KEY_CALL_MESSAGES.sessions_at_once, "Nothing to do: Work records the next chat once one of the others ends."],
+          [KEY_CALL_MESSAGES.session_unknown, "Your agent's Work tools often use an older key, or another copy, than the hook that recorded the chat. Run your newest Claude Code key's lines again on that computer, then start a new chat."],
           [WORK_MESSAGES.session_tasks_full, "Unlink the session from a task it no longer works on, on that task."],
           [WORK_MESSAGES.session_note_text_admins, "Ask an admin or an owner of the brand to remove it."],
           [transcriptOffLine("copy", { region: "Europe", organisation: null }), <>Whoever runs your copy of YouGrow turns on <C>WORK_TRANSCRIPTS_ENABLED</C>, with a bucket in each region (<C>addon:work-transcripts</C>).</>],

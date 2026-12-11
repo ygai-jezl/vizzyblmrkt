@@ -711,7 +711,8 @@ describe("the FAQ words read as a question once a name is out (dev check, 11 Dec
     expect(faqWording("Hi, Eve Checkwell here: what is your plan if a big competitor copies you?", eve)).toBe("What is your plan if a big competitor copies you?");
     expect(faqWording("Hello team, this is Eve Checkwell. Is there a demo?", eve)).toBe("Is there a demo?");
     expect(faqWording("Hey Eve here - is there a demo?", eve)).toBe("Is there a demo?");
-    expect(faqWording("Dear Alex, what is your runway?", eve)).toBe("What is your runway?");
+    // A greeting with a name that isn't theirs stays for the team to word.
+    expect(faqWording("Dear Alex, what is your runway?", eve)).toBe("Dear Alex, what is your runway?");
     expect(faqWording("Good morning, my name is Eve Checkwell from S2c Check Fund E. How big is the team?", eve)).toBe("How big is the team?");
     expect(faqWording("Hi, quick question: do you sell to hospitals?", eve)).toBe("Do you sell to hospitals?");
     expect(faqWording("What is your churn? Thanks, Eve", eve)).toBe("What is your churn?");
@@ -724,7 +725,7 @@ describe("the FAQ words read as a question once a name is out (dev check, 11 Dec
     expect(faqWording("Good margins: how do you keep them?", eve)).toBe("Good margins: how do you keep them?");
     expect(faqWording("I'm curious, what is your churn?", eve)).toBe("I'm curious, what is your churn?");
     expect(faqWording("Here's one: who are your customers?", eve)).toBe("Here's one: who are your customers?");
-    expect(faqWording("Hi Alex, quick one on churn: how many left?", eve)).toBe("Quick one on churn: how many left?");
+    expect(faqWording("Hi Alex, quick one on churn: how many left?", eve)).toBe("Hi Alex, quick one on churn: how many left?");
     expect(faqWording("what is your churn?", [])).toBe("What is your churn?");
   });
 
@@ -768,5 +769,32 @@ describe("Vizzy never fills a gap the brand's materials leave (dev check, 11 Dec
     expect(roomQuestionsMessage("gap_left")).toBe("Fill in each [Add: ] part Vizzy left, or take it out, then send.");
     // Square brackets that aren't a gap are fine.
     expect((await answer(q.id, "Not yet [we sell in the UK today].")).status).toBe(200);
+  });
+});
+
+describe("review of the FAQ words tidy", () => {
+  it("cuts only a real sign off, never words of a question", () => {
+    expect(faqWording("What is your churn? Best case and worst case?", [])).toBe("What is your churn? Best case and worst case?");
+    expect(faqWording("You won a grant. Thanks to it, is runway now 18 months?", [])).toBe("You won a grant. Thanks to it, is runway now 18 months?");
+    expect(faqWording("What is your churn? Best regards, Eve", ["Eve"])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? All the best", [])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Best,", [])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Thanks!", [])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Many thanks, Eve", ["Eve"])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Cheers", [])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Thanks in advance", [])).toBe("What is your churn?");
+    expect(faqWording("What is your churn? Best customers, or all?", [])).toBe("What is your churn? Best customers, or all?");
+  });
+
+  it("drops a greeting only when everything after the greeting word is a greeting or introduction too", () => {
+    expect(faqWording("Hello Fresh, Gousto and Mindful Chef: how do you differ?", [])).toBe("Hello Fresh, Gousto and Mindful Chef: how do you differ?");
+    expect(faqWording("Is this, or is that, the plan?", [])).toBe("Is this, or is that, the plan?");
+    expect(faqWording("Hi team, is there a demo?", [])).toBe("Is there a demo?");
+    expect(faqWording("Dear Alex, what is your runway?", ["Alex"])).toBe("What is your runway?");
+  });
+
+  it("never capitalises a word that has its own capitals", () => {
+    expect(faqWording("iPhone app: when?", [])).toBe("iPhone app: when?");
+    expect(faqWording("eBay sellers too?", [])).toBe("eBay sellers too?");
   });
 });

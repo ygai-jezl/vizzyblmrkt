@@ -93,7 +93,7 @@ export const ROOM_PAGE_WORDS = {
   open: "Open",
   onItsWay: "On its way",
   foot: (brand: string) => `Files open in ${brand}'s own tools. Questions go to ${brand} by email.`,
-  /** With the Ask box on the page: questions go there, so the line says only where files open. */
+  /** With an Ask box that passes questions on to the team (ROOM_QUESTIONS_ENABLED): the line says only where files open. */
   footAsk: (brand: string) => `Files open in ${brand}'s own tools.`,
   goneTitle: "This room isn't available",
   goneLine: "The link may have been switched off. Ask whoever sent it to you for a new one.",

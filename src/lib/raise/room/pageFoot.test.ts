@@ -14,8 +14,14 @@ describe("the room page's last line", () => {
     expect(foot(roomPageHtml(view(null)))).toBe("Files open in Acme's own tools. Questions go to Acme by email.");
   });
 
-  it("says only where files open when the Ask box is on the page", () => {
-    const html = roomPageHtml(view(ask));
+  it("keeps questions by email when the Ask box can't pass a question on (ROOM_QUESTIONS_ENABLED off)", () => {
+    // The hand off then says "please ask them": email is the way to.
+    expect(foot(roomPageHtml(view(ask)))).toBe("Files open in Acme's own tools. Questions go to Acme by email.");
+    expect(foot(roomPageHtml(view({ ...ask, passOn: false })))).toBe("Files open in Acme's own tools. Questions go to Acme by email.");
+  });
+
+  it("says only where files open when the Ask box on the page passes questions on", () => {
+    const html = roomPageHtml(view({ ...ask, passOn: true }));
     expect(html).not.toContain("Questions go to Acme by email.");
     expect(foot(html)).toBe("Files open in Acme's own tools.");
     expect(dashesIn(foot(html)!)).toEqual([]);

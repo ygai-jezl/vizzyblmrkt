@@ -78,7 +78,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
     }
   }
   const byCount = <T extends { reasonPasses: number }>(rows: T[], rank: (r: T) => number) => rows.sort((a, b) => b.reasonPasses - a.reasonPasses || rank(a) - rank(b));
-  const openFollowUps = isRaiseFollowupsEnabled() ? (await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, db: deps.db })).length : null;
+  const openFollowUps = isRaiseFollowupsEnabled() ? (await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, now: (deps.now?.() ?? new Date()).toISOString(), db: deps.db })).length : null;
   // RAISE_LOOK_RESULTS_ENABLED: where the people sent each deck look are now, numbers only (none when off, not granted or no Deck sent).
   const looks = looksOn ? await resultsFromPeople(ctx, board.fields, lookPeople, board.totals.capped, { db: deps.db }).catch(() => null) : null;
 

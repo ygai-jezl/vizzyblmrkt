@@ -241,9 +241,9 @@ export async function clearFollowUpsAfterWrite(
   return out;
 }
 
-/** The people with an open follow-up now, for the board's Follow up chips. */
-export async function openFollowUpPeople(ctx: TenantContext, db?: FirestoreLike): Promise<Set<string>> {
-  const open = await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, db });
+/** The people with an open follow-up at `now` (the real time if not given), for the board's Follow up chips. */
+export async function openFollowUpPeople(ctx: TenantContext, db?: FirestoreLike, now?: Date): Promise<Set<string>> {
+  const open = await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, now: (now ?? new Date()).toISOString(), db });
   return new Set(open.flatMap((a) => (a.personId ? [a.personId] : [])));
 }
 
@@ -276,12 +276,14 @@ export async function followUpReviewItems(
   db?: FirestoreLike,
   deps: { loadTenant?: (id: string) => Promise<Tenant | null>; now?: () => Date } = {},
 ): Promise<ReviewItem[]> {
-  const open = await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 50, db });
+  // One clock for both: which follow-ups are still open, and the day counts on them.
+  const now = deps.now?.() ?? new Date();
+  const open = await listOpenAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 50, now: now.toISOString(), db });
   if (!open.length) return [];
   const loadTenant = deps.loadTenant ?? ((id: string) => getTenantById(id, db));
   const [list, tenant] = await Promise.all([readFieldList(ctx, "person", db), loadTenant(ctx.tenantId).catch(() => null)]);
   if (!raiseFieldsOf(list.items).setUp) return [];
-  const today = todayFor(tenant?.timeZone, deps.now?.() ?? new Date());
+  const today = todayFor(tenant?.timeZone, now);
   return open.map((a) => followUpReviewItem(a, list.items, today)).filter((i): i is ReviewItem => !!i);
 }
 

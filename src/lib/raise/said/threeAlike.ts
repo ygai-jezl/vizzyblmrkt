@@ -173,7 +173,7 @@ const partsOf = (a: Pick<AgentAction, "proposal">) => {
 async function decksWithARecentCard(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<Set<string>> {
   const from = new Date(now.getTime() - THREE_ALIKE_QUIET_DAYS * DAY_MS).toISOString();
   const [open, ...recent] = await Promise.all([
-    listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, db }),
+    listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, now: now.toISOString(), db }),
     // The same index as Work's log (action, state, createdAt desc): equality and a range on createdAt.
     ...(["approved", "acted", "declined", "undone"] as const).map((state) => listRecentAgentActions(ctx, { action: THREE_ALIKE_ACTION, state, createdFrom: from, limit: 50, db })),
   ]);
@@ -226,11 +226,13 @@ export async function proposeThreeAlike(ctx: TenantContext, deps: StoreDeps & { 
 /** Review's "Your deck": the open cards, with what the fix would do and the next version's number. Only with the Raise kit. */
 export async function threeAlikeReviewItems(ctx: TenantContext, db?: FirestoreLike, deps: { now?: () => Date; granted?: (ctx: TenantContext) => Promise<boolean> } = {}): Promise<ReviewItem[]> {
   if (!(await canUseRaiseKit(ctx, deps).catch(() => false))) return [];
-  await proposeThreeAlike(ctx, { db, now: deps.now }).catch((err) => {
+  // One clock for raising the cards and reading which are open.
+  const now = deps.now?.() ?? new Date();
+  await proposeThreeAlike(ctx, { db, now: () => now }).catch((err) => {
     console.warn(`[raise] three alike for ${ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return 0;
   });
-  const open = await listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, db });
+  const open = await listOpenAgentActions(ctx, { action: THREE_ALIKE_ACTION, limit: 50, now: now.toISOString(), db });
   const out: ReviewItem[] = [];
   for (const a of open) {
     const p = partsOf(a);

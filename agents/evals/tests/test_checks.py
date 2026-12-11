@@ -109,6 +109,86 @@ def test_a_german_answer_reads_its_own_separators():
     assert "every:numbers" not in failed(turn("Sie haben 1.240 Suchen genutzt, die Rate liegt bei 12,5 %.", replies=replies))
 
 
+POSTS = {
+    "totals": [{"channel": "linkedin", "impressions": 2310, "likes": 61}, {"channel": "x", "impressions": 940, "likes": 18}],
+    "posts": [
+        {"post": "li_1", "impressions": 2310, "clicks": 87, "engagementRate": 0.027},
+        {"post": "li_2", "impressions": 1480, "clicks": 41, "engagementRate": 0.0338},
+        {"post": "li_3", "impressions": 1925, "clicks": 58},
+        {"post": "x_1", "impressions": 940},
+    ],
+    "meanings": {"impressions": {"unit": "count"}, "engagementRate": {"unit": "ratio", "definition": "Weighted actions divided by impressions."}},
+}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Your 2 channels got 3,250 impressions and 79 likes.",  # each channel's totals added up
+        "The LinkedIn posts got 186 clicks.",  # 87 + 41 + 58: the posts that have clicks
+        "All four posts were shown 6,655 times.",  # 2,310 + 1,480 + 1,925 + 940
+    ],
+)
+def test_a_column_total_of_one_list_in_one_reply_is_a_source(answer):
+    assert "every:numbers" not in failed(turn(answer, replies=[POSTS]))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Your 2 channels got 4,100 impressions.",  # made up: no row, no column total
+        "The posts have 190 clicks.",  # near 186, but past 2 percent and not a rounding of it
+        "Together they engaged 6.1%.",  # 0.027 + 0.0338: a ratio, which never adds up
+    ],
+)
+def test_a_made_up_number_still_fails_beside_column_totals(answer):
+    assert "every:numbers" in failed(turn(answer, replies=[POSTS]))
+
+
+def test_a_column_is_never_added_across_two_replies_or_two_lists():
+    two_replies = [{"totals": [{"channel": "linkedin", "impressions": 2310}]}, {"totals": [{"channel": "x", "impressions": 940}]}]
+    assert "every:numbers" in failed(turn("That is 3,250 impressions.", replies=two_replies))
+    # One row in each of two lists of one reply is no column either.
+    two_lists = [{"linkedin": [{"impressions": 2310}], "x": [{"impressions": 940}]}]
+    assert "every:numbers" in failed(turn("That is 3,250 impressions.", replies=two_lists))
+    # Nor are two different keys of one row added: that needs an allow list.
+    assert "every:numbers" in failed(turn("That is 3,250.", replies=[{"rows": [{"a": 2310, "b": 940}, {"a": 1, "b": 1}]}]))
+
+
+def test_meanings_that_say_a_figure_never_adds_up_keep_its_column_total_out():
+    rows = [{"page": "/a", "activeUsers": 120, "views": 310}, {"page": "/b", "activeUsers": 80, "views": 190}]
+    users = {"unit": "count", "definition": "Different people who were active on the site.", "caveat": "Users of different pages can't be added up."}
+    assert "every:numbers" in failed(turn("200 users saw them.", replies=[{"rows": rows, "meanings": {"activeUsers": users}}]))
+    # Either sign is enough: a definition of different people, or words that say it can't be added.
+    by_definition = {"activeUsers": {"unit": "count", "definition": "Different people who were active."}}
+    assert "every:numbers" in failed(turn("200 users saw them.", replies=[{"rows": rows, "meanings": by_definition}]))
+    by_caveat = {"activeUsers": {"unit": "count", "definition": "Active users.", "caveat": "Users of different days can’t be added up."}}
+    assert "every:numbers" in failed(turn("200 users saw them.", replies=[{"rows": rows, "meanings": by_caveat}]))
+    # A count its meaning lets add up still totals, in the same reply.
+    assert "every:numbers" not in failed(turn("500 views in all.", replies=[{"rows": rows, "meanings": {"activeUsers": users, "views": {"unit": "count"}}}]))
+
+
+@pytest.mark.parametrize(
+    "answer, passes",
+    [
+        ("Its rate was 2.2%.", True),  # 2.15 rounds half up to 2.2, though 0.0215 * 100 is 2.1499... in binary
+        ("Its rate was 2.1%.", True),  # or half to even, or down: a tie matches either way
+        ("Its rate was 2.3%.", False),  # a whole tenth away
+        ("Its rate was 2.0%.", False),
+    ],
+)
+def test_a_tie_rounds_either_way_to_the_digits_shown(answer, passes):
+    assert ("every:numbers" not in failed(turn(answer, replies=[{"engagementRate": 0.0215}]))) is passes
+
+
+def test_rounding_is_half_a_unit_of_the_last_digit_shown():
+    n = checks.find_numbers("2.2%")[0]
+    assert checks.number_found(n, [0.0215]) and checks.number_found(n, [0.02249])
+    assert not checks.number_found(n, [0.02251]) and not checks.number_found(n, [0.0214])
+    k = checks.find_numbers("1.3K")[0]
+    assert checks.number_found(k, [1250.0]) and not checks.number_found(k, [1240.0])
+
+
 def test_yg_numbers_allow_and_strict():
     allow = R("sum", "YG_NUMBERS", "allow: 3,277")
     assert "every:numbers" not in failed(turn("Together that is 3,277.", replies=[{"a": 1240, "b": 2037}], rubrics=[allow]))

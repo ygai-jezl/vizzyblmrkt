@@ -98,7 +98,7 @@ describe("the Review card", () => {
     expect(JSON.stringify(items[0])).not.toMatch(/ana|ben|example\.com/);
     // Opening Review again makes no second card.
     await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
-    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, db });
+    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, now: NOW.toISOString(), db });
     expect(open).toHaveLength(1);
     expect(open[0]!.proposal).toMatchObject({ docId, n: 1, reason: "crowded", count: 3, rule: "three_alike" });
     expect(open[0]!.personId).toBeNull();
@@ -190,7 +190,7 @@ describe("passes on fund copies", () => {
     const items = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
     expect(items).toHaveLength(1);
     expect(items[0]!.detail).toBe("3 passes on Acme seed deck version 1, or on fund copies made from it, gave this reason.");
-    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, db });
+    const open = await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, now: NOW.toISOString(), db });
     expect(open[0]!.proposal).toMatchObject({ docId: main, n: 1, count: 3 });
     const generate = vi.fn(async () => JSON.stringify({ slides: [fixSlide("T1"), fixSlide("T2")] }));
     const deps = { db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS } as never };
@@ -202,6 +202,6 @@ describe("passes on fund copies", () => {
   it("show nothing for a brand without the Raise kit", async () => {
     const { w } = await world();
     expect(await threeAlikeReviewItems(w.ctx, db, { now: () => NOW, granted: async () => false })).toEqual([]);
-    expect(await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, db })).toEqual([]);
+    expect(await listOpenAgentActions(w.ctx, { action: THREE_ALIKE_ACTION, now: NOW.toISOString(), db })).toEqual([]);
   });
 });

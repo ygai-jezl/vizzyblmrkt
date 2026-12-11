@@ -631,19 +631,9 @@ describe("review round 2", () => {
     expect(await review()).toEqual([]);
   });
 
-  it("tells Vizzy a draft waits on the question, and answers a clean error when the questions can't be read", async () => {
+  it("tells Vizzy a draft waits on the question (a read that fails is in questionsApi.read.test.ts)", async () => {
     expect(ROOM_QUESTIONS_NOTE).toContain("waits on the question");
     expect(ROOM_QUESTIONS_NOTE).not.toContain("on the FAQ as yours");
-    const broken = new Proxy(db, {
-      get(target, key) {
-        if (key === "collection") return (name: string) => (name === "room_questions" ? { where: () => { throw new Error("FAILED_PRECONDITION: The query requires an index"); } } : target.collection(name));
-        const v = Reflect.get(target, key);
-        return typeof v === "function" ? v.bind(target) : v;
-      },
-    });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    expect(await roomQuestionsAgentRead(ACME, { personId: people.Jo!.id }, deps({ db: broken }))).toEqual({ status: 503, body: { error: "unreadable" } });
-    warn.mockRestore();
   });
 });
 

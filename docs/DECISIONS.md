@@ -39,7 +39,8 @@ One new callback on all 5 agents. One help line while the switch is on.
    `STAMP_INPUTS_ENABLED` and `VIZZY_TRACE_ENABLED` both on:
    - the four covered agent routes, on GET (the business profile's chat and full views, brand notes,
      the context pack and the image style), keep their part as `ip:<tenant>:<part>` if absent and add
-     `packPart` to the reply (`withInputs`). A part that can't be kept is left out, never the reply;
+     `packPart` to the reply (`withInputs`). A part that can't be kept, or isn't kept within a
+     second (`INPUTS_KEEP_WAIT_MS`), is left out, never the reply, and a late write goes on alone;
    - the chat route reads back the envelope it built, works out its part (`envelopeInputs`) and adds
      `packEnv` as the envelope's last key. The refs come from every key but the brand, the person,
      the region, the trace id and the token, so a key added later is covered with no change here;
@@ -53,17 +54,21 @@ One new callback on all 5 agents. One help line while the switch is on.
    - the envelope callback keeps `packEnv` in temp state under the invocation's id, never in the
      saved session, so a value from an earlier turn, or one an older Vizzy saved, never counts;
    - the profile callback keeps the profile's part beside its cached block, in
-     `callbacks/business_profile.py`, so the root's prompt hash `core` doesn't move;
+     `callbacks/business_profile.py`, so the root's prompt hash `core` doesn't move. A block in use
+     with no part kept for it (fetched while the switch was off, or its part left out) counts as
+     `t:profile_block#<6 hex>`, a hash of its words, so a block the model read is never left out;
    - the stamp adds `pack` for the inputs in force at that model call, and `parts` (at most 32
      tokens) the first time that pack shows in the turn. Over 32, the pack goes alone;
-   - the chat route's existing `finally` rebuilds each pack the stamps named (at most 8 a turn) from
-     its own envelope part and the stamp's tokens, and keeps it as `in:<tenant>:<pack>` with the
+   - the chat route's existing `finally` rebuilds the last 8 packs the stamps named in a turn (a
+     turn's tokens only add up, so the answer's own pack is always among them) from its own
+     envelope part and the stamp's tokens, and keeps each as `in:<tenant>:<pack>` with the
      envelope's refs and the tokens. One that doesn't add up is counted as a mismatch and never kept.
      The counts land on the week's `vw:` document in the same write as the turn's own count.
 5. **An article draft.** With `STAMP_INPUTS_ENABLED` on (no trace needed), the writer's citable blog
    path keeps its own list (`keepInputs` in `generateNode.ts`): the context pack's refs, the brand
    map's rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor
-   angle, the coverage and the brief. Its pack is the hash of that list's own part with no tokens.
+   angle, the coverage and the brief. Its pack is the hash of that list's own part with no tokens;
+   a list not kept within a second gives the draft no pack.
    The pack rides on the draft's stamp, only when it still fits in 512 bytes, since a stamp over the
    cap is dropped from the node, and on its AI original, through `fillPlan.ts` and `aiOriginals.ts`,
    the one path every writer takes. The stamp scan (`src/lib/loops/stampedWriters.test.ts`) gains a
@@ -74,7 +79,8 @@ One new callback on all 5 agents. One help line while the switch is on.
    prefixes, `in:` and `ip:`, built in `loopDayId` and held to their own brand by `ownId`. Written
    if absent; `ttlAt` is 400 days after last use (`LOOP_RULES.inputsDays`, as `vizzyWeekDays`), moved
    on at most once a week, by an in-process list of the last 10,000 ids and by the stored `ttlAt`.
-   At most 200 refs a part, so a document stays well under 16 KB. The time to live on
+   At most 200 refs a part of at most 80 characters, so a document is about 16 KB at most, far
+   under Firestore's 1 MiB. The time to live on
    `loop_days.ttlAt` and the index exemptions on `d` and `ttlAt` already cover them. The ontology has
    them as their own type, `inputs_list`.
 7. **How they are read.** `readInputs(ctx, pack)` reads each ref again by id and says same, changed

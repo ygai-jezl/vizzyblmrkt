@@ -129,6 +129,7 @@ _ROOM_ERRORS = {
     "answered": "That question has its answer already, so there's nothing to draft.",
     "trick": "That question looked like an attempt to give Ask the room orders, so I won't draft for it.",
     "empty": "The draft was empty.",
+    "unreadable": "I couldn't read the questions just now. Please try again in a few minutes.",
     "figures": "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out",
     "dashes": "I didn't save that answer: it uses a dash as punctuation. Write it again without one",
     "ai_tells": "I didn't save that answer: it uses stock phrases. Say it plainly",

@@ -15,7 +15,7 @@ import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import { parsePublisherArticle, type PublisherArticle } from "@/lib/types/publisher";
 import { isDayOnly } from "./dates";
 import type { LiveArticle } from "./freshnessPages";
-import { KEEP_UP, lookSince, monthsSince, pairKey, questionOf } from "./keepUp";
+import { inLookWindow, KEEP_UP, lookSince, monthsSince, pairKey, questionOf } from "./keepUp";
 import { inlineLinks } from "./markdown";
 
 /**
@@ -59,8 +59,6 @@ export const NEWER_SOURCES = {
   SPARE_MS: 5_000,
 } as const;
 
-const DAY_MS = 86_400_000;
-
 /** When a stored day or time happened, in ms; null when it can't be read. */
 const msOf = (at: string | null | undefined): number | null => {
   if (!at) return null;
@@ -86,7 +84,6 @@ const FIELDS = ["publisherId", "status", "title", "url", "day", "publishedAt", "
  */
 export async function newPublisherArticles(ctx: TenantContext, since: string, now: Date, deps: { db?: FirestoreLike } = {}): Promise<NewPressArticle[]> {
   const repo = forTenant(ctx, deps.db).publisherArticles;
-  const after = msOf(since) ?? now.getTime();
   const [rows, publishers] = await Promise.all([
     Promise.all(monthsSince(since, now).map((m) => repo.findFields(FIELDS, { where: [["readMonth", "==", m]], limit: MONTH_ROWS }))).then((r) => r.flat()),
     listPublishers(ctx, { db: deps.db }),
@@ -102,8 +99,7 @@ export async function newPublisherArticles(ctx: TenantContext, since: string, no
     if (!a || a.status !== "read" || !publisher) continue;
     if (!a.stats.some((s) => s.theirOwn || s.source?.url)) continue;
     const day = msOf(a.publishedAt) !== null ? a.publishedAt! : a.day;
-    const ms = msOf(day);
-    if (ms === null || ms < after || ms > now.getTime() + DAY_MS) continue;
+    if (!inLookWindow(day, since, now)) continue;
     out.push({ found: { article: a, publisher: { id: publisher.id, name: publisher.name, site: publisher.site } }, day, subjectIds: a.subjectIds });
   }
   return out.sort((x, y) => (msOf(x.day) ?? 0) - (msOf(y.day) ?? 0) || x.found.article.id.localeCompare(y.found.article.id));

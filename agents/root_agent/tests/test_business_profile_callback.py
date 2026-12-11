@@ -38,8 +38,10 @@ def _run(ctx, req=None):
 @pytest.fixture(autouse=True)
 def _empty_cache():
     bpc.cache_clear()
+    cb.parts_clear()
     yield
     bpc.cache_clear()
+    cb.parts_clear()
 
 
 def _fetches(monkeypatch, result=VIEW):
@@ -145,3 +147,31 @@ def test_a_change_of_role_misses_the_cache(monkeypatch):
     member = _run(_ctx(profileRev="50", traceId="tr2"))
     assert len(calls) == 1 and len(calls_member) == 1
     assert "A hundred sign-ups by spring" not in repr(member.appended)
+
+
+def test_the_views_part_comes_off_and_is_kept_beside_the_block(monkeypatch):
+    # The app's STAMP_INPUTS_ENABLED adds packPart to the chat view: never in the block, never in
+    # state, and named by profile_part_for while that block is cached.
+    calls = _fetches(monkeypatch, {**VIEW, "packPart": "abcdefabcdef"})
+    ctx = _ctx(profileRev="3")
+    req = _run(ctx)
+    assert "abcdefabcdef" not in repr(req.appended) and "packPart" not in repr(req.appended)
+    assert "abcdefabcdef" not in repr(ctx.state)
+    assert cb.profile_part_for(ctx.state) == "abcdefabcdef"
+    # Another person, another rev or no block cached: no part.
+    assert cb.profile_part_for({**ctx.state, "userId": "usr_2"}) is None
+    assert cb.profile_part_for({**ctx.state, "profileRev": "4"}) is None
+    bpc.cache_clear()
+    assert cb.profile_part_for(ctx.state) is None
+    assert cb.profile_part_for(None) is None
+    assert len(calls) == 1
+
+
+def test_a_view_without_a_part_or_with_a_bad_one_keeps_none(monkeypatch):
+    for view in (VIEW, {**VIEW, "packPart": "nope"}):
+        bpc.cache_clear()
+        _fetches(monkeypatch, dict(view))
+        ctx = _ctx(profileRev="3")
+        _run(ctx)
+        assert bpc.cache_get("ten_A", "usr_1", "3") is not None
+        assert cb.profile_part_for(ctx.state) is None

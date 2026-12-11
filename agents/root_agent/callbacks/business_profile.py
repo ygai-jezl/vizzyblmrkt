@@ -14,6 +14,9 @@ appended here with `llm_request.append_instructions`, in the same call.
   is not tried again in the same turn (`profileTried` = rev and trace id in state).
 - It never raises and never blocks the chat: any failure means no block. Nothing the founder said
   is logged or written to session state.
+- The chat view's `packPart` (the app's STAMP_INPUTS_ENABLED: the hash of the ids it read) is taken
+  off before the block is made and kept beside the cached block, in process too, so the stamp can
+  name it among the inputs while that block is in use (profile_part_for, harness/turn_stamp.py).
 
 ADK types stay under TYPE_CHECKING, so this module imports without ADK.
 """
@@ -21,10 +24,12 @@ ADK types stay under TYPE_CHECKING, so this module imports without ADK.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Optional
+from collections import OrderedDict
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..agent_logging.logger import logger
 from ..context.business_profile import PROFILE_INSTRUCTION, cache_get, cache_put, format_business_profile_block
+from ..harness.inputs import PACK_PART_KEY, is_h12
 from ..tools import business_profile_client as client
 
 if TYPE_CHECKING:
@@ -35,6 +40,41 @@ if TYPE_CHECKING:
 _TRIED_KEY = "profileTried"
 #: A little over the fetch's own timeout, so a stuck thread can't hold the chat.
 _WAIT_SECONDS = client.CHAT_READ_TIMEOUT_SECONDS + 1
+
+#: The chat view's part hash for each cached block, by the same brand, person and rev. Its own small
+#: map here, so context/business_profile.py (a prompt module in Vizzy's version) stays as it was.
+_PARTS_MAX = 256
+_parts: "OrderedDict[Tuple[str, str, str], str]" = OrderedDict()
+
+
+def _keep_part(tenant_id: Any, user_id: Any, rev: str, part: Any) -> None:
+    key = (str(tenant_id), str(user_id), rev)
+    if not is_h12(part):
+        _parts.pop(key, None)
+        return
+    _parts[key] = part
+    _parts.move_to_end(key)
+    while len(_parts) > _PARTS_MAX:
+        _parts.popitem(last=False)
+
+
+def profile_part_for(state: Any) -> Optional[str]:
+    """The part hash of the chat view behind the block in use for this session's brand, person and
+    rev, or None: no block cached, or the app sent no part. A cache read only. Never raises."""
+    try:
+        if state is None:
+            return None
+        tenant_id, user_id, rev = state.get("tenantId"), state.get("userId"), state.get("profileRev")
+        if cache_get(tenant_id, user_id, rev) is None:
+            return None
+        return _parts.get((str(tenant_id), str(user_id), rev))
+    except Exception:  # noqa: BLE001  a state that can't be read adds nothing
+        return None
+
+
+def parts_clear() -> None:
+    """Tests only."""
+    _parts.clear()
 
 
 def _sent_rev(state: Any) -> "Optional[str]":
@@ -64,8 +104,10 @@ async def _block_for(state: Any) -> str:
     if view is None:
         logger.warn("Business profile unavailable", tenant_id=str(tenant_id or "unknown"), rev=rev)
         return ""
+    part = view.pop(PACK_PART_KEY, None) if isinstance(view, dict) else None
     block = format_business_profile_block(view)
     cache_put(tenant_id, user_id, rev, block)
+    _keep_part(tenant_id, user_id, rev, part)
     return block
 
 

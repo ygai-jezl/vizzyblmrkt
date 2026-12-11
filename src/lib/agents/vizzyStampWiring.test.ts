@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Vizzy's version stamp (agents/root_agent/harness/turn_stamp.py) must be wired on all 5 agents,
-// or the app counts their model calls under "none" (src/lib/agents/vizzyTrace.ts). CI runs no
-// pytest, so this reads the agent files themselves; tests/test_agent_stamp_wiring.py checks the
-// same on the built agents.
+// or the app counts their model calls under "none" (src/lib/agents/vizzyTrace.ts), and so must
+// collect_inputs, or a tool reply's packPart reaches the model (src/lib/agents/inputs.ts). This
+// reads the agent files themselves, in the app's own test run; tests/test_agent_stamp_wiring.py
+// checks the same on the built agents in CI's "Vizzy tests" job.
 
 const VIZZY = join(process.cwd(), "agents", "root_agent");
 const ROOT = join(VIZZY, "agent.py");
@@ -55,6 +56,12 @@ describe("Vizzy's version stamp wiring", () => {
     const args = llmAgentArgs(text);
     expect(args).toMatch(/^ {4}after_model_callback=stamp_model_response,$/m);
     expect(beforeCallbacks(args)).toContain("note_model_call");
+  });
+
+  it.each([ROOT, ...subAgentFiles()].map((p) => [p.slice(VIZZY.length + 1), p]))("%s takes packPart off every tool reply", (_name, path) => {
+    const text = code(path);
+    expect(text).toMatch(/^from \.+harness\.turn_stamp import [^\n]*\bcollect_inputs\b[^\n]*$/m);
+    expect(llmAgentArgs(text)).toMatch(/^ {4}after_tool_callback=collect_inputs,$/m);
   });
 
   it("runs note_model_call last on the root, after the mode is applied", () => {

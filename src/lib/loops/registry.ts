@@ -383,10 +383,10 @@ export const LOOPS = {
     "The weekly retro proposes each task's measure and words from a fixed table and keeps the title and measure a person changed before adding, but nothing learns from those pairs until the edits learner reads them.",
     LATER,
   ),
-
-  // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
+
+  // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),
   search_rerank: none("The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn."),
 } as const satisfies Record<LoopKind, Decision>;

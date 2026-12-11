@@ -209,7 +209,7 @@ export const ROOM_QUESTIONS_WORDS = {
   faqJoined: (q: string) => `In your FAQ as "${q}".`,
   openFaq: "Open your FAQ",
   trickNote: "This looked like an attempt to give Ask the room orders, so it never goes into your FAQ. You can still answer them on their page.",
-  vizzyDraft: "Vizzy drafted this. Check it before you send it.",
+  vizzyDraft: "Vizzy drafted this from your decks and FAQ. Fill in any [Add: ] part it left, and check it before you send it.",
   faqNow: (answer: string) => `Your FAQ answers this now: "${answer}" Sending replaces it.`,
   changedSince: "Someone changed your FAQ answer since you answered them. Sending replaces it, and your answer on their page.",
   conflictStale: (answer: string | null) => (answer ? `Someone changed this FAQ answer since you opened it. It now says: "${answer}"` : "Someone changed this FAQ answer since you opened it."),
@@ -283,6 +283,7 @@ export const ROOM_QUESTIONS_MESSAGES: Readonly<Record<string, string>> = {
   stale: "Someone changed this FAQ answer since you opened it. Reload the page to see it, then answer again.",
   faq_exists: "Your FAQ already answers that question. Reload the page to see it, then answer again.",
   trick: "This question can't go into your FAQ. Leave the FAQ question empty to answer them on their page.",
+  gap_left: "Fill in each [Add: ] part Vizzy left, or take it out, then send.",
   rate_limited: "Too many changes at once. Wait a minute and try again.",
   invalid_input: "That can't be saved. Reload the page and try again.",
 };

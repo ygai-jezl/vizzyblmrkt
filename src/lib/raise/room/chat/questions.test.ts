@@ -25,7 +25,7 @@ import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion
 import { FAQ_ID, type RoomQuestion } from "./types";
 import { reviewCountOf } from "@/lib/review/summary";
 import { roomQuestionsForVizzy } from "./vizzy";
-import { ROOM_ASK_WORDS, ROOM_COUNTS_WORDS, ROOM_DIRECT_WORDS, ROOM_QUESTIONS_REVIEW_WORDS, ROOM_QUESTIONS_WORDS, ROOM_REPLY_WORDS, answeredByLabel } from "./words";
+import { ROOM_ASK_WORDS, ROOM_COUNTS_WORDS, ROOM_DIRECT_WORDS, ROOM_QUESTIONS_REVIEW_WORDS, ROOM_QUESTIONS_WORDS, ROOM_REPLY_WORDS, answeredByLabel, roomQuestionsMessage } from "./words";
 
 /**
  * Ask the room's questions for the team (ROOM_QUESTIONS_ENABLED, PR B): the replies that say a question
@@ -745,5 +745,28 @@ describe("the month's numbers keep Ask the room's own answers apart from the tea
     expect(countQuestions(rows, "2026-12")).toMatchObject({ asked: 4, answered: 1, notAnswered: 2, overCap: 1, teamAnswered: 2 });
     expect(ROOM_COUNTS_WORDS.teamAnswered(1)).toBe("Your team answered 1 it couldn't.");
     expect(ROOM_COUNTS_WORDS.teamAnswered(2)).toBe("Your team answered 2 it couldn't.");
+  });
+});
+
+describe("Vizzy never fills a gap the brand's materials leave (dev check, 11 Dec)", () => {
+  it("tells Vizzy to leave [Add: ...] for anything its sources don't say, and counts the gaps in a draft", async () => {
+    expect(ROOM_QUESTIONS_NOTE).toContain("[Add: ");
+    expect(ROOM_QUESTIONS_NOTE).toMatch(/never state a fact/i);
+    const q = await asked("Jo", "Do you have a pilot in Japan?");
+    const r = await roomQuestionsAgentChange(ACME, { op: "draft", id: q.id, answer: "[Add: whether you have a pilot in Japan]. We sell in the UK today." }, deps());
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ draft: { id: q.id }, gaps: 1 });
+    expect((r.body as { note: string }).note).toContain("[Add: ");
+  });
+
+  it("never sends an answer that still has an [Add: ...] gap to the investor or the FAQ", async () => {
+    const q = await asked("Jo", "Do you have a pilot in Japan?");
+    expect(await answer(q.id, "[Add: whether you have a pilot in Japan]. We sell in the UK today.", { faqQuestion: "Do you have a pilot in Japan?" })).toEqual({ status: 400, body: { error: "gap_left" } });
+    expect(await answer(q.id, "We sell in the UK today. [ add : pilots ]")).toEqual({ status: 400, body: { error: "gap_left" } });
+    expect((await forTenant(ACME, db).roomQuestions.getById(q.id))?.answer ?? null).toBeNull();
+    expect(await readFaq(ACME, db)).toEqual([]);
+    expect(roomQuestionsMessage("gap_left")).toBe("Fill in each [Add: ] part Vizzy left, or take it out, then send.");
+    // Square brackets that aren't a gap are fine.
+    expect((await answer(q.id, "Not yet [we sell in the UK today].")).status).toBe(200);
   });
 });

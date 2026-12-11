@@ -234,7 +234,9 @@ def answer_raise_faq(question_id: str, answer: str, tool_context: ToolContext) -
     Args:
         question_id: The question's id: fq_... from get_raise_faq, or rqn_... from get_room_questions.
         answer: The answer, in the founder's voice, with no figure the brand's decks or FAQ answers
-            don't show (never one only the investor's question has).
+            don't show (never one only the investor's question has). For a room question, never a
+            fact the decks, FAQ answers or brand map don't show: write [Add: what is missing] there
+            for the founder to fill; the result's `gaps` counts them.
 
     Returns:
         status "success" with the FAQ's `questions`, or for a room question its `draft`.

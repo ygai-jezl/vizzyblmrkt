@@ -109,3 +109,19 @@ def test_errors_say_what_happened(monkeypatch):
         monkeypatch.setattr(rc, "_request", lambda *a, _s=status, _b=body, **k: (_s, json.dumps(_b)))
         out = rc.draft_room_answer(ON, QID, "We sell to clinics.")
         assert out["status"] != "success" and message in out["message"], body
+
+
+def test_a_draft_never_states_a_fact_the_brands_materials_dont_show():
+    """Dev check, 11 Dec: Vizzy drafted "We do not currently have a pilot in Japan" from nothing."""
+    text = " ".join(RAISE_ROOM_QUESTIONS_INSTRUCTION.split())
+    assert "never state a fact about the company that none of them show" in text
+    assert "[Add: what is missing]" in text
+    assert "tell the founder which parts need filling" in text
+    doc = " ".join((rt.answer_raise_faq.__doc__ or "").split())
+    assert "[Add: what is missing]" in doc
+
+
+def test_a_drafts_gaps_are_passed_on_to_the_founder(monkeypatch):
+    _capture(monkeypatch, body={"draft": {"id": QID, "answer": "[Add: whether you have a pilot in Japan]."}, "gaps": 1, "note": "n"})
+    out = rt.answer_raise_faq(QID, "[Add: whether you have a pilot in Japan].", _ctx(ON))
+    assert out["status"] == "success" and out["gaps"] == 1

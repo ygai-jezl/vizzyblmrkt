@@ -95,7 +95,7 @@ export default function LaunchAndWaitlistHelp({
         </li>
         <li>
           Tick <strong>Require email verification (double opt-in)</strong> if people should confirm their email first.
-          {consentWording ? " If your brand's data is kept in the EU, it starts ticked: there, people must clearly agree before you email them. You can untick it." : null}
+          {consentWording ? " If your brand's data is kept in the EU, it starts ticked: confirming proves each person agreed. It doesn't for a phone only list, which can't confirm by email. You can untick it." : null}
         </li>
         <li>
           Press <strong>Create {w.one}</strong>. Your {w.one} opens on its Overview, with {ideaWords ? "an" : "a"}{" "}
@@ -135,8 +135,8 @@ export default function LaunchAndWaitlistHelp({
           <H2 id="agree">What people agree to</H2>
           <P>
             Under the button on your waitlist page and the widget, the form says what people agree to, with a link to your privacy
-            policy. A confirmation by email keeps the words they saw on the form; the Confirm page shows them again under Confirm
-            subscription.
+            policy. When they need to confirm, the link in their email confirms them and keeps the words they saw on the form. Only
+            sign-ups from your own site see the Confirm page, which shows the words again under Confirm subscription.
           </P>
           <UL>
             <li>
@@ -155,8 +155,8 @@ export default function LaunchAndWaitlistHelp({
               them, and a tick is recorded on its own, with the box&apos;s words, when they join or confirm.
             </li>
             <li>
-              In a brand whose data is kept in the EU, a new {w.one} starts with double opt-in ticked, and its Settings say why. {w.Many}{" "}
-              you already have don&apos;t change.
+              In a brand whose data is kept in the EU, a new {w.one} starts with double opt-in ticked, because confirming proves each
+              person agreed, and its Settings say why. A phone only {w.one} doesn&apos;t. {w.Many} you already have don&apos;t change.
             </li>
           </UL>
         </>

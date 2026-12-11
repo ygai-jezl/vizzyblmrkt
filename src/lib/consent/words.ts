@@ -241,8 +241,7 @@ export const WORDING_WORDS = {
   byIdea: "This idea's own words.",
   ownWords: "Use words of its own",
   /** Decision 9, on an idea's settings while its confirming is on in an EU brand. */
-  confirmWhyEu:
-    "New ideas start with this on, because your brand's data is kept in the EU, where people must clearly agree before you email them. You can turn it off.",
+  confirmWhyEu: "New ideas start with this on because your brand's data is kept in the EU. Confirming proves each person agreed. You can turn it off.",
   /** The Proof sheet, for a sign-up on the brand's own form (site sign-ups). */
   ownForm: "On your own form",
   ownFormNotSent: "Your own form, words not sent.",

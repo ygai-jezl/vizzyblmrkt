@@ -175,7 +175,8 @@ export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), i
           <P>
             Your box is yours, so YouGrow can&apos;t show its words there. Copy the newsletter&apos;s words from{" "}
             <Open href="/help/email-sending#what-people-agree-to">Settings › Sending › What people agree to</Open> onto your box,
-            with a link to your privacy policy, and send their version with each sign-up as <strong>consentVersion</strong>:
+            putting your brand&apos;s name where it says {"{brand}"} and the newsletter&apos;s where it says {"{idea}"}, with a link to
+            your privacy policy, and send their version with each sign-up as <strong>consentVersion</strong>:
           </P>
           <Code title="The call, naming the words">{CALL_WITH_WORDS}</Code>
           <UL>
@@ -186,8 +187,9 @@ export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), i
             </li>
             <li>It never stops a sign-up: anything that isn&apos;t a version is read as not sent.</li>
             <li>
-              The Confirm page also shows YouGrow&apos;s words under <strong>Confirm subscription</strong>, and the offers box if your
-              brand turned it on. Those words are kept with their agreement too.
+              The Confirm page also shows words under <strong>Confirm subscription</strong>: this {list}&apos;s own when it has some,
+              else your brand&apos;s newsletter words, else YouGrow&apos;s, and the offers box if your brand turned it on. Those words
+              are kept with their agreement too.
             </li>
           </UL>
         </>

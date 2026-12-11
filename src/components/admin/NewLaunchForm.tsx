@@ -13,6 +13,7 @@ import { ideaMessages } from "@/lib/ideas/words";
 import { ideaWord } from "@/lib/nav/terms";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { useWords } from "./nav/WordsProvider";
+import { startsConfirming } from "@/lib/consent/confirmByRegion";
 
 const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EITHER"];
 
@@ -59,7 +60,14 @@ export function NewLaunchForm({
   const [linking, setLinking] = useState(false);
   const [slug, setSlug] = useState("");
   const [contact, setContact] = useState<RequiredContactDetail>("EMAIL");
-  const [verify, setVerify] = useState(confirmWhy !== null);
+  const [verify, setVerify] = useState(startsConfirming(confirmWhy !== null, "EMAIL"));
+  // The region's default follows the contact detail until the admin ticks or unticks it themselves:
+  // a phone only list can never confirm by email, so it isn't ticked for one.
+  const [verifyTouched, setVerifyTouched] = useState(false);
+  const chooseContact = (next: RequiredContactDetail) => {
+    setContact(next);
+    if (!verifyTouched) setVerify(startsConfirming(confirmWhy !== null, next));
+  };
   const [leaderboard, setLeaderboard] = useState(true);
   const [spots, setSpots] = useState(10);
   const [status, setStatus] = useState<"idle" | "creating" | "error">("idle");
@@ -210,7 +218,7 @@ export function NewLaunchForm({
       <Field label="Required contact detail">
         <select
           value={contact}
-          onChange={(e) => setContact(e.target.value as RequiredContactDetail)}
+          onChange={(e) => chooseContact(e.target.value as RequiredContactDetail)}
           disabled={madeId !== null}
           className={inputClass}
         >
@@ -239,10 +247,18 @@ export function NewLaunchForm({
         Show a public leaderboard
       </label>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={verify} disabled={madeId !== null} onChange={(e) => setVerify(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={verify}
+          disabled={madeId !== null}
+          onChange={(e) => {
+            setVerify(e.target.checked);
+            setVerifyTouched(true);
+          }}
+        />
         Require email verification (double opt-in)
       </label>
-      {confirmWhy && verify ? <p className="-mt-2 pl-6 text-xs text-neutral-500">{confirmWhy}</p> : null}
+      {confirmWhy && verify && contact !== "PHONE" ? <p className="-mt-2 pl-6 text-xs text-neutral-500">{confirmWhy}</p> : null}
 
       {error ? (
         <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">

@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { confirmWhy, newIdeaConfirms } from "./confirmByRegion";
+import { confirmWhy, newIdeaConfirms, startsConfirming } from "./confirmByRegion";
 import { WORDING_WORDS } from "./words";
 
 // Decision 9: a NEW idea in a brand whose data is in the EU starts with confirming on, while
@@ -25,10 +25,18 @@ describe("confirming by region", () => {
     expect(newIdeaConfirms({ region: "eu" })).toBe(false);
   });
 
+  it("never ticks it for a phone only list, which can't confirm by email", () => {
+    expect(startsConfirming(true, "EMAIL")).toBe(true);
+    expect(startsConfirming(true, "BOTH")).toBe(true);
+    expect(startsConfirming(true, "EITHER")).toBe(true);
+    expect(startsConfirming(true, "PHONE")).toBe(false);
+    expect(startsConfirming(false, "EMAIL")).toBe(false);
+  });
+
   it("says why on an idea's settings, in plain words", () => {
     expect(confirmWhy({ region: "eu" })).toBeNull();
     on();
-    expect(confirmWhy({ region: "eu" })).toBe(WORDING_WORDS.confirmWhyEu);
+    expect(confirmWhy({ region: "eu" })).toBe("New ideas start with this on because your brand's data is kept in the EU. Confirming proves each person agreed. You can turn it off.");
     expect(confirmWhy({ region: "us" })).toBeNull();
     expect(dashesIn(WORDING_WORDS.confirmWhyEu)).toEqual([]);
     expect(aiTellsIn(WORDING_WORDS.confirmWhyEu)).toEqual([]);

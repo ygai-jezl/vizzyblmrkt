@@ -89,6 +89,15 @@ RAISE_SHORTLIST_BLOCK = (
     "public investor directories while they have firms on the board."
 )
 
+# Questions from investors (ROOM_QUESTIONS_ENABLED): only while the app sends `raiseRoomQuestions` "1" for
+# the brand. Off, an ask about investors' questions routes as it always has.
+RAISE_ROOM_QUESTIONS_BLOCK = (
+    "## Questions from investors\n"
+    "When the operator asks what investors asked on their room pages (Ask the room), about one investor's "
+    "questions, or for a draft answer to one, delegate to the Raise Ops specialist (`raise_ops_agent`): it "
+    "reads them and drafts FAQ answers a person accepts."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -126,6 +135,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_REASONS_BLOCK}"
     if state and state.get("raiseShortlist") == "1":
         instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
+    if state and state.get("raiseRoomQuestions") == "1":
+        instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     return instruction
 
 

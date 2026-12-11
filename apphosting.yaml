@@ -1296,6 +1296,15 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Ask the room's questions for the team: each investor's questions on their page with Right or
+  # Wrong and Answer it (to their room page, and the FAQ in words the team confirms), two Review rows (a
+  # question it couldn't answer, the same question from three investors), the month's counts, and Vizzy
+  # reading them and drafting an answer to check. Off, replies never say a question was passed on.
+  # Needs ROOM_CHAT_ENABLED and AUDIENCE_ONE_VIEW_ENABLED (a person's page, where they are answered).
+  - variable: ROOM_QUESTIONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

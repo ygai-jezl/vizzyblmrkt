@@ -4,7 +4,8 @@ Prepends the operator language directive (the shared session `locale`, set by th
 envelope's before agent callback) and notes the deck on screen (`raiseDocId`, while Vizzy can work on
 decks). Adds What investors said only while the app sends `raiseReasons` "1" (RAISE_REASONS_ENABLED
 on and the brand granted the Raise kit; "" clears it), and Investors that fit only while it sends
-`raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise). Appends what the brand told Vizzy about its
+`raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise), and Questions from investors only while it
+sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from ...context.business_profile import profile_block_for
 from ...context.language import language_directive
-from .prompts.instruction import RAISE_OPS_INSTRUCTION, RAISE_REASONS_INSTRUCTION, RAISE_SHORTLIST_INSTRUCTION
+from .prompts.instruction import RAISE_OPS_INSTRUCTION, RAISE_REASONS_INSTRUCTION, RAISE_ROOM_QUESTIONS_INSTRUCTION, RAISE_SHORTLIST_INSTRUCTION
 
 if TYPE_CHECKING:
     from google.adk.agents.readonly_context import ReadonlyContext
@@ -40,6 +41,11 @@ def shortlist_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseShortlist") == "1"
 
 
+def room_questions_on(state: "dict | None") -> bool:
+    """Ask the room's questions are on for this brand: the app sends `raiseRoomQuestions` "1", or "" once they aren't."""
+    return (state or {}).get("raiseRoomQuestions") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -53,6 +59,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
         parts.append(RAISE_REASONS_INSTRUCTION)
     if shortlist_on(state):
         parts.append(RAISE_SHORTLIST_INSTRUCTION)
+    if room_questions_on(state):
+        parts.append(RAISE_ROOM_QUESTIONS_INSTRUCTION)
     doc_id = deck_in_view(state)
     if doc_id:
         parts.append(

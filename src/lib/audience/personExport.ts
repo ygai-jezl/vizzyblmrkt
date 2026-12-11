@@ -9,6 +9,7 @@ import { themesForExport } from "@/lib/voiceInsights/themeRecords";
 import { readListsSetting } from "@/lib/lists/definitions";
 import type { ListEntry } from "@/lib/types/list";
 import type { RecordField } from "@/lib/types/recordField";
+import { roomQuestionForExport } from "@/lib/raise/room/chat/questions";
 
 /**
  * Everything YouGrow holds about one product user, as the stored documents — for
@@ -275,7 +276,8 @@ export async function exportWholePerson(
       invites: invites.map(plain),
       waitlistJourneys: waitlistJourneys.map(plain),
       ...(voiceThemes.length ? { voiceThemes } : {}),
-      ...(roomQuestions.length ? { roomQuestions: roomQuestions.map(plain) } : {}),
+      // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
+      ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

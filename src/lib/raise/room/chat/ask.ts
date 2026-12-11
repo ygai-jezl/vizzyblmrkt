@@ -7,7 +7,8 @@ import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type RoomPack } from "./pack";
 import { questionStillWanted, saveRoomQuestion, takeLinkDayQuestion, takeMonthQuestion } from "./store";
 import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome } from "./types";
-import { declinedReply, handoffName, ROOM_REPLY_WORDS, sourceLabel } from "./words";
+import { isRoomQuestionsEnabled } from "./flags";
+import { declinedReply, handoffName, replyWords, sourceLabel } from "./words";
 
 /**
  * One question to Ask the room (ROOM_CHAT_ENABLED), from an investor's room page or from Try it on
@@ -45,6 +46,8 @@ export interface AskResult {
   sources: AnswerSource[];
   labels: string[];
   declineKind?: DeclineKind;
+  /** Over a cap: the link's ("link") or the brand's ("brand"). */
+  cap?: "link" | "brand";
   trick: boolean;
 }
 
@@ -72,15 +75,19 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   if (question.length > L.question) return { ok: false, error: "long" };
   const trick = trickIn(question);
   const who = handoffName(input.brand, input.settings.name);
+  // A reply says a question was passed on only while the team reads the questions (ROOM_QUESTIONS_ENABLED).
+  const passOn = isRoomQuestionsEnabled();
+  const words = replyWords(passOn);
   const storeDeps = { db: deps.db, ...(deps.now ? { now: deps.now } : {}) };
 
-  const end = (outcome: RoomOutcome, reply: string, extra: { sources?: AnswerSource[]; declineKind?: DeclineKind; made?: Record<string, unknown> } = {}): AskResult => ({
+  const end = (outcome: RoomOutcome, reply: string, extra: { sources?: AnswerSource[]; declineKind?: DeclineKind; cap?: "link" | "brand" } = {}): AskResult => ({
     question,
     outcome,
     reply,
     sources: extra.sources ?? [],
     labels: (extra.sources ?? []).map((s) => sourceLabel(s.kind, input.brand, s.slide)),
     ...(extra.declineKind ? { declineKind: extra.declineKind } : {}),
+    ...(extra.cap ? { cap: extra.cap } : {}),
     trick,
   });
 
@@ -88,15 +95,15 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   let made: Record<string, unknown> | undefined;
   const declined = declineOf(question);
   if (input.keep && input.roomLinkId && !(await takeLinkDayQuestion(ctx, input.roomLinkId, storeDeps))) {
-    result = end("capped", ROOM_REPLY_WORDS.capped(who));
+    result = end("capped", words.capped(who), { cap: "link" });
   } else if (declined) {
-    result = end("declined", declinedReply(declined, who), { declineKind: declined });
+    result = end("declined", declinedReply(declined, who, passOn), { declineKind: declined });
   } else {
     const pack = await (deps.pack ?? ((c, i) => readRoomPack(c, i, { db: deps.db })))(ctx, { personId: input.personId, lines: input.settings.lines, deckId: input.settings.deckId ?? null, brand: input.brand });
     if (!pack.sources.length) {
-      result = end("handed_off", ROOM_REPLY_WORDS.handOff(who));
+      result = end("handed_off", words.handOff(who));
     } else if (!(await takeMonthQuestion(ctx, storeDeps))) {
-      result = end("capped", ROOM_REPLY_WORDS.capped(who));
+      result = end("capped", words.capped(who), { cap: "brand" });
     } else {
       const a = await answerFromPack(ctx, { question, brand: input.brand, pack }, { db: deps.db, ...(deps.generate ? { generate: deps.generate } : {}), ...(deps.now ? { now: deps.now() } : {}) });
       // AI credits (ADR-0033): one question the model saw, counted once the call was made.
@@ -105,8 +112,8 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
         made = a.made;
         // The brand's own sentences, one a line, each with its source.
         result = end("answered", replyOf(a.parts), { sources: a.parts.map((x) => x.source) });
-      } else if (a.outcome === "declined") result = end("declined", declinedReply(a.declineKind, who), { declineKind: a.declineKind });
-      else result = end("handed_off", ROOM_REPLY_WORDS.handOff(who));
+      } else if (a.outcome === "declined") result = end("declined", declinedReply(a.declineKind, who, passOn), { declineKind: a.declineKind });
+      else result = end("handed_off", words.handOff(who));
     }
   }
 
@@ -116,7 +123,7 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   if (input.keep && input.roomLinkId && input.personId && (await questionStillWanted(ctx, input.personId, input.roomLinkId, storeDeps))) {
     await saveRoomQuestion(
       ctx,
-      { roomLinkId: input.roomLinkId, personId: input.personId, question, reply: result.reply, outcome: result.outcome, ...(result.declineKind ? { declineKind: result.declineKind } : {}), sources: result.sources, trick, ...(made ? { made } : {}) },
+      { roomLinkId: input.roomLinkId, personId: input.personId, question, reply: result.reply, outcome: result.outcome, ...(result.declineKind ? { declineKind: result.declineKind } : {}), ...(result.cap ? { cap: result.cap } : {}), sources: result.sources, trick, ...(made ? { made } : {}) },
       storeDeps,
     );
   }

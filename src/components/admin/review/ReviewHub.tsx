@@ -12,6 +12,7 @@ import { MarkSeenButton } from "./MarkSeenButton";
 import { FollowUpButtons } from "../investors/FollowUpButtons";
 import { DismissMoveButton } from "../lists/DismissMoveButton";
 import { ThreeAlikeButtons } from "../investors/ThreeAlikeButtons";
+import { RoomQuestionButtons, RoomThreeButtons } from "../raise-room/RoomQuestionReviewButtons";
 import { SignalRow } from "./SignalActions";
 import { GoBackRow } from "./GoBackRow";
 import { WorkRow } from "./WorkRows";
@@ -98,7 +99,7 @@ export async function ReviewHub() {
                       key={item.id}
                       // Work's Log links to a draft's row here by this anchor (src/lib/review/ids.ts).
                       id={reviewAnchor(item.id)}
-                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow || item.threeAlike ? " flex-wrap" : ""}`}
+                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow || item.threeAlike || item.roomQuestion || item.roomThree ? " flex-wrap" : ""}`}
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{item.title}</p>
@@ -116,6 +117,9 @@ export async function ReviewHub() {
                               <li key={line}>{line}</li>
                             ))}
                           </ul>
+                        ) : item.roomQuestion || item.roomThree ? (
+                          // Ask the room: the question in full, up to two lines.
+                          <p className="line-clamp-2 text-xs text-shell-muted text-pretty">{item.detail}</p>
                         ) : item.threeAlike ? (
                           // Three alike: why the card is here and the fix Vizzy would make, each in full.
                           <>
@@ -136,6 +140,8 @@ export async function ReviewHub() {
                       {item.followUp && ctx.role === "admin" ? <FollowUpButtons id={item.followUp.id} rev={item.followUp.rev} quiet={item.followUp.quiet} /> : null}
                       {item.listMove && ctx.role === "admin" ? <DismissMoveButton id={item.listMove.id} rev={item.listMove.rev} /> : null}
                       {item.threeAlike && ctx.role === "admin" ? <ThreeAlikeButtons id={item.threeAlike.id} rev={item.threeAlike.rev} next={item.threeAlike.next} /> : null}
+                      {item.roomQuestion && ctx.role === "admin" ? <RoomQuestionButtons id={item.roomQuestion.id} /> : null}
+                      {item.roomThree && ctx.role === "admin" ? <RoomThreeButtons id={item.roomThree.id} rev={item.roomThree.rev} questionId={item.roomThree.questionId} askedAt={item.roomThree.askedAt} /> : null}
                       {item.approveLanguages && ctx.role === "admin" ? <ApproveLanguagesButton endpoint={item.approveLanguages.endpoint} revs={item.approveLanguages.revs} /> : null}
                       <Link
                         href={item.href}

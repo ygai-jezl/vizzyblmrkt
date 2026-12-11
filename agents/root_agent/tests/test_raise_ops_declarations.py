@@ -31,6 +31,7 @@ from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E40
     get_raise_update,
     revise_raise_doc,
     revise_raise_update,
+    get_room_questions,
 )
 
 TOOLS = [
@@ -50,6 +51,7 @@ TOOLS = [
     fund_read,
     investor_fit_read,
     shortlist_propose,
+    get_room_questions,
 ]
 
 
@@ -110,6 +112,8 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"where", "limit"} and not required
     props, required = _params(FunctionTool(shortlist_propose)._get_declaration())
     assert set(props) == {"firm_ids", "list_name", "stage", "purpose"} and sorted(required) == ["firm_ids", "list_name"]
+    props, required = _params(FunctionTool(get_room_questions)._get_declaration())
+    assert set(props) == {"person_id", "question_id"} and not required
 
 
 def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
@@ -133,6 +137,7 @@ def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
         "fund_read",
         "investor_fit_read",
         "shortlist_propose",
+        "get_room_questions",
     ]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

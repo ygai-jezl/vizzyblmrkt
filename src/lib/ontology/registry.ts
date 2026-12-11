@@ -1905,7 +1905,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "raise_docs",
-        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them)",
       ),
       control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token"),
     ],
@@ -1931,6 +1931,44 @@ export const ONTOLOGY: readonly OntologyType[] = [
     // Every number in the measure registry a deck can show (src/lib/metrics/measures.ts), and the talk track's length.
     numbers: { meanings: [...MEASURE_KEYS, "talkSeconds"], tool: "get_raise_doc" },
     madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
+  },
+  {
+    id: "room_question",
+    name: "Room question",
+    description:
+      "A question an investor or lender asked on their private data room page (Ask the room, ROOM_CHAT_ENABLED), one record per question: their words, what the page showed them word for word, how it ended (answered from the brand's approved materials, passed on to the team, turned down by code with why, or over a cap), the kinds of material the answer rests on (the deck and its slide, the FAQ, the room's item names, the brand's own description), whether it looked like an attempt to give the chat orders, and the answer's loop stamp. Kept for the brand's team, never shown to another investor, and gone after VIZZY_CHAT_DAYS days (180 by default).",
+    place: "company",
+    status: "built",
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "room_questions",
+        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source, the trick mark and `ttlAt` for the time to live; read by (tenantId, roomLinkId, createdAt desc) for a room page, and by equality on personId to erase or export. The brand's settings sit on its room doc in raise_docs",
+      ),
+      regional(
+        "room_counters",
+        "Ask the room's caps, off the room doc: one document per link per day (UTC) and per brand per month, with its period, the link's id and a count, never a person or words; each question takes a slot in a transaction; ttlAt removes a day's counter 3 days on and a month's 40 days on",
+      ),
+    ],
+    links: [
+      { to: "person", via: "personId: the investor whose room link it was asked on", many: false },
+      { to: "raise_doc", via: "the deck version, the FAQ answers and the room items it was answered from (kinds and slide numbers only)", many: true },
+    ],
+    events: [],
+    personFields: [{ field: "personId", stampedAtWrite: true }],
+    erase: {
+      paths: [
+        CONTACT_ERASE,
+        brandPath("eraseRoomQuestions", "src/lib/raise/room/chat/store.ts", "an admin switches the person's room link off and chooses to delete their questions"),
+        retention("saveRoomQuestion", "src/lib/raise/room/chat/store.ts", "each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt"),
+      ],
+      gaps: ["the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase"],
+    },
+    export: { paths: [EXPORT_PERSON] },
+    search: { none: "questions an investor asked are for the brand's team on the person's page (PR B of Ask the room), not brand search" },
+    numbers: { none: NO_NUMBERS },
+    madeBy: ["room_chat", "room_decline"],
   },
   {
     id: "raise_update",

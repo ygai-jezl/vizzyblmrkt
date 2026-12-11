@@ -54,6 +54,7 @@ export const METERED_FEATURES = [
   "work_keys_write",
   "publishers",
   "publisher_articles",
+  "room_chat",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -114,6 +115,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   work_keys_write: ["WORK_KEYS_ENABLED", "WORK_SESSION_TITLES_ENABLED", "WORK_SESSION_STATUS_ENABLED", "WORK_TRANSCRIPTS_ENABLED"],
   publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
+  room_chat: ["ROOM_CHAT_ENABLED"],
 };
 
 /**
@@ -198,10 +200,11 @@ export function mayUseWith(
  * autopilot route checks next_up first (src/lib/autopilot/adminApi.ts nextUpGate, agentApi.ts).
  * So a brand that may use the autopilot but not Next up can't reach it. Publisher articles are
  * read only for the publishers a brand watches (src/lib/publishers/reads.ts reads brands that may
- * use both). No plan includes one without the other (catalog.test.ts checks), but a brand's own
- * grant can give it alone.
+ * use both). Ask the room answers only on a data room page, which needs the Raise kit, and every
+ * question checks both (src/lib/raise/room/chat/access.ts). No plan includes one without the other
+ * (catalog.test.ts checks), but a brand's own grant can give it alone.
  */
-export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up", publisher_articles: "publishers" };
+export const FEATURE_NEEDS: Partial<Record<MeteredFeature, MeteredFeature>> = { article_autopilot: "next_up", publisher_articles: "publishers", room_chat: "raise_kit" };
 
 /**
  * Whether a brand can actually reach the feature: it may use it and what it needs. What Plan and

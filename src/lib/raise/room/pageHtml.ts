@@ -1,5 +1,6 @@
 import { escapeHtml } from "@/lib/email/emailRender";
-import type { RoomPageView } from "./pageView";
+import { ROOM_ASK_WORDS as A } from "./chat/words";
+import type { RoomAskView, RoomPageView } from "./pageView";
 import { ROOM_PAGE_WORDS as W, ROOM_WORDS } from "./words";
 
 /**
@@ -12,10 +13,11 @@ import { ROOM_PAGE_WORDS as W, ROOM_WORDS } from "./words";
 
 /**
  * The page's content policy: no script at all, its own inline style, images only from this site (the
- * brand's logo is /api/brand-logo/...), no base, no form, never framed. The same policy is in
- * next.config.ts's /room rule, which is listed last so it wins over the catch-all's.
+ * brand's logo is /api/brand-logo/...), no base, a form only back to this site (Ask the room posts a
+ * question to the page's own address), never framed. The same policy is in next.config.ts's /room
+ * rule, which is listed last so it wins over the catch-all's.
  */
-export const ROOM_PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const ROOM_PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export const ROOM_PAGE_HEADERS: Readonly<Record<string, string>> = {
   "Content-Type": "text/html; charset=utf-8",
@@ -47,10 +49,46 @@ a.open{border:1px solid var(--line);border-radius:6px;padding:3px 10px;color:var
 a.open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .soon{font-size:12px;color:var(--warn);border:1px dashed var(--warn);border-radius:999px;padding:0 8px;white-space:nowrap}
 .foot{font-size:12px;color:var(--faint)}
+.ask{padding:14px;display:grid;gap:12px}
+.ask h2{padding:0;font-size:15px;letter-spacing:0;text-transform:none;color:var(--ink)}
+.ask .line{margin:0;font-size:13px;color:var(--muted)}
+.thread{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.thread li{display:block;padding:0;border:0}
+.q,.a{margin:0;padding:8px 10px;border-radius:8px}
+.q{background:var(--bg);border:1px solid var(--line)}
+.a{margin-top:6px}
+.a.off{color:var(--muted)}
+.src{margin:4px 10px 0;font-size:12px;color:var(--faint)}
+.note{margin:0;font-size:13px;color:var(--warn)}
+form{display:grid;gap:8px}
+label{font-size:13px;color:var(--muted)}
+textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;min-height:64px}
+textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{justify-self:end;font:inherit;border:0;border-radius:8px;padding:6px 14px;background:var(--accent);color:#fff;cursor:pointer}
+.ask .foot{margin:0}
+.ask .foot a{color:var(--accent)}
 `;
 
 const htmlPage = (title: string, body: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+
+/** Ask the room's box: the link's questions and replies, a note when the last post was refused, the form and the notice. */
+function askHtml(a: RoomAskView): string {
+  const thread = a.thread.length
+    ? `<ol class="thread">${a.thread
+        .map(
+          (t) =>
+            `<li><p class="q"><b>${escapeHtml(A.you)}</b> ${escapeHtml(t.question)}</p>${t.parts
+              .map((x) => `<p class="a${t.outcome === "answered" ? "" : " off"}">${escapeHtml(x.text)}</p>${x.label ? `<p class="src">${escapeHtml(x.label)}</p>` : ""}`)
+              .join("")}</li>`,
+        )
+        .join("")}</ol>`
+    : "";
+  const note = a.note ? `<p class="note" role="status">${escapeHtml(a.note)}</p>` : "";
+  return `<section id="ask" class="ask" aria-labelledby="ask-h"><h2 id="ask-h">${escapeHtml(A.title(a.brand))}</h2><p class="line">${escapeHtml(A.line(a.brand))}</p>${thread}${note}
+<form method="post" action="${escapeHtml(a.action)}#ask"><label for="q">${escapeHtml(A.label(a.brand))}</label><textarea id="q" name="q" maxlength="500" rows="3" required></textarea><button type="submit">${escapeHtml(A.ask)}</button></form>
+<p class="foot">${escapeHtml(A.notice(a.brand, a.days))} <a href="${escapeHtml(a.privacy)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(A.privacy(a.brand))}</a></p></section>`;
+}
 
 /** The room as the investor sees it. */
 export function roomPageHtml(v: RoomPageView): string {
@@ -74,6 +112,7 @@ export function roomPageHtml(v: RoomPageView): string {
   const body = `<header>${logo}<div><h1>${escapeHtml(W.title(v.brand))}</h1><div class="who">${escapeHtml(W.sharedWith(v.name, v.firm))}</div></div></header>
 <div class="progress"><strong>${escapeHtml(ROOM_WORDS.progress(v.ready, v.counted))}</strong><span class="bar"><i style="width:${pct}%"></i></span></div>
 ${sections}
+${v.ask ? askHtml(v.ask) : ""}
 <p class="foot">${escapeHtml(W.foot(v.brand))}</p>`;
   return htmlPage(W.title(v.brand), body);
 }

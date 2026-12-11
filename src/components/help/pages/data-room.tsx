@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
@@ -8,7 +9,7 @@ import { ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_WHERE_WORDS, ROO
  * src/lib/raise/room/words.ts, so the page says what the screen says. The examples use a made-up
  * app, Acme.
  */
-export default function DataRoomHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Data room</H1>
@@ -65,6 +66,12 @@ export default function DataRoomHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>Each item&apos;s name, status, the link you pasted, where it lives and a one line note. Never the file.</li>
         <li>Links must start with https. Email addresses and links are taken out of notes, so keep personal details out of them.</li>
         <li>Your team sees the room. Only admins change it.</li>
+        {roomChat ? (
+          <li>
+            <Open href="/help/ask-the-room">Ask the room</Open> answers investors from each item&apos;s name and status only, never a file, its
+            link or your note.
+          </li>
+        ) : null}
         <li>
           The starter lists are a common pattern, not legal advice. Your investor or lender may ask for more, or less.
         </li>

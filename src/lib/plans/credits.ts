@@ -55,6 +55,7 @@ export const CREDIT_ACTION_IDS = [
   "waitlist_voice",
   "voice_insight",
   "repo_learn",
+  "room_answer",
 ] as const;
 export type CreditActionId = (typeof CREDIT_ACTION_IDS)[number];
 
@@ -122,6 +123,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "ai_line", label: "AI line in an email", purposes: ["lifecycle_lines"], headline: false },
   // A sign-up voice chat summed up by AI (voice chat insights, ADR-0032); a launch's themes are part of its price.
   { id: "voice_insight", label: "Voice chat summed up by AI", purposes: ["voice_insights"], headline: false },
+  // One investor question the model answered or handed off on a data room page; turned down and capped questions are free.
+  { id: "room_answer", label: "A question answered in Ask the room", purposes: ["room_chat"], headline: false },
   // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },
 ];
@@ -173,6 +176,7 @@ const TABLE_2026_11: CreditTable = {
   waitlist_voice: 20,
   voice_insight: 1,
   repo_learn: 200,
+  room_answer: 2,
 };
 
 /**

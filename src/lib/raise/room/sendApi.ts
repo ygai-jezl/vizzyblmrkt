@@ -14,6 +14,8 @@ import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type Ten
 import type { Tenant } from "@/lib/types/tenant";
 import { isRaiseRoomLinksEnabled } from "./flags";
 import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
+import { isRoomChatEnabled } from "./chat/flags";
+import { eraseRoomQuestions } from "./chat/store";
 import { readRoom } from "./store";
 import { ROOM_PERSON_ID, roomView } from "./types";
 
@@ -70,7 +72,14 @@ async function onBoard(ctx: TenantContext, person: Record<string, unknown>, deps
   return !!rf.stage && typeof values[rf.stage.field.key] === "string" && !!(values[rf.stage.field.key] as string).trim();
 }
 
-const LinkBody = z.object({ op: z.enum(["make", "new", "off"]), personId: z.string().regex(ROOM_PERSON_ID) }).strict();
+const LinkBody = z
+  .object({
+    op: z.enum(["make", "new", "off"]),
+    personId: z.string().regex(ROOM_PERSON_ID),
+    /** With "off": their Ask the room questions go too (ROOM_CHAT_ENABLED), whatever any switch says. */
+    deleteQuestions: z.boolean().optional(),
+  })
+  .strict();
 
 /** Make, replace or switch off a person's room link. Answers their link as it now is, or null. */
 export async function roomLinkRequest(ctx: TenantContext, raw: unknown, deps: SendDeps = {}): Promise<ApiResult> {
@@ -88,7 +97,8 @@ export async function roomLinkRequest(ctx: TenantContext, raw: unknown, deps: Se
   if (op === "off") {
     const r = await switchOffRoomLink(ctx, personId, deps);
     if (!r.ok) return { status: 409, body: { error: r.error === "unreadable" ? "room_unreadable" : r.error } };
-    return { status: 200, body: { link: null, at: null } };
+    const deleted = body.data.deleteQuestions ? await eraseRoomQuestions(ctx, { personId }, { db: deps.db }) : 0;
+    return { status: 200, body: { link: null, at: null, ...(body.data.deleteQuestions ? { deleted } : {}) } };
   }
   const r = await makeRoomLink(ctx, personId, { fresh: op === "new" }, deps);
   if (!r.ok) return { status: 409, body: { error: r.error === "unreadable" ? "room_unreadable" : r.error } };
@@ -142,6 +152,8 @@ export interface RoomSendContext {
   roomShared: string | null;
   /** Room shared and Last touch are on the list: I sent it can save. */
   setUp: boolean;
+  /** Ask the room is on in this copy (ROOM_CHAT_ENABLED): switching the link off can delete their questions too. */
+  askOn: boolean;
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -172,5 +184,6 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
     counted: view.counted,
     roomShared: shared ? str(values[shared.key]) : null,
     setUp: !!shared && shared.type === "date" && !!rf.byPreset["raise.last_touch"],
+    askOn: isRoomChatEnabled(),
   };
 }

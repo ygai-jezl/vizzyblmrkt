@@ -439,6 +439,12 @@
             "url": "http://localhost:3002/help/send-the-room"
           },
           {
+            "page": "ask-the-room",
+            "title": "Ask the room",
+            "summary": "Let investors ask questions on their room page, answered only from what you approved for investors, with every question kept for you.",
+            "url": "http://localhost:3002/help/ask-the-room"
+          },
+          {
             "page": "search",
             "title": "Search",
             "summary": "Find anything your brand wrote by its words or its meaning, and ask Vizzy to search it.",

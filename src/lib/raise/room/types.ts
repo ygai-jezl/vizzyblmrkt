@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RoomChatSettingsReadSchema } from "./chat/types";
 
 /**
  * The data room's model (RAISE_ROOM_ENABLED): one checklist per brand, kept as one Raise kit doc of
@@ -175,6 +176,8 @@ export const RoomDocSchema = z.object({
     .record(z.string().regex(ROOM_PERSON_ID), RoomLinkSchema)
     .refine((m) => Object.keys(m).length <= L.links)
     .optional(),
+  /** Ask the room's settings (ROOM_CHAT_ENABLED): on, the brand map lines it may use, the hand off's name. */
+  chat: RoomChatSettingsReadSchema.optional().catch(undefined),
   updatedAt: z.string(),
 });
 export type RoomDoc = z.infer<typeof RoomDocSchema>;

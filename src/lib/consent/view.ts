@@ -16,7 +16,7 @@ import {
   type RecordedPurpose,
 } from "@/lib/ontology/consent";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
-import { allOf, CONSENT_WORDS, consentFootnote, howText, PURPOSE_LABEL, STATE_AGREED, STATE_ALWAYS, WHY_LABEL, whereText } from "./words";
+import { allOf, CONSENT_WORDS, consentFootnote, howText, offersWhereText, PURPOSE_LABEL, STATE_AGREED, STATE_ALWAYS, WHY_LABEL, whereText } from "./words";
 
 /**
  * The consent record as people read it (CONSENT_RECORD_ENABLED): the Consent card's rows, one per
@@ -328,6 +328,8 @@ export interface ProofInput {
   sinceFor?: (version: string) => string | null;
   /** What people agree to is on (CONSENT_WORDING_ENABLED): the proof says what it can't show, and the own form's words. */
   wording?: boolean;
+  /** F3: all of the brand's marketing agreed to with the offers box: the idea whose form had it. */
+  offersIdea?: string | null;
   awaitingConfirm: boolean;
   /** Someone added by hand whose recorded agreement stands (B's entry granted): Withdraw is offered. */
   handAgreed: boolean;
@@ -382,7 +384,7 @@ export function consentProof(input: ProofInput): ConsentProof | null {
     who: input.who ?? CONSENT_WORDS.noAddress,
     when: shown?.at ?? null,
     how: shown ? howText(shown.how, "basis" in shown ? shown.basis : null) : CONSENT_WORDS.neverAsked,
-    where: shown ? whereText(shown.source, place) : "",
+    where: shown ? (input.offersIdea && shown === entry && scope === "brand" ? offersWhereText(shown.source, input.offersIdea) : whereText(shown.source, place)) : "",
     by: shown?.recordedBy ? (input.people[shown.recordedBy] ?? FORMER_TEAM_MEMBER) : null,
     note: shown?.note ?? null,
     words: shownWords,

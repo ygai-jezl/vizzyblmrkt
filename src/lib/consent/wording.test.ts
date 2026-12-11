@@ -14,6 +14,9 @@ import {
   defaultVersion,
   fillWords,
   formKindOf,
+  ideaMatch,
+  isVersionId,
+  OFFERS_MATCH,
   offersFor,
   parseVersion,
   statementFor,
@@ -22,7 +25,7 @@ import {
   WordingSaveSchema,
   type WordingSetting,
 } from "./wording";
-import { keptVersion, readWording, saveWording, shownWords, wordsOfVersion } from "./wordingStore";
+import { keptOffersVersion, keptVersion, readWording, saveWording, shownWords, wordsOfVersion } from "./wordingStore";
 
 const A: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "usr_1" };
 const B: TenantContext = { tenantId: "ten_B", region: "us", source: "idtoken", role: "admin", userId: "usr_2" };
@@ -43,6 +46,16 @@ describe("YouGrow's words", () => {
     }
   });
 
+  it("edition 1 is frozen: these exact words are in proofs for good", () => {
+    // Never edit an edition. New default words are a new edition (DEFAULT_EDITION moves on); edition 1
+    // stays, word for word, because every sign-up that saw d1.* reads its words from here.
+    expect(DEFAULT_WORDING[1]).toEqual({
+      signup: "Get early access and updates about {idea} from {brand} by email. Unsubscribe any time.",
+      newsletter: "Get {idea} emails from {brand}. Unsubscribe any time.",
+      offers: "Also email me news and offers from {brand}",
+    });
+  });
+
   it("name the brand and, for a form's own words, the idea", () => {
     const words = DEFAULT_WORDING[DEFAULT_EDITION]!;
     for (const kind of WORDING_KINDS) expect(words[kind]).toContain("{brand}");
@@ -57,7 +70,18 @@ describe("YouGrow's words", () => {
       expect(parseVersion(defaultVersion(kind))).toEqual({ by: "default", edition: DEFAULT_EDITION, kind });
     }
     expect(parseVersion("7")).toEqual({ by: "brand", rev: 7 });
-    for (const bad of ["0", "07", "v7", "d1.other", "", null, "x".repeat(41)]) expect(parseVersion(bad as string)).toBeNull();
+    expect(parseVersion("999999")).toEqual({ by: "brand", rev: 999999 });
+    for (const bad of ["0", "07", "v7", "d1.other", "", null, "x".repeat(41), "1234567"]) expect(parseVersion(bad as string)).toBeNull();
+  });
+
+  it("never keeps an id that could carry an address or a phone number", () => {
+    for (const ok of ["4", "123456", "d1.signup", "form-v2", "2026.12"]) expect(isVersionId(ok), ok).toBe(true);
+    for (const bad of ["07700900123", "1234567", "sam@example.com", "+447700900123", "a b", "x".repeat(41), "", 42, null]) expect(isVersionId(bad), String(bad)).toBe(false);
+  });
+
+  it("fills the names in one pass, as typed", () => {
+    expect(fillWords("From {brand} about {idea}.", { brand: "{idea} Labs", idea: "Price $& tips" })).toBe("From {idea} Labs about Price $& tips.");
+    expect(fillWords("{brand}{brand}", { brand: "$1", idea: "x" })).toBe("$1$1");
   });
 });
 
@@ -141,12 +165,13 @@ describe("the store", () => {
     expect(versions.every((v) => v.by.type === "member" && v.by.id === "usr_1")).toBe(true);
     expect(versions[1]!.items).toEqual([expect.objectContaining({ key: "signup", change: "changed" })]);
     // Each version keeps its own words: a sign-up that saw version 1 still reads them.
-    expect(await wordsOfVersion(A, "1", db)).toEqual({ text: "First {idea}.", since: NOW });
-    expect(await wordsOfVersion(A, "2", db)).toEqual({ text: "Second {idea}.", since: NOW });
-    expect(await wordsOfVersion(A, "3", db)).toBeNull();
-    expect(await wordsOfVersion(A, "d1.offers", db)).toEqual({ text: DEFAULT_WORDING[1]!.offers, since: null });
-    expect(await wordsOfVersion(A, "d9.signup", db)).toBeNull();
-    expect(await wordsOfVersion(A, "nonsense", db)).toBeNull();
+    const idea = ideaMatch("agency-audits");
+    expect(await wordsOfVersion(A, "1", idea, db)).toEqual({ text: "First {idea}.", since: NOW });
+    expect(await wordsOfVersion(A, "2", idea, db)).toEqual({ text: "Second {idea}.", since: NOW });
+    expect(await wordsOfVersion(A, "3", idea, db)).toBeNull();
+    expect(await wordsOfVersion(A, "d1.offers", OFFERS_MATCH, db)).toEqual({ text: DEFAULT_WORDING[1]!.offers, since: null });
+    expect(await wordsOfVersion(A, "d9.signup", idea, db)).toBeNull();
+    expect(await wordsOfVersion(A, "nonsense", idea, db)).toBeNull();
   });
 
   it("refuses a stale save, an unchanged one and another brand's idea, and leaves other brands alone", async () => {
@@ -159,8 +184,8 @@ describe("the store", () => {
     expect(await readWording(B, db)).toEqual({ setting: null, rev: 0 });
     // B's version 1 is B's own, never A's words.
     await saveWording(B, { key: "signup", baseRev: 0, text: "Brand B." }, { type: "member", id: "usr_2" }, { db, nowIso: NOW });
-    expect((await wordsOfVersion(A, "1", db))?.text).toBe("Mine.");
-    expect((await wordsOfVersion(B, "1", db))?.text).toBe("Brand B.");
+    expect((await wordsOfVersion(A, "1", ideaMatch("x"), db))?.text).toBe("Mine.");
+    expect((await wordsOfVersion(B, "1", ideaMatch("x"), db))?.text).toBe("Brand B.");
   });
 
   it("labels an idea's own words with its name", async () => {
@@ -189,14 +214,36 @@ describe("the store", () => {
     });
   });
 
-  it("keeps the version a page showed when YouGrow has its words, else the one shown now", async () => {
+  it("keeps what a page sent, as sent, and nothing when it sent nothing: never today's words in its place", () => {
+    expect(keptVersion("1")).toBe("1");
+    expect(keptVersion("99")).toBe("99");
+    expect(keptVersion("d1.signup")).toBe("d1.signup");
+    expect(keptVersion(undefined)).toBeNull();
+    expect(keptVersion(null)).toBeNull();
+    expect(keptVersion("not one")).toBeNull();
+  });
+
+  it("keeps a ticked box only while the brand has it on now: with it off a sent tick is ignored", () => {
+    expect(keptOffersVersion("d1.offers", true)).toBe("d1.offers");
+    expect(keptOffersVersion(undefined, true)).toBeNull();
+    expect(keptOffersVersion("d1.offers", false)).toBeNull();
+    expect(keptOffersVersion("4", false)).toBeNull();
+  });
+
+  it("reads a version's words only for the statement its place could show", async () => {
     const db = new FakeFirestore();
-    await saveWording(A, { key: "signup", baseRev: 0, text: "Old." }, by, { db, nowIso: NOW });
-    await saveWording(A, { key: "signup", baseRev: 1, text: "New." }, by, { db, nowIso: NOW });
-    expect(await keptVersion(A, "1", "2", "signup", db)).toBe("1");
-    expect(await keptVersion(A, undefined, "2", "signup", db)).toBe("2");
-    expect(await keptVersion(A, "99", "2", "signup", db)).toBe("2");
-    expect(await keptVersion(A, "d1.offers", "2", "signup", db)).toBe("2");
-    expect(await keptVersion(A, "d1.signup", "2", "signup", db)).toBe("d1.signup");
+    await forTenant(A, db).campaigns.create("agency-audits", { ...campaign(), tenantId: "ten_A" } as never);
+    await saveWording(A, { key: "signup", baseRev: 0, text: "Sign up for {idea}." }, by, { db, nowIso: NOW });
+    await saveWording(A, { key: "offers", baseRev: 1, text: "Offers please." }, by, { db, nowIso: NOW });
+    await saveWording(A, { key: "idea:agency-audits", baseRev: 2, text: "Only this idea." }, by, { db, nowIso: NOW });
+    // The sign-up's words never stand for the box, nor the box's for a sign-up.
+    expect(await wordsOfVersion(A, "1", OFFERS_MATCH, db)).toBeNull();
+    expect(await wordsOfVersion(A, "2", ideaMatch("agency-audits"), db)).toBeNull();
+    expect((await wordsOfVersion(A, "2", OFFERS_MATCH, db))?.text).toBe("Offers please.");
+    // An idea's own words are that idea's, never another's.
+    expect((await wordsOfVersion(A, "3", ideaMatch("agency-audits"), db))?.text).toBe("Only this idea.");
+    expect(await wordsOfVersion(A, "3", ideaMatch("another-idea"), db)).toBeNull();
+    expect(await wordsOfVersion(A, "d1.signup", OFFERS_MATCH, db)).toBeNull();
+    expect(await wordsOfVersion(A, "d1.offers", ideaMatch("agency-audits"), db)).toBeNull();
   });
 });

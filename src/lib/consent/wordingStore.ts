@@ -13,13 +13,14 @@ import {
   fillWords,
   formKindOf,
   ideaOfKey,
+  isVersionId,
   offersFor,
   parseVersion,
   statementFor,
   textInVersion,
   WORDING_SUBJECT,
   type Statement,
-  type WordingKind,
+  type VersionMatch,
   type WordingSave,
   type WordingSetting,
 } from "./wording";
@@ -74,16 +75,20 @@ export async function saveWording(
   return { ok: true, rev: r.rev, setting: next };
 }
 
-/** A version's words as saved (the names still as {brand} and {idea}), and when they came in; null when YouGrow has none. */
-export async function wordsOfVersion(ctx: TenantContext, version: string | null | undefined, db?: FirestoreLike): Promise<{ text: string; since: string | null } | null> {
+/**
+ * A version's words as saved (the names still as {brand} and {idea}), and when they came in, for the
+ * statements `match` allows; null when YouGrow has none for them (another statement's version reads
+ * as none too).
+ */
+export async function wordsOfVersion(ctx: TenantContext, version: string | null | undefined, match: VersionMatch, db?: FirestoreLike): Promise<{ text: string; since: string | null } | null> {
   const ref = parseVersion(version);
   if (!ref) return null;
   if (ref.by === "default") {
-    const text = defaultWords(ref.edition, ref.kind);
+    const text = match.kinds.includes(ref.kind) ? defaultWords(ref.edition, ref.kind) : null;
     return text ? { text, since: null } : null;
   }
   const v = await getSettingsVersion(ctx, WORDING_SUBJECT, ref.rev, db).catch(() => null);
-  const text = v ? textInVersion(v.snapshot, ref.rev) : null;
+  const text = v ? textInVersion(v.snapshot, ref.rev, match.keys) : null;
   return text ? { text, since: v!.savedAt } : null;
 }
 
@@ -127,29 +132,22 @@ export async function shownWords(ctx: TenantContext, campaign: Campaign, tenant:
 }
 
 /**
- * The version a sign-up keeps, from what its form sent: the version the page showed when it is one
- * YouGrow has words for (the words may have changed since the page loaded), else the one shown now.
- * Never rejects the sign-up.
+ * The version a sign-up keeps of the words its form showed: what the form sent, as sent, when it is a
+ * version id at all; null when it sent none (a page from before the switch, or a scripted post), so
+ * the Proof says the words weren't kept, never today's words in their place. One YouGrow has no words
+ * for is kept too, and its Proof says so. Never rejects the sign-up.
  */
-export async function keptVersion(ctx: TenantContext, sent: string | null | undefined, now: string, kind: WordingKind, db?: FirestoreLike): Promise<string> {
-  if (!sent || sent === now) return now;
-  const ref = parseVersion(sent);
-  // YouGrow's words of another kind (the box's words sent as the form's) never stand for these.
-  if (!ref || (ref.by === "default" && ref.kind !== kind)) return now;
-  return (await wordsOfVersion(ctx, sent, db)) ? sent : now;
+export function keptVersion(sent: string | null | undefined): string | null {
+  return isVersionId(sent) ? sent : null;
 }
 
 /**
- * The offers box's version a sign-up keeps when they ticked it: as `keptVersion`, against the box
- * shown now; when the brand turned the box off since the page loaded, the version the page showed if
- * YouGrow has those words (they did tick it). Null when nothing was ticked.
+ * The offers box's version a sign-up keeps when they ticked it: only while the brand has the box on
+ * now. With the box off, a sent tick is ignored (no grant, nothing kept), so a made-up post can never
+ * agree to all of the brand's marketing.
  */
-export async function keptOffersVersion(ctx: TenantContext, sent: string | null | undefined, now: ShownStatement | null, db?: FirestoreLike): Promise<string | null> {
-  if (!sent) return null;
-  if (now) return keptVersion(ctx, sent, now.version, "offers", db);
-  const ref = parseVersion(sent);
-  if (!ref || (ref.by === "default" && ref.kind !== "offers")) return null;
-  return (await wordsOfVersion(ctx, sent, db)) ? sent : null;
+export function keptOffersVersion(sent: string | null | undefined, boxOn: boolean): string | null {
+  return boxOn ? keptVersion(sent) : null;
 }
 
 /** What a sign-up form is given (SignupForm's `consent`): the words, the versions it sends back and the privacy link's label. */
@@ -165,17 +163,17 @@ export function formConsent(shown: ShownWording | null, privacyLabel: string): {
  */
 export async function confirmPageWords(
   ctx: TenantContext,
-  campaign: Pick<Campaign, "id" | "linkOnly" | "idea">,
+  campaign: Pick<Campaign, "id" | "linkOnly">,
   sent: { consentVersion?: string | null; offersVersion?: string | null },
   db?: FirestoreLike,
-): Promise<{ textVersion: string; offersVersion: string | null } | null> {
+): Promise<{ textVersion: string | null; offersVersion: string | null } | null> {
   if (!isConsentWordingEnabled() || campaign.linkOnly) return null;
   const { setting } = await readWording(ctx, db).catch(() => ({ setting: null, rev: 0 }));
-  const kind = formKindOf(campaign);
-  const now = statementFor(setting, campaign.id, kind);
-  const box = offersFor(setting);
-  return {
-    textVersion: await keptVersion(ctx, sent.consentVersion, now.version, kind, db).catch(() => now.version),
-    offersVersion: await keptOffersVersion(ctx, sent.offersVersion, box ? { words: box.text, version: box.version } : null, db).catch(() => null),
-  };
+  return { textVersion: keptVersion(sent.consentVersion), offersVersion: keptOffersVersion(sent.offersVersion, offersFor(setting) !== null) };
+}
+
+/** Whether the brand has the offers box on now (the sign-up route asks before it keeps a tick). */
+export async function offersBoxOn(ctx: TenantContext, db?: FirestoreLike): Promise<boolean> {
+  const { setting } = await readWording(ctx, db).catch(() => ({ setting: null, rev: 0 }));
+  return offersFor(setting) !== null;
 }

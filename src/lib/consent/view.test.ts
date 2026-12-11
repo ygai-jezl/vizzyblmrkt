@@ -278,6 +278,17 @@ describe("the Proof's words (CONSENT_WORDING_ENABLED, F3)", () => {
     expect(consentProof({ ...base, key: "marketing_email|idea:audits", record: confirmedOnSite({}) })).not.toHaveProperty("ownForm");
   });
 
+  it("says where the offers box was ticked for all of the brand's marketing, naming the idea whose form had it", () => {
+    const box = recordOf(entry({ scope: "brand", how: "signed_up", source: "sign_up_form", textVersion: "d1.offers", refs: { signupId: "sig_1" } }));
+    expect(consentProof({ ...base, key: "marketing_email|brand", record: box, offersIdea: "Agency audits" })!.where).toBe("The sign-up form for Agency audits (the offers box)");
+    const confirmedBox = recordOf(entry({ scope: "brand", source: "confirm_link", textVersion: "d1.offers", refs: { signupId: "sig_1" } }));
+    expect(consentProof({ ...base, key: "marketing_email|brand", record: confirmedBox, offersIdea: "Agency audits" })!.where).toBe(
+      "The sign-up form for Agency audits (the offers box), then the link in their confirmation email",
+    );
+    // Without the idea (off, or a grant not from a sign-up): as before.
+    expect(consentProof({ ...base, key: "marketing_email|brand", record: box })!.where).toBe("The sign-up form for All of Acme");
+  });
+
   it("with the switch off, is the Proof as before", () => {
     const off = consentProof({ ...base, wording: undefined, wordsFor: undefined, sinceFor: undefined, key: "marketing_email|idea:audits", record: confirmedOnSite({ formVersion: null }) })!;
     expect(off.words).toBeNull();

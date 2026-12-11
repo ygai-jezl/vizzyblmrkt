@@ -11,7 +11,6 @@ import { transactionalTag } from "@/lib/email/sends";
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import {
-  SignupInputSchema,
   SignupInputWithWordsSchema,
   validateSignupAgainstCampaign,
 } from "@/lib/waitlist/signupInput";
@@ -25,12 +24,11 @@ import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { syncSignupToAudience } from "@/lib/mailchimp";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { recordSignupContact } from "@/lib/crm/contactService";
-import { consentOnSignup } from "@/lib/consent/record";
+import { consentOnOffersTick, consentOnSignup } from "@/lib/consent/record";
 import { consentGate } from "@/lib/email/consentGate";
 import { personStopped } from "@/lib/email/consentCheck";
 import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
-import { keptOffersVersion, keptVersion, shownWords } from "@/lib/consent/wordingStore";
-import { formKindOf } from "@/lib/consent/wording";
+import { keptOffersVersion, keptVersion, offersBoxOn } from "@/lib/consent/wordingStore";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
@@ -67,11 +65,13 @@ export async function POST(
     return NextResponse.json({ error: WAITLIST_CLOSED }, { status: 409 });
   }
 
-  // Shape validation (strict: rejects unknown fields). With CONSENT_WORDING_ENABLED (F3) the form
-  // also sends the version of the words it showed, and the offers box's when ticked.
+  // Shape validation (strict: rejects unknown fields). A form rendered while CONSENT_WORDING_ENABLED
+  // was on (F3) also sends the version of the words it showed, and the offers box's when ticked: both
+  // are always accepted, so a page still open after the switch goes off never fails, and read only
+  // while it is on.
   const body: unknown = await req.json().catch(() => null);
   const wordingOn = isConsentWordingEnabled() && !campaign.linkOnly;
-  const parsed = (wordingOn ? SignupInputWithWordsSchema : SignupInputSchema).safeParse(body);
+  const parsed = SignupInputWithWordsSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -122,19 +122,15 @@ export async function POST(
     tenant,
   });
 
-  // What they agreed to (F3): the version the page showed when YouGrow has its words (they may have
-  // changed since it loaded), else the one shown now; the offers box's only when they ticked it.
-  // Kept on the sign-up as ids, never the words, and recorded with their agreement.
-  let words: { consentTextVersion: string; consentOffersVersion: string | null } | null = null;
+  // What they agreed to (F3): the version the page sent, as sent (none sent: none kept, never
+  // today's in its place), and the offers box's only when they ticked it while the brand has the box
+  // on. Kept on the sign-up as ids, never the words, and recorded with their agreement.
+  let words: { consentTextVersion: string | null; consentOffersVersion: string | null } | null = null;
   if (wordingOn) {
-    const shown = await shownWords(ctx, campaign, tenant).catch(() => null);
-    if (shown) {
-      const sent = parsed.data as { consentVersion?: string; offersVersion?: string };
-      words = {
-        consentTextVersion: await keptVersion(ctx, sent.consentVersion, shown.statement.version, formKindOf(campaign)).catch(() => shown.statement.version),
-        consentOffersVersion: await keptOffersVersion(ctx, sent.offersVersion, shown.offers).catch(() => null),
-      };
-    }
+    words = {
+      consentTextVersion: keptVersion(parsed.data.consentVersion),
+      consentOffersVersion: keptOffersVersion(parsed.data.offersVersion, parsed.data.offersVersion ? await offersBoxOn(ctx).catch(() => false) : false),
+    };
   }
 
   // With the consent check on (piece F2): an address whose own unsubscribe from everything or spam
@@ -269,6 +265,12 @@ export async function POST(
   // find it. Never fails the sign-up.
   if (!result.alreadyJoined && result.signup.status === "verified_active") {
     await consentOnSignup(ctx, result.signup, "sign_up_form");
+  }
+  // Someone already on the list who ticked the offers box this time (F3): recorded now when their
+  // sign-up is confirmed, else kept on it for their confirm. Never fails the sign-up.
+  if (result.alreadyJoined && words?.consentOffersVersion) {
+    if (result.signup.status === "verified_active") await consentOnOffersTick(ctx, result.signup, words.consentOffersVersion);
+    else if (result.signup.status === "unverified") await forTenant(ctx).signups.update(result.signup.id, { consentOffersVersion: words.consentOffersVersion }).catch(() => {});
   }
 
   // No-verification campaigns are verified_active immediately → sync to the

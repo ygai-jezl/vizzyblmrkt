@@ -149,6 +149,13 @@ export function whereText(source: ConsentSource, place: string): string {
   }
 }
 
+/** Where the offers box was ticked (F3): the sign-up form of the idea that had it, or its Confirm page. */
+export function offersWhereText(source: ConsentSource, idea: string): string {
+  if (source === "site_confirm") return `The Confirm page for ${idea} (the offers box)`;
+  if (source === "confirm_link") return `The sign-up form for ${idea} (the offers box), then the link in their confirmation email`;
+  return `The sign-up form for ${idea} (the offers box)`;
+}
+
 // --- Before a send (F2, CONSENT_CHECK_ENABLED) ----------------------------------------------------
 
 /** Why someone doesn't get a send, as the confirm before it lists them. */

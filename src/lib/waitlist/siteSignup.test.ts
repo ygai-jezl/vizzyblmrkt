@@ -444,9 +444,10 @@ describe("what people agree to on the Confirm page (CONSENT_WORDING_ENABLED, F3)
     expect(readRecord(w.db.raw("contacts", sam)?.consents).entries[0]).toMatchObject({ textVersion: "d1.signup" });
   });
 
-  it("keeps the version shown now when the page sent one YouGrow has no words for", async () => {
-    const w = await confirmed({ consentVersion: "99" });
-    expect(consentRows(w.db)[0]).toMatchObject({ textVersion: "d1.signup" });
+  it("keeps a version YouGrow has no words for as sent, and none when the page sent none", async () => {
+    expect(consentRows((await confirmed({ consentVersion: "99" })).db)[0]).toMatchObject({ textVersion: "99" });
+    // A page from before the switch, or a scripted post: the words weren't kept, never today's.
+    expect(consentRows((await confirmed({})).db)[0]).toMatchObject({ textVersion: null });
   });
 
   it("records a ticked offers box as its own grant, for all of the brand's marketing, with its own version", async () => {
@@ -460,12 +461,36 @@ describe("what people agree to on the Confirm page (CONSENT_WORDING_ENABLED, F3)
     expect(decide(entries, stops, { purpose: "marketing_email", scope: "idea:other" })).toMatchObject({ ok: true });
   });
 
-  it("an unticked box records the idea alone, and with the box off only words YouGrow has for a box count", async () => {
+  it("an unticked box records the idea alone, and with the box off any sent tick is ignored", async () => {
     expect(consentRows((await confirmed({ consentVersion: "d1.signup" }, { offersOn: true })).db)).toHaveLength(1);
-    expect(consentRows((await confirmed({ consentVersion: "d1.signup", offersVersion: "not a version" })).db)).toHaveLength(1);
-    expect(consentRows((await confirmed({ consentVersion: "d1.signup", offersVersion: "d1.signup" })).db)).toHaveLength(1);
-    // Ticked on a page loaded before the brand turned the box off: they saw it and ticked it.
-    expect(consentRows((await confirmed({ consentVersion: "d1.signup", offersVersion: "d1.offers" })).db)).toHaveLength(2);
+    // The box is off now: no grant and nothing kept, whatever was sent, so a made-up post agrees to nothing.
+    for (const forged of ["d1.offers", "1", "not a version"]) {
+      const w = await confirmed({ consentVersion: "d1.signup", offersVersion: forged });
+      expect(consentRows(w.db), forged).toHaveLength(1);
+      expect((await w.signup())?.consentOffersVersion ?? null, forged).toBeNull();
+    }
+  });
+
+  it("keeps the page's versions on the sign-up, so a retry of a lost write records the same words and the box", async () => {
+    const { regrantFromSignup } = await import("@/lib/consent/record");
+    for (const s of RECORD) vi.stubEnv(s, "true");
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
+    const w = await world();
+    const { saveWording } = await import("@/lib/consent/wordingStore");
+    await saveWording(ctx, { key: "offers", baseRev: 0, on: true }, { type: "member", id: "usr_1" }, { db: w.db, nowIso: new Date(NOW).toISOString() });
+    await w.add({ email: "sam@example.com", consentVersion: "d1.newsletter" });
+    // Their person record isn't there yet when they confirm, so the agreement can't be written then.
+    await confirmSiteSignup(ctx, "news", tokenFrom(w.sent[0]!), { db: w.db, nowMs: NOW }, { consentVersion: "d1.signup", offersVersion: "d1.offers" });
+    expect(consentRows(w.db)).toEqual([]);
+    const stored = (await w.signup())!;
+    expect(stored).toMatchObject({ joinedVia: "site", status: "verified_active", consentTextVersion: "d1.signup", consentOffersVersion: "d1.offers", consentFormVersion: "d1.newsletter" });
+    w.db.seed("contacts", sam, { tenantId: "ten_A", contactKey: "sam@example.com", email: "sam@example.com", status: "active", consentStatus: "verified_active", campaigns: [], firstSeenAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" });
+    const campaign = await forTenant(ctx, w.db).campaigns.getById("news");
+    expect(await regrantFromSignup(ctx, stored, { ...campaign!, usesSignupVerification: true }, { db: w.db })).toBe(true);
+    expect(consentRows(w.db).map((r) => [r.scope, r.source, r.textVersion, r.formVersion])).toEqual([
+      ["idea:news", "site_confirm", "d1.signup", "d1.newsletter"],
+      ["brand", "site_confirm", "d1.offers", undefined],
+    ]);
   });
 
   it("keeps what the brand's own form named, as sent, beside the Confirm page's words; none sent is kept as none", async () => {

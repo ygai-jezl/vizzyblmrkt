@@ -307,11 +307,15 @@ export async function confirmSiteSignup(
   const backAgain = check ? await stoppedHere(ctx, signup.email!, campaign.id, deps.db) : reason === "unsubscribe" && !campaign.linkOnly;
   const now = iso(deps.nowMs ?? Date.now());
   const wasConfirmed = signup.status === "verified_active";
+  // What the page showed them (CONSENT_WORDING_ENABLED): kept on the sign-up with the confirm, so a
+  // retry of a lost write (F2's hold) records the same words, and on the agreement; never the words.
+  const words = await confirmPageWords(ctx, campaign, sent, deps.db).catch(() => null);
+  const kept = words ? { consentTextVersion: words.textVersion, consentOffersVersion: words.offersVersion } : {};
   const claimed = await repo.signups.claim(signup.id, (cur) => {
     if (cur.verificationToken !== token) return null;
     const back = backAgain ? { resubscribedAt: now, unsubscribedAt: null } : {};
-    if (cur.status === "unverified") return { verified: true, status: "verified_active", ...back };
-    if (cur.status === "verified_active" && backAgain) return back;
+    if (cur.status === "unverified") return { verified: true, status: "verified_active", ...back, ...kept };
+    if (cur.status === "verified_active" && backAgain) return { ...back, ...kept };
     return null;
   });
   const locale = signup.locale ?? null;
@@ -324,8 +328,6 @@ export async function confirmSiteSignup(
   // Consent in one place (CONSENT_RECORD_ENABLED): a grant for this idea only, newer than any
   // earlier unsubscribe, which stays as an event. A link only list's page is its confirmation link.
   const consentSource = claimed.joinedVia === "site" ? "site_confirm" : "confirm_link";
-  // What the page showed them (CONSENT_WORDING_ENABLED): kept with the agreement, never the words.
-  const words = await confirmPageWords(ctx, campaign, sent, deps.db).catch(() => null);
   if (!wasConfirmed) {
     // The agreement is recorded inside, before the journey and the sync.
     await afterVerify(ctx, campaign, claimed, { resubscribe: backAgain, consent: { source: consentSource, db: deps.db, nowIso: now, ...(words ? { words } : {}) } });

@@ -84,19 +84,27 @@ describe("GET the Proof with what people agree to (CONSENT_WORDING_ENABLED, F3)"
     vi.stubEnv("CONSENT_WORDING_ENABLED", "true");
     seedPerson(ADA);
     db.seed("tenants", "ten_A", { tenantName: "Loaf Lane", rootDomain: "brand.example", status: "active", region: "us", allowedOrigins: [], billingTier: "pro", ownerId: "u_admin", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" });
-    db.seed("campaigns", "camp1", { tenantId: "ten_A", waitlistName: "Friday bake list", createdAt: "2026-09-01T00:00:00.000Z" });
+    // The headline is a call to action; the forms name the product, as the Proof must.
+    db.seed("campaigns", "camp1", { tenantId: "ten_A", waitlistName: "Join the list", productName: "Friday bake list", createdAt: "2026-09-01T00:00:00.000Z" });
+    db.seed("signups", "sig_1", { tenantId: "ten_A", campaignId: "camp1", email: "ada@example.com", status: "verified_active", createdAt: "2026-11-02T10:00:00.000Z" });
     const { saveWording } = await import("@/lib/consent/wordingStore");
     const { consentOnSignup } = await import("@/lib/consent/record");
     await saveWording(admin, { key: "signup", baseRev: 0, text: "The {idea} from {brand}, every Friday. Unsubscribe any time." }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-10-28T09:00:00.000Z" });
+    await saveWording(admin, { key: "offers", baseRev: 1, on: true }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-10-28T09:05:00.000Z" });
+    await saveWording(admin, { key: "offers", baseRev: 2, text: "Also send me offers on {idea} and more from {brand}" }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-10-28T09:10:00.000Z" });
     const signup = { id: "sig_1", campaignId: "camp1", email: "ada@example.com", phone: null, consentFormVersion: null };
-    await consentOnSignup(admin, signup, "site_confirm", { db: db as never, nowIso: "2026-11-02T10:14:00.000Z", words: { textVersion: "1", offersVersion: "d1.offers" } });
+    await consentOnSignup(admin, signup, "site_confirm", { db: db as never, nowIso: "2026-11-02T10:14:00.000Z", words: { textVersion: "1", offersVersion: "3" } });
     // The words changed since: their proof keeps version 1's.
-    await saveWording(admin, { key: "signup", baseRev: 1, text: "Something else now." }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-11-20T09:00:00.000Z" });
+    await saveWording(admin, { key: "signup", baseRev: 3, text: "Something else now." }, { type: "member", id: "u_admin" }, { db: db as never, nowIso: "2026-11-20T09:00:00.000Z" });
     expect(await proofOf("marketing_email|idea:camp1")).toMatchObject({
       words: { version: "1", text: "The Friday bake list from Loaf Lane, every Friday. Unsubscribe any time.", since: "2026-10-28T09:00:00.000Z" },
       ownForm: { version: null, text: null },
     });
-    expect(await proofOf("marketing_email|brand")).toMatchObject({ words: { version: "d1.offers", text: "Also email me news and offers from Loaf Lane" } });
+    // The box's grant: filled with the sign-up's idea, and its Where names the form that had the box.
+    expect(await proofOf("marketing_email|brand")).toMatchObject({
+      words: { version: "3", text: "Also send me offers on Friday bake list and more from Loaf Lane" },
+      where: "The Confirm page for Friday bake list (the offers box)",
+    });
     // The event keeps the version only, never the words.
     expect(JSON.stringify(consentRows())).not.toContain("every Friday");
   });

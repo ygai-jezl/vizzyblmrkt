@@ -75,7 +75,8 @@ export function parseVersion(version: string | null | undefined): VersionRef {
   if (!version) return null;
   const d = /^d(\d{1,4})\.(signup|newsletter|offers)$/.exec(version);
   if (d) return { by: "default", edition: Number(d[1]), kind: d[2] as WordingKind };
-  if (/^[1-9]\d{0,8}$/.test(version)) return { by: "brand", rev: Number(version) };
+  // At most 6 digits, as every id kept (isVersionId): a phone number never reads as a version.
+  if (/^[1-9]\d{0,5}$/.test(version)) return { by: "brand", rev: Number(version) };
   return null;
 }
 
@@ -89,9 +90,9 @@ export function formKindOf(campaign: { idea?: { justAList?: boolean | null } | n
   return campaign?.idea?.justAList ? "newsletter" : "signup";
 }
 
-/** `{brand}` and `{idea}` filled in. */
+/** `{brand}` and `{idea}` filled in, in one pass: a name with `$` or `{idea}` in it shows as typed. */
 export function fillWords(text: string, names: { brand: string; idea: string }): string {
-  return text.replace(/\{brand\}/g, names.brand).replace(/\{idea\}/g, names.idea);
+  return text.replace(/\{(brand|idea)\}/g, (_, k: "brand" | "idea") => names[k]);
 }
 
 const live = (items: readonly WordingItem[], key: string) => items.find((i) => i.key === key && !i.archivedAt) ?? null;
@@ -122,9 +123,22 @@ export function offersFor(setting: WordingSetting | null): Statement | null {
   return { text: defaultWords(DEFAULT_EDITION, "offers")!, version: defaultVersion("offers"), by: "default" };
 }
 
-/** A statement's words in a version's whole setting (the snapshot of version `rev`), or null. */
-export function textInVersion(snapshot: { items?: ReadonlyArray<Partial<WordingItem>> } | null | undefined, rev: number): string | null {
-  const item = (snapshot?.items ?? []).find((i) => i.version === rev && typeof i.text === "string");
+/**
+ * Which statements a version may name for a place: its kinds of YouGrow's words and its keys in the
+ * setting. An idea's: an idea's or a newsletter's sign-up, or that idea's own words; all of the
+ * brand's (the offers box): the box's alone. A version saved for another statement names no words
+ * here, so it reads as one YouGrow doesn't have.
+ */
+export interface VersionMatch {
+  kinds: readonly WordingKind[];
+  keys: readonly string[];
+}
+export const ideaMatch = (campaignId: string): VersionMatch => ({ kinds: ["signup", "newsletter"], keys: ["signup", "newsletter", ideaKey(campaignId)] });
+export const OFFERS_MATCH: VersionMatch = { kinds: ["offers"], keys: ["offers"] };
+
+/** A statement's words in a version's whole setting (the snapshot of version `rev`), of the keys allowed, or null. */
+export function textInVersion(snapshot: { items?: ReadonlyArray<Partial<WordingItem>> } | null | undefined, rev: number, keys: readonly string[]): string | null {
+  const item = (snapshot?.items ?? []).find((i) => i.version === rev && typeof i.text === "string" && typeof i.key === "string" && keys.includes(i.key));
   return item?.text ?? null;
 }
 
@@ -188,8 +202,12 @@ export function applyWordingSave(setting: WordingSetting | null, save: WordingSa
   return { items };
 }
 
-/** Whether a string can be kept as a version id at all (what own forms send is checked with it). */
-export const isVersionId = (v: unknown): v is string => typeof v === "string" && TEXT_VERSION.test(v);
+/**
+ * Whether a string can be kept as a version id at all (what every form sends is checked with it):
+ * up to 40 letters, digits, dots, dashes or underscores, and never more than 6 digits alone, so it
+ * can't carry an address or a phone number.
+ */
+export const isVersionId = (v: unknown): v is string => typeof v === "string" && TEXT_VERSION.test(v) && !/^\d{7,}$/.test(v);
 
 /**
  * A version id a form sends, read so it never refuses the sign-up: a string of up to 40 letters,

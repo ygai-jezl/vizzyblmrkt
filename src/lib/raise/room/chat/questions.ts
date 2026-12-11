@@ -112,13 +112,51 @@ export function faqWording(question: string, names: readonly (string | null | un
   const whole = given.filter((n) => n.includes(" "));
   const parts = given.flatMap((n) => n.split(" ")).filter((x) => x.length >= 2 && !COMMON.has(x.toLowerCase()));
   for (const n of [...new Set([...whole, ...parts])].sort((a, b) => b.length - a.length)) out = out.replace(word(n), "$1 ");
-  return out
+  const tidy = out
     .replace(/\s+([,.?!;:])/g, "$1")
     .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
     .replace(/^[\s,.;:!-]+/, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
+    .trim();
+  return asQuestion(tidy).slice(0, 200);
+}
+
+// --- What's left once a name is out ---------------------------------------------------------------
+
+/** A greeting that opens a message: "Hi Alex," and "Dear team," go whole, up to four words before the comma. */
+const GREETING = new Set(["hi", "hello", "hey", "hiya", "dear", "greetings"]);
+/**
+ * Words an opening greeting or introduction is made of once a name is out ("Hi, here:", "I'm from.",
+ * "this is", "my name is", "quick question:"). A leading clause made only of these, ending in , . : ;
+ * ! or a spaced hyphen, goes; never one ending in a question mark, and never one with any other word.
+ */
+const FILLER = new Set(
+  (
+    "hi hello hey hiya dear greetings good morning afternoon evening there team all everyone folks here from this is it's its " +
+    "i'm im i am at with of my name name's and me again just a quick question one small"
+  ).split(" "),
+);
+const OPENING = /^\s*([^,.:;!?\u2013\u2014-]*?)\s*(?:[,.:;!]+|\s-\s)\s*/u;
+const SIGN_OFF = /([?.!])\s+(?:(?:many|kind|best)\s+)?(?:thanks|thank you|cheers|regards|best)\b[\s\S]{0,40}$/iu;
+
+/**
+ * The words as a question: an opening greeting or introduction that the names left empty goes, a
+ * sign off after the question goes, and the first letter is a capital. Words that are part of the
+ * question never go, and a message that is only a greeting stays as it was for the team to word. Pure.
+ */
+function asQuestion(text: string): string {
+  let out = text.replace(SIGN_OFF, "$1");
+  for (let i = 0; i < 4; i++) {
+    const m = OPENING.exec(out);
+    if (!m) break;
+    const words = m[1]!.toLowerCase().replace(/\u2019/g, "'").split(/\s+/).filter(Boolean);
+    const greeting = words.length > 0 && words.length <= 4 && GREETING.has(words[0]!);
+    if (!greeting && !words.every((w) => FILLER.has(w))) break;
+    const rest = out.slice(m[0].length);
+    if (!rest.trim()) break;
+    out = rest;
+  }
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : out;
 }
 
 // --- What the team does with one question -------------------------------------------------------

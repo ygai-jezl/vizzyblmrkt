@@ -178,7 +178,7 @@ describe("a person's questions", () => {
 describe("the FAQ words Answer it offers", () => {
   it("leaves out their names, firm, email address, link and phone number", () => {
     const names = ["Jo Example", "Jo", "Example", "Meadow Seed Fund", "Meadow Holdings"];
-    expect(faqWording("Hi, I'm Jo Example from Meadow Seed Fund. What's your churn?", names)).toBe("Hi, I'm from. What's your churn?");
+    expect(faqWording("Hi, I'm Jo Example from Meadow Seed Fund. What's your churn?", names)).toBe("What's your churn?");
     expect(faqWording("Call me on +44 20 7946 0958 or jo@fund.example.test about pricing, see https://meadow.example.test/memo", names)).toBe("Call me on or about pricing, see");
     expect(faqWording("Does Meadow Holdings' portfolio fit? Example's view: maybe", names)).toBe("Does portfolio fit? view: maybe");
     // Never a word that only starts like a name.
@@ -188,7 +188,7 @@ describe("the FAQ words Answer it offers", () => {
 
   it("offers them on the panel for a question it couldn't answer", async () => {
     await asked("Jo", "Jo Example here from Jo Seed Fund: is there a demo? Ring 07700 900123");
-    expect((await rowsOf("Jo"))[0]).toMatchObject({ suggested: "here from: is there a demo? Ring", joined: false, faq: null });
+    expect((await rowsOf("Jo"))[0]).toMatchObject({ suggested: "Is there a demo? Ring", joined: false, faq: null });
   });
 });
 
@@ -539,9 +539,9 @@ describe("the help page", () => {
 describe("review round 2", () => {
   it("offers the FAQ words without ordinary words that happen to be in a name, and never years or figures as a phone number", () => {
     expect(faqWording("Will the price go up?", ["Will Price", "Will", "Price"])).toBe("Will the price go up?");
-    expect(faqWording("Will Price here: will the price go up?", ["Will Price", "Will", "Price"])).toBe("here: will the price go up?");
+    expect(faqWording("Will Price here: will the price go up?", ["Will Price", "Will", "Price"])).toBe("Will the price go up?");
     expect(faqWording("Can I use the seed fund?", ["Meadow Seed Fund"])).toBe("Can I use the seed fund?");
-    expect(faqWording("I'm at Meadow Seed Fund, can we use the seed fund?", ["Meadow Seed Fund"])).toBe("I'm at, can we use the seed fund?");
+    expect(faqWording("I'm at Meadow Seed Fund, can we use the seed fund?", ["Meadow Seed Fund"])).toBe("Can we use the seed fund?");
     expect(faqWording("Revenue in 2023 2024 2025?", [])).toBe("Revenue in 2023 2024 2025?");
     expect(faqWording("Is 1,250,000 the figure, or 12 500 000?", [])).toBe("Is 1,250,000 the figure, or 12 500 000?");
     expect(faqWording("Call +44 20 7946 0000 please", [])).toBe("Call please");
@@ -692,9 +692,9 @@ describe("review round 3", () => {
 
   it("takes out two letter names like Jo, and Jo's, but never an ordinary short word", () => {
     const names = ["Jo Example", "Jo", "Example", "Meadow Seed Fund"];
-    expect(faqWording("Hi, Jo from Meadow here", names)).toBe("Hi, from here");
-    expect(faqWording("Jo's question: is it live?", names)).toBe("question: is it live?");
-    expect(faqWording("Ed, Al and Li ask: do you work with Wu or Yu?", ["Ed", "Al", "Li", "Wu", "Yu"])).toBe("and ask: do you work with or?");
+    expect(faqWording("Hi, Jo from Meadow here", names)).toBe("From here");
+    expect(faqWording("Jo's question: is it live?", names)).toBe("Is it live?");
+    expect(faqWording("Ed, Al and Li ask: do you work with Wu or Yu?", ["Ed", "Al", "Li", "Wu", "Yu"])).toBe("And ask: do you work with or?");
     expect(faqWording("Is it up to us to do it?", ["Is", "It", "Up", "To", "Us", "Do"])).toBe("Is it up to us to do it?");
   });
 
@@ -704,3 +704,31 @@ describe("review round 3", () => {
   });
 });
 
+
+describe("the FAQ words read as a question once a name is out (dev check, 11 Dec)", () => {
+  const eve = ["Eve Checkwell", "Eve", "Checkwell", "S2c Check Fund E"];
+  it("drops a greeting and an introduction left empty, and starts with a capital", () => {
+    expect(faqWording("Hi, Eve Checkwell here: what is your plan if a big competitor copies you?", eve)).toBe("What is your plan if a big competitor copies you?");
+    expect(faqWording("Hello team, this is Eve Checkwell. Is there a demo?", eve)).toBe("Is there a demo?");
+    expect(faqWording("Hey Eve here - is there a demo?", eve)).toBe("Is there a demo?");
+    expect(faqWording("Dear Alex, what is your runway?", eve)).toBe("What is your runway?");
+    expect(faqWording("Good morning, my name is Eve Checkwell from S2c Check Fund E. How big is the team?", eve)).toBe("How big is the team?");
+    expect(faqWording("Hi, quick question: do you sell to hospitals?", eve)).toBe("Do you sell to hospitals?");
+    expect(faqWording("What is your churn? Thanks, Eve", eve)).toBe("What is your churn?");
+    expect(faqWording("I\u2019m Eve Checkwell, how do you price?", eve)).toBe("How do you price?");
+  });
+
+  it("never drops words that are part of the question", () => {
+    expect(faqWording("Is this your first raise?", eve)).toBe("Is this your first raise?");
+    expect(faqWording("This is great. How big is the team?", eve)).toBe("This is great. How big is the team?");
+    expect(faqWording("Good margins: how do you keep them?", eve)).toBe("Good margins: how do you keep them?");
+    expect(faqWording("I'm curious, what is your churn?", eve)).toBe("I'm curious, what is your churn?");
+    expect(faqWording("Here's one: who are your customers?", eve)).toBe("Here's one: who are your customers?");
+    expect(faqWording("Hi Alex, quick one on churn: how many left?", eve)).toBe("Quick one on churn: how many left?");
+    expect(faqWording("what is your churn?", [])).toBe("What is your churn?");
+  });
+
+  it("keeps a question that is only a greeting as it was, for the team to word", () => {
+    expect(faqWording("Hi there!", eve)).toBe("Hi there!");
+  });
+});

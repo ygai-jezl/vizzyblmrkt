@@ -22,6 +22,7 @@ CANVAS_PATH = "/api/agent/canvas"
 DOCS_PATH = "/api/agent/raise/docs"
 UPDATES_PATH = "/api/agent/raise/updates"
 FAQ_PATH = "/api/agent/raise/faq"
+ROOM_QUESTIONS_PATH = "/api/agent/raise/room-questions"
 _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
@@ -113,6 +114,28 @@ _FAQ_ERRORS = {
     "rate_limited": "I've changed the FAQ several times just now. Please try again in a few minutes.",
     "invalid_input": "The request was missing something",
     "canvas_auth_unconfigured": "The FAQ from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
+}
+
+# Ask the room's questions (ROOM_QUESTIONS_ENABLED) have their own words.
+_ROOM_OFF = "Ask the room's questions aren't switched on in this environment yet."
+_ROOM_ERRORS = {
+    "unavailable": _ROOM_OFF,
+    "http_404": _ROOM_OFF,
+    "not_included": "Ask the room isn't included in this brand's plan.",
+    "forbidden": "Only an admin can draft an answer to an investor's question.",
+    "question_not_found": "I couldn't find that question. I'll read them again with get_room_questions.",
+    "not_found": "I couldn't find that question. I'll read them again with get_room_questions.",
+    "answered": "That question was answered on its own. Nothing to draft.",
+    "answered_by_person": "The FAQ already has the team's own answer to this, so I left it as it is.",
+    "faq_full": "The FAQ has 40 questions, as many as it keeps. Someone needs to remove one on Content › Raise kit first.",
+    "empty": "That question has no words left to put in the FAQ.",
+    "figures": "I didn't save that answer: it has a figure the brand's decks don't show. Use only the deck's numbers, or leave the figure out",
+    "dashes": "I didn't save that answer: it uses a dash as punctuation. Write it again without one",
+    "ai_tells": "I didn't save that answer: it uses stock phrases. Say it plainly",
+    "rate_limited": "I've read or drafted several times just now. Please try again in a few minutes.",
+    "invalid_input": "The request was missing something",
+    "canvas_auth_unconfigured": "Ask the room from chat isn't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
 
@@ -465,6 +488,48 @@ def answer_faq(state: "dict | None", question_id: str, answer: str) -> dict:
     if 200 <= status_code < 300:
         return {"status": "success", **body}
     return error_result(status_code, body, _FAQ_ERRORS)
+
+
+# ----- Ask the room's questions (ROOM_QUESTIONS_ENABLED) -----------------------------------------
+
+_ROOM_QUESTION_ID = re.compile(r"^rqn_[a-z0-9]{16}$")
+_PERSON_ID = re.compile(r"^ct_[0-9a-f]{40}$")
+
+
+def is_room_question_id(value: str) -> bool:
+    return bool(_ROOM_QUESTION_ID.match((value or "").strip()))
+
+
+def get_room_questions(state: "dict | None", person_id: str = "") -> dict:
+    pid = (person_id or "").strip()
+    if pid and not _PERSON_ID.match(pid):
+        return {"status": "needs_person", "message": "Pass a person's id (ct_...), or leave it empty for the brand's newest questions."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    query = ("?" + urllib.parse.urlencode({"personId": pid})) if pid else ""
+    status_code, body_text = _request("GET", base + ROOM_QUESTIONS_PATH + query, token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _ROOM_ERRORS)
+
+
+def draft_room_answer(state: "dict | None", question_id: str, answer: str) -> dict:
+    qid = (question_id or "").strip()
+    text = (answer or "").strip()[:1200]
+    if not _ROOM_QUESTION_ID.match(qid) or not text:
+        return {"status": "needs_question", "message": "Read the questions with get_room_questions and pass a question's id (rqn_...) and the answer."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("POST", base + ROOM_QUESTIONS_PATH, token, {"op": "draft", "id": qid, "answer": text})
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _ROOM_ERRORS)
 
 
 # ----- Investor updates (RAISE_UPDATES_ENABLED) -------------------------------------------------

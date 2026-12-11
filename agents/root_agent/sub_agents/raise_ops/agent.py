@@ -24,6 +24,7 @@ from .tools.raise_tools import (
     get_raise_evidence,
     get_raise_faq,
     get_raise_update,
+    get_room_questions,
     fund_read,
     investor_fields_propose,
     investor_fields_read,
@@ -75,5 +76,8 @@ raise_ops_agent = LlmAgent(
         # only. Both answer "not switched on" unless the app sends raiseShortlist "1" (raise_tools.py).
         investor_fit_read,
         shortlist_propose,
+        # Questions from investors (ROOM_QUESTIONS_ENABLED): what they asked Ask the room. Answers "not
+        # switched on" unless the app sends raiseRoomQuestions "1"; drafting goes through answer_raise_faq.
+        get_room_questions,
     ],
 )

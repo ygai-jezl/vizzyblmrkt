@@ -1,0 +1,170 @@
+"use client";
+
+import { useState } from "react";
+import { useShell } from "@/components/admin/nav/ShellProvider";
+import { day } from "@/components/admin/people/format";
+import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
+import { RAISE_FAQ_HREF, ROOM_QUESTIONS_API } from "@/lib/raise/room/paths";
+import type { PersonQuestionRow, PersonQuestionsRead } from "@/lib/raise/room/chat/questionsApi";
+import { DECLINE_KIND_WORDS, OUTCOME_WORDS, ROOM_QUESTIONS_WORDS as W, roomQuestionsMessage } from "@/lib/raise/room/chat/words";
+
+/**
+ * Questions from <first name> (ROOM_QUESTIONS_ENABLED), on a person's page: what they asked Ask the
+ * room on their room page, newest first. An admin marks an answer Right or Wrong, answers a question
+ * it couldn't (shown on their room page as the team's, and added to the FAQ without who asked), or
+ * asks Vizzy to draft an FAQ answer. Members read it. Review's Answer it opens it here (#room-questions).
+ */
+
+const BUTTON = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs disabled:opacity-50 dark:border-neutral-700";
+const ON = "rounded-md border border-blue-700 bg-blue-700 px-2.5 py-1 text-xs text-white disabled:opacity-50";
+const PRIMARY = "rounded-md border border-blue-700 bg-blue-700 px-3 py-1.5 text-sm text-white disabled:opacity-50";
+
+async function change(body: unknown): Promise<{ ok: true; row: PersonQuestionRow } | { ok: false; error?: string }> {
+  try {
+    const res = await fetch(ROOM_QUESTIONS_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({}))) as { row?: PersonQuestionRow; error?: string };
+    return res.ok && data.row ? { ok: true, row: data.row } : { ok: false, error: data.error };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function status(r: PersonQuestionRow): string {
+  if (r.outcome === "answered") return r.labels.length ? `${W.answered} · ${W.from(r.labels.map((l) => l.replace(/^From /, "")).join(", "))}` : W.answered;
+  if (r.outcome === "declined") return r.declineKind ? W.turnedDown(DECLINE_KIND_WORDS[r.declineKind]) : OUTCOME_WORDS.declined;
+  if (r.outcome === "capped") return W.overCap;
+  return W.notAnswered;
+}
+
+function Row({ row: initial, who, first, isAdmin }: { row: PersonQuestionRow; who: string; first: string | null; isAdmin: boolean }) {
+  const shell = useShell();
+  const [row, setRow] = useState(initial);
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unanswered = row.outcome === "handed_off" || row.outcome === "capped";
+
+  async function run(body: unknown) {
+    setBusy(true);
+    setError(null);
+    const r = await change(body);
+    setBusy(false);
+    if (!r.ok) return setError(roomQuestionsMessage(r.error));
+    setRow(r.row);
+    setWriting(false);
+  }
+
+  function startAnswer() {
+    // The team's own answer, else the FAQ's answer to the same question (a person's or Vizzy's draft).
+    setText(row.answer?.text ?? row.faq?.answer ?? "");
+    setWriting(true);
+  }
+
+  return (
+    <li className="space-y-1.5 border-t border-neutral-200 pt-2 first:border-t-0 first:pt-0 dark:border-neutral-800">
+      <p className="text-sm font-medium text-pretty">{row.question}</p>
+      <p className="text-xs text-neutral-500">
+        {status(row)} · {day(row.at)}
+      </p>
+
+      {row.outcome === "answered" ? (
+        <div className="space-y-1">
+          {isAdmin ? (
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" disabled={busy} aria-pressed={row.verdict === "right"} className={row.verdict === "right" ? ON : BUTTON} onClick={() => void run({ op: "verdict", id: row.id, verdict: row.verdict === "right" ? null : "right" })}>
+                {W.right}
+              </button>
+              <button type="button" disabled={busy} aria-pressed={row.verdict === "wrong"} className={row.verdict === "wrong" ? ON : BUTTON} onClick={() => void run({ op: "verdict", id: row.id, verdict: row.verdict === "wrong" ? null : "wrong" })}>
+                {W.wrong}
+              </button>
+            </div>
+          ) : null}
+          {row.verdict === "right" ? <p className="text-xs text-neutral-500">{W.markedRight}</p> : null}
+          {row.verdict === "wrong" ? (
+            <p className="text-xs text-neutral-500">
+              {W.markedWrong}{" "}
+              {row.fix === "faq" ? (
+                <a href={RAISE_FAQ_HREF} className="text-blue-700 underline dark:text-blue-300">
+                  {W.fixFaq}
+                </a>
+              ) : row.fix === "deck" ? (
+                <a href={RAISE_KIT_HREF} className="text-blue-700 underline dark:text-blue-300">
+                  {W.fixDeck}
+                </a>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {unanswered && row.answer && !writing ? (
+        <div className="rounded-md bg-neutral-50 px-2.5 py-1.5 dark:bg-neutral-900">
+          <p className="text-xs text-neutral-500">
+            {W.youAnswered(who)} · {day(row.answer.at)}
+          </p>
+          <p className="whitespace-pre-line text-sm">{row.answer.text}</p>
+        </div>
+      ) : null}
+
+      {unanswered && isAdmin && !writing ? (
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={BUTTON} disabled={busy} onClick={startAnswer}>
+            {W.answerIt}
+          </button>
+          {!row.answer && shell ? (
+            <button type="button" className={BUTTON} disabled={busy} onClick={() => shell.ask(W.vizzyAsk(row.id, row.question))}>
+              {W.askVizzy}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {writing ? (
+        <div className="space-y-1.5">
+          <label className="block text-sm">
+            <span className="text-xs text-neutral-500">{W.answerLabel}</span>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2400} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-950" />
+          </label>
+          {!row.answer && row.faq?.answer ? <p className="text-xs text-neutral-500">{row.faq.byVizzy ? W.vizzyDraft : W.fromFaq}</p> : null}
+          <p className="text-xs text-neutral-500">{W.answerHint(first)}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={PRIMARY} disabled={busy || !text.trim()} onClick={() => void run({ op: "answer", id: row.id, answer: text })}>
+              {busy ? W.sending : W.send}
+            </button>
+            <button type="button" className={BUTTON} disabled={busy} onClick={() => setWriting(false)}>
+              {W.cancel}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+export function RoomQuestionsPanel({ initial, isAdmin }: { initial: PersonQuestionsRead; isAdmin: boolean }) {
+  return (
+    <section id="room-questions" aria-labelledby="room-questions-h" className="scroll-mt-16 space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
+      <h2 id="room-questions-h" className="text-sm font-semibold">
+        {W.title(initial.first)}
+      </h2>
+      <p className="text-xs text-neutral-500">{W.line}</p>
+      {initial.rows.length ? (
+        <ol className="space-y-2">
+          {initial.rows.map((r) => (
+            <Row key={r.id} row={r} who={initial.who} first={initial.first} isAdmin={isAdmin} />
+          ))}
+        </ol>
+      ) : (
+        <p className="text-sm text-neutral-500">{W.none}</p>
+      )}
+      {initial.more ? <p className="text-xs text-neutral-500">{W.more(initial.more)}</p> : null}
+    </section>
+  );
+}

@@ -12,3 +12,9 @@ export const ROOM_SENT_API = "/api/admin/raise/room/sent";
 
 /** Room › Ask the room (ROOM_CHAT_ENABLED). */
 export const ROOM_CHAT_API = "/api/admin/raise/room/chat";
+
+/** Ask the room's questions for the team (ROOM_QUESTIONS_ENABLED): a person's, Answer it, Right or Wrong, Not now. */
+export const ROOM_QUESTIONS_API = "/api/admin/raise/room/questions";
+
+/** The FAQ, under the decks on Content › Raise kit (its heading's id is faq-h). */
+export const RAISE_FAQ_HREF = "/admin/raise#faq-h";

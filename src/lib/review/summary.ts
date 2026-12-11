@@ -87,6 +87,8 @@ import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/f
 import { REVIEW_WORDS } from "@/lib/raise/pipeline/words";
 import { THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
 import { ROOM_REVIEW_WORDS } from "@/lib/raise/room/words";
+import { ROOM_QUESTIONS_REVIEW_WORDS } from "@/lib/raise/room/chat/words";
+import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
 
@@ -125,6 +127,8 @@ export type ReviewKind =
   | "raise_followup"
   | "raise_three_alike"
   | "raise_room_gap"
+  | "raise_room_question"
+  | "raise_room_three"
   | "paste_batch"
   | "list_draft"
   | "list_add"
@@ -166,6 +170,10 @@ export interface ReviewItem {
   listMove?: { id: string; rev: number };
   /** Three funds passed for one reason on one deck version (RAISE_REASONS_ENABLED): Make the next version with this fix, and Not now (admins only). */
   threeAlike?: { id: string; rev: number; next: number; fix: string };
+  /** A question Ask the room couldn't answer (ROOM_QUESTIONS_ENABLED): Ask Vizzy to draft and Not now beside Answer it (admins only). */
+  roomQuestion?: { id: string; question: string };
+  /** The same question from three investors (ROOM_QUESTIONS_ENABLED): Ask Vizzy for a new version and Not now (admins only). */
+  roomThree?: { id: string; rev: number; question: string };
   /** A journey's translations to check (ASSET_TRANSLATIONS_ENABLED): Approve all languages beside the link (admins only). */
   approveLanguages?: { endpoint: string; revs: Record<string, number> };
 }
@@ -314,6 +322,16 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: ROOM_REVIEW_WORDS.description,
     from: ["room_gap"],
   },
+  raise_room_question: {
+    title: ROOM_QUESTIONS_REVIEW_WORDS.section,
+    description: ROOM_QUESTIONS_REVIEW_WORDS.sectionLine,
+    from: ["room_chat"],
+  },
+  raise_room_three: {
+    title: ROOM_QUESTIONS_REVIEW_WORDS.threeSection,
+    description: ROOM_QUESTIONS_REVIEW_WORDS.threeSectionLine,
+    from: ["room_asked_three"],
+  },
   list_draft: {
     title: LIST_REVIEW.sectionDraft,
     description: LIST_REVIEW.sectionDraftDescription,
@@ -375,6 +393,8 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "business_fact",
   "raise_three_alike",
   "raise_room_gap",
+  "raise_room_question",
+  "raise_room_three",
   "list_add",
   "list_draft",
   "repo_results",
@@ -1181,6 +1201,14 @@ export async function loadReview(
         [] as ReviewItem[],
       )
     : [];
+  // Ask the room's questions it couldn't answer, and the same question from three investors (ROOM_QUESTIONS_ENABLED).
+  const roomQuestions = isRoomQuestionsEnabled()
+    ? await soft(
+        "room questions",
+        import("@/lib/raise/room/chat/review").then((m) => m.roomQuestionReviewItems(ctx, db)),
+        [] as ReviewItem[],
+      )
+    : [];
   // Articles and sign-up pages in other languages waiting to be checked (PAGE_LANGUAGES_ENABLED).
   const pageTranslations = isPageLanguagesEnabled()
     ? await soft(
@@ -1246,6 +1274,7 @@ export async function loadReview(
     ...raiseFollowUps,
     ...threeAlike,
     ...roomGaps,
+    ...roomQuestions,
     ...translationChecks,
     ...pageTranslations,
     ...businessFacts,

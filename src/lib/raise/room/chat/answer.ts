@@ -149,7 +149,7 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     if (hit.text.length > L.sentence) return { ok: false, why: "too_long" };
     if (seen.has(hit.key)) continue;
     seen.add(hit.key);
-    parts.push({ text: hit.text, source: source.kind === "deck" && source.slide ? { kind: source.kind, slide: source.slide } : { kind: source.kind } });
+    parts.push({ text: hit.text, source: source.kind === "deck" && source.slide ? { kind: source.kind, slide: source.slide } : source.kind === "faq" && source.faqId ? { kind: source.kind, faq: source.faqId } : { kind: source.kind } });
   }
   if (parts.reduce((n, x) => n + x.text.length + 1, 0) > L.reply) return { ok: false, why: "too_long" };
   for (const x of parts) {

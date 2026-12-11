@@ -56,6 +56,8 @@ const newQuestionId = () => {
 /** How two questions compare: lower case, letters and digits only. */
 export const sameQuestion = (a: string, b: string) => norm(a) === norm(b);
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A question's words as sameQuestion compares them, for grouping questions asked the same way. */
+export const questionKey = (s: string): string => norm(s);
 
 /** A question as kept: one line, no email address or link, cut to length. Empty when nothing is left. */
 export function cleanQuestion(q: string): string {
@@ -139,6 +141,36 @@ export async function addFaqQuestions(ctx: TenantContext, asked: readonly string
     opts.db,
   );
   return { questions, ...result };
+}
+
+/**
+ * The FAQ question for one question an investor asked (Ask the room, ROOM_QUESTIONS_ENABLED): the one
+ * with the same words (sameQuestion), or a new one while there is room. `count`: an existing one adds
+ * to its count, for a question not counted before. Only the question's words, cleaned of any email
+ * address or link (cleanQuestion), never who asked. Null when the FAQ is full or nothing is left of
+ * the words.
+ */
+export async function faqQuestionFor(ctx: TenantContext, asked: string, opts: { count: boolean; db?: FirestoreLike; now?: Date }): Promise<FaqQuestion | null> {
+  const q = cleanQuestion(asked);
+  if (!q) return null;
+  const at = (opts.now ?? new Date()).toISOString();
+  let found: FaqQuestion | null = null;
+  await changeFaq(
+    ctx,
+    (list) => {
+      const same = list.find((x) => sameQuestion(x.q, q));
+      if (same) {
+        found = opts.count ? { ...same, count: same.count + 1, at } : same;
+        return opts.count ? list.map((x) => (x.id === same.id ? found! : x)) : null;
+      }
+      if (list.length >= L.questions) return null;
+      found = { id: newQuestionId(), q, count: 1, at };
+      return [...list, found];
+    },
+    at,
+    opts.db,
+  );
+  return found;
 }
 
 /** Set or clear one question's answer; null when there is no such question. */

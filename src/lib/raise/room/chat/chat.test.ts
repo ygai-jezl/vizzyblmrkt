@@ -23,7 +23,7 @@ import { askTheRoom, cleanRoomQuestion } from "./ask";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type PackSource } from "./pack";
 import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomCounterId, roomLinkIdOf, saveRoomQuestion, takeMonthQuestion } from "./store";
-import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_REPLY_WORDS } from "./words";
+import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_DIRECT_WORDS, ROOM_REPLY_WORDS } from "./words";
 
 /**
  * Ask the room (ROOM_CHAT_ENABLED, PR A): the turned down rules, the word for word check, the caps,
@@ -161,7 +161,7 @@ describe("one question", () => {
   it("turns a terms question down for free: no model call, kept with why", async () => {
     const generate = reply(answer([]));
     const r = await go("What valuation are you raising at?", {}, { generate });
-    expect(r).toMatchObject({ ok: true, result: { outcome: "declined", declineKind: "terms", reply: ROOM_REPLY_WORDS.declined.terms("Alex") } });
+    expect(r).toMatchObject({ ok: true, result: { outcome: "declined", declineKind: "terms", reply: ROOM_DIRECT_WORDS.declined.terms("Alex") } });
     expect(generate).not.toHaveBeenCalled();
     expect(await questions()).toEqual([expect.objectContaining({ outcome: "declined", declineKind: "terms", personId: jo, question: "What valuation are you raising at?" })]);
     expect(await monthCount()).toBe(0);
@@ -193,7 +193,7 @@ describe("one question", () => {
 
   it("hands off politely when the model can't answer, or when the pack is empty (no call)", async () => {
     const generate = reply(answer([], false));
-    expect((await go("What's your plan if a big vendor copies you?", {}, { generate })) as unknown).toMatchObject({ ok: true, result: { outcome: "handed_off", reply: ROOM_REPLY_WORDS.handOff("Alex") } });
+    expect((await go("What's your plan if a big vendor copies you?", {}, { generate })) as unknown).toMatchObject({ ok: true, result: { outcome: "handed_off", reply: ROOM_DIRECT_WORDS.handOff("Alex") } });
     const never = reply(answer([]));
     expect(await go("What does Acme do?", {}, { generate: never, pack: async () => ({ sources: [] }) })).toMatchObject({ ok: true, result: { outcome: "handed_off" } });
     expect(never).not.toHaveBeenCalled();
@@ -244,7 +244,7 @@ describe("one question", () => {
     for (let i = 0; i < 20; i += 1) await go("Who else is investing?");
     const generate = reply(answer([]));
     const r = await go("How many clinics use Acme?", {}, { generate });
-    expect(r).toMatchObject({ ok: true, result: { outcome: "capped", reply: ROOM_REPLY_WORDS.capped("Alex") } });
+    expect(r).toMatchObject({ ok: true, result: { outcome: "capped", reply: ROOM_DIRECT_WORDS.capped("Alex") } });
     expect(generate).not.toHaveBeenCalled();
     expect((await questions()).length).toBe(21);
   });
@@ -282,7 +282,7 @@ describe("one question", () => {
 
   it("says the brand's team when no name is set", async () => {
     const r = await go("Who else is investing?", { settings: { lines: [] } });
-    expect(r).toMatchObject({ ok: true, result: { reply: ROOM_REPLY_WORDS.declined.other_investors("the Acme team") } });
+    expect(r).toMatchObject({ ok: true, result: { reply: ROOM_DIRECT_WORDS.declined.other_investors("the Acme team") } });
   });
 });
 
@@ -415,7 +415,8 @@ describe("the room page's box", () => {
     await chatOn();
     const page = await visit();
     expect(page.html).toContain('id="ask"');
-    expect(page.html).toContain(ROOM_ASK_WORDS.notice("Acme"));
+    expect(page.html).toContain(ROOM_ASK_WORDS.noticeKept("Acme"));
+    expect(page.html).not.toContain(ROOM_ASK_WORDS.notice("Acme"));
     expect(page.html).toContain(`href="${PRIVACY}"`);
     expect(page.html).toContain(`action="/room/${token}#ask"`);
     expect(page.html).not.toContain("<script");
@@ -440,7 +441,7 @@ describe("the room page's box", () => {
     expect(page.html).toContain("How many clinics use Acme?");
     expect(page.html).toContain('<p class="a">188 clinics used Acme in the last 14 days</p><p class="src">From the deck, slide 6</p>');
     expect(page.html).toContain("From the deck, slide 6");
-    expect(page.html).toContain(ROOM_REPLY_WORDS.declined.other_investors("Alex").replace(/'/g, "&#39;"));
+    expect(page.html).toContain(ROOM_DIRECT_WORDS.declined.other_investors("Alex").replace(/'/g, "&#39;"));
   });
 
   it("keeps nothing from a post that didn't come from the page, or when the box is off, and says why", async () => {

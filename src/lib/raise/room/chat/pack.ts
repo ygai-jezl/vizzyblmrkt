@@ -39,6 +39,8 @@ export interface PackSource {
   brandKey?: BrandLineKey;
   /** A line of context the model reads but may not quote (an FAQ's question). */
   context?: string;
+  /** The FAQ question an FAQ source is the answer to. */
+  faqId?: string;
   /** What may be quoted, one line each. */
   lines: string[];
 }
@@ -157,7 +159,7 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
   deck?.slides.forEach((slide, i) => add({ kind: "deck", slide: i + 1, lines: slideLines(slide) }));
 
   const approved = faq.filter(approvedAnswer);
-  for (const q of approved) add({ kind: "faq", context: q.q, lines: [q.answer!] });
+  for (const q of approved) add({ kind: "faq", context: q.q, faqId: q.id, lines: [q.answer!] });
 
   const view = roomView(room);
   const items = view.items.filter((i) => i.status !== "not_needed");

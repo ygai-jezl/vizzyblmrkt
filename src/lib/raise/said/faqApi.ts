@@ -50,7 +50,7 @@ async function deckFigures(ctx: TenantContext, deps: FaqDeps): Promise<string[]>
 }
 
 /** Why Vizzy's answer can't be saved, or null: a figure the decks and the question don't show, a dash or an AI tell. */
-async function answerProblem(ctx: TenantContext, answer: string, question: string, deps: FaqDeps): Promise<string | null> {
+export async function answerProblem(ctx: TenantContext, answer: string, question: string, deps: FaqDeps): Promise<string | null> {
   if (madeUpFigures(answer, [question, ...(await deckFigures(ctx, deps))]).length) return "figures";
   if (dashesIn(answer).length) return "dashes";
   if (aiTellsIn(answer).length) return "ai_tells";

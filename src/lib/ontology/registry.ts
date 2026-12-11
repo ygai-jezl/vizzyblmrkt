@@ -1964,7 +1964,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("eraseRoomQuestions", "src/lib/raise/room/chat/store.ts", "an admin switches the person's room link off and chooses to delete their questions"),
         retention("saveRoomQuestion", "src/lib/raise/room/chat/store.ts", "each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt"),
       ],
-      gaps: ["the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase"],
+      gaps: [
+        "the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase",
+        "the team's answer, Right or Wrong and Not now keep the team member's user id (`by`), and a team member's erase leaves it there until the question goes",
+        "Answer it copies the question's words, without an email address, a link or who asked, into the brand's FAQ (raise_doc), which stays after the person's erase as the brand's own",
+      ],
     },
     export: { paths: [EXPORT_PERSON] },
     search: { none: "questions an investor asked are for the brand's team on the person's page, in Review and for Vizzy's get_room_questions, not brand search" },

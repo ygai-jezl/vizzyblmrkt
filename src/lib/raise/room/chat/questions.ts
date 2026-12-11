@@ -197,7 +197,8 @@ export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "de
       const k = r.declineKind && DECLINE_KINDS.includes(r.declineKind) ? r.declineKind : null;
       if (k) out.byKind[k] = (out.byKind[k] ?? 0) + 1;
     }
-    if (r.verdict) r.verdict.right ? (out.right += 1) : (out.wrong += 1);
+    if (r.verdict?.right) out.right += 1;
+    else if (r.verdict) out.wrong += 1;
   }
   return out;
 }

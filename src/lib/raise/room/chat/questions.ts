@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { answerFaqFor, countFaqQuestion, questionKey, type FaqQuestion } from "@/lib/raise/said/faq";
+import { answerFaqFor, countFaqQuestion, questionKey, undoFaqAnswer, type FaqQuestion } from "@/lib/raise/said/faq";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { LoopStamp } from "@/lib/types/loopStamp";
@@ -76,19 +76,41 @@ export function faqOf(q: Pick<RoomQuestion, "faqId" | "question">, faq: readonly
 
 const EMAIL = /\S+@\S+\.\S+/g;
 const LINK = /\b(?:https?:\/\/|www\.)\S+/gi;
-/** A phone number, or any run of seven or more digits with spaces, dots, dashes or brackets between. */
-const PHONE = /\+?\(?\d[\d\s().-]{5,}\d/g;
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * A phone number by its shape, never a run of years or grouped figures: a leading + and at least 7
+ * digits; a number starting 0 in groups (07700 900123, 020 7946 0958); or (555) 010-0199 and
+ * 555-010-0199.
+ */
+const PHONES = [/\+\s?\d(?:[\s().-]*\d){6,}/g, /\(\d{3}\)\s?\d{3}[\s.-]\d{4}\b/g, /\b\d{3}[.-]\d{3}[.-]\d{4}\b/g, /(?<![\d,.()-])0\d{2,4}(?:[\s.-]\d{3,6}){1,2}(?![\d,.])/g];
+/**
+ * Words a name or a firm's name can share with an ordinary question ("Will the price go up?", "use the
+ * seed fund"): never taken out alone, only as part of the whole name. Lower case.
+ */
+const COMMON = new Set(
+  (
+    "a an and are as at be best bill black brown can capital chase do does early east fair field first for fund funds general global gold grant green " +
+    "group growth has have hill holdings hope how in invest investment investments investors is it joy king labs lake long make mark may more new " +
+    "next north of on one park partner partners price rich river rose seed short sky south stage stone the to venture ventures was we west what when " +
+    "where white who why will with wood young your"
+  ).split(" "),
+);
+const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const word = (x: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(x)}(?:'s|’s|'|’)?(?=$|[^\\p{L}\\p{N}])`, "giu");
 
 /**
  * The words Answer it offers for the FAQ: the question without an email address, a link, a phone
- * number, or the person's own names or firm (`names`, whole words, any case). The team member checks
- * and confirms them; nothing goes into the FAQ without that. Pure.
+ * number, or the person's own names or firm (`names`): each name of two words or more as written, and
+ * each word of 3 letters or more that isn't an ordinary word too (COMMON), any case, with a possessive.
+ * So "Will Price" goes, but never "Will the price go up"; "Meadow Seed Fund" goes, but never "the seed
+ * fund". The team member checks and confirms them; nothing goes into the FAQ without that. Pure.
  */
 export function faqWording(question: string, names: readonly (string | null | undefined)[]): string {
-  let out = question.replace(EMAIL, " ").replace(LINK, " ").replace(PHONE, " ");
-  const parts = [...new Set(names.flatMap((n) => [n?.trim() ?? "", ...(n?.trim().split(/\s+/) ?? [])]).filter((n) => n.length >= 2))].sort((a, b) => b.length - a.length);
-  for (const n of parts) out = out.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escape(n)}(?:'s|’s|'|’)?(?=$|[^\\p{L}\\p{N}])`, "giu"), "$1 ");
+  let out = question.replace(EMAIL, " ").replace(LINK, " ");
+  for (const p of PHONES) out = out.replace(p, " ");
+  const given = names.map((n) => n?.trim().replace(/\s+/g, " ") ?? "").filter(Boolean);
+  const whole = given.filter((n) => n.includes(" "));
+  const parts = given.flatMap((n) => n.split(" ")).filter((x) => x.length >= 3 && !COMMON.has(x.toLowerCase()));
+  for (const n of [...new Set([...whole, ...parts])].sort((a, b) => b.length - a.length)) out = out.replace(word(n), "$1 ");
   return out
     .replace(/\s+([,.?!;:])/g, "$1")
     .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
@@ -100,8 +122,10 @@ export function faqWording(question: string, names: readonly (string | null | un
 
 // --- What the team does with one question -------------------------------------------------------
 
-export type QuestionError = "not_found" | "not_answered" | "unanswered_only" | "faq_full" | "empty" | "long" | "stale" | "trick";
-type Done = { ok: true; row: RoomQuestion } | { ok: false; error: QuestionError };
+export type QuestionError = "not_found" | "not_answered" | "unanswered_only" | "faq_full" | "empty" | "long" | "stale" | "faq_exists" | "trick";
+/** An FAQ question as it is now, handed back with "stale" or "faq_exists" so the team member can see it and send again. */
+export type FaqNow = Pick<FaqQuestion, "id" | "q" | "answer">;
+type Done = { ok: true; row: RoomQuestion } | { ok: false; error: QuestionError; existing?: FaqNow };
 
 /** Claim the row and run `plan` on its freshest state; a QuestionError from plan refuses with nothing written. */
 async function change(ctx: TenantContext, id: string, plan: (row: RoomQuestion) => Partial<RoomQuestion> | QuestionError, deps: QuestionDeps): Promise<Done> {
@@ -145,25 +169,34 @@ export async function answerRoomQuestion(ctx: TenantContext, id: string, input: 
   if (wording && row.trick) return { ok: false, error: "trick" };
   const now = nowOf(deps);
   const by = ctx.userId ?? "unknown";
-  let faq: { question: FaqQuestion; created: boolean } | null = null;
+  let faq: Extract<Awaited<ReturnType<typeof answerFaqFor>>, { ok: true }> | null = null;
   if (wording) {
     const r = await answerFaqFor(ctx, { joinedId: row.faqId ?? null, wording, answer: text, by, expect: input.faqSeen ?? null }, { db: deps.db, now });
-    if (!r.ok) return { ok: false, error: r.error };
+    if (!r.ok) return { ok: false, error: r.error, ...("existing" in r ? { existing: r.existing } : {}) };
     faq = r;
   }
-  // The answer and the join in one transaction: the FAQ counts the question only when this one joined it.
+  // The answer and the join in one transaction on the row. The FAQ counts the question only through
+  // this outcome: one more on an existing FAQ question when this request joined it, and a new FAQ
+  // question kept only when it did. A row erased, or answered by Ask the room, meanwhile undoes the
+  // FAQ write.
   let joinedNow = false;
+  let joinedElsewhere = false;
   const done = await change(
     ctx,
     id,
     (current) => {
       if (!isUnanswered(current)) return "unanswered_only";
       joinedNow = !!faq && !current.faqId;
+      joinedElsewhere = !!faq && !!current.faqId && current.faqId !== faq.question.id;
       return { ...(joinedNow ? { faqId: faq!.question.id } : {}), answer: { text, by, at: now.toISOString() } };
     },
     deps,
   );
-  if (done.ok && joinedNow && faq && !faq.created) await countFaqQuestion(ctx, faq.question.id, { db: deps.db, now });
+  if (faq) {
+    const write = { id: faq.question.id, answer: text, created: faq.created, previous: faq.previous };
+    if (!done.ok || (faq.created && !joinedNow) || joinedElsewhere) await undoFaqAnswer(ctx, write, { db: deps.db, now });
+    else if (joinedNow && !faq.created) await countFaqQuestion(ctx, faq.question.id, { db: deps.db, now });
+  }
   return done;
 }
 

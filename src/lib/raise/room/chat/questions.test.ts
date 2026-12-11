@@ -19,7 +19,7 @@ import { roomChatRead, type RoomChatRead } from "./adminApi";
 import { askTheRoom } from "./ask";
 import { readRoomPack } from "./pack";
 import { askedByThree, countQuestions, faqWording, wordsHash } from "./questions";
-import { personQuestionsRead, roomQuestionChange, roomQuestionsAgentChange, roomQuestionsAgentGate, roomQuestionsAgentRead, type PersonQuestionRow } from "./questionsApi";
+import { personQuestionsRead, ROOM_QUESTIONS_NOTE, roomQuestionChange, roomQuestionsAgentChange, roomQuestionsAgentGate, roomQuestionsAgentRead, type PersonQuestionRow } from "./questionsApi";
 import { decideRoomThree, ROOM_THREE_ACTION, roomQuestionReviewItems } from "./review";
 import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion, setPersonChat, type NewQuestion } from "./store";
 import { FAQ_ID, type RoomQuestion } from "./types";
@@ -176,17 +176,17 @@ describe("a person's questions", () => {
 
 describe("the FAQ words Answer it offers", () => {
   it("leaves out their names, firm, email address, link and phone number", () => {
-    const names = ["Jo", "Example", "Meadow Seed Fund", "Meadow Holdings"];
+    const names = ["Jo Example", "Jo", "Example", "Meadow Seed Fund", "Meadow Holdings"];
     expect(faqWording("Hi, I'm Jo Example from Meadow Seed Fund. What's your churn?", names)).toBe("Hi, I'm from. What's your churn?");
     expect(faqWording("Call me on +44 20 7946 0958 or jo@fund.example.test about pricing, see https://meadow.example.test/memo", names)).toBe("Call me on or about pricing, see");
-    expect(faqWording("Does Meadow Holdings' portfolio fit? Jo's view: maybe", names)).toBe("Does portfolio fit? view: maybe");
+    expect(faqWording("Does Meadow Holdings' portfolio fit? Example's view: maybe", names)).toBe("Does portfolio fit? view: maybe");
     // Never a word that only starts like a name.
     expect(faqWording("How do you handle Joint ventures?", names)).toBe("How do you handle Joint ventures?");
     expect(faqWording("What is your churn?", [])).toBe("What is your churn?");
   });
 
   it("offers them on the panel for a question it couldn't answer", async () => {
-    await asked("Jo", "Jo here from Jo Seed Fund: is there a demo? Ring 07700 900123");
+    await asked("Jo", "Jo Example here from Jo Seed Fund: is there a demo? Ring 07700 900123");
     expect((await rowsOf("Jo"))[0]).toMatchObject({ suggested: "here from: is there a demo? Ring", joined: false, faq: null });
   });
 });
@@ -242,10 +242,10 @@ describe("Answer it", () => {
     expect(row!.faq).toEqual({ id: entry!.id, q: "Is there a demo?", answer: "Book one with Alex.", byVizzy: false });
     // Someone changes it after the panel opened.
     await answerFaqQuestion(ACME, { id: entry!.id, answer: "Book one with Sam.", by: "usr_member" }, { db, now: NOW });
-    expect(await answer(q.id, "Yes.", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Book one with Alex." } })).toEqual({ status: 409, body: { error: "stale" } });
+    expect(await answer(q.id, "Yes.", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Book one with Alex." } })).toMatchObject({ status: 409, body: { error: "stale" } });
     // Typed words that land on an FAQ question they weren't shown, which has an answer.
     const other = await asked("Sam", "Can I see it working?");
-    expect(await answer(other.id, "Yes.", { faqQuestion: "Is there a demo?", faqSeen: null })).toEqual({ status: 409, body: { error: "stale" } });
+    expect(await answer(other.id, "Yes.", { faqQuestion: "Is there a demo?", faqSeen: null })).toMatchObject({ status: 409, body: { error: "faq_exists" } });
     expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "Book one with Sam.", count: 1 });
     expect((await forTenant(ACME, db).roomQuestions.getById(q.id))?.answer).toBeUndefined();
     // What they now see goes through.
@@ -405,7 +405,7 @@ describe("Asked by three", () => {
     const [card] = (await review()).filter((i) => i.kind === "raise_room_three");
     const { id, rev } = card!.roomThree!;
     expect(await decideRoomThree(ACME, id, { decision: "dismiss", rev: rev + 1 }, { db })).toEqual({ status: 409, body: { error: "stale" } });
-    expect(await roomQuestionChange(ACME, { op: "three", actionId: id, rev, decision: "dismiss" }, deps())).toEqual({ status: 200, body: { ok: true } });
+    expect(await roomQuestionChange(ACME, { op: "three", actionId: id, rev, decision: "dismiss" }, deps())).toMatchObject({ status: 200, body: { ok: true } });
     // Answer it joins them to a new FAQ question in other words: the group's key changes, the card doesn't come back.
     await answer(qs[0]!.id, "Yes, on a call.", { faqQuestion: "Can I see a demo?" });
     await asked("Lee", "Can I see a demo?");
@@ -534,3 +534,116 @@ describe("the help page", () => {
     }
   });
 });
+
+describe("review round 2", () => {
+  it("offers the FAQ words without ordinary words that happen to be in a name, and never years or figures as a phone number", () => {
+    expect(faqWording("Will the price go up?", ["Will Price", "Will", "Price"])).toBe("Will the price go up?");
+    expect(faqWording("Will Price here: will the price go up?", ["Will Price", "Will", "Price"])).toBe("here: will the price go up?");
+    expect(faqWording("Can I use the seed fund?", ["Meadow Seed Fund"])).toBe("Can I use the seed fund?");
+    expect(faqWording("I'm at Meadow Seed Fund, can we use the seed fund?", ["Meadow Seed Fund"])).toBe("I'm at, can we use the seed fund?");
+    expect(faqWording("Revenue in 2023 2024 2025?", [])).toBe("Revenue in 2023 2024 2025?");
+    expect(faqWording("Is 1,250,000 the figure, or 12 500 000?", [])).toBe("Is 1,250,000 the figure, or 12 500 000?");
+    expect(faqWording("Call +44 20 7946 0000 please", [])).toBe("Call please");
+    expect(faqWording("Ring 020 7946 0958 or (555) 010-0199 or 555-010-0199", [])).toBe("Ring or or");
+  });
+
+  it("hands back the FAQ question that already answers the typed words, and lets the team replace it or answer the investor only", async () => {
+    await addFaqQuestions(ACME, ["What is your churn?"], { db, now: NOW });
+    const [entry] = await readFaq(ACME, db);
+    await answerFaqQuestion(ACME, { id: entry!.id, answer: "Two clinics left this year.", by: "usr_member" }, { db, now: NOW });
+    const q = await asked("Jo", "Hi, this is here, what is your churn like?");
+    // The panel matched nothing on the investor's words, so it was shown no FAQ question.
+    expect((await rowsOf("Jo"))[0]!.faq).toBeNull();
+    const refused = await answer(q.id, "One clinic left.", { faqQuestion: "What is your churn?", faqSeen: null });
+    expect(refused).toEqual({ status: 409, body: { error: "faq_exists", faq: { id: entry!.id, q: "What is your churn?", answer: "Two clinics left this year." } } });
+    // Keep it, answer them only: the FAQ stays.
+    expect((await answer(q.id, "One clinic left.", { faqQuestion: "", faqSeen: null })).status).toBe(200);
+    expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "Two clinics left this year.", count: 1 });
+    // Or replace it, now that it was shown.
+    const q2 = await asked("Sam", "Sam here, what is your churn like?");
+    const faq = (refused.body as { faq: { id: string; answer: string } }).faq;
+    expect((await answer(q2.id, "One clinic left.", { faqQuestion: "What is your churn?", faqSeen: { id: faq.id, answer: faq.answer } })).status).toBe(200);
+    expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "One clinic left.", count: 2 });
+  });
+
+  it("hands back the FAQ question as it is now when someone changed it, and sends against it", async () => {
+    const q = await asked("Jo", "Is there a demo?");
+    await answer(q.id, "Answer A", { faqQuestion: "Is there a demo?" });
+    const [entry] = await readFaq(ACME, db);
+    await answerFaqQuestion(ACME, { id: entry!.id, answer: "Answer B", by: "usr_member" }, { db, now: NOW });
+    // A fresh load shows Answer B as the FAQ's answer now.
+    expect((await rowsOf("Jo"))[0]).toMatchObject({ joined: true, answer: { text: "Answer A" }, faq: { answer: "Answer B" } });
+    const stale = await answer(q.id, "Answer C", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Answer A" } });
+    expect(stale).toEqual({ status: 409, body: { error: "stale", faq: { id: entry!.id, q: "Is there a demo?", answer: "Answer B" } } });
+    expect((await answer(q.id, "Answer C", { faqQuestion: "Is there a demo?", faqSeen: { id: entry!.id, answer: "Answer B" } })).status).toBe(200);
+    expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "Answer C", count: 1 });
+  });
+
+  it("counts a question in the FAQ only through the row that takes it: two tabs with different words leave one FAQ question", async () => {
+    const q = await asked("Jo", "Is there a demo?");
+    await Promise.all([answer(q.id, "From tab one.", { faqQuestion: "Is there a demo?" }), answer(q.id, "From tab two.", { faqQuestion: "Can I see a demo?" })]);
+    const faq = await readFaq(ACME, db);
+    const row = await forTenant(ACME, db).roomQuestions.getById(q.id);
+    expect(faq).toHaveLength(1);
+    expect(faq[0]).toMatchObject({ id: row!.faqId, count: 1 });
+  });
+
+  it("undoes the FAQ write when the question is erased before its row takes the answer", async () => {
+    const q = await asked("Jo", "Is there a demo?");
+    await addFaqQuestions(ACME, ["Any pilots?"], { db, now: NOW });
+    db.onBeforeCommit = async () => {
+      await forTenant(ACME, db).roomQuestions.delete(q.id);
+    };
+    expect(await answer(q.id, "Yes, on a call.", { faqQuestion: "Is there a demo?" })).toEqual({ status: 404, body: { error: "not_found" } });
+    expect((await readFaq(ACME, db)).map((f) => f.q)).toEqual(["Any pilots?"]);
+    // An existing FAQ question's answer goes back to what it was.
+    const [pilots] = await readFaq(ACME, db);
+    await answerFaqQuestion(ACME, { id: pilots!.id, answer: "Two run now.", by: "usr_member" }, { db, now: NOW });
+    const q2 = await asked("Sam", "Any pilots?");
+    db.onBeforeCommit = async () => {
+      await forTenant(ACME, db).roomQuestions.delete(q2.id);
+    };
+    expect((await answer(q2.id, "Three run now.", { faqQuestion: "Any pilots?", faqSeen: { id: pilots!.id, answer: "Two run now." } })).status).toBe(404);
+    expect((await readFaq(ACME, db))[0]).toMatchObject({ answer: "Two run now.", answerBy: "usr_member", count: 1 });
+  });
+
+  it("keeps Ask Vizzy for a new version on the card, which stays in Review with the day, and never asks twice", async () => {
+    for (const who of ["Jo", "Sam", "Kit"]) await asked(who, "Is there a demo?");
+    const [card] = (await review()).filter((i) => i.kind === "raise_room_three");
+    const { id, rev } = card!.roomThree!;
+    expect(card!.roomThree!.askedAt).toBeNull();
+    expect(await roomQuestionChange(ACME, { op: "three", actionId: id, rev, decision: "asked" }, deps())).toEqual({ status: 200, body: { ok: true, rev: rev + 1 } });
+    expect(await roomQuestionChange(ACME, { op: "three", actionId: id, rev, decision: "asked" }, deps())).toEqual({ status: 409, body: { error: "stale" } });
+    const [after] = (await review()).filter((i) => i.kind === "raise_room_three");
+    expect(after).toMatchObject({ id: card!.id, roomThree: { id, rev: rev + 1, askedAt: NOW.toISOString() } });
+    expect(await getAgentAction(ACME, id as AgentActionId, { db })).toMatchObject({ state: "approved", decidedBy: { type: "member", id: "usr_admin" } });
+    // Not now still takes it out, asked or not; and it never comes back.
+    expect((await roomQuestionChange(ACME, { op: "three", actionId: id, rev: rev + 1, decision: "dismiss" }, deps())).status).toBe(200);
+    expect((await review()).filter((i) => i.kind === "raise_room_three")).toEqual([]);
+  });
+
+  it("needs a person's own page: with the one view off, replies never say a question was passed on and nothing shows", async () => {
+    await asked("Jo", "Is there a demo?");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "");
+    const r = await askTheRoom(ACME, { question: "What's your plan if a vendor copies you?", personId: people.Jo!.id, roomLinkId: null, brand: "Acme", settings: { lines: [], name: "Alex" }, keep: false }, { db, now: () => NOW, pack: async () => ({ sources: [] }) });
+    expect(r).toMatchObject({ ok: true, result: { reply: ROOM_DIRECT_WORDS.handOff("Alex") } });
+    expect(await personQuestionsRead(ACME, people.Jo!.id, deps())).toBeNull();
+    expect(await review()).toEqual([]);
+  });
+
+  it("tells Vizzy a draft waits on the question, and answers a clean error when the questions can't be read", async () => {
+    expect(ROOM_QUESTIONS_NOTE).toContain("waits on the question");
+    expect(ROOM_QUESTIONS_NOTE).not.toContain("on the FAQ as yours");
+    const broken = new Proxy(db, {
+      get(target, key) {
+        if (key === "collection") return (name: string) => (name === "room_questions" ? { where: () => { throw new Error("FAILED_PRECONDITION: The query requires an index"); } } : target.collection(name));
+        const v = Reflect.get(target, key);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await roomQuestionsAgentRead(ACME, { personId: people.Jo!.id }, deps({ db: broken }))).toEqual({ status: 503, body: { error: "unreadable" } });
+    warn.mockRestore();
+  });
+});
+

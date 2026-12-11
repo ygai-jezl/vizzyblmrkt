@@ -160,9 +160,10 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
         <>
           <H2 id="their-questions">Read and answer their questions</H2>
           <P>
-            On an investor&apos;s page, <strong>{ROOM_QUESTIONS_WORDS.title("Jo")}</strong> lists what they asked, newest first, with how each
-            ended: {ROOM_QUESTIONS_WORDS.answered} and where it came from, {ROOM_QUESTIONS_WORDS.notAnswered}, or turned down and why. Everyone on
-            your team sees it; admins act on it.
+            On an investor&apos;s page in People, <strong>{ROOM_QUESTIONS_WORDS.title("Jo")}</strong> lists what they asked, newest first,
+            with how each ended: {ROOM_QUESTIONS_WORDS.answered} and where it came from, {ROOM_QUESTIONS_WORDS.notAnswered}, or turned down and
+            why. Everyone on your team sees it; admins act on it. Your copy of YouGrow needs each person&apos;s own page in People for this,
+            and only then do the replies tell an investor their question was passed on to you.
           </P>
           <UL>
             <li>
@@ -178,6 +179,11 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
               out anything else that says who asked. Your answer goes into your FAQ under those words, so Ask the room answers the next
               investor from it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
               goes into your FAQ.
+            </li>
+            <li>
+              When your FAQ already answers it, Answer it shows that answer and starts from it, and sending replaces it. If someone changed
+              it meanwhile, or the words you typed match another FAQ question that already has an answer, it shows you that answer and
+              asks: <strong>{ROOM_QUESTIONS_WORDS.replaceIt}</strong>, or <strong>{ROOM_QUESTIONS_WORDS.keepIt}</strong>.
             </li>
             <li>
               Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy reads the question by its id, drafts an answer from what you
@@ -198,8 +204,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
               <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that your deck
               doesn&apos;t answer. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
               One investor counts once, even on a new link. Press <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> and Vizzy drafts a
-              version with a line that answers it; the card stays until you press <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> or it goes
-              after 14 days. You see one card a question a month at most.
+              version with a line that answers it; the card keeps &quot;{ROOM_QUESTIONS_REVIEW_WORDS.threeAsked("Tue 15 Dec")}&quot; until you
+              press <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> or it goes after 14 days. You see one card a question a month at most.
             </li>
             <li>Review&apos;s count in the sidebar is how you hear about new questions. YouGrow doesn&apos;t email your team about them.</li>
           </UL>

@@ -17,7 +17,7 @@ const member = { ...admin, userId: "usr_member", role: "member", email: "teammat
 const PERSON = `ct_${"a".repeat(40)}`;
 const get = (personId = PERSON) => route.GET(new Request(`http://localhost/api/admin/raise/room/questions?personId=${personId}`));
 const post = (body: unknown) => route.POST(new Request("http://localhost/api/admin/raise/room/questions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
-const SWITCHES = ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED", "ROOM_CHAT_ENABLED", "ROOM_QUESTIONS_ENABLED"];
+const SWITCHES = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED", "ROOM_CHAT_ENABLED", "ROOM_QUESTIONS_ENABLED"];
 const ANSWER = { op: "answer", id: "rqn_abcdefgh12345678", answer: "Yes." };
 
 let db: FakeFirestore;

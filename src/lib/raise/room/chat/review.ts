@@ -1,7 +1,6 @@
-import { isOneViewEnabled } from "@/lib/audience/flags";
 import { personHref } from "@/lib/audience/paths";
 import type { EventActor } from "@/lib/ontology/events";
-import { agentActionReviewItem, getAgentAction, listOpenAgentActions, listRecentAgentActions } from "@/lib/ontology/agentActions";
+import { agentActionReviewItem, agentActionReviewItemId, getAgentAction, listOpenAgentActions, listRecentAgentActions } from "@/lib/ontology/agentActions";
 import { readFaq, type FaqQuestion } from "@/lib/raise/said/faq";
 import type { ReviewItem } from "@/lib/review/summary";
 import { getTenantById, proposeAgentAction, transitionAgentAction, type AgentProposal, type TenantContext } from "@/lib/tenant";
@@ -19,7 +18,7 @@ import { ROOM_QUESTIONS_REVIEW_WORDS as W } from "./words";
  * Review's rows for Ask the room (ROOM_QUESTIONS_ENABLED), only for a brand with the plan feature
  * room_chat and the Raise kit:
  *
- * - "Questions from investors" (with the one view on, where a person's page lives): one row for each
+ * - "Questions from investors" (the switch needs the one view, where a person's page lives): one row for each
  *   question it couldn't answer in the last 30 days that nobody answered or set aside, newest first,
  *   at most 3 a link and 20 in all, never one over its link's own cap or one that tried to give
  *   orders. Counted when Review opens from the questions themselves, so nothing else is stored, and a
@@ -30,8 +29,9 @@ import { ROOM_QUESTIONS_REVIEW_WORDS as W } from "./words";
  *   the same card again when any of those match, so joining an FAQ question never makes a second
  *   card. None while one is open or was made in the last 30 days, whatever became of it, swept or
  *   not; a card goes after 14 days. The words are read as Review opens. Ask Vizzy for a new version
- *   opens Vizzy on the newest question by its id and leaves the card as it is, since nothing is made
- *   until a person saves a version; Not now declines it.
+ *   is kept on the card (approved, with who and when), then opens Vizzy on the newest question by its
+ *   id; the card stays in Review with the day it was asked until its 14 days are up, since nothing is
+ *   made until a person saves a version, and it can't be asked twice. Not now declines it, asked or not.
  */
 
 export const ROOM_THREE_ACTION = "raise_room_three.suggest";
@@ -170,14 +170,18 @@ export async function roomQuestionReviewItems(ctx: TenantContext, db?: Firestore
     readFaq(ctx, db).catch(() => []),
     (deps.loadTenant ?? ((id: string) => getTenantById(id, db)))(ctx.tenantId).catch(() => null),
   ]);
-  // A person's page holds Answer it, so the rows need the one view.
-  const unanswered = isOneViewEnabled() ? reviewQuestions(rows).map((q) => questionReviewItem(q, tenant?.timeZone, ctx.role === "admin")) : [];
+  const unanswered = reviewQuestions(rows).map((q) => questionReviewItem(q, tenant?.timeZone, ctx.role === "admin"));
 
   await proposeRoomThree(ctx, rows, faq, { db, now }).catch((err) => {
     console.warn(`[raise] asked by three for ${ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return 0;
   });
-  const open = await listOpenAgentActions(ctx, { action: ROOM_THREE_ACTION, limit: 20, now: now.toISOString(), db });
+  const [proposed, asked] = await Promise.all([
+    listOpenAgentActions(ctx, { action: ROOM_THREE_ACTION, limit: 20, now: now.toISOString(), db }),
+    // Asked cards stay in Review until their own 14 days are up.
+    listRecentAgentActions(ctx, { action: ROOM_THREE_ACTION, state: "approved", createdFrom: new Date(now.getTime() - ROOM_THREE_EXPIRY_DAYS * DAY_MS).toISOString(), limit: 20, db }).then((rows) => rows.filter((a) => a.expiresAt > now.toISOString())),
+  ]);
+  const open = [...proposed, ...asked].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const three: ReviewItem[] = [];
   for (const a of open) {
     const p = partsOf(a);
@@ -185,8 +189,10 @@ export async function roomQuestionReviewItems(ctx: TenantContext, db?: Firestore
     const group = groupNow(rows, faq, p, now);
     const words = (p.faqId ? faq.find((f) => f.id === p.faqId)?.q : null) ?? (group ? rows.find((r) => r.id === group.newestId)?.question : null);
     if (!words) continue;
-    const item = agentActionReviewItem(a, { title: W.threeTitle(p.count), detail: W.threeDetail(words), action: W.threeOpen });
-    if (item) three.push({ ...item, roomThree: { id: a.id, rev: a.rev, questionId: group?.newestId ?? null } });
+    const copy = { title: W.threeTitle(p.count), detail: W.threeDetail(words), action: W.threeOpen };
+    // An asked card (approved) is no open action any more, so its row is built here, with the day it was asked.
+    const item = a.state === "approved" ? { id: agentActionReviewItemId(a.id), kind: ROOM_THREE_REVIEW_KIND, href: RAISE_FAQ_HREF, ...copy } : agentActionReviewItem(a, copy);
+    if (item) three.push({ ...item, roomThree: { id: a.id, rev: a.rev, questionId: group?.newestId ?? null, askedAt: a.state === "approved" ? (a.decidedAt ?? null) : null } });
   }
   return [...unanswered, ...three];
 }
@@ -203,15 +209,23 @@ export type ApiResult = { status: number; body: unknown };
 const NOT_FOUND: ApiResult = { status: 404, body: { error: "not_found" } };
 const STALE: ApiResult = { status: 409, body: { error: "stale" } };
 
-/** Not now (declined). Names the rev the card showed. Ask Vizzy decides nothing: see the file's note. */
-export async function decideRoomThree(ctx: TenantContext, id: string, input: { decision: "dismiss"; rev: number }, deps: { db?: FirestoreLike; now?: () => Date } = {}): Promise<ApiResult> {
+/**
+ * Ask Vizzy for a new version ("asked": the card moves to approved, with who and when, and stays in
+ * Review), or Not now ("dismiss": declined, asked or not). Names the rev the card showed, so a second
+ * click on a card already asked is stale and never asks Vizzy twice.
+ */
+export async function decideRoomThree(ctx: TenantContext, id: string, input: { decision: "asked" | "dismiss"; rev: number }, deps: { db?: FirestoreLike; now?: () => Date } = {}): Promise<ApiResult> {
   if (!isAgentActionId(id)) return NOT_FOUND;
   const a = await getAgentAction(ctx, id as AgentActionId, { db: deps.db });
   if (!a || a.action !== ROOM_THREE_ACTION) return NOT_FOUND;
-  if (a.state !== "proposed" || a.rev !== input.rev) return STALE;
+  const from = input.decision === "asked" ? ["proposed"] : ["proposed", "approved"];
+  if (!from.includes(a.state) || a.rev !== input.rev) return STALE;
   const by: EventActor = { type: "member", id: ctx.userId ?? null };
   const at = (deps.now?.() ?? new Date()).toISOString();
-  const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "dismissed", by, at, expectRev: input.rev }, { db: deps.db });
+  const r =
+    input.decision === "asked"
+      ? await transitionAgentAction(ctx, a.id, { to: "approved", by, at, expectRev: input.rev }, { db: deps.db })
+      : await transitionAgentAction(ctx, a.id, { to: "declined", reason: "dismissed", by, at, expectRev: input.rev }, { db: deps.db });
   if (!r.ok) return r.error === "not_found" ? NOT_FOUND : STALE;
-  return { status: 200, body: { ok: true } };
+  return { status: 200, body: { ok: true, rev: r.action.rev } };
 }

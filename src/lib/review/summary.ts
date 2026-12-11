@@ -172,8 +172,8 @@ export interface ReviewItem {
   threeAlike?: { id: string; rev: number; next: number; fix: string };
   /** A question Ask the room couldn't answer (ROOM_QUESTIONS_ENABLED), by id only: Ask Vizzy to draft and Not now beside Answer it (admins only). */
   roomQuestion?: { id: string };
-  /** The same question from three investors (ROOM_QUESTIONS_ENABLED): Ask Vizzy for a new version, on its newest question by id, and Not now (admins only). */
-  roomThree?: { id: string; rev: number; questionId: string | null };
+  /** The same question from three investors (ROOM_QUESTIONS_ENABLED): Ask Vizzy for a new version, on its newest question by id, once, and Not now (admins only). `askedAt`: when it was asked. */
+  roomThree?: { id: string; rev: number; questionId: string | null; askedAt: string | null };
   /** A journey's translations to check (ASSET_TRANSLATIONS_ENABLED): Approve all languages beside the link (admins only). */
   approveLanguages?: { endpoint: string; revs: Record<string, number> };
 }

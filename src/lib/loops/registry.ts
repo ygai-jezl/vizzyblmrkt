@@ -371,7 +371,7 @@ export const LOOPS = {
   ),
   room_decline: none("Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking."),
   room_asked_three: gap(
-    "A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; which cards the team acts on is kept on each card, and whether a new deck version stops the question being asked is not counted yet.",
+    "A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; whether the team asked Vizzy for a new version or chose Not now is kept on each card, and whether a new deck version stops the question being asked is not counted yet.",
     LATER,
   ),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),

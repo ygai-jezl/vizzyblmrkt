@@ -114,7 +114,7 @@ describe("raising follow-ups", () => {
     expect((await propose(tomorrow)).created).toBe(0);
     const items = await followUpReviewItems(w.ctx, db, { loadTenant, now: () => tomorrow });
     expect(items.map((i) => [i.title, i.detail])).toEqual([["Quiet for 26 days", "In Replied. Open their page to follow up."]]);
-    expect([...(await openFollowUpPeople(w.ctx, db))]).toEqual([sam]);
+    expect([...(await openFollowUpPeople(w.ctx, db, tomorrow))]).toEqual([sam]);
   });
 
   it("raises one again when they move back to a stage whose follow-up was set aside, but never after a dismiss", async () => {
@@ -261,7 +261,7 @@ describe("follow-ups in Review", () => {
   it("show on the board as Follow up chips", async () => {
     const sam = await w.add({ email: "sam@example.com", stage: "contacted", lastTouch: "2026-11-10" });
     await propose();
-    expect([...(await openFollowUpPeople(w.ctx, db))]).toEqual([sam]);
+    expect([...(await openFollowUpPeople(w.ctx, db, NOW))]).toEqual([sam]);
   });
 });
 

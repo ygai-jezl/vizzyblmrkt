@@ -97,7 +97,7 @@ export type ToolStatus = (typeof TOOL_STATUS)[number];
  * - with: the turn's stamps named a pack; without: it was stamped with none;
  * - kept: packs kept as lists (written now or there already); failed: packs whose write failed;
  * - mismatch: packs that didn't add up from the envelope part and their tokens, never kept;
- * - over: packs never kept for size: their tokens never came (over STAMP_PARTS_MAX), or past TURN_PACKS_MAX.
+ * - over: packs never kept for size: their tokens never came (over STAMP_PARTS_MAX), or older than the last TURN_PACKS_MAX.
  */
 export const INPUTS_COUNTS = ["with", "without", "kept", "failed", "mismatch", "over"] as const;
 export type InputsCounts = Record<(typeof INPUTS_COUNTS)[number], number>;
@@ -139,9 +139,9 @@ export interface TurnTrace {
   /** A later stamp named another vz than the first. */
   mixed: boolean;
   u: Record<Exclude<TraceUncounted, "no_stamp" | "mixed">, number>;
-  /** The packs the turn's stamps named, at most TURN_PACKS_MAX, each with the first part tokens a stamp gave it (null until one does). */
+  /** The last TURN_PACKS_MAX packs the turn's stamps named, oldest first, each with the first part tokens a stamp gave it (null until one does). */
   packs: Map<string, string[] | null>;
-  /** Packs past TURN_PACKS_MAX, left out: counted, never kept. */
+  /** Packs named before those, left out: counted, never kept. */
   packsLeftOut: Set<string>;
   /** What the turn's inputs came to, once the chat route kept them (src/lib/agents/inputs.ts keepTurnInputs). */
   inputs?: InputsCounts;

@@ -112,16 +112,30 @@ describe("reading the stamp", () => {
     }
   });
 
-  it("keeps each pack once, with the first tokens a stamp gives it, and at most 8 a turn", () => {
+  it("keeps each pack once, with the first tokens a stamp gives it", () => {
     const t = traceOf([
       reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa" })),
       reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["0a1b2c3d4e5f"] })),
       reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["ffffffffffff"] })),
-      ...Array.from({ length: 9 }, (_, i) => reply("Hi", {}, stamp({ pack: `bbbbbbbbbb${String(i).padStart(2, "0")}` }))),
     ]);
-    expect(t.packs.get("aaaaaaaaaaaa")).toEqual(["0a1b2c3d4e5f"]);
+    expect([...t.packs]).toEqual([["aaaaaaaaaaaa", ["0a1b2c3d4e5f"]]]);
+    expect(t.packsLeftOut.size).toBe(0);
+  });
+
+  it("keeps the last 8 packs a turn names, so the answer's own pack is never the one left out", () => {
+    const b = (i: number) => `bbbbbbbbbb${String(i).padStart(2, "0")}`;
+    const t = traceOf([
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["0a1b2c3d4e5f"] })),
+      ...Array.from({ length: 6 }, (_, i) => reply("Hi", {}, stamp({ pack: b(i), parts: ["0a1b2c3d4e5f", `t:get_usage#${String(i).padStart(6, "0")}`] }))),
+      // The first pack named again moves to the end, with the tokens it first had.
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa" })),
+      // Past 8, the pack named longest ago goes.
+      ...[6, 7, 8].map((i) => reply("Hi", {}, stamp({ pack: b(i) }))),
+    ]);
     expect(t.packs.size).toBe(8);
-    expect(t.packsLeftOut.size).toBe(2);
+    expect([...t.packs.keys()]).toEqual([b(2), b(3), b(4), b(5), "aaaaaaaaaaaa", b(6), b(7), b(8)]);
+    expect(t.packs.get("aaaaaaaaaaaa")).toEqual(["0a1b2c3d4e5f"]);
+    expect([...t.packsLeftOut].sort()).toEqual([b(0), b(1)]);
     // No pack or part hash is ever counted on the week.
     expect(JSON.stringify(vizzyWeekTree(t, "done", "thinking"))).not.toMatch(/aaaaaaaaaaaa|bbbbbbbbbb|0a1b2c3d4e5f/);
   });

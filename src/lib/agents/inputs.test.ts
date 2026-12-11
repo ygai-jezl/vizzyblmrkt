@@ -43,6 +43,13 @@ const both = () => {
   vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
 };
 const loopDocs = () => db.dump(LOOP_DAYS) as Array<Record<string, unknown>>;
+/** Hold every create in the fake database until the returned function is called, as a slow regional write. */
+const holdCreates = (): (() => void) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  db.createWaits = () => held;
+  return release;
+};
 
 beforeEach(() => {
   db = new FakeFirestore();
@@ -177,6 +184,19 @@ describe("a covered route's part (withInputs)", () => {
     expect(await withInputs(hearth, reply, deps())).toEqual({ status: 200, body: reply.body });
   });
 
+  it("leaves packPart out when the part isn't kept in time, and names it once the late write lands", async () => {
+    both();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const release = holdCreates();
+    expect(await withInputs(hearth, reply, { ...deps(), waitMs: 5 })).toEqual({ status: 200, body: reply.body });
+    expect(warned).toHaveBeenCalledWith("[inputs] keeping a part took over 5 ms: left out");
+    expect(loopDocs()).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(loopDocs()).toHaveLength(1));
+    const again = (await withInputs(hearth, reply, { ...deps(), waitMs: 5 })).body as { packPart: string };
+    expect(db.raw(LOOP_DAYS, loopDayId.part(hearth.tenantId, again.packPart))).toBeDefined();
+  });
+
   it("writes a part once in a week from one process, and moves its time to live on at most once a week", async () => {
     both();
     const part = ((await withInputs(hearth, reply, deps())).body as { packPart: string }).packPart;
@@ -236,15 +256,29 @@ describe("a chat turn's lists (keepTurnInputs)", () => {
     expect(loopDocs()).toEqual([]);
   });
 
-  it("keeps a pack of the envelope alone with no tokens, counts one whose tokens never came as over, and packs past 8", async () => {
+  it("keeps a pack of the envelope alone with no tokens, and counts one whose tokens never came as over", async () => {
     both();
     const trace = newTurnTrace();
     traceEvent(stamped(packHash(env.part, [])), trace);
     traceEvent(stamped("111111111111"), trace);
-    for (let i = 0; i < 9; i++) traceEvent(stamped(`2222222222${String(i).padStart(2, "0")}`, ["t:get_usage#4e5f6a"]), trace);
+    await keepTurnInputs(hearth, env, trace, deps());
+    expect(trace.inputs).toEqual({ with: 1, without: 0, kept: 1, failed: 0, mismatch: 0, over: 1 });
+  });
+
+  it("keeps the last 8 packs of a turn whose inputs grow, so the answer's own pack is kept, and counts the first as over", async () => {
+    both();
+    // Each model call after a tool round reads one more reply, as Vizzy stamps them: 9 packs, each
+    // holding every token before it.
+    const grown = Array.from({ length: 9 }, (_, i) => Array.from({ length: i + 1 }, (_, j) => `t:get_work#${String(j).padStart(6, "0")}`));
+    const packs = grown.map((t) => packHash(env.part, t));
+    const trace = newTurnTrace();
+    grown.forEach((t, i) => traceEvent(stamped(packs[i]!, t), trace));
     expect(trace.packs.size).toBe(INPUTS_CAPS.packs);
     await keepTurnInputs(hearth, env, trace, deps());
-    expect(trace.inputs).toEqual({ with: 1, without: 0, kept: 1, failed: 0, mismatch: 6, over: 4 });
+    expect(trace.inputs).toEqual({ with: 1, without: 0, kept: 8, failed: 0, mismatch: 0, over: 1 });
+    const final = db.raw(LOOP_DAYS, loopDayId.inputs(hearth.tenantId, packs[8]!));
+    expect((final?.d as { parts: string[] }).parts).toEqual(grown[8]);
+    expect(db.raw(LOOP_DAYS, loopDayId.inputs(hearth.tenantId, packs[0]!))).toBeUndefined();
   });
 
   it("counts a stamped turn with no pack as without, and a write that fails as failed", async () => {
@@ -289,6 +323,20 @@ describe("the writer's list (keepInputs) and the stamp", () => {
     const pack = (await keepInputs(hearth, refs, deps()))!;
     expect(pack).toBe(packHash(partHash(refs), []));
     expect(db.raw(LOOP_DAYS, loopDayId.inputs(hearth.tenantId, pack))!.d).toEqual({ s: 1, refs: [...refs].sort(), first: "2026-12-03" });
+  });
+
+  it("gives no pack when the list isn't kept in time, or its write fails, and never throws", async () => {
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const release = holdCreates();
+    expect(await keepInputs(hearth, refs, { ...deps(), waitMs: 5 })).toBeNull();
+    release();
+    await vi.waitFor(() => expect(loopDocs()).toHaveLength(1));
+    vi.restoreAllMocks();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    forgetSeenInputs();
+    db.createFails = () => true;
+    expect(await keepInputs(hearth, ["q:q_rye"], deps())).toBeNull();
   });
 
   const stamp: LoopStamp = {

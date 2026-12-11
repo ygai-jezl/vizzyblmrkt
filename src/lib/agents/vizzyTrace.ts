@@ -149,12 +149,18 @@ export function traceEvent(evt: unknown, trace: TurnTrace): void {
     else if (trace.stamp.vz !== stamp.vz) trace.mixed = true;
     for (const [name, hash] of Object.entries(stamp.tools ?? {})) trace.toolHash.set(name, hash);
     // The pack of inputs in force at this call, with its part tokens the first time a stamp gives them.
+    // The turn keeps the TURN_PACKS_MAX packs named last: a turn's tokens only add up, so the pack
+    // the answer was written with is the last one named, and the one left out is the oldest.
     if (stamp.pack) {
       const had = trace.packs.get(stamp.pack);
-      if (had === undefined) {
-        if (trace.packs.size < TURN_PACKS_MAX) trace.packs.set(stamp.pack, stamp.parts ? [...stamp.parts] : null);
-        else trace.packsLeftOut.add(stamp.pack);
-      } else if (had === null && stamp.parts) trace.packs.set(stamp.pack, [...stamp.parts]);
+      trace.packs.delete(stamp.pack);
+      trace.packs.set(stamp.pack, had ?? (stamp.parts ? [...stamp.parts] : null));
+      trace.packsLeftOut.delete(stamp.pack);
+      if (trace.packs.size > TURN_PACKS_MAX) {
+        const oldest = trace.packs.keys().next().value as string;
+        trace.packs.delete(oldest);
+        trace.packsLeftOut.add(oldest);
+      }
     }
   }
 

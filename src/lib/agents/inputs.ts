@@ -31,7 +31,7 @@ import { isStampInputsEnabled, isVizzyTraceEnabled } from "./flags";
  * Never kept: words, a person's id (a person in view is `env:personId=1`, presence only) and any
  * memory's id. Every document goes LOOP_RULES.inputsDays after it was last used; a document seen
  * again moves its ttlAt on at most once a week. Nothing here ever fails the reply or the draft it
- * describes. The hashes and the envelope's refs are mirrored in Python, and both sides test the
+ * describes, or holds either up past INPUTS_KEEP_WAIT_MS. The hashes and the envelope's refs are mirrored in Python, and both sides test the
  * same examples (agents/root_agent/tests/data/inputs.golden.json). Server only.
  */
 
@@ -54,7 +54,7 @@ export const INPUT_KINDS = {
 } as const;
 export type InputKind = keyof typeof INPUT_KINDS;
 
-/** The sizes the inputs keep to, so one document stays well under 16 KB. */
+/** The sizes the inputs keep to: 200 refs of 80 characters make about 16 KB at most, far under Firestore's 1 MiB a document. */
 export const INPUTS_CAPS = {
   /** Refs in one part or one draft's list. */
   refs: 200,
@@ -62,12 +62,20 @@ export const INPUTS_CAPS = {
   refChars: 80,
   /** Part tokens on one stamp (agents/root_agent/harness/version.py has the same). */
   parts: STAMP_PARTS_MAX,
-  /** Packs kept from one chat turn. */
+  /** Packs kept from one chat turn: the last ones its stamps named. */
   packs: TURN_PACKS_MAX,
 } as const;
 
 /** A document seen again moves its time to live on at most this often. */
 export const INPUTS_REFRESH_MS = 7 * 86_400_000;
+
+/**
+ * How long a reply or a draft waits for its part or list to be kept. Past it the hash is left out
+ * (the reply goes without packPart, the draft without a pack) and the write carries on by itself,
+ * so a slow regional database never holds up a reply: Vizzy gives the business profile's chat view
+ * 5 seconds in all, and a keep on a new instance can take up to 4 reads and writes in a row.
+ */
+export const INPUTS_KEEP_WAIT_MS = 1_000;
 
 /** A pack or part hash: 12 lower case hex digits. */
 export const isH12 = (v: unknown): v is string => typeof v === "string" && PACK_RE.test(v);
@@ -212,6 +220,8 @@ export function envelopeInputs(text: string, mode: string | null | undefined): E
 export interface InputsDeps {
   db?: FirestoreLike;
   now?: Date;
+  /** How long to wait for a keep (tests); INPUTS_KEEP_WAIT_MS otherwise. */
+  waitMs?: number;
 }
 
 /** Documents this process kept or found lately, by id, with when: each is written at most once a week from here. */
@@ -238,6 +248,34 @@ async function keepDoc(ctx: TenantContext, id: string, d: Obj, deps: InputsDeps)
 
 const warn = (what: string, err: unknown) => console.warn(`[inputs] ${what} failed`, err instanceof Error ? err.message.slice(0, 200) : "error");
 
+/**
+ * Wait for a keep at most `deps.waitMs` (INPUTS_KEEP_WAIT_MS): true once it is kept, false when it
+ * failed or is still going. A keep that runs late goes on by itself, and is logged if it then fails.
+ * Never throws.
+ */
+async function keptInTime(what: string, keep: Promise<void>, deps: InputsDeps): Promise<boolean> {
+  const waitMs = deps.waitMs ?? INPUTS_KEEP_WAIT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = keep.then(
+    () => true,
+    (err: unknown) => {
+      warn(what, err);
+      return false;
+    },
+  );
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(`[inputs] ${what} took over ${waitMs} ms: left out`);
+      resolve(false);
+    }, waitMs);
+  });
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** What a covered agent route answers: its status and body, and the refs its body read (only worked out while the inputs are on). */
 export interface WithRefs {
   status: number;
@@ -249,14 +287,16 @@ export interface WithRefs {
  * A covered agent route's answer as sent: while STAMP_INPUTS_ENABLED and VIZZY_TRACE_ENABLED are on
  * and the answer is a 200 with a body, its refs and the hash of the whole body make a part, kept
  * as `ip:` in the brand's region, and the body gains `packPart` with the part's hash. Off, or for
- * any other answer, it is sent as it was. A part that couldn't be kept is left out, never the answer.
+ * any other answer, it is sent as it was. A part that couldn't be kept, or wasn't kept within
+ * INPUTS_KEEP_WAIT_MS, is left out, never the answer.
  */
 export async function withInputs(ctx: TenantContext, result: WithRefs, deps: InputsDeps = {}): Promise<{ status: number; body: unknown }> {
   const answer = { status: result.status, body: result.body };
   if (result.status !== 200 || !isObj(result.body) || !vizzyInputsOn()) return answer;
   try {
     const p = partOf([...(result.refs ?? []), hashedRef("r", JSON.stringify(result.body))]);
-    await keepDoc(ctx, loopDayId.part(ctx.tenantId, p.part), { s: 1, refs: p.refs, ...(p.over ? { over: p.over } : {}), first: dayOf(deps.now ?? new Date()) }, deps);
+    const keep = keepDoc(ctx, loopDayId.part(ctx.tenantId, p.part), { s: 1, refs: p.refs, ...(p.over ? { over: p.over } : {}), first: dayOf(deps.now ?? new Date()) }, deps);
+    if (!(await keptInTime("keeping a part", keep, deps))) return answer;
     return { status: result.status, body: { ...result.body, packPart: p.part } };
   } catch (err) {
     warn("keeping a part", err);
@@ -270,15 +310,16 @@ export const inputsWanted = vizzyInputsOn;
 /**
  * The writer's list (STAMP_INPUTS_ENABLED): the refs one article draft read, kept as `in:` in the
  * brand's region, and its pack, which the draft's stamp and AI original carry. The pack is packHash
- * of the refs' own part with no tokens. Null while the switch is off, or when it couldn't be kept.
+ * of the refs' own part with no tokens. Null while the switch is off, or when it couldn't be kept
+ * within INPUTS_KEEP_WAIT_MS.
  */
 export async function keepInputs(ctx: TenantContext, refs: Iterable<string | null | undefined>, deps: InputsDeps = {}): Promise<string | null> {
   if (!isStampInputsEnabled()) return null;
   try {
     const p = partOf(refs);
     const pack = packHash(p.part, []);
-    await keepDoc(ctx, loopDayId.inputs(ctx.tenantId, pack), { s: 1, refs: p.refs, ...(p.over ? { over: p.over } : {}), first: dayOf(deps.now ?? new Date()) }, deps);
-    return pack;
+    const keep = keepDoc(ctx, loopDayId.inputs(ctx.tenantId, pack), { s: 1, refs: p.refs, ...(p.over ? { over: p.over } : {}), first: dayOf(deps.now ?? new Date()) }, deps);
+    return (await keptInTime("keeping a draft's inputs", keep, deps)) ? pack : null;
   } catch (err) {
     warn("keeping a draft's inputs", err);
     return null;
@@ -295,7 +336,7 @@ export function stampWithPack(made: Made, pack: string | null | undefined): Made
 const zeroCounts = (): InputsCounts => Object.fromEntries(INPUTS_COUNTS.map((k) => [k, 0])) as InputsCounts;
 
 /**
- * Keep the packs a chat turn's stamps named (at most INPUTS_CAPS.packs), each as `in:` with the
+ * Keep the packs a chat turn's stamps named (the last INPUTS_CAPS.packs), each as `in:` with the
  * envelope's refs and the stamp's part tokens, once each pack adds up again from the envelope part
  * this route sent and those tokens; one that doesn't is a mismatch, counted and never kept. A pack
  * whose stamps never carried its tokens is counted as over. The counts go on the trace, for

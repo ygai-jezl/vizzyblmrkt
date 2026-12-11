@@ -411,22 +411,41 @@ Decided:
 4. **Proof**: a form sends back the version it showed, and the box's only when ticked. The sign-up
    keeps them (`consentTextVersion`, `consentOffersVersion`) and its agreement records them: at once
    on an idea that needs no confirming, else at the confirm (the email link uses the sign-up's; the
-   Confirm page sends its own). A ticked box is its own grant, `marketing_email|brand`, with the
-   box's version, recorded with the idea's and keyed beside it. A sent version YouGrow has words for
-   (of the right kind) is kept, since the words may have changed since the page loaded; anything else
-   is replaced by the one shown now. A form never refuses a sign-up for it. The Proof sheet looks the
-   words up by version, with when that version came in, and says when YouGrow has none.
+   Confirm page's are written onto the sign-up with the confirm, so F2's retry of a lost write records
+   the same words and the box). What a form sent is kept as sent when it is a version id at all; a
+   form that sent none keeps none (`textVersion: null`, so the Proof says the words weren't kept),
+   never today's version in its place. A kept id is up to 40 letters, digits, dots, dashes or
+   underscores and never more than 6 digits alone, so it can't carry an address or a phone number.
+   A form never refuses a sign-up for it, and the hosted route accepts both fields even while the
+   switch is off (reading them only while on), so a page open across a rollback still signs up.
+   The Proof sheet looks the words up by version, with when that version came in, and only for the
+   statement its place could show: an idea's (signup, newsletter, or `idea:<that idea>`) or the
+   box's. Any other version reads as one YouGrow doesn't have, and the Proof says so. It fills
+   `{brand}` and `{idea}` with the same names the forms use (`wordingNames`: the brand, then the
+   product name or the headline), and the box's grant with the idea of the sign-up behind it, whose
+   Where reads "The sign-up form for <idea> (the offers box)".
+4a. **The offers box**: a ticked box is its own grant, `marketing_email|brand`, with the box's
+   version, recorded with the idea's (at the confirm when there is one) and keyed beside it, or at
+   once for someone already on the list who is confirmed (kept for their confirm when they aren't).
+   It counts only while the brand has the box on now: with the box off, any sent tick is ignored, so
+   a made-up post can never agree to all of the brand's marketing. **The owner's answer (10 Dec): a
+   genuine box tick lifts an admin's Withdraw, with no confirm**, as any later agreement does. A stop
+   the person made themselves (their own unsubscribe from everything, a spam report) still gives way
+   only to a verified agreement, so a tick on a form that needed no confirming leaves it standing.
 5. **Own forms**: `POST /api/v2/signups` takes an optional `consentVersion`, accepted always (an SDK
    sending it to a copy with the switch off must not fail) and kept only while the switch is on, as
    sent: a string of up to 40 letters, digits, dots, dashes or underscores, else read as not sent. The
    site confirm records it as `formVersion` beside the Confirm page's own `textVersion`; null means
    the form sent none ("Your own form, words not sent."), and one YouGrow has no words for is shown as
-   such. The Node SDK gains `signups.add` (a launch's site key), its types checked against the
-   contract; its version is not bumped.
+   such. A sign-up taken while the switch was off holds no such field, and its Proof says nothing of
+   its form. The Node SDK gains `signups.add` (a launch's site key), its types checked against the
+   contract; its version is not bumped. An older YouGrow answers 400 for the field, as the README says.
 6. **Confirming by region** (decision 9): with the switch on, the new idea form of a brand whose data
    region is the EU starts with double opt-in ticked and says why; the admin can untick it. Other
-   regions start as before and no existing idea changes. An idea's settings say why under the toggle
-   while it is on in an EU brand. The rule is `confirm_by_region` in `RULE_DECISIONS`, a none line in
+   regions start as before and no existing idea changes. A phone only list starts unticked, since its
+   sign-ups can't confirm by email. An idea's settings say why under the toggle while it is on in an
+   EU brand: "New ideas start with this on because your brand's data is kept in the EU. Confirming
+   proves each person agreed. You can turn it off." The rule is `confirm_by_region` in `RULE_DECISIONS`, a none line in
    the learning registry: it follows the law and the brand's region, not results.
 7. **Vizzy reads only**: the person brief's consent summary, and the proof behind `canEmail`, name the
    version of an agreement's words, never the words or an address. No agent route can change them.
@@ -442,18 +461,26 @@ Turned down:
   names one statement's words; the words are changed on Settings › Sending instead.
 - Storing the names used when shown: the Proof fills in the brand's and the idea's names as they are now.
 - Words per language: the statements show in the language they are written in.
+- Checking a sent version against today's words at sign-up, and recording today's version in place
+  of one YouGrow doesn't have or none: the proof would claim words the person may not have seen.
+- Owner's answers (10 to 11 Dec): the three default statements stay as written (edition 1, pinned by
+  a test); no paid `pr` scorecard for this change, which relies on the CI test set gate.
 - The words on a link only list (investor updates), which keeps its own line under its form.
 
 Gaps we accept:
 
 - The Proof fills in `{brand}` and `{idea}` with today's names: a renamed idea shows its new name in
-  older proofs.
-- A page that sends a version YouGrow has no words for (a stale or edited page) is recorded with the
-  version shown now, not the one it claimed.
-- The offers box ticked on a page loaded before the brand turned the box off is still recorded, with
-  the version that page showed, since they saw it and ticked it.
+  older proofs. The Consent card's place names still read the headline, as before F3.
+- A tick on a page loaded before the brand turned the box off is ignored: the box is off now.
 - The new idea form is the only way to make an idea that the region rule starts; the investor
   updates list always confirms anyway.
+- **Mailchimp after a box tick lifts a stop** (with CONSENT_CHECK_ENABLED): the grant takes the
+  brand's stop tag off, but launch tags (`waitlist-<id>`, `weekly-<id>`) an earlier reconcile took
+  off while the stop stood are not put back, so a broadcast's "N of M get it", counted from the
+  record, can count people Mailchimp leaves out until that launch syncs them again (their confirm,
+  or the weekly step). Putting them back is broader than the re-tag's reconcile, which only takes
+  tags off: it needs each launch the person joined from their sign-ups, and the weekly tag can't be
+  known from the record. A later piece can add it beside the sync.
 
 Before the prod flip (outside the code): a dev check of the hosted page, the embed and an own-form
 confirm with the switch on; then whether the words change what the privacy policy or the DPA

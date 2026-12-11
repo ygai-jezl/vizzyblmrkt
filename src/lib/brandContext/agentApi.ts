@@ -2,14 +2,17 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { meaningsOf } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import { isBrandContextEnabled } from "./flags";
+import { inputsWanted } from "@/lib/agents/inputs";
 import { contextPack, type PackAsk, type PackDeps } from "./pack";
+import { packRefs, withoutRefs } from "./packRefs";
 
 /**
  * For Vizzy's get_brand_context (/api/agent/context-pack): the context pack for one question or
  * subject, each number with its meaning. Read only. The brand comes from the signed canvas token.
  */
 
-export type ApiResult = { status: number; body: unknown };
+/** `refs`: what the pack read, as refs of the inputs, for the route's part (STAMP_INPUTS_ENABLED); never in the body. */
+export type ApiResult = { status: number; body: unknown; refs?: string[] };
 
 const CONTEXT_LIMIT = { prefix: "context_agent", burstLimit: 10, hourlyLimit: 120 };
 
@@ -44,8 +47,9 @@ export async function agentContextPack(ctx: TenantContext, ask: PackAsk, deps: P
   // What competitors' articles on the question cover (COMPETITOR_COVERAGE_ENABLED): only Vizzy asks for it.
   const pack = await contextPack(ctx, { ...ask, withCoverage: true }, deps);
   // The competitors' numbers are for the figure check, not for Vizzy: its lines say what they are.
-  const { figures, theirFigures: _theirs, ...rest } = pack;
+  // Each line's ref of the inputs is internal too: it goes to the route's part, never in the body.
+  const { figures, theirFigures: _theirs, ...rest } = withoutRefs(pack);
   void _theirs;
   const note = NOTE + (pack.theirCoverage ? COVERAGE_NOTE : "") + (pack.press ? PRESS_NOTE : "");
-  return { status: 200, body: { ...rest, figures, meanings: meaningsOf(Object.keys(figures)), note } };
+  return { status: 200, body: { ...rest, figures, meanings: meaningsOf(Object.keys(figures)), note }, ...(inputsWanted() ? { refs: packRefs(pack) } : {}) };
 }

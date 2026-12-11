@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { withInputs } from "@/lib/agents/inputs";
 import { agentContextPack, contextAgentGate } from "@/lib/brandContext/agentApi";
 
 export const runtime = "nodejs";
@@ -20,7 +21,8 @@ const Query = z.object({
 /**
  * For Vizzy's get_brand_context: what the brand knows about one question (by brand map id, or in
  * words) or one subject: the brand map, what it already made, what competitors wrote, and what
- * Google shows, each number with its meaning. Gated by BRAND_CONTEXT_ENABLED.
+ * Google shows, each number with its meaning. Gated by BRAND_CONTEXT_ENABLED. With STAMP_INPUTS_ENABLED
+ * it also says, as `packPart`, the hash of what the pack read (src/lib/agents/inputs.ts).
  */
 export async function GET(req: Request) {
   const gate = await contextAgentGate(req);
@@ -32,6 +34,6 @@ export async function GET(req: Request) {
     text: url.searchParams.get("text") ?? undefined,
   });
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  const r = await agentContextPack(gate.ctx, { questionId: parsed.data.question ?? null, subjectId: parsed.data.subject ?? null, text: parsed.data.text ?? null });
+  const r = await withInputs(gate.ctx, await agentContextPack(gate.ctx, { questionId: parsed.data.question ?? null, subjectId: parsed.data.subject ?? null, text: parsed.data.text ?? null }));
   return NextResponse.json(r.body, { status: r.status, headers: { "cache-control": "no-store" } });
 }

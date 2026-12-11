@@ -75,6 +75,20 @@ describe("/api/agent/business-profile", () => {
     expect(await res.json()).toEqual({ rev: 3, brand: { name: "Fernhill Plants" }, answers: [{ q: "What you run", a: "A shop or products" }], facts: [], more: 0 });
   });
 
+  it("adds packPart to a read with the inputs on, keeping only the rev and the fact ids it showed", async () => {
+    db.seed("business_facts", "bf_0123456789abcdef", { tenantId: "ten_A", kind: "goal", text: GOOD.text, quote: GOOD.quote, source: "chat", conversationId: CONV, heardAt: "2026-11-25T10:00:00.000Z", createdAt: "2026-11-25T10:00:00.000Z" });
+    const off = await (await profile.GET(call("GET", "?view=chat", ADMIN))).json();
+    expect(off).not.toHaveProperty("packPart");
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
+    const on = await (await profile.GET(call("GET", "?view=chat", ADMIN))).json();
+    expect(on).toEqual({ ...off, packPart: expect.stringMatching(/^[0-9a-f]{12}$/) });
+    const part = db.raw("loop_days", `ip:ten_A:${on.packPart}`)!;
+    const refs = (part.d as { refs: string[] }).refs;
+    expect(refs.filter((r) => !r.startsWith("r:"))).toEqual(["bf:bf_0123456789abcdef", "bp:profile@3"]);
+    expect(JSON.stringify(part)).not.toMatch(/sign-ups|usr_admin|Fernhill/);
+  });
+
   it("reads the whole profile, with the conversations for an admin only", async () => {
     const admin = await (await profile.GET(call("GET", "", ADMIN))).json();
     expect(admin.conversations).toHaveLength(1);

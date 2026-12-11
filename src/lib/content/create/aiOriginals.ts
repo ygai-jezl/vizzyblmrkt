@@ -89,6 +89,8 @@ export async function pinOriginal(
     stamp: stampOf(args.madeBy),
     sources: [...new Set(args.madeBy?.sources ?? [])],
     ...(args.madeBy?.examples?.length ? { examples: args.madeBy.examples.slice(0, 5) } : {}),
+    // What went in, by id (STAMP_INPUTS_ENABLED): the writer gives a pack only with the switch on.
+    ...(args.madeBy?.pack ? { pack: args.madeBy.pack } : {}),
   };
   const { doc } = await forTenant(ctx, deps.db).aiOriginals.upsert(
     aiOriginalId(plan.id, node.id),

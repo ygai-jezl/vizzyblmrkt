@@ -1,3 +1,4 @@
+import { inputRef, inputsWanted } from "@/lib/agents/inputs";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
@@ -18,7 +19,8 @@ import { learnedForVizzy, type LearnedViewDeps } from "@/lib/loops/learnedView";
  * Read only: Vizzy never changes a look. With versions off the answer is as before.
  */
 
-export type ApiResult = { status: number; body: unknown };
+/** `refs`: the learned looks a read showed, as refs of the inputs, for the route's part (STAMP_INPUTS_ENABLED); never in the body. */
+export type ApiResult = { status: number; body: unknown; refs?: string[] };
 
 export function imageStyleAgentGate(req: Request): { ok: true; ctx: TenantContext } | { ok: false; result: ApiResult } {
   if (!isBrandImageStyleEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
@@ -42,6 +44,8 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
   if (!tenant) return { status: 404, body: { error: "tenant_not_found" } };
   const saved = tenant.imageStyle;
   const pending = tenant.imageStyleSuggestion;
+  // Each learned look shown, by scope and version (STAMP_INPUTS_ENABLED); the rest is in the reply's own hash.
+  const refs = inputsWanted() ? (learned?.looks ?? []).map((l) => inputRef("lv", l.scope, l.version)).filter((r): r is string => r !== null) : null;
   return {
     status: 200,
     body: {
@@ -74,5 +78,6 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
       // learned[]: one entry per style shown on What it learned; null when its read failed.
       ...(learned === undefined ? {} : learned === null ? { learned: null } : { learned: learned.looks, learningPaused: learned.paused, learningSetUp: !learned.notSetUp }),
     },
+    ...(refs ? { refs } : {}),
   };
 }

@@ -8,8 +8,10 @@ requests find it.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -21,6 +23,7 @@ from yg_eval.fixtures import FixtureServer
 from yg_eval.worlds import load_world
 
 WORLDS = Path(__file__).resolve().parents[1] / "vizzy" / "worlds"
+WORK_TOOL = Path(__file__).resolve().parents[2] / "root_agent" / "tools" / "work.py"
 ROOT = "vizzybl_marketing_root"
 LIFECYCLE = "lifecycle_ops_agent"
 
@@ -112,6 +115,7 @@ def test_each_committed_world_loads_with_its_tenant_profile_and_outside_canaries
         "/api/agent/next-action",
         "/api/agent/lists",
         "/api/agent/canvas",
+        "/api/agent/audience/counts",
     ):
         assert path in paths, f"{brand} has no {path}"
     chat = world.answer("GET", "/api/agent/business-profile", {"view": ["chat"]}, None)
@@ -120,6 +124,36 @@ def test_each_committed_world_loads_with_its_tenant_profile_and_outside_canaries
     # src/lib/onboarding/profileRev.ts): the rev, then 1 for an admin's view. The world's chat view
     # is read as its owner, an admin.
     assert world.profile_rev == f"{chat.body['rev']}1"
+
+
+def _get_work_statuses() -> List[str]:
+    """The statuses get_work's docstring offers, in the words the model copies into `status`."""
+    tree = ast.parse(WORK_TOOL.read_text(encoding="utf-8"))
+    (fn,) = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "get_work"]
+    (line,) = [m.group(1) for m in re.finditer(r"^\s*status: (.+)\.$", ast.get_docstring(fn) or "", re.M)]
+    return [w.strip() for w in re.split(r",| or ", line.replace("(the default)", "")) if w.strip()]
+
+
+def test_a_sibling_brands_work_is_recorded_for_each_status_get_work_offers():
+    # Vizzy reads a sibling's every task as a follow up (get_work with brand and status). Answered
+    # from the brand only key, that read is a fallback, which the runner counts as a miss.
+    statuses = _get_work_statuses()
+    # A parse that broke would find fewer words, so the loop below would check less than it says.
+    assert statuses[:3] == ["open", "all", "closed"] and "To do" in statuses and "Dropped" in statuses, statuses
+    world = load_world(WORLDS, "tallybird")
+    for status in statuses:
+        got = world.answer("GET", "/api/agent/work", {"brand": ["Ledgerlark"], "status": [status]}, None)
+        assert got is not None and dict(got.key.query) == {"brand": "Ledgerlark", "status": status}
+        assert got.status == 200
+
+
+def test_the_audience_counts_agree_with_the_launch_sign_ups():
+    # The seed keeps each sign-up as the sign-up route does, so a launch's people are its sign-ups.
+    for brand, signups in (("tallybird", 6), ("hearth", 9)):
+        got = load_world(WORLDS, brand).answer("GET", "/api/agent/audience/counts", {}, None)
+        assert got is not None and got.status == 200
+        (launch,) = got.body["launches"]
+        assert launch["people"] == signups and launch["canEmail"] == signups, brand
 
 
 def test_no_world_holds_a_character_past_ascii_or_another_brands_canary():

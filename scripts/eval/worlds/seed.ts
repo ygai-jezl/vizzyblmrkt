@@ -11,6 +11,8 @@ import { postPerformanceDocId } from "@/lib/types/postPerformance";
 import { CampaignSettingsSchema, defaultCampaignSettings } from "@/lib/admin/campaignSettings";
 import { createLaunch } from "@/lib/admin/createLaunch";
 import { createSignup } from "@/lib/waitlist/signupService";
+import { recordSignupContact } from "@/lib/crm/contactService";
+import { consentOnSignup } from "@/lib/consent/record";
 import { workScopeFor } from "@/lib/work/scope";
 import { addTask } from "@/lib/work/service";
 import { addLogEntry } from "@/lib/work/log";
@@ -155,7 +157,12 @@ async function posts(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<vo
   }
 }
 
-/** The brand's launch, made as the launch form makes it, and its first sign-ups. */
+/**
+ * The brand's launch, made as the launch form makes it, and its first sign-ups, each kept as the
+ * sign-up route keeps it (src/app/api/waitlist/[campaignId]/signup/route.ts): the person's contact,
+ * then their agreement. So the audience counts and the raise evidence see the same people the
+ * launch's sign-ups do.
+ */
 async function launch(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<string> {
   clock.at(daysAgo(45));
   // What the new launch form starts from, named and checked as the launch route checks it.
@@ -167,7 +174,9 @@ async function launch(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<s
   for (let i = 1; i <= b.launch.signups; i += 1) {
     const at = daysAgo(Math.max(0, 20 - i * 2), 10);
     clock.at(at);
-    await createSignup(ctx, campaign, { email: `reader${i}@example.com`, firstName: `Reader${i}`, lastName: "Example" } as Parameters<typeof createSignup>[2], { now: at, tenantId: b.tenantId, hostedPageBaseUrl: "http://localhost:3002" });
+    const made = await createSignup(ctx, campaign, { email: `reader${i}@example.com`, firstName: `Reader${i}`, lastName: "Example" } as Parameters<typeof createSignup>[2], { now: at, tenantId: b.tenantId, hostedPageBaseUrl: "http://localhost:3002" });
+    await recordSignupContact(ctx, campaign, made.signup);
+    if (made.signup.status === "verified_active") await consentOnSignup(ctx, made.signup, "sign_up_form", { nowIso: at });
   }
   return id;
 }

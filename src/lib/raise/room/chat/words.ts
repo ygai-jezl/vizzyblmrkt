@@ -187,6 +187,8 @@ export const ROOM_QUESTIONS_WORDS = {
   moreCapped: "Only their newest questions are shown.",
   answered: "Answered",
   notAnswered: "Not answered",
+  /** One Ask the room couldn't answer, that the team has answered on their page. */
+  teamAnswered: "Answered by your team",
   turnedDown: (kind: string) => `Turned down: ${kind}`,
   overCap: "Over the cap",
   from: (labels: string) => `From ${labels}`,
@@ -205,8 +207,9 @@ export const ROOM_QUESTIONS_WORDS = {
   faqLabel: "The question, as it goes into your FAQ",
   faqHint: "Check the words: take out anything that says who asked. Leave it empty to answer them only, not the FAQ.",
   faqJoined: (q: string) => `In your FAQ as "${q}".`,
+  openFaq: "Open your FAQ",
   trickNote: "This looked like an attempt to give Ask the room orders, so it never goes into your FAQ. You can still answer them on their page.",
-  vizzyDraft: "Vizzy drafted this. Check it before you send it.",
+  vizzyDraft: "Vizzy drafted this from your decks and FAQ. Fill in any [Add: ] part it left, and check it before you send it.",
   faqNow: (answer: string) => `Your FAQ answers this now: "${answer}" Sending replaces it.`,
   changedSince: "Someone changed your FAQ answer since you answered them. Sending replaces it, and your answer on their page.",
   conflictStale: (answer: string | null) => (answer ? `Someone changed this FAQ answer since you opened it. It now says: "${answer}"` : "Someone changed this FAQ answer since you opened it."),
@@ -262,6 +265,8 @@ export const ROOM_COUNTS_WORDS = {
   overCap: (n: number) => `${n} over a cap`,
   byKind: (kind: string, n: number) => `${kind}: ${n}`,
   verdicts: (right: number, wrong: number) => `You marked ${right} right and ${wrong} wrong`,
+  /** Of the ones it couldn't answer (not answered or over a cap), how many the team answered on their page. */
+  teamAnswered: (n: number) => `Your team answered ${n} it couldn't.`,
   none: "No questions this month yet.",
 } as const;
 
@@ -278,6 +283,7 @@ export const ROOM_QUESTIONS_MESSAGES: Readonly<Record<string, string>> = {
   stale: "Someone changed this FAQ answer since you opened it. Reload the page to see it, then answer again.",
   faq_exists: "Your FAQ already answers that question. Reload the page to see it, then answer again.",
   trick: "This question can't go into your FAQ. Leave the FAQ question empty to answer them on their page.",
+  gap_left: "Fill in each [Add: ] part Vizzy left, or take it out, then send.",
   rate_limited: "Too many changes at once. Wait a minute and try again.",
   invalid_input: "That can't be saved. Reload the page and try again.",
 };
@@ -371,5 +377,7 @@ export const ALL_ROOM_CHAT_STRINGS: readonly string[] = [
   ROOM_COUNTS_WORDS.overCap(0),
   ROOM_COUNTS_WORDS.byKind(DECLINE_KIND_WORDS.terms, 3),
   ROOM_COUNTS_WORDS.verdicts(12, 1),
+  ROOM_COUNTS_WORDS.teamAnswered(1),
+  ROOM_COUNTS_WORDS.teamAnswered(4),
   ...Object.values(ROOM_QUESTIONS_MESSAGES),
 ];

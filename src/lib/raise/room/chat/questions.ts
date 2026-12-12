@@ -112,13 +112,60 @@ export function faqWording(question: string, names: readonly (string | null | un
   const whole = given.filter((n) => n.includes(" "));
   const parts = given.flatMap((n) => n.split(" ")).filter((x) => x.length >= 2 && !COMMON.has(x.toLowerCase()));
   for (const n of [...new Set([...whole, ...parts])].sort((a, b) => b.length - a.length)) out = out.replace(word(n), "$1 ");
-  return out
+  const tidy = out
     .replace(/\s+([,.?!;:])/g, "$1")
     .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
     .replace(/^[\s,.;:!-]+/, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
+    .trim();
+  return asQuestion(tidy).slice(0, 200);
+}
+
+// --- What's left once a name is out ---------------------------------------------------------------
+
+/**
+ * Words an opening greeting or introduction is made of once a name is out ("Hi, here:", "I'm from.",
+ * "Dear team,", "this is", "my name is", "quick question:"). A leading clause made only of these,
+ * ending in , . : ; ! or a spaced hyphen, goes; never one ending in a question mark, one with any other
+ * word ("Hello Fresh,"), or one that starts like a question ("Is this, or is that").
+ */
+const FILLER = new Set(
+  (
+    "hi hello hey hiya dear greetings good morning afternoon evening there team all everyone folks here from this is it's its " +
+    "i'm im i am at with of my name name's and me again just a quick question one small"
+  ).split(" "),
+);
+/** A clause that starts like a question is part of it, never an opening. */
+const ASKS = new Set("is are am was were do does did can could will would should shall may might must has have had what how why when where who whom whose which".split(" "));
+const OPENING = /^\s*([^,.:;!?\u2013\u2014-]*?)\s*(?:[,.:;!]+|\s-\s)\s*/u;
+/**
+ * A sign off after the question, and nothing else after it: "Thanks!", "Many thanks,", "Thanks in
+ * advance", "Thank you", "Cheers", "Best,", "Best regards", "Kind regards", "All the best". Never a tail
+ * with a question mark, and never "Best case and worst case?" or "Thanks to it, is runway...".
+ */
+const SIGN_OFF =
+  /([?.!])\s+(?:(?:best|kind|warm|warmest)\s+(?:regards|wishes)|regards|all the best|best\s*,|many thanks|thanks(?:\s+(?:again|in advance|so much|a lot))?|thank you(?:\s+(?:again|in advance|so much))?|cheers)[\s,.!]*$/iu;
+
+/**
+ * The words as a question: an opening greeting or introduction that the names left empty goes, a
+ * sign off after the question goes, and the first letter is a capital unless the first word has its
+ * own ("iPhone"). Words that are part of the question never go, and a message that is only a greeting
+ * stays as it was for the team to word. Pure.
+ */
+function asQuestion(text: string): string {
+  let out = text.replace(SIGN_OFF, "$1");
+  for (let i = 0; i < 4; i++) {
+    const m = OPENING.exec(out);
+    if (!m) break;
+    const words = m[1]!.toLowerCase().replace(/\u2019/g, "'").split(/\s+/).filter(Boolean);
+    if (words.length && ASKS.has(words[0]!)) break;
+    if (!words.every((w) => FILLER.has(w))) break;
+    const rest = out.slice(m[0].length);
+    if (!rest.trim()) break;
+    out = rest;
+  }
+  const first = out.split(/\s/)[0] ?? "";
+  return out && !/\p{Lu}/u.test(first.slice(1)) ? out.charAt(0).toUpperCase() + out.slice(1) : out;
 }
 
 // --- What the team does with one question -------------------------------------------------------
@@ -243,6 +290,8 @@ export interface RoomCounts {
   notAnswered: number;
   turnedDown: number;
   overCap: number;
+  /** Of the not answered and over a cap ones, how many the team answered on their page. Ask the room's own answers stay in `answered`. */
+  teamAnswered: number;
   byKind: Partial<Record<DeclineKind, number>>;
   right: number;
   wrong: number;
@@ -251,8 +300,8 @@ export interface RoomCounts {
 }
 
 /** The month's numbers (UTC), from its questions. Pure. */
-export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "declineKind" | "verdict" | "createdAt">[], month: string, capped = false): RoomCounts {
-  const out: RoomCounts = { month, asked: 0, answered: 0, notAnswered: 0, turnedDown: 0, overCap: 0, byKind: {}, right: 0, wrong: 0, capped };
+export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "declineKind" | "verdict" | "createdAt" | "answer">[], month: string, capped = false): RoomCounts {
+  const out: RoomCounts = { month, asked: 0, answered: 0, notAnswered: 0, turnedDown: 0, overCap: 0, teamAnswered: 0, byKind: {}, right: 0, wrong: 0, capped };
   for (const r of rows) {
     if (!r.createdAt.startsWith(month)) continue;
     out.asked += 1;
@@ -264,6 +313,7 @@ export function countQuestions(rows: readonly Pick<RoomQuestion, "outcome" | "de
       const k = r.declineKind && DECLINE_KINDS.includes(r.declineKind) ? r.declineKind : null;
       if (k) out.byKind[k] = (out.byKind[k] ?? 0) + 1;
     }
+    if ((r.outcome === "handed_off" || r.outcome === "capped") && r.answer) out.teamAnswered += 1;
     if (r.verdict?.right) out.right += 1;
     else if (r.verdict) out.wrong += 1;
   }

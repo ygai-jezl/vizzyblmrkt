@@ -6,8 +6,8 @@ import { day } from "@/components/admin/people/format";
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { RAISE_FAQ_HREF, ROOM_QUESTIONS_API } from "@/lib/raise/room/paths";
 import type { PersonQuestionRow, PersonQuestionsRead } from "@/lib/raise/room/chat/questionsApi";
-import { answerFormStart } from "@/lib/raise/room/chat/answerForm";
-import { DECLINE_KIND_WORDS, OUTCOME_WORDS, ROOM_QUESTIONS_WORDS as W, roomQuestionsMessage } from "@/lib/raise/room/chat/words";
+import { answerFormStart, questionStatus } from "@/lib/raise/room/chat/answerForm";
+import { ROOM_QUESTIONS_WORDS as W, roomQuestionsMessage } from "@/lib/raise/room/chat/words";
 
 /**
  * Questions from <first name> (ROOM_QUESTIONS_ENABLED), on a person's page: what they asked Ask the
@@ -33,13 +33,6 @@ async function change(body: unknown): Promise<{ ok: true; row: PersonQuestionRow
   } catch {
     return { ok: false };
   }
-}
-
-function status(r: PersonQuestionRow): string {
-  if (r.outcome === "answered") return r.labels.length ? `${W.answered} · ${W.from(r.labels.map((l) => l.replace(/^From /, "")).join(", "))}` : W.answered;
-  if (r.outcome === "declined") return r.declineKind ? W.turnedDown(DECLINE_KIND_WORDS[r.declineKind]) : OUTCOME_WORDS.declined;
-  if (r.outcome === "capped") return W.overCap;
-  return W.notAnswered;
 }
 
 function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: string; isAdmin: boolean }) {
@@ -93,7 +86,7 @@ function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: stri
     <li className="space-y-1.5 border-t border-neutral-200 pt-2 first:border-t-0 first:pt-0 dark:border-neutral-800">
       <p className="text-sm font-medium text-pretty">{row.question}</p>
       <p className="text-xs text-neutral-500">
-        {status(row)} · {day(row.at)}
+        {questionStatus(row)} · {day(row.at)}
       </p>
       {row.trick ? <p className="text-xs text-neutral-500">{W.trickNote}</p> : null}
 
@@ -159,7 +152,12 @@ function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: stri
           {shown?.answer ? <p className="text-xs text-neutral-500">{start.changedSince ? W.changedSince : W.faqNow(shown.answer)}</p> : !row.answer && row.draft ? <p className="text-xs text-neutral-500">{W.vizzyDraft}</p> : null}
           {row.onPage ? <p className="text-xs text-neutral-500">{W.answerHint}</p> : null}
           {row.trick ? null : row.joined && row.faq ? (
-            <p className="text-xs text-neutral-500">{W.faqJoined(row.faq.q)}</p>
+            <p className="text-xs text-neutral-500">
+              {W.faqJoined(row.faq.q)}{" "}
+              <a href={RAISE_FAQ_HREF} className="text-blue-700 underline dark:text-blue-300">
+                {W.openFaq}
+              </a>
+            </p>
           ) : (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.faqLabel}</span>

@@ -5,6 +5,7 @@ import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/ra
 import { cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
 import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
+import { SAID_MESSAGES } from "./words";
 
 /** The FAQ: questions investors asked, counted, answered, and never who asked. */
 
@@ -87,5 +88,19 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Soon." }, no)).body).toEqual({ error: "not_included" });
     expect((await faqAgentChange(ACME, { op: "add", questions: ["Why now?"] }, no)).status).toBe(403);
     expect((await faqAgentRead(ACME, no)).status).toBe(403);
+  });
+});
+
+describe("a gap Vizzy left in an FAQ answer (review of the polish)", () => {
+  it("is never a figure claim in a draft, and a person's save with one is refused", async () => {
+    const slides = preSeedSlides();
+    const made = await createRaiseDoc(ACME, { audience: "investor", stage: "seed", title: "Acme seed deck", slides, sources: [], outline: "investor_seed", by: "vizzy", note: "First." }, { db });
+    if (!made.ok) throw new Error(made.error);
+    const added = await faqAgentChange(ACME, { op: "add", questions: ["What is your ARR?"] }, { db, now: () => NOW, granted: yes });
+    const id = (added.body as { questions: Array<{ id: string }> }).questions[0]!.id;
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Our ARR is [Add: ARR for 2025]." }, { db, granted: yes })).status).toBe(200);
+    expect(await faqAdminChange(ACME, { op: "answer", id, answer: "Our ARR is [Add: ARR for 2025]." }, { db })).toEqual({ status: 400, body: { error: "gap_left" } });
+    expect(SAID_MESSAGES.gap_left).toBe("Fill in each [Add: ] part Vizzy left, or take it out, then save.");
+    expect((await faqAdminChange(ACME, { op: "answer", id, answer: "Our ARR is 1.2m." }, { db })).status).toBe(200);
   });
 });

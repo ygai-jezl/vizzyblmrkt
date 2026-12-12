@@ -5,7 +5,7 @@ import type { RoomChatRead } from "@/lib/raise/room/chat/adminApi";
 import { BRAND_LINE_KEYS, ROOM_CHAT_LIMITS, type BrandLineKey, type RoomOutcome } from "@/lib/raise/room/chat/types";
 import { BRAND_LINE_WORDS, DECLINE_KIND_WORDS, ROOM_CHAT_WORDS as W, ROOM_COUNTS_WORDS as N, roomChatMessage } from "@/lib/raise/room/chat/words";
 import { DECLINE_KINDS } from "@/lib/raise/room/chat/types";
-import { ROOM_CHAT_API } from "@/lib/raise/room/paths";
+import { RAISE_FAQ_HREF, ROOM_CHAT_API } from "@/lib/raise/room/paths";
 
 /**
  * Content › Raise kit › Room › Ask the room (ROOM_CHAT_ENABLED): on or off for the brand, what it
@@ -136,7 +136,9 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
               {W.faq}
               <span className="block text-xs text-neutral-500">{W.faqLine(read.knows.faqDrafts)}</span>
             </span>
-            <span className="tabular-nums text-neutral-600 dark:text-neutral-400">{W.answers(read.knows.faqAnswers)}</span>
+            <a href={RAISE_FAQ_HREF} className="tabular-nums text-blue-700 underline dark:text-blue-300">
+              {W.answers(read.knows.faqAnswers)}
+            </a>
           </li>
           <li className={ROW}>
             <span>
@@ -205,6 +207,7 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
                       .join(" · ")}
                   </p>
                 ) : null}
+                {read.counts.teamAnswered ? <p className="text-xs">{N.teamAnswered(read.counts.teamAnswered)}</p> : null}
                 {read.counts.right || read.counts.wrong ? <p className="text-xs">{N.verdicts(read.counts.right, read.counts.wrong)}</p> : null}
               </>
             ) : (

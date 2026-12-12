@@ -162,7 +162,7 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           <P>
             On an investor&apos;s page in People, <strong>{ROOM_QUESTIONS_WORDS.title("Jo")}</strong> lists what they asked, newest first,
             with how each ended: {ROOM_QUESTIONS_WORDS.answered} and where it came from, {ROOM_QUESTIONS_WORDS.notAnswered}, or turned down and
-            why. Everyone on your team sees it; admins act on it. Your copy of YouGrow needs each person&apos;s own page in People for this,
+            why. Once you answer one it couldn&apos;t, it reads {ROOM_QUESTIONS_WORDS.teamAnswered}. Everyone on your team sees it; admins act on it. Your copy of YouGrow needs each person&apos;s own page in People for this,
             and only then do the replies tell an investor their question was passed on to you.
           </P>
           <UL>
@@ -177,7 +177,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
             <li>
               Check <strong>{ROOM_QUESTIONS_WORDS.faqLabel}</strong>. It starts without Jo&apos;s name, firm, email, link or phone number; take
               out anything else that says who asked. Your answer goes into your FAQ under those words, so Ask the room answers the next
-              investor from it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
+              investor from it. Your FAQ is on Content, Raise kit, under your decks; the FAQ count on Ask the room and{" "}
+              <strong>{ROOM_QUESTIONS_WORDS.openFaq}</strong> on an answered question open it. Leave it empty to answer Jo only. A question that looked like an attempt to give Ask the room orders never
               goes into your FAQ.
             </li>
             <li>
@@ -187,8 +188,10 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
             </li>
             <li>
               Or press <strong>{ROOM_QUESTIONS_WORDS.askVizzy}</strong>. Vizzy reads the question by its id, drafts an answer from what you
-              told it, your decks and your FAQ answers, and leaves it on the question. Answer it starts from it; nothing reaches Jo or your
-              FAQ until you send it.
+              told it, your decks and your FAQ answers, and leaves it on the question. Anything those don&apos;t say, it leaves as a gap
+              such as &quot;[Add: whether you have a pilot in Japan]&quot; for you to fill, never a fact of its own. Answer it starts from the
+              draft; nothing reaches Jo or your FAQ until you send it. Answer it, and saving an answer in your FAQ, both refuse an answer
+              that still has a gap, and Ask the room never quotes an FAQ answer with one.
             </li>
           </UL>
 
@@ -214,7 +217,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           <P>
             Under <strong>{ROOM_CHAT_WORDS.capsTitle}</strong> on Ask the room, <strong>{ROOM_COUNTS_WORDS.title}</strong> counts the
             month&apos;s questions by how they ended, the turned down ones by why, and your Right and Wrong, for example &quot;
-            {ROOM_COUNTS_WORDS.verdicts(12, 1)}&quot;. Numbers only.
+            {ROOM_COUNTS_WORDS.verdicts(12, 1)}&quot;. Answered counts only Ask the room&apos;s own answers; the ones you answered stay in
+            not answered and over a cap, with a line such as &quot;{ROOM_COUNTS_WORDS.teamAnswered(1)}&quot;. Numbers only.
           </P>
 
           <H2 id="vizzy">Ask Vizzy</H2>

@@ -5,8 +5,9 @@ import { useShell } from "@/components/admin/nav/ShellProvider";
 import { FAQ_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 
 /**
- * The FAQ on Content › Raise kit (RAISE_REASONS_ENABLED): the questions investors asked, most asked
- * first, with the founder's answers or Vizzy's drafts. An admin writes or clears an answer and
+ * Your FAQ on Content › Raise kit (RAISE_REASONS_ENABLED): the questions investors asked, most asked
+ * first, with the founder's answers or Vizzy's drafts. Ask the room's count and an answered room
+ * question link here (RAISE_FAQ_HREF). An admin writes or clears an answer and
  * removes a question; members read it. Vizzy adds questions from pasted replies in the chat.
  */
 
@@ -27,7 +28,7 @@ async function post(body: unknown): Promise<{ ok: boolean; data: { questions?: F
   }
 }
 
-export function FaqCard({ initial, isAdmin }: { initial: FaqRow[]; isAdmin: boolean }) {
+export function FaqCard({ initial, isAdmin, fromRoom = false }: { initial: FaqRow[]; isAdmin: boolean; fromRoom?: boolean }) {
   const shell = useShell();
   const [rows, setRows] = useState(initial);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -60,7 +61,7 @@ export function FaqCard({ initial, isAdmin }: { initial: FaqRow[]; isAdmin: bool
           </button>
         ) : null}
       </div>
-      <p className="text-xs text-neutral-500">{rows.length ? W.line : W.empty}</p>
+      <p className="text-xs text-neutral-500">{rows.length ? W.lineFor(fromRoom) : W.empty}</p>
       <ul className="space-y-3">
         {rows.map((q) => (
           <li key={q.id} className="space-y-1 border-t border-neutral-100 pt-2 text-sm first:border-0 first:pt-0 dark:border-neutral-900">

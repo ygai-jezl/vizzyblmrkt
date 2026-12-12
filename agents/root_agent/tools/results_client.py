@@ -18,6 +18,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ..context.launch import launch_in_view
+
 EMAIL_PATH = "/api/agent/results/email"
 POSTS_PATH = "/api/agent/results/posts"
 _TIMEOUT_SECONDS = 30
@@ -81,9 +83,15 @@ def _call(state: "dict | None", path: str, params: dict) -> dict:
 
 
 def get_email_results(state: "dict | None", scope: str = "overview", id: str = "") -> dict:
-    """How the brand's emails did: overall, for one launch (`id` = launch id) or one journey. Never raises."""
+    """How the brand's emails did: overall, for one launch (`id` = launch id) or one journey. Never raises.
+
+    A launch read with no id reads the launch in view (context/launch.py): only this turn's, and
+    only an id safe to send, so a launch the person left is never read. An id given always wins.
+    """
     scope = scope if scope in SCOPES else "overview"
     ident = (id or "").strip()
+    if scope == "launch" and not ident:
+        ident = launch_in_view(state)
     if scope != "overview" and not _ID.match(ident):
         return {"status": "error", "code": "id_required", "message": _ERRORS["id_required"]}
     return _call(state, EMAIL_PATH, {"scope": scope, "id": ident if scope != "overview" else None})

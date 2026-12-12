@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -43,7 +43,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -267,6 +267,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Add your waitlist to a page you host with one snippet: it looks like your page, and sign-ups confirm and share back to it.",
     "sites",
   ),
+  page(
+    "page-visits",
+    "See how your page is doing",
+    "launch",
+    "Read the Page card: visits, sign-ups and the sign-up rate for each page and source, Your pages and Connect a page.",
+    "sites_pages",
+  ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
@@ -397,6 +404,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "site_signups") return isSiteSignupsEnabled();
   // The waitlist parts and page keys (SITES_COMPONENTS_ENABLED, SITES_PAGE_KEYS_ENABLED), as the Page & widget tab offers them.
   if (p.onlyWhen === "sites") return isSitesPanelEnabled();
+  // The Page card, Your pages and their checks (SITES_PAGES_ENABLED).
+  if (p.onlyWhen === "sites_pages") return isSitesPagesEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

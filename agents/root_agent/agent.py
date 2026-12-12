@@ -10,10 +10,13 @@ It has root FunctionTools and four sub-agents (campaign_ops, lifecycle_ops,
 content_ops, raise_ops). Every tool calls back to the app's /api/agent/* routes with the
 signed `ctxToken` from the envelope; see README.md.
 
-Sessions + Memory Bank are provided by Agent Runtime. The engine runs as a
-dedicated service account (`identity_type=SERVICE_ACCOUNT`, rendered into
-.agent_engine_config.json by deploy.sh). Memory is scoped per tenant per user
-by the composite `user_id` the proxy sends (see context/memory_config.py).
+Agent Runtime keeps the chat's sessions. The chat reads no Memory Bank: no agent
+here has a memory tool or preloads memories, so no memory reaches a reply. The
+proxy still sends the composite `user_id` (`{tenantId}_{userId}`, see
+context/memory_config.py), which would keep any memory to one brand and one
+person. The engine runs as a dedicated service account
+(`identity_type=SERVICE_ACCOUNT`, rendered into .agent_engine_config.json by
+deploy.sh).
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from .context import brand_context as _core_brand_context
 from .context import business_profile as _core_business_profile
 from .context import language as _core_language
 from .context.brand_context import build_dynamic_instruction
-from .harness.turn_stamp import note_model_call, setup_stamp, stamp_model_response
+from .harness.turn_stamp import collect_inputs, note_model_call, setup_stamp, stamp_model_response
 from .model_config import DEFAULT_MODEL
 from .prompts import system_instruction as _core_system_instruction
 from .sub_agents.campaign_ops.agent import campaign_ops_agent
@@ -85,6 +88,9 @@ root_agent = LlmAgent(
     before_model_callback=[strip_context_envelope, apply_chat_mode, apply_business_profile, note_model_call],
     # Writes Vizzy's version stamp into each finished model response (harness/turn_stamp.py).
     after_model_callback=stamp_model_response,
+    # Takes the app's packPart off each tool reply before the model reads it, and notes the reply for
+    # the stamp's inputs (harness/turn_stamp.py).
+    after_tool_callback=collect_inputs,
     # retrieve_knowledge grounds answers on the launch's ingested docs/site/repos
     # (RAG); get_insights_summary answers "how are we doing?" from the Insights
     # numbers (aggregates only); get_audience_counts counts the audience by launch,

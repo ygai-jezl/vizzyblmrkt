@@ -1,4 +1,4 @@
-import { isVizzyTraceEnabled } from "@/lib/agents/flags";
+import { isStampInputsEnabled, isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
@@ -7,7 +7,7 @@ import { isoWeekStart, loopDayId, readLoopDays, readVizzyWeeks } from "@/lib/ten
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { BrandPointersSchema, LOOP_SIGNALS, type BrandPointers, type LoopDayDoc, type LoopSignal, type ScopePointer } from "@/lib/types/loopDay";
 import type { VersionSetBy } from "@/lib/types/learnedPatternVersion";
-import { AGENT_RE, HASH_RE, MODEL_RE, NAME_RE, TURN_OUTCOMES } from "@/lib/types/vizzyTrace";
+import { AGENT_RE, HASH_RE, INPUTS_COUNTS, MODEL_RE, NAME_RE, TURN_OUTCOMES } from "@/lib/types/vizzyTrace";
 import { loopWeekOf } from "./count";
 import { isLoopsEnabled } from "./flags";
 import { addTree, oldestKeptWeek, weekBefore } from "./fold";
@@ -322,6 +322,11 @@ export const VIZZY_WORDS = {
   models: "The models Vizzy's calls went to, with the turns they answered, their calls and the tokens they used. none holds turns that never reached a model, and other a model the stream didn't name.",
 } as const;
 
+/** What the `inputs` of a week mean, given while STAMP_INPUTS_ENABLED is on. */
+export const VIZZY_INPUTS_WORDS =
+  "What went into Vizzy's answers, kept by id in the brand's region and never as words. with: turns whose answers said what went in; without: stamped turns that said nothing of it; " +
+  "kept: lists kept; failed: lists that couldn't be written; mismatch: lists that didn't add up, never kept; over: lists too big to keep. One not listed is 0.";
+
 export const VIZZY_NOTE =
   "This brand's own counts of how each version of Vizzy did, by week: hashes, names and counts only, never what was said. " +
   "Use it to compare versions of Vizzy, models and tools over the weeks. Counts start when this copy turned them on.";
@@ -361,7 +366,10 @@ export function vizzyWeekOf(week: string, d: unknown) {
     .map(([model, v]) => ({ model, turns: num(v.turns), calls: num(v.calls), tokens: isObj(v.tok) ? num(v.tok.total) : 0 }))
     .sort((a, b) => b.turns - a.turns || b.calls - a.calls || a.model.localeCompare(b.model))
     .slice(0, VIZZY_TOP.models);
-  return { week, turns: num(t.turns), out, versions, tools, models };
+  // What went into the answers (STAMP_INPUTS_ENABLED): only on a week that counted it.
+  const inputs: Counts = {};
+  if (isObj(t.inputs)) for (const k of INPUTS_COUNTS) if (num(t.inputs[k]) > 0) inputs[k] = num(t.inputs[k]);
+  return { week, turns: num(t.turns), out, versions, tools, models, ...(isObj(t.inputs) ? { inputs } : {}) };
 }
 
 /**
@@ -369,14 +377,15 @@ export function vizzyWeekOf(week: string, d: unknown) {
  * one batch through forTenant. A read that fails says so and leaves the rest of the answer as it is.
  */
 async function vizzySection(ctx: TenantContext, now: Date, db?: FirestoreLike) {
+  const words = isStampInputsEnabled() ? { ...VIZZY_WORDS, inputs: VIZZY_INPUTS_WORDS } : VIZZY_WORDS;
   const weeks: string[] = [];
   for (let w = loopWeekOf(now), i = 0; i < VIZZY_WEEKS; i++, w = weekBefore(w)) weeks.push(w);
   try {
     const docs = await readVizzyWeeks(ctx, weeks, db);
-    return { weeks: weeks.flatMap((w, i) => (docs[i] ? [vizzyWeekOf(w, docs[i]!.d)] : [])), note: VIZZY_NOTE, words: VIZZY_WORDS };
+    return { weeks: weeks.flatMap((w, i) => (docs[i] ? [vizzyWeekOf(w, docs[i]!.d)] : [])), note: VIZZY_NOTE, words };
   } catch (err) {
     console.warn("[loops] reading Vizzy's weeks failed", err instanceof Error ? err.message.slice(0, 200) : "error");
-    return { weeks: [], unavailable: "Vizzy's weekly counts couldn't be read just now. Try again later.", note: VIZZY_NOTE, words: VIZZY_WORDS };
+    return { weeks: [], unavailable: "Vizzy's weekly counts couldn't be read just now. Try again later.", note: VIZZY_NOTE, words };
   }
 }
 

@@ -31,6 +31,16 @@ export function isVizzyTraceEnabled(): boolean {
   return process.env.VIZZY_TRACE_ENABLED === "true";
 }
 
+/**
+ * The inputs (src/lib/agents/inputs.ts): which brand facts, notes, learned items and other ids each
+ * Vizzy answer and each article draft used, kept in the brand's region by id, never words, and gone
+ * 400 days after last use. Vizzy's turns also need VIZZY_TRACE_ENABLED on, to read the stamps.
+ * Off = nothing is kept and no reply, envelope or stamp changes, as before.
+ */
+export function isStampInputsEnabled(): boolean {
+  return process.env.STAMP_INPUTS_ENABLED === "true";
+}
+
 /** VIZZY_CHAT_DAYS as whole days from 1 to 365: 180 when unset or not a number, and 365 above that. */
 export function vizzyChatDays(raw: string | undefined = process.env.VIZZY_CHAT_DAYS): number {
   const n = Number(raw?.trim());

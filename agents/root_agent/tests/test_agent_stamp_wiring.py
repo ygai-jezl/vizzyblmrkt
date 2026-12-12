@@ -1,7 +1,7 @@
 """The version stamp is wired on all 5 agents, and the real tree builds a clean manifest (needs ADK).
 
-src/lib/agents/vizzyStampWiring.test.ts checks the same wiring from the files, because CI runs
-no pytest.
+src/lib/agents/vizzyStampWiring.test.ts checks the same wiring from the files, in the app's own
+test run; CI runs this file in the "Vizzy tests" job.
 """
 
 from __future__ import annotations
@@ -64,6 +64,8 @@ def test_all_five_agents_carry_both_callbacks():
     for agent in AGENTS:
         assert ts.note_model_call in agent.canonical_before_model_callbacks, agent.name
         assert agent.canonical_after_model_callbacks == [ts.stamp_model_response], agent.name
+        # The app's packPart comes off every tool reply, on every agent a tool can run on.
+        assert agent.canonical_after_tool_callbacks == [ts.collect_inputs], agent.name
     # On the root it runs last, after the mode is applied.
     assert root_agent.canonical_before_model_callbacks[-1] is ts.note_model_call
     for agent in root_agent.sub_agents:

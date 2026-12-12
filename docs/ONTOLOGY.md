@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-123 types: 105 built and 18 planned.
+122 types: 104 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -22,7 +22,7 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Stores:
   - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages.
-- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
+- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
 - Erase:
@@ -49,42 +49,6 @@ The key a brand's own site uses to send sign-ups to one launch, sealed, with its
 - Export: none. A sealed secret, never exported.
 - Search: none. A secret, never searched.
 - Numbers: none. No numbers an agent reads.
-
-### Page key (`page_key`)
-
-The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.
-
-- Status: built
-- Home: the brand's region
-- Personal: no
-- Stores:
-  - `launch_page_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `page_keys`, control plane Firestore, in `src/lib/tenant/pageKeys.ts`. The lookup from page key to brand and launch, no personal data.
-- Links: `idea` through the launch id
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `deletePageKey` in `src/lib/tenant/pageKeys.ts`, on removing the record
-- Export: none. A setting with no one's personal data.
-- Search: none. A setting a page carries, never searched.
-- Numbers: none. No numbers an agent reads.
-
-### Test sign-up (`test_signup`)
-
-Someone trying a launch's waitlist parts on their own computer, or from a part marked test (SITES_TEST_SIGNUPS_ENABLED): what they typed into the test form, kept apart from sign-ups so nothing counts it, with no person record, consent record, referral credit, sync or journey, and gone a day after it was made.
-
-- Status: built
-- Home: the brand's region
-- Personal: yes, the brand's people
-- Stores:
-  - `test_signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token.
-- Links: `idea` through test_signups.campaignId
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `createTestSignup` in `src/lib/sites/testSignups.ts`, on retention (each test goes a day after it was made, through the time to live on ttlAt)
-  - Gap: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
-- Export: gap. A test sign-up is never exported: it lasts a day and is never a real sign-up.
-- Search: none. A test lasts a day and is never searched.
-- Numbers: none. A test is never counted anywhere.
 
 ### Sign-up (`signup`)
 
@@ -1951,6 +1915,21 @@ How each version of Vizzy did for a brand in one week: its chat turns and how ea
 - Search: none. Counts, not text.
 - Numbers: `turns`, `tokens`, through `get_learning`
 
+### What went into an answer (`inputs_list`)
+
+Which inputs one Vizzy answer or one article draft used, by id only: the keys the chat's envelope carried, the brand facts, notes, learned items, brand map questions and search hits each of Vizzy's tools read, and a hash for each reply or line with no id. Each list is named by its pack hash, which Vizzy's stamp and the draft's stamp carry, and each part a tool read by its own hash. Ids and hashes only, never words, never a person's id (a person in view is kept as present only) and never a memory's id. A brand-locked read of whether each input is the same, changed or gone is a gap for agents: code in the app reads it (readInputs), and it is to be looked at again when the comparison of Vizzy's answers is planned.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on.
+- Erase: none. Ids only, gone 400 days after last use.
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Ids and hashes, never text.
+- Numbers: `turns`, through `get_learning`
+
 ### Learning lane bookkeeping (`loop_lane`)
 
 The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy.
@@ -2286,9 +2265,6 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 - Idea (`idea`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool
-- Test sign-up (`test_signup`):
-  - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
-  - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):

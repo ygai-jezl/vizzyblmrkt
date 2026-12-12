@@ -314,6 +314,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # The inputs: which brand facts, notes and learned items each Vizzy answer and article draft used,
+  # kept in the brand's region by id, never words (loop_days in: and ip:, kept 400 days after last
+  # use). Vizzy's turns need VIZZY_TRACE_ENABLED, and Vizzy deployed with collect_inputs and
+  # VIZZY_STAMP_ENABLED=true first (agents/root_agent/deploy.sh).
+  - variable: STAMP_INPUTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Organisations and plans ==
   # Organisations and plans (src/lib/plans): an organisation above brands with a plan. Off, a

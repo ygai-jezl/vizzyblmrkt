@@ -13,6 +13,9 @@ The manifest holds 6 hex digit hashes, never words:
 
 model_call_stamp turns the manifest into the stamp one model response carries in
 `custom_metadata["vizzy"]` (turn_stamp.py), the shape the app reads in src/lib/types/vizzyTrace.ts.
+When the turn's envelope carried `packEnv` (the app's STAMP_INPUTS_ENABLED), the stamp also names
+the pack of inputs in force at that call (`pack`, 12 hex) and, the first time a pack shows in the
+turn, its part tokens (`parts`, at most STAMP_PARTS_MAX): harness/inputs.py works them out.
 
 Pure and ADK free, so it is unit tested without ADK. build_manifest never raises: a part that
 fails is recorded in `problems` and left out, and any other failure gives None.
@@ -39,6 +42,11 @@ MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 ADK_RE = re.compile(r"^[0-9][0-9A-Za-z.+_-]{0,31}$")
 THINK = ("thinking", "fast", "default", "other")
 STAMP_TOOLS_MAX = 32
+# The inputs' shapes (harness/inputs.py keeps the same, and this file imports nothing of its own,
+# so agents/evals can load it by file): a pack, a part token, and the most tokens a stamp names.
+PACK_RE = re.compile(r"^[0-9a-f]{12}$")
+PART_TOKEN_RE = re.compile(r"^(?:[0-9a-f]{12}|t:[a-z][a-z0-9_]{0,63}#[0-9a-f]{6})$")
+STAMP_PARTS_MAX = 32
 
 # The ADK version when it can't be read.
 UNKNOWN_ADK = "0"
@@ -308,11 +316,15 @@ def model_call_stamp(
     model: Any,
     think: Any,
     called_tools: Iterable[Any] = (),
+    pack: Any = None,
+    parts: Any = None,
 ) -> Optional[Dict[str, Any]]:
     """The stamp one model response carries, or None for an agent the manifest doesn't know.
 
     Only tools the manifest knows are named, at most STAMP_TOOLS_MAX, so a name the model made up
-    is never sent.
+    is never sent. `pack` goes only when it is 12 hex, and `parts` only with it, when they are a
+    list of at most STAMP_PARTS_MAX tokens the app accepts: anything else is left out whole, since
+    parts that don't add up are of no use to the app.
     """
     if not isinstance(agent_name, str):
         return None
@@ -337,4 +349,12 @@ def model_call_stamp(
             tools[name] = manifest.tools[name]
     if tools:
         stamp["tools"] = tools
+    if isinstance(pack, str) and PACK_RE.fullmatch(pack):
+        stamp["pack"] = pack
+        if (
+            isinstance(parts, (list, tuple))
+            and 0 < len(parts) <= STAMP_PARTS_MAX
+            and all(isinstance(t, str) and PART_TOKEN_RE.fullmatch(t) for t in parts)
+        ):
+            stamp["parts"] = list(parts)
     return stamp

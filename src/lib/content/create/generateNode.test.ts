@@ -33,6 +33,21 @@ vi.mock("@/lib/plans/brandAccess", async (importOriginal) => {
   };
 });
 
+// What went into a draft (STAMP_INPUTS_ENABLED): the list the writer keeps is caught here, with the
+// switch read as the real keepInputs reads it.
+const inputs = vi.hoisted(() => ({ kept: [] as string[][] }));
+vi.mock("@/lib/agents/inputs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/agents/inputs")>();
+  return {
+    ...real,
+    keepInputs: vi.fn(async (_ctx: unknown, refs: Iterable<string | null | undefined>) => {
+      if (process.env.STAMP_INPUTS_ENABLED !== "true") return null;
+      inputs.kept.push(real.partOf(refs).refs);
+      return "0123456789ab";
+    }),
+  };
+});
+
 import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
 import { generateText } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
@@ -515,6 +530,27 @@ describe("generateNode — a blog hub written to the CITABLE structure", () => {
     // More of the brand's knowledge, found by the question the article answers.
     expect(rag).toHaveBeenCalledWith(expect.objectContaining({ queryText: "How do I track my brand in AI answers?", limit: 12 }));
     expect(mocked).not.toHaveBeenCalled();
+  });
+
+  it("keeps what went into the draft by id with STAMP_INPUTS_ENABLED on, and gives its pack, never words", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    inputs.kept = [];
+    const hub = blogHub();
+    const off = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub }, rag, undefined, draftBlog as never);
+    expect(off.madeBy).not.toHaveProperty("pack");
+    expect(inputs.kept).toEqual([]);
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    const on = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub }, rag, undefined, draftBlog as never);
+    expect(on.madeBy).toMatchObject({ pack: "0123456789ab", promptId: "content.blog_draft" });
+    expect(inputs.kept).toHaveLength(1);
+    const refs = inputs.kept[0]!;
+    expect(refs.some((r) => /^know:[0-9a-f]{12}$/.test(r))).toBe(true);
+    expect(refs.some((r) => /^cl:[0-9a-f]{12}$/.test(r))).toBe(true);
+    expect(JSON.stringify(refs)).not.toMatch(/acme\.example|track my brand/);
+    // A draft that failed keeps nothing.
+    draftBlog.mockResolvedValue(null);
+    await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub }, rag, undefined, draftBlog as never);
+    expect(inputs.kept).toHaveLength(1);
   });
 
   it("reports a failed draft like any other failed node", async () => {

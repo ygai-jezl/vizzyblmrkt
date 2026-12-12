@@ -6,9 +6,9 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 const recordWidgetView = vi.fn(async () => true);
 vi.mock("@/lib/analytics/bigquery", () => ({ recordWidgetView: (...a: unknown[]) => recordWidgetView(...(a as [])) }));
 
-import { describeVisit, ingestVisit } from "./visits";
+import { describeVisit, ingestVisit, VISITS_PER_LAUNCH_PER_MINUTE } from "./visits";
 import { __resetSeenPages, launchPageId } from "./launchPages";
-import { pageKeyOf } from "@/lib/analytics/viewIngest";
+import { fixedWindowExceeded, pageKeyOf } from "@/lib/analytics/viewIngest";
 
 // Counting a visit once, for the hosted page, the parts and the embed.
 
@@ -49,27 +49,52 @@ describe("describeVisit", () => {
 });
 
 describe("ingestVisit", () => {
-  it("counts a browser's visit once, with its page and source, and keeps its BigQuery row", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+  const VERIFIED = async () => ["https://fernhill.example"];
+  const world = () => {
+    const db = new FakeFirestore();
+    db.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    return db as unknown as FirestoreLike;
+  };
+
+  it("counts a browser's visit once with its source, and keeps its BigQuery row without the query", async () => {
+    const db = world();
     const out = await ingestVisit(
       CTX,
       "spring",
-      { kind: "page", input: { ua: CHROME, page: PAGE, ref: "https://www.google.com/" }, headers: EDGE_HEADERS },
-      { bq: true, db, nowMs: NOW },
+      { kind: "page", input: { ua: CHROME, page: `${PAGE}?email=a@example.com`, ref: "https://www.google.com/" }, headers: EDGE_HEADERS },
+      { bq: true, db, nowMs: NOW, pageOrigins: VERIFIED },
     );
     expect(out).toMatchObject({ counted: true, pageUrl: PAGE, source: "search" });
     const rows = await day(db, "spring");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ views: 1, pages: { [pageKeyOf(PAGE)]: 1 }, sources: { search: 1 } });
+    expect(rows[0]).toMatchObject({ views: 1, sources: { search: 1 } });
     expect(recordWidgetView).toHaveBeenCalledTimes(1);
-    expect(recordWidgetView.mock.calls[0]).toBeDefined();
     const row = (recordWidgetView.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
     expect(row).toMatchObject({ tenant_id: "ten_fernhill", campaign_id: "spring", page_url: PAGE, page_kind: "page", source: "search", is_bot: false });
     expect(JSON.stringify(row)).not.toContain("email=");
   });
 
+  it("counts a page by itself only once it is on the list, other until then", async () => {
+    const db = world();
+    const visit = { kind: "page" as const, input: { ua: CHROME, page: PAGE }, headers: EDGE_HEADERS };
+    await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW, pageOrigins: VERIFIED });
+    await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW + 61_000, pageOrigins: VERIFIED });
+    const pages: Record<string, number> = {};
+    for (const r of await day(db, "spring")) for (const [k, n] of Object.entries(r.pages ?? {})) pages[k] = (pages[k] ?? 0) + n;
+    expect(pages).toEqual({ other: 1, [pageKeyOf(PAGE)]: 1 });
+  });
+
+  it("keeps only the origin of a page off the brand's verified domains, and never lists it", async () => {
+    const db = world();
+    const out = await ingestVisit(CTX, "spring", { kind: "embed", input: { ua: CHROME, ref: "https://elsewhere.example/u/jane-doe" }, headers: EDGE_HEADERS }, { bq: true, db, nowMs: NOW, pageOrigins: VERIFIED });
+    expect(out).toMatchObject({ counted: true, pageUrl: "https://elsewhere.example/", page: "other" });
+    const row = (recordWidgetView.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(row.page_url).toBe("https://elsewhere.example/");
+    expect(await forTenant({ ...CTX, source: "system" }, db).launchPages.find({ where: [["campaignId", "==", "spring"]] })).toHaveLength(0);
+  });
+
   it("counts a bot nowhere, by the browser's own user agent", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+    const db = world();
     const out = await ingestVisit(CTX, "spring", { kind: "hosted", input: { ua: "HeadlessChrome/131" }, headers: EDGE_HEADERS }, { bq: true, db, nowMs: NOW });
     expect(out.counted).toBe(false);
     expect(await day(db, "spring")).toHaveLength(0);
@@ -77,7 +102,7 @@ describe("ingestVisit", () => {
   });
 
   it("keeps an unknown agent's row in BigQuery, flagged, but never counts it on the card", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+    const db = world();
     const out = await ingestVisit(CTX, "spring", { kind: "hosted", input: { ua: "weird/1" }, headers: EDGE_HEADERS }, { bq: true, db, nowMs: NOW });
     expect(out.counted).toBe(false);
     expect(await day(db, "spring")).toHaveLength(0);
@@ -86,17 +111,32 @@ describe("ingestVisit", () => {
   });
 
   it("leaves BigQuery alone when it's off", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+    const db = world();
     const out = await ingestVisit(CTX, "spring", { kind: "hosted", input: { ua: CHROME }, headers: EDGE_HEADERS }, { bq: false, db, nowMs: NOW });
     expect(out.counted).toBe(true);
     expect(recordWidgetView).not.toHaveBeenCalled();
     expect((await day(db, "spring"))[0]).toMatchObject({ pages: { hosted: 1 }, sources: { direct: 1 } });
   });
+
+  it("stops counting a launch past its ceiling a minute, whatever address the visits claim", async () => {
+    const db = world();
+    const at = NOW + 10 * 60_000;
+    for (let i = 0; i < VISITS_PER_LAUNCH_PER_MINUTE; i += 1) fixedWindowExceeded(`visit_launch:ten_fernhill:capped`, at, VISITS_PER_LAUNCH_PER_MINUTE);
+    const out = await ingestVisit(CTX, "capped", { kind: "hosted", input: { ua: CHROME }, headers: EDGE_HEADERS }, { bq: true, db, nowMs: at });
+    expect(out.counted).toBe(false);
+    expect(recordWidgetView).not.toHaveBeenCalled();
+  });
 });
 
 describe("a page's first visit puts it on Your pages", () => {
+  const world = () => {
+    const db = new FakeFirestore();
+    db.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    return db as unknown as FirestoreLike;
+  };
+
   it("only for a page on one of the brand's verified domains", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+    const db = world();
     const pageOrigins = async () => ["https://fernhill.example"];
     await ingestVisit(CTX, "spring", { kind: "page", input: { ua: CHROME, page: PAGE }, headers: EDGE_HEADERS }, { bq: false, db, nowMs: NOW, pageOrigins });
     await ingestVisit(CTX, "spring", { kind: "embed", input: { ua: CHROME, ref: "https://elsewhere.example/x" }, headers: EDGE_HEADERS }, { bq: false, db, nowMs: NOW, pageOrigins });
@@ -106,7 +146,7 @@ describe("a page's first visit puts it on Your pages", () => {
   });
 
   it("never for a visit that wasn't counted", async () => {
-    const db = new FakeFirestore() as unknown as FirestoreLike;
+    const db = world();
     await ingestVisit(CTX, "spring", { kind: "page", input: { ua: "weird/1", page: PAGE }, headers: EDGE_HEADERS }, { bq: false, db, nowMs: NOW, pageOrigins: async () => ["https://fernhill.example"] });
     expect(await forTenant({ ...CTX, source: "system" }, db).launchPages.find({ where: [["campaignId", "==", "spring"]] })).toHaveLength(0);
   });

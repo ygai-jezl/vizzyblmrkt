@@ -82,7 +82,7 @@ describe("Connect a page", () => {
     const res = await handleConnectPage(req("POST", { url: "shop.fernhill.test/plants?x=1" }), "spring", deps);
     expect(res.status).toBe(201);
     expect((await json(res)).page).toMatchObject({ url: "https://shop.fernhill.test/plants", found: "connected", connected: true, status: "live" });
-    expect(read).toHaveBeenCalledWith("https://shop.fernhill.test/plants");
+    expect(read).toHaveBeenCalledWith("https://shop.fernhill.test/plants", ["https://shop.fernhill.test"]);
     const list = await json(await handleListPages(req("GET"), "spring", deps));
     expect(list.pages).toHaveLength(1);
   });

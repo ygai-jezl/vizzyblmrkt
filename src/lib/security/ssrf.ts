@@ -121,6 +121,11 @@ type FetchInit = RequestInit & { dispatcher?: unknown };
 export interface SafeUrlOptions {
   /** When set, only these ports are allowed (an absent port means 443). */
   allowedPorts?: number[];
+  /**
+   * When set, every hop must be on exactly one of these origins: the first address and each
+   * redirect, checked before it is requested. For reading only a brand's own verified pages.
+   */
+  allowedOrigins?: readonly string[];
 }
 
 /**
@@ -155,6 +160,7 @@ function assertHttps(raw: string, opts: SafeUrlOptions = {}): URL {
     const port = url.port ? Number(url.port) : 443;
     if (!opts.allowedPorts.includes(port)) throw new Error("port_blocked");
   }
+  if (opts.allowedOrigins && !opts.allowedOrigins.includes(url.origin)) throw new Error("origin_blocked");
   return url;
 }
 

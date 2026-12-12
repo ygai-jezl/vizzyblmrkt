@@ -132,7 +132,7 @@ export const YOUR_PAGES_ERRORS = {
   invalid_address: "That isn't a page address. Paste the page's full address, starting with https://.",
   https_only: "Only https pages can be checked. Use the page's https address.",
   too_many_checks: "Too many checks in a minute. Wait a moment and try again.",
-  too_many_pages: "This {one} has 50 pages already. Remove one to connect another.",
+  too_many_pages: "This {one} has 50 connected pages already. Remove one to connect another.",
   page_not_found: "That page is no longer on the list. Reload the page to see the list as it is.",
   failed: "That didn't work. Try again.",
 } as const;

@@ -3,14 +3,17 @@ import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPagesEnabled } from "./flags";
-import { saveCheck } from "./launchPages";
+import { removePage, saveCheck } from "./launchPages";
 import { checkPage, readPage, type PageReader } from "./pageCheck";
 
 /**
  * The daily check of connected pages (Work task 20, SITES_PAGES_ENABLED), a lane of the scheduled
- * tick like Found live's: each connected page is read again once its last check is a day old. A
- * tick checks a few pages across a few brands, starting from a different brand each time, and stops
- * at its deadline. Only pages on a brand's verified domains are ever read (src/lib/sites/pageCheck.ts).
+ * tick like Found live's: each connected page is read again once its last check is a day old, and
+ * each page seen on a visit is read once to confirm it. A seen page that can't be read, or isn't on
+ * a verified domain, leaves the list: anyone can send a visit, so a page is only kept on one's word
+ * while it loads. A tick checks a few pages across a few brands, starting from a different brand
+ * each time, and stops at its deadline. Only pages on a brand's verified domains are ever read
+ * (src/lib/sites/pageCheck.ts).
  */
 
 export const PAGE_CHECKS = {
@@ -18,7 +21,7 @@ export const PAGE_CHECKS = {
   PAGES_PER_TICK: 20,
   BRANDS_PER_TICK: 25,
   PAGES_PER_BRAND: 10,
-  /** Time a check needs: one page read can take its whole time limit. */
+  /** Time a check needs: one page read, redirects and all, takes at most PAGE_READ_MS. */
   MIN_LEFT_MS: 9_000,
   TICK_MS: 2 * 60_000,
 } as const;
@@ -34,10 +37,12 @@ export interface PageCheckLaneResult {
   brands: number;
   checked: number;
   changed: number;
+  /** Seen pages dropped because they couldn't be read or weren't on a verified domain. */
+  dropped: number;
 }
 
 export async function runPageChecks(opts: { deadlineMs: number }, deps: PageCheckDeps = {}): Promise<PageCheckLaneResult> {
-  const result: PageCheckLaneResult = { brands: 0, checked: 0, changed: 0 };
+  const result: PageCheckLaneResult = { brands: 0, checked: 0, changed: 0, dropped: 0 };
   if (!isSitesPagesEnabled()) return result;
   const clock = deps.clock ?? Date.now;
   const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended");
@@ -49,8 +54,12 @@ export async function runPageChecks(opts: { deadlineMs: number }, deps: PageChec
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const repo = forTenant(ctx, deps.db);
-      const connected = await repo.launchPages.find({ where: [["connected", "==", true]], limit: 200 });
-      const due = connected.filter((p) => !p.lastCheck || clock() - Date.parse(p.lastCheck.at) >= PAGE_CHECKS.EVERY_MS).slice(0, PAGE_CHECKS.PAGES_PER_BRAND);
+      const [connected, unconfirmed] = await Promise.all([
+        repo.launchPages.find({ where: [["connected", "==", true]], limit: 200 }),
+        repo.launchPages.find({ where: [["connected", "==", false], ["lastCheck", "==", null]], limit: PAGE_CHECKS.PAGES_PER_BRAND }),
+      ]);
+      const dueConnected = connected.filter((p) => !p.lastCheck || clock() - Date.parse(p.lastCheck.at) >= PAGE_CHECKS.EVERY_MS);
+      const due = [...unconfirmed, ...dueConnected].slice(0, PAGE_CHECKS.PAGES_PER_BRAND);
       if (!due.length) continue;
       result.brands += 1;
       const keys = new Map<string, string | null>();
@@ -62,6 +71,11 @@ export async function runPageChecks(opts: { deadlineMs: number }, deps: PageChec
           deps.read ?? readPage,
         );
         result.checked += 1;
+        if (!page.connected && (outcome === "unreachable" || outcome === "not_verified")) {
+          await removePage(ctx, page, { db: deps.db });
+          result.dropped += 1;
+          continue;
+        }
         if (outcome !== page.lastCheck?.result) result.changed += 1;
         await saveCheck(ctx, page, outcome, { db: deps.db, nowMs: clock() });
       }

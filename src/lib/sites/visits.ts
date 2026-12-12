@@ -3,6 +3,7 @@ import { recordWidgetView } from "@/lib/analytics/bigquery";
 import {
   buildWidgetViewRow,
   classifyUa,
+  fixedWindowExceeded,
   normalizePageUrl,
   pageKeyOf,
   referrerHost,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/analytics/viewIngest";
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { recordSeen } from "./launchPages";
+import { listedPageKeys, recordSeen } from "./launchPages";
 import { pageSource, type PageSource } from "./sources";
 
 /**
@@ -22,7 +23,15 @@ import { pageSource, type PageSource } from "./sources";
  * Only a browser counts, judged by the browser's own user agent (App Hosting rewrites the
  * request's), so a script that sends no browser name never moves the Page card. BigQuery still
  * keeps an unknown agent's row, flagged as a bot, as it always has.
+ *
+ * Anyone can send a visit, so: each launch has a ceiling of visits a minute on each instance
+ * whatever address they claim; a page keeps its path only on the brand's verified domains (its
+ * origin alone anywhere else); and visits count by page only for pages on the launch's list, the
+ * rest under other, so made-up pages can't crowd real ones off the Page card.
  */
+
+/** Visits one launch counts a minute on one instance, whoever sends them. */
+export const VISITS_PER_LAUNCH_PER_MINUTE = 1_200;
 
 export type PageKind = "hosted" | "page" | "embed";
 
@@ -88,24 +97,34 @@ export async function ingestVisit(
   visit: Visit,
   deps: { bq: boolean; db?: FirestoreLike; nowMs?: number; pageOrigins?: () => Promise<readonly string[]> },
 ): Promise<IngestedVisit> {
-  const facts = describeVisit(visit);
+  const described = describeVisit(visit);
   const uaClass = classifyUa(visit.input.ua || visit.headers.get("user-agent"));
-  if (uaClass === "bot") return { ...facts, counted: false };
+  if (uaClass === "bot") return { ...described, counted: false };
+  const nowMs = deps.nowMs ?? Date.now();
+  if (fixedWindowExceeded(`visit_launch:${ctx.tenantId}:${campaignId}`, nowMs, VISITS_PER_LAUNCH_PER_MINUTE)) return { ...described, counted: false };
+  // A page keeps its path only on the brand's verified domains; anywhere else, its origin alone.
+  let pageUrl = described.pageUrl;
+  let verified = false;
+  if (pageUrl) {
+    const origin = new URL(pageUrl).origin;
+    const origins = deps.pageOrigins ? await deps.pageOrigins().catch((): readonly string[] => []) : [];
+    verified = origins.includes(origin);
+    if (!verified) pageUrl = `${origin}/`;
+  }
   if (deps.bq) {
-    const row = buildWidgetViewRow(visit.input, visit.headers, ctx.tenantId, campaignId, {
-      page_url: facts.pageUrl,
-      page_kind: visit.kind,
-      source: facts.source,
-    });
+    const row = buildWidgetViewRow(visit.input, visit.headers, ctx.tenantId, campaignId, { page_url: pageUrl, page_kind: visit.kind, source: described.source });
     await recordWidgetView(ctx, row).catch(() => false);
   }
+  const facts: VisitFacts = { ...described, pageUrl };
   if (uaClass !== "browser") return { ...facts, counted: false };
-  const counted = await countWidgetView(ctx, campaignId, { db: deps.db, nowMs: deps.nowMs, page: facts.page, source: facts.source })
+  // By page only for a page on the launch's list; any other counts under other.
+  if (visit.kind !== "hosted") {
+    const keys = verified && described.pageUrl ? await listedPageKeys(ctx, campaignId, { db: deps.db, nowMs }).catch((): ReadonlySet<string> => new Set()) : new Set<string>();
+    facts.page = verified && described.pageUrl && keys.has(pageKeyOf(described.pageUrl)) ? pageKeyOf(described.pageUrl) : "other";
+  }
+  const counted = await countWidgetView(ctx, campaignId, { db: deps.db, nowMs, page: facts.page, source: facts.source })
     .then(() => true)
     .catch(() => false);
-  if (counted && facts.pageUrl && visit.kind !== "hosted" && deps.pageOrigins) {
-    const origins = await deps.pageOrigins().catch((): readonly string[] => []);
-    if (origins.includes(new URL(facts.pageUrl).origin)) await recordSeen(ctx, campaignId, facts.pageUrl, { db: deps.db, nowMs: deps.nowMs });
-  }
+  if (counted && verified && described.pageUrl) await recordSeen(ctx, campaignId, described.pageUrl, { db: deps.db, nowMs });
   return { ...facts, counted };
 }

@@ -16,6 +16,8 @@ import {
   recallCampaignExists,
   rememberCampaignExists,
   buildWidgetViewRow,
+  beaconJson,
+  readBeaconBody,
 } from "@/lib/analytics/viewIngest";
 
 export const runtime = "nodejs";
@@ -58,7 +60,8 @@ export async function POST(req: Request): Promise<Response> {
   // Reject an oversized body before parsing it (a beacon body is tiny).
   if (Number(req.headers.get("content-length") ?? 0) > 4096) return noContent();
 
-  const parsed = ViewBeaconSchema.safeParse(await req.json().catch(() => null));
+  // Read with a cap: a body sent without a length is never held whole.
+  const parsed = ViewBeaconSchema.safeParse(beaconJson(await readBeaconBody(req)));
   if (!parsed.success) return noContent(); // never 400 a beacon
 
   // Tenant is resolved server-side: ?t= / body `t` are routing hints only,

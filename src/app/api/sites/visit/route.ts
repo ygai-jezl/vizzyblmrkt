@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { analyticsBqEnabled } from "@/lib/analytics/bigquery";
-import { normalizePageUrl } from "@/lib/analytics/viewIngest";
+import { beaconJson, normalizePageUrl, readBeaconBody } from "@/lib/analytics/viewIngest";
 import { isSitesPageKeysEnabled, isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { checkPageRequest, pagePreflight, pageRefusal, withPageCors } from "@/lib/sites/cors";
 import { isVisitLimited } from "@/lib/sites/limits";
@@ -33,15 +33,8 @@ export async function POST(req: Request) {
   const done = () => withPageCors(new Response(null, { status: 204, headers: { "cache-control": "no-store" } }), check.origin);
   if (check.test) return done();
   if (isVisitLimited(req, check.key.keyId)) return pageRefusal(req, "too_many");
-  if (Number(req.headers.get("content-length") ?? 0) > 4096) return done();
-  const text = await req.text().catch(() => "");
-  let raw: unknown = null;
-  try {
-    raw = text.length <= 4096 ? JSON.parse(text) : null;
-  } catch {
-    raw = null;
-  }
-  const parsed = SiteVisitSchema.safeParse(raw);
+  // Read with a cap: a body sent without a length is never held whole.
+  const parsed = SiteVisitSchema.safeParse(beaconJson(await readBeaconBody(req)));
   if (!parsed.success) return done();
   // The page is the one that was checked: an address on another site counts as the page's origin.
   const page = normalizePageUrl(parsed.data.page);

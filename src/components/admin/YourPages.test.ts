@@ -7,7 +7,7 @@ const page = (id: string, over: Partial<PageView> = {}): PageView => ({ id, url:
 
 describe("Your pages", () => {
   it("says what went wrong in the brand's own idea word, and something plain for an unknown reason", () => {
-    expect(changeError("too_many_pages", "idea")).toBe("This idea has 50 pages already. Remove one to connect another.");
+    expect(changeError("too_many_pages", "idea")).toBe("This idea has 50 connected pages already. Remove one to connect another.");
     expect(changeError("https_only", "idea")).toBe("Only https pages can be checked. Use the page's https address.");
     expect(changeError("forbidden", "idea")).toBe("That didn't work. Try again.");
     expect(changeError(undefined, "launch")).toBe("That didn't work. Try again.");

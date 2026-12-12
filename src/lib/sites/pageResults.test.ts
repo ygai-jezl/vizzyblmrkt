@@ -31,6 +31,7 @@ beforeEach(() => __resetSeenPages());
 describe("pageResults", () => {
   it("adds up visits and sign-ups for the idea, each page and each source", async () => {
     const fake = new FakeFirestore();
+    fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
     const db = fake as unknown as FirestoreLike;
     await recordSeen(CTX, "spring", PAGE, { db, nowMs: NOW });
     await recordSeen(CTX, "spring", EMBED_PAGE, { db, nowMs: NOW });

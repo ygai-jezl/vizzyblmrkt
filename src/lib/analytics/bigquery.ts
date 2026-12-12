@@ -547,7 +547,8 @@ export async function recordWidgetView(
     await client.dataset(target.dataset).table("widget_views").insert([row], options);
     return true;
   } catch (err) {
-    console.warn("[analytics-bq] widget_views insert failed:", err);
+    // The message only: a failed insert's error can carry the rows themselves.
+    console.warn(`[analytics-bq] widget_views insert failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return false;
   }
 }

@@ -117,7 +117,13 @@ export default function PageVisitsHelp({ ideaWords = isIdeaWordsEnabled() }: Hel
       <P>
         A connected page is checked again each day. Press <strong>{YOUR_PAGES_WORDS.checkAgain}</strong> to check it now, or{" "}
         <strong>{YOUR_PAGES_WORDS.remove}</strong> to take it off the list. YouGrow only reads pages on your verified domains, over https,
-        and never keeps their words. {ideaWords ? "An idea" : "A launch"} keeps up to 50 pages.
+        and never keeps their words.
+      </P>
+      <P>
+        A page found by a visit is read once to confirm it. If YouGrow can&apos;t read it, or it isn&apos;t on one of your verified
+        domains, it leaves the list. {ideaWords ? "An idea" : "A launch"} keeps up to 50 connected pages and, apart from them, up to 20
+        pages found by a visit: a new one makes room by dropping the one visited longest ago. A page that isn&apos;t on the list still
+        counts its visits, under {PAGE_CARD_WORDS.other}.
       </P>
 
       <H2 id="checks">What a check says</H2>

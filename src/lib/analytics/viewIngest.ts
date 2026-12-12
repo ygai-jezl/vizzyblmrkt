@@ -116,6 +116,42 @@ export function pageKeyOf(pageUrl: string): string {
   return createHash("sha256").update(pageUrl).digest("hex").slice(0, 16);
 }
 
+/**
+ * A beacon's body as text, at most `maxBytes`, or null when it is longer or can't be read. Read
+ * from the stream with a cap, so a body sent without a length (chunked) is never held whole.
+ */
+export async function readBeaconBody(req: Request, maxBytes = 4096): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > maxBytes || !req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** JSON from a beacon's text, or null. */
+export function beaconJson(text: string | null): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /** Trim, strip control chars, null out empties. Length already bounded by Zod. */
 function cleanUtm(value: string | undefined): string | null {
   if (!value) return null;

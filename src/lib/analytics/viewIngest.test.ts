@@ -12,6 +12,8 @@ import {
   rememberCampaignExists,
   normalizePageUrl,
   pageKeyOf,
+  readBeaconBody,
+  beaconJson,
 } from "./viewIngest";
 
 describe("ViewBeaconSchema", () => {
@@ -195,5 +197,32 @@ describe("a visit's page (SITES_VISITS_ENABLED)", () => {
       source: "search",
     });
     expect(visit).toMatchObject({ referrer_host: "www.google.com", page_url: "https://fernhill.example/", page_kind: "page", source: "search" });
+  });
+});
+
+describe("readBeaconBody", () => {
+  const streamOf = (text: string, chunks = 4) => {
+    const bytes = new TextEncoder().encode(text);
+    const size = Math.ceil(bytes.length / chunks);
+    return new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size));
+        c.close();
+      },
+    });
+  };
+  const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("https://app.example/api/sites/visit", { method: "POST", body, headers, duplex: "half" } as RequestInit);
+
+  it("reads a small body, as text and as JSON", async () => {
+    const text = await readBeaconBody(post(JSON.stringify({ page: "https://fernhill.example/" })));
+    expect(beaconJson(text)).toEqual({ page: "https://fernhill.example/" });
+    expect(beaconJson("not json")).toBeNull();
+    expect(beaconJson(null)).toBeNull();
+  });
+
+  it("drops a body past the cap, even one sent without a length", async () => {
+    expect(await readBeaconBody(post(streamOf("x".repeat(5000))))).toBeNull();
+    expect(await readBeaconBody(post("y", { "content-length": "9999" }))).toBeNull();
+    expect(await readBeaconBody(post(streamOf("z".repeat(4096))))).toBe("z".repeat(4096));
   });
 });

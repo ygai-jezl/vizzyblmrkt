@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { carriesWaitlist, checkPage, readPage } from "./pageCheck";
 
 // Connect a page's check: only a brand's own pages are read, and their words are never kept.
@@ -35,13 +35,26 @@ describe("checkPage", () => {
 });
 
 describe("readPage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("refuses plain http and private addresses before any request", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    expect(await readPage("http://fernhill.example/")).toBeNull();
-    expect(await readPage("https://127.0.0.1/")).toBeNull();
-    expect(await readPage("https://localhost/")).toBeNull();
-    expect(await readPage("https://[::1]/")).toBeNull();
+    const any = ["http://fernhill.example", "https://127.0.0.1", "https://localhost", "https://[::1]"];
+    expect(await readPage("http://fernhill.example/", any)).toBeNull();
+    expect(await readPage("https://127.0.0.1/", any)).toBeNull();
+    expect(await readPage("https://localhost/", any)).toBeNull();
+    expect(await readPage("https://[::1]/", any)).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it("never follows a redirect off the brand's own origins", async () => {
+    const fetchMock = vi.fn(async (url: URL | string) =>
+      String(url) === "https://fernhill.example/go" ? new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } }) : new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await readPage("https://fernhill.example/go", ORIGINS)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readPage("https://fernhill.example/page", ORIGINS)).toBe("<html></html>");
   });
 });

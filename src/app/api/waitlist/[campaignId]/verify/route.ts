@@ -4,11 +4,16 @@ import {
   forTenant,
   verifySignupByToken,
   creditReferral,
+  getTenantById,
 } from "@/lib/tenant";
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import { afterVerify } from "@/lib/waitlist/afterVerify";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { isSitesPageKeysEnabled, isSitesTestSignupsEnabled } from "@/lib/sites/flags";
+import { landingUrl, pageLanding } from "@/lib/sites/pageLinks";
+import { confirmTestSignup, isTestToken } from "@/lib/sites/testSignups";
+import type { Signup } from "@/lib/types/signup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +56,23 @@ export async function GET(
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   if (!campaign) return back("verify=invalid");
 
+  // A sign-up from a part on a brand's own page lands back on that page, while it is still on one of
+  // the brand's verified domains (SITES_PAGE_KEYS_ENABLED); a test, on the page it came from. 303 with
+  // an absolute address on the brand's own site, read from the record, never from the link.
+  const toPage = async (pageUrl: string | null | undefined, referralToken: string | null, test = false) => {
+    if (!pageUrl) return null;
+    const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+    const page = pageLanding(pageUrl, tenant?.allowedOrigins ?? [], { test });
+    return page ? new NextResponse(null, { status: 303, headers: { Location: landingUrl(page, referralToken, { test }) } }) : null;
+  };
+
+  // A test's confirm link (SITES_TEST_SIGNUPS_ENABLED): confirmed in its own store, and nothing else.
+  if (isSitesTestSignupsEnabled() && isTestToken(token)) {
+    const confirmed = await confirmTestSignup(ctx, campaignId, token);
+    if (confirmed.status === "invalid") return back("verify=invalid");
+    return (await toPage(confirmed.test.pageUrl, confirmed.test.referralToken, true)) ?? back("verify=invalid");
+  }
+
   // A site sign-up confirms on the Confirm subscription page, never on a click
   // (LAUNCH_SITE_SIGNUPS_ENABLED): send its token there instead.
   if (isSiteSignupsEnabled() && token) {
@@ -89,6 +111,7 @@ export async function GET(
 
   // Newly verified → push them into the marketing audience (best-effort). The
   // verification token is not cleared on verify, so it still resolves the row.
+  let verifiedRow: Signup | undefined;
   if (result.status === "verified") {
     const rows = await forTenant(ctx)
       .signups.find({
@@ -100,6 +123,7 @@ export async function GET(
       })
       .catch(() => []);
     const signup = rows[0];
+    verifiedRow = signup;
     // Audience sync, journey enrolment and the CRM contact: best-effort, and none
     // can break the verification redirect (src/lib/waitlist/afterVerify.ts).
     // Consent in one place (CONSENT_RECORD_ENABLED): agreed by the confirmation link, recorded
@@ -113,6 +137,16 @@ export async function GET(
     // referral link, share buttons, position, and the voice CTA — instead of a
     // bare "email confirmed" notice. Critical for embed signups, whose confirm
     // link is a top-level navigation off the customer's site onto our host.
+    if (isSitesPageKeysEnabled()) {
+      const row =
+        verifiedRow ??
+        (await forTenant(ctx)
+          .signups.find({ where: [["campaignId", "==", campaignId], ["verificationToken", "==", token]], limit: 1 })
+          .then((rows) => rows[0])
+          .catch(() => undefined));
+      const landed = await toPage(row?.pageUrl, result.referralToken ?? null);
+      if (landed) return landed;
+    }
     const rt = result.referralToken
       ? `&rt=${encodeURIComponent(result.referralToken)}`
       : "";

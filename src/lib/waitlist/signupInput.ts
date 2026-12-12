@@ -53,6 +53,18 @@ export const SignupInputWithWordsSchema = SignupInputSchema.extend({
 });
 export type SignupInputWithWords = z.infer<typeof SignupInputWithWordsSchema>;
 
+/**
+ * The body a waitlist part on a brand's own page sends (SITES_PAGE_KEYS_ENABLED): the same as the
+ * hosted form's, plus the page's address (`pageUrl`, kept only when it sits on the page's verified
+ * origin) and `test`, the part's own test attribute. Read only on the page path, which needs a page
+ * key; without one these fields stay unknown and the strict schema refuses them, as before.
+ */
+export const PageSignupInputSchema = SignupInputWithWordsSchema.extend({
+  pageUrl: z.string().trim().max(2000).optional(),
+  test: z.boolean().optional(),
+});
+export type PageSignupInput = z.infer<typeof PageSignupInputSchema>;
+
 export interface ValidationResult {
   ok: boolean;
   errors: string[];

@@ -6,6 +6,9 @@ import {
   TenantNotFoundError,
 } from "@/lib/tenant";
 import { originFromHeaders } from "@/lib/http/origin";
+import { isSitesPageKeysEnabled } from "@/lib/sites/flags";
+import { pageKeyFromUrl, pagePreflight } from "@/lib/sites/cors";
+import { handlePageStatus } from "@/lib/sites/pageReads";
 import { tenantParamFromUrl } from "@/lib/http/tenantParam";
 import {
   deterministicSignupId,
@@ -36,11 +39,22 @@ const StatusInputSchema = z
   })
   .strict();
 
+/**
+ * A part on a brand's own page (SITES_PAGE_KEYS_ENABLED) asks first: answered from its page key in
+ * the address. Without one, or with the switch off, the answer Next gives a route with only POST.
+ */
+export async function OPTIONS(req: Request) {
+  if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return pagePreflight(req, "POST, OPTIONS");
+  return new NextResponse(null, { status: 204, headers: { Allow: "OPTIONS, POST" } });
+}
+
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ campaignId: string }> },
 ) {
   const { campaignId } = await params;
+  // A part on a brand's own page reads with its page key (SITES_PAGE_KEYS_ENABLED, src/lib/sites/pageReads.ts).
+  if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return handlePageStatus(req, campaignId);
   const origin = originFromHeaders(req.headers);
   const tenantId = tenantParamFromUrl(req.url);
 

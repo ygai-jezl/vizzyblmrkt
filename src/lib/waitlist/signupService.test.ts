@@ -135,4 +135,22 @@ describe("createSignup", () => {
     expect(signup).not.toHaveProperty("siteSource");
     expect(signup.status).toBe("verified_active");
   });
+
+  it("a sign-up from a part on the brand's own page keeps the page and shares it", async () => {
+    const db = new FakeFirestore();
+    const { signup } = await createSignup(ctx, campaign({ waitlistUrlLocation: "https://example.test/join" }), { email: "maya@example.com" }, {
+      ...opts(db),
+      referralPageUrl: "https://shop.example.test/launch",
+      extra: { pageUrl: "https://shop.example.test/launch" },
+    });
+    expect(signup.pageUrl).toBe("https://shop.example.test/launch");
+    expect(signup.referralLink).toBe(`https://shop.example.test/launch?ref=${signup.referralToken}`);
+  });
+
+  it("without a page, the referral link is today's", async () => {
+    const db = new FakeFirestore();
+    const { signup } = await createSignup(ctx, campaign(), { email: "maya@example.com" }, opts(db));
+    expect(signup).not.toHaveProperty("pageUrl");
+    expect(signup.referralLink).toBe(`https://example.test/waitlist/camp1?ref=${signup.referralToken}`);
+  });
 });

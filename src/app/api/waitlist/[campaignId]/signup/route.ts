@@ -5,12 +5,14 @@ import {
   creditReferral,
   getTenantById,
   TenantNotFoundError,
+  type TenantContext,
 } from "@/lib/tenant";
 import { resolveSender } from "@/lib/email/sender";
 import { transactionalTag } from "@/lib/email/sends";
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import {
+  PageSignupInputSchema,
   SignupInputWithWordsSchema,
   validateSignupAgainstCampaign,
 } from "@/lib/waitlist/signupInput";
@@ -32,32 +34,83 @@ import { keptOffersVersion, keptVersion, offersBoxOn } from "@/lib/consent/wordi
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
+import { platformOrigin } from "@/lib/platform/origin";
+import { isSitesPageKeysEnabled } from "@/lib/sites/flags";
+import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
+import { isPageLimited } from "@/lib/sites/limits";
+import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";
+import { createTestSignup, dropTestSignup, markTestEmailed, testSharePayload } from "@/lib/sites/testSignups";
+import { isTeamAddress } from "@/lib/team/address";
+import type { Campaign } from "@/lib/types/campaign";
+import type { Tenant } from "@/lib/types/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * A part on a brand's own page (SITES_PAGE_KEYS_ENABLED) asks first, since it posts JSON from
+ * another site: answered from its page key in the address. Without a page key, or with the switch
+ * off, the answer Next gives a route with only POST.
+ */
+export async function OPTIONS(req: Request) {
+  if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return pagePreflight(req, "POST, OPTIONS");
+  return new NextResponse(null, { status: 204, headers: { Allow: "OPTIONS, POST" } });
+}
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ campaignId: string }> },
 ) {
   const { campaignId } = await params;
+  if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return pagePost(req, campaignId);
+  return signup(req, campaignId, null);
+}
+
+/**
+ * A sign-up from a part on a brand's own page. The brand and launch come from the page key, the
+ * page must be on one of the brand's verified domains (or, as a test, a person's own computer),
+ * and every answer carries the page's CORS headers. A real sign-up then takes the same path as the
+ * hosted form's; a test goes to its own store and nothing else happens.
+ */
+interface PageRun {
+  check: Extract<PageCheck, { ok: true }>;
+  /** YouGrow's own address, for the confirm link: the platform's, else this request's. */
+  appOrigin: string;
+  body: unknown;
+}
+
+async function pagePost(req: Request, campaignId: string): Promise<Response> {
+  const body: unknown = await req.json().catch(() => null);
+  const wantsTest = typeof body === "object" && body !== null && (body as { test?: unknown }).test === true;
+  const check = await checkPageRequest(req, { campaignId, wantsTest });
+  if (!check.ok) return pageRefusal(req, check.error);
+  if (await isPageLimited(req, check.key.keyId, check.test ? "test" : "signup")) return pageRefusal(req, "too_many");
+  const res = await signup(req, campaignId, { check, appOrigin: platformOrigin() || originFromHeaders(req.headers), body });
+  return withPageCors(res, check.origin);
+}
+
+async function signup(req: Request, campaignId: string, page: PageRun | null): Promise<Response> {
   const origin = originFromHeaders(req.headers);
   const tenantId = tenantParamFromUrl(req.url);
 
   // Resolve tenant + region from the explicit ?t= hint, else the request host
-  // (routing only — never an authorization grant).
-  let ctx;
-  try {
-    ctx = await resolveTenantForRequest({ tenantId, origin });
-  } catch (err) {
-    if (err instanceof TenantNotFoundError) {
-      return NextResponse.json({ error: "unknown_tenant" }, { status: 404 });
+  // (routing only — never an authorization grant). A page's sign-up has its brand from its page key.
+  let ctx: TenantContext;
+  if (page) ctx = page.check.ctx;
+  else {
+    try {
+      ctx = await resolveTenantForRequest({ tenantId, origin });
+    } catch (err) {
+      if (err instanceof TenantNotFoundError) {
+        return NextResponse.json({ error: "unknown_tenant" }, { status: 404 });
+      }
+      throw err;
     }
-    throw err;
   }
 
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
-  if (!campaign) {
+  // A link only list never has a page key, so a page never posts to one, even if it became one later.
+  if (!campaign || (page && campaign.linkOnly)) {
     return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
   }
   // Archived launches are closed to NEW signups (data preserved, just no intake).
@@ -69,9 +122,9 @@ export async function POST(
   // was on (F3) also sends the version of the words it showed, and the offers box's when ticked: both
   // are always accepted, so a page still open after the switch goes off never fails, and read only
   // while it is on.
-  const body: unknown = await req.json().catch(() => null);
+  const body: unknown = page ? page.body : await req.json().catch(() => null);
   const wordingOn = isConsentWordingEnabled() && !campaign.linkOnly;
-  const parsed = SignupInputWithWordsSchema.safeParse(body);
+  const parsed = (page ? PageSignupInputSchema : SignupInputWithWordsSchema).safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -94,8 +147,15 @@ export async function POST(
     );
   }
 
-  // Bot defense (feature-flagged; passes through when disabled).
-  const captcha = await verifyRecaptcha(parsed.data.recaptchaToken, "signup");
+  // Bot defense (feature-flagged; passes through when disabled). A page's token must have been made
+  // on one of the brand's verified domains. A test on a person's own computer has no token to check
+  // (no such host is on the key): its stricter limit stands in.
+  const localTest = page !== null && page.check.test && isLocalOrigin(page.check.origin);
+  const captcha = localTest
+    ? { ok: true, skipped: true }
+    : page
+      ? await verifyRecaptcha(parsed.data.recaptchaToken, "signup", { allowedHosts: page.check.allowedOrigins.map(hostnameOf).filter(Boolean) })
+      : await verifyRecaptcha(parsed.data.recaptchaToken, "signup");
   if (!captcha.ok) {
     return NextResponse.json(
       { error: "captcha_failed", reason: captcha.reason },
@@ -105,8 +165,14 @@ export async function POST(
 
   // When resolved via the shared platform host (?t=), links back to ourselves
   // must carry the tenant id so they resolve the same tenant. On a custom domain
-  // (origin-resolved) it's omitted — the host already identifies the tenant.
-  const linkTenantId = ctx.source === "tenant_param" ? ctx.tenantId : undefined;
+  // (origin-resolved) it's omitted — the host already identifies the tenant. A page's sign-up came
+  // to YouGrow's own address with only its page key, so its links always carry the tenant id.
+  const linkTenantId = page || ctx.source === "tenant_param" ? ctx.tenantId : undefined;
+  // Links back to YouGrow: this request's host, or for a page's sign-up YouGrow's own address.
+  const appOrigin = page ? page.appOrigin : origin;
+  // The page a part signed them up on, when it sits on the page's verified origin.
+  const sentPageUrl = (parsed.data as { pageUrl?: string }).pageUrl;
+  const pageUrl = page ? pageAddress(sentPageUrl, page.check.origin) : null;
 
   // Load the tenant once: feeds both the email sender and the locale fallback.
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
@@ -121,6 +187,12 @@ export async function POST(
     campaign,
     tenant,
   });
+
+  // A test from a part (SITES_TEST_SIGNUPS_ENABLED): the same checks as above, then its own store
+  // and nothing else. Never a person, consent, referral credit, sync, journey or count.
+  if (page?.check.test) {
+    return testSignup(ctx, campaign, parsed.data, { tenant, pageUrl: pageUrl ?? `${page.check.origin}/`, appOrigin, linkTenantId: ctx.tenantId, locale: visitorLocale });
+  }
 
   // What they agreed to (F3): the version the page sent, as sent (none sent: none kept, never
   // today's in its place), and the offers box's only when they ticked it while the brand has the box
@@ -141,14 +213,18 @@ export async function POST(
       ? await personStopped(ctx, parsed.data.email).catch(() => false)
       : false;
 
-  const result = await createSignup(ctx, campaign, parsed.data, {
+  // A page's own fields stay out of the record: only its checked address is kept.
+  const { pageUrl: _pageUrl, test: _test, ...input } = parsed.data as typeof parsed.data & { pageUrl?: string; test?: boolean };
+  const extra = { ...(words ?? {}), ...(pageUrl ? { pageUrl } : {}) };
+  const result = await createSignup(ctx, campaign, input, {
     // A link only list always asks people to confirm, whatever its settings say.
     ...(campaign.linkOnly || askToConfirm ? { requireVerification: true } : {}),
-    hostedPageBaseUrl: origin,
+    hostedPageBaseUrl: appOrigin,
     captchaValid: captcha.ok && !captcha.skipped,
     tenantId: linkTenantId,
     locale: visitorLocale,
-    ...(words ? { extra: words } : {}),
+    ...(Object.keys(extra).length ? { extra } : {}),
+    ...(pageUrl ? { referralPageUrl: pageUrl } : {}),
   });
 
   // Double opt-in: an unverified signup gets a confirmation email; the referrer
@@ -164,7 +240,7 @@ export async function POST(
     const verifyUrl =
       campaign.linkOnly
         ? `${origin}${confirmPagePath(campaign.id, { token: result.signup.verificationToken }, linkTenantId)}`
-        : appendTenantParam(`${origin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
+        : appendTenantParam(`${appOrigin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(result.signup.verificationToken)}`, linkTenantId);
     // The confirmation is transactional (F2): with the consent check on, only a spam report or a
     // hard bounce on the address stops it, and the sign-up keeps why. The answer is the same as for
     // anyone, so it never says an address is blocked. Off: sent whatever the address's state.
@@ -333,6 +409,69 @@ export async function POST(
       ...(process.env.FIRESTORE_EMULATOR_HOST && result.signup.verificationToken
         ? { _devVerificationToken: result.signup.verificationToken }
         : {}),
+    },
+    { status: result.alreadyJoined ? 200 : 201 },
+  );
+}
+
+function hostnameOf(origin: string): string {
+  try {
+    return new URL(origin).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A test sign-up from a part (SITES_TEST_SIGNUPS_ENABLED): written only to `test_signups`. A launch
+ * that asks people to confirm sends the confirm email only to a team member's own address; any
+ * other test is confirmed at once. The answer has the same shape as a real sign-up's, with `test`.
+ */
+async function testSignup(
+  ctx: TenantContext,
+  campaign: Campaign,
+  input: Parameters<typeof createTestSignup>[2],
+  opts: { tenant: Tenant | null; pageUrl: string; appOrigin: string; linkTenantId: string; locale: string | null },
+): Promise<Response> {
+  const result = await createTestSignup(ctx, campaign, input, {
+    pageUrl: opts.pageUrl,
+    locale: opts.locale,
+    isTeam: (email) => isTeamAddress(ctx, email),
+  });
+  const { test } = result;
+  if (result.sendConfirm && test.email && test.verificationToken) {
+    const verifyUrl = appendTenantParam(`${opts.appOrigin}/api/waitlist/${campaign.id}/verify?token=${encodeURIComponent(test.verificationToken)}`, opts.linkTenantId);
+    let sent = false;
+    try {
+      const sender = resolveSender(opts.tenant, campaign);
+      const r = await sendEmail({
+        ...verificationEmail({ to: test.email, waitlistName: resolveProductName(campaign), firstName: test.firstName, verifyUrl, locale: opts.locale }),
+        fromEmail: sender.fromEmail,
+        fromName: sender.fromName,
+        replyTo: sender.replyTo,
+        ...transactionalTag(ctx.tenantId),
+      });
+      sent = r.sent;
+    } catch (err) {
+      console.warn(`test verification email failed for ${campaign.id}:`, err);
+    }
+    if (sent) await markTestEmailed(ctx, test.id);
+    else if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      await dropTestSignup(ctx, test.id);
+      return NextResponse.json({ error: "verification_unavailable" }, { status: 503 });
+    }
+  }
+  const totalSignups = await forTenant(ctx).signups.count([["campaignId", "==", campaign.id]]).catch(() => null);
+  return NextResponse.json(
+    {
+      test: true,
+      alreadyJoined: result.alreadyJoined,
+      status: test.status,
+      needsVerification: test.status === "unverified",
+      referralToken: test.referralToken,
+      totalSignups,
+      ...testSharePayload(campaign, test),
+      ...(process.env.FIRESTORE_EMULATOR_HOST && test.verificationToken ? { _devVerificationToken: test.verificationToken } : {}),
     },
     { status: result.alreadyJoined ? 200 : 201 },
   );

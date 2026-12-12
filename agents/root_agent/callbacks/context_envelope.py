@@ -15,6 +15,10 @@ Two callbacks, on all 5 agents:
    instruction, so the first model call of a turn already sees this turn's page,
    locale, person and deck. It runs on the sub-agents too, because a turn can start
    on the sub-agent that answered last.
+   `packEnv` (the hash of what the envelope carried, sent while the app's
+   STAMP_INPUTS_ENABLED is on) is this turn's only: it goes into temp state under
+   this invocation's id (harness/inputs.py), never into the saved session, so a
+   later turn without it, or an earlier turn's value, never puts a pack on a stamp.
 2. `strip_context_envelope` (the first before_model_callback) removes the app's
    prefix from every user text part of the request, earlier turns included. ADK
    rebuilds the request from the session on every call, so stripping only the
@@ -34,6 +38,7 @@ import re
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..agent_logging.logger import logger
+from ..harness.inputs import PACK_ENV_KEY, TEMP_PACK_ENV, pack_env_of
 
 if TYPE_CHECKING:
     from google.adk.agents.callback_context import CallbackContext
@@ -108,12 +113,15 @@ async def apply_context_envelope(callback_context: "CallbackContext") -> None:
         return None
     changed = []
     for key, value in ctx_data.items():
+        if key == PACK_ENV_KEY:
+            continue  # this turn's only: kept in temp state below, never in the saved session
         try:
             if state.get(key) != value:
                 state[key] = value
                 changed.append(key)
         except Exception as e:  # pragma: no cover - defensive
             logger.warn("Failed to write state key", key=key, error=str(e))
+    _note_pack_env(callback_context, state, ctx_data)
     if changed:
         logger.info(
             "Context envelope applied",
@@ -123,6 +131,20 @@ async def apply_context_envelope(callback_context: "CallbackContext") -> None:
             keys=changed,
         )
     return None
+
+
+def _note_pack_env(callback_context: Any, state: Any, ctx_data: dict) -> None:
+    """Keep this turn's packEnv in temp state under this invocation's id. Written only when the
+    envelope carries a valid one and it isn't there yet, so a hand off adds no write. Never raises."""
+    try:
+        env = pack_env_of(ctx_data)
+        if env is None:
+            return
+        want = {str(getattr(callback_context, "invocation_id", None)): env}
+        if state.get(TEMP_PACK_ENV) != want:
+            state[TEMP_PACK_ENV] = want
+    except Exception as e:  # noqa: BLE001  the inputs never stop a turn
+        logger.warn("Failed to note this turn's packEnv", error=type(e).__name__)
 
 
 async def strip_context_envelope(

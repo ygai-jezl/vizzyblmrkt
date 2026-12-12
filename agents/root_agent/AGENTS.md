@@ -93,7 +93,13 @@ PROJECT=<id> CANVAS_CALLBACK_URL=https://<app-origin> bash agents/root_agent/dep
 - Never leave a .env file in this folder. The deploy would upload it and read it as the engine's
   settings, so `deploy.sh` refuses to run while one is here. Keep settings in a file outside it.
 - The version's code hash covers every .py file here except `tests/`, so any edit, even a comment,
-  makes a new version (vz). A new agent needs both stamp callbacks from `harness/turn_stamp.py`,
-  as the other agents have; `src/lib/agents/vizzyStampWiring.test.ts` checks them in CI.
+  makes a new version (vz). A new agent needs the three callbacks from `harness/turn_stamp.py`
+  (`note_model_call`, `stamp_model_response` and `collect_inputs`, which takes the app's
+  `packPart` off every tool reply), as the other agents have;
+  `src/lib/agents/vizzyStampWiring.test.ts` checks them in CI.
+- `harness/version.py` and `harness/inputs.py` use the standard library only, with no relative
+  import: the test runner in `agents/evals` loads `version.py` by file, and will load `inputs.py`
+  the same way. The hashes in `harness/inputs.py` and `src/lib/agents/inputs.ts` change together;
+  both test `tests/data/inputs.golden.json` (ADR-0045).
 - The deployed image runs Python 3.11 while the local venv is 3.12. Tests never pin a hash: the
   engine's "Vizzy version" log line is the deployed version.

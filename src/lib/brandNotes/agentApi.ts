@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inputRef, inputsWanted } from "@/lib/agents/inputs";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -20,7 +21,8 @@ import { notePrint } from "@/lib/agentRecord/fingerprints";
  * token (the tenant comes from it).
  */
 
-export type ApiResult = { status: number; body: unknown };
+/** `refs`: the notes a read showed, as refs of the inputs, for the route's part (STAMP_INPUTS_ENABLED); never in the body. */
+export type ApiResult = { status: number; body: unknown; refs?: string[] };
 
 const NOTE =
   "Vizzy only files suggested notes, in the person's own words: an article uses a note only after an admin keeps it on Brand › What we've seen. " +
@@ -52,6 +54,8 @@ export async function agentReadNotes(ctx: TenantContext, opts: { find?: string |
     ? (await nearestNotes(ctx, find, { limit: 8 }, deps)).map((n) => n.note)
     : notes.filter((n) => n.status === "kept").slice(0, 10);
   const open = isBrandNotesQuestionsEnabled() ? notes.filter((n) => n.status === "asked") : [];
+  // The notes shown and the open questions listed, by id and when each last changed (STAMP_INPUTS_ENABLED).
+  const refs = inputsWanted() ? [...shown, ...open.slice(0, MAX_OPEN)].map((n) => inputRef("note", n.id, n.updatedAt)).filter((r): r is string => r !== null) : null;
   return {
     status: 200,
     body: {
@@ -74,6 +78,7 @@ export async function agentReadNotes(ctx: TenantContext, opts: { find?: string |
       link: LINK,
       note: NOTE,
     },
+    ...(refs ? { refs } : {}),
   };
 }
 

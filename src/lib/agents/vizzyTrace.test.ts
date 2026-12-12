@@ -97,10 +97,47 @@ describe("reading the stamp", () => {
     expect((tree.u as Record<string, number>).mixed).toBe(1);
   });
 
-  it("drops unknown keys from a stamp and accepts the reserved pack hash", () => {
-    const t = traceOf([reply("Hi", {}, stamp({ pack: "abcdef", extra: "words" }))]);
+  it("drops unknown keys from a stamp and accepts a pack of 12 hex with its part tokens", () => {
+    const t = traceOf([reply("Hi", {}, stamp({ pack: "abcdef012345", parts: ["0a1b2c3d4e5f", "t:get_usage#4e5f6a"], extra: "words" }))]);
     expect(t.stamp).toEqual({ vz: "3fa91c", core: "f20114", code: "b7e402" });
     expect(t.u.bad_stamp).toBe(0);
+    expect([...t.packs]).toEqual([["abcdef012345", ["0a1b2c3d4e5f", "t:get_usage#4e5f6a"]]]);
+  });
+
+  it("counts a stamp with a pack or part tokens of another shape as bad, and keeps no pack from it", () => {
+    for (const bad of [{ pack: "abcdef" }, { pack: "abcdef012345", parts: ["Hearth Bakery"] }, { pack: "abcdef012345", parts: Array.from({ length: 33 }, () => "0a1b2c3d4e5f") }]) {
+      const t = traceOf([reply("Hi", {}, stamp(bad))]);
+      expect(t.u.bad_stamp, JSON.stringify(bad).slice(0, 60)).toBe(1);
+      expect(t.packs.size).toBe(0);
+    }
+  });
+
+  it("keeps each pack once, with the first tokens a stamp gives it", () => {
+    const t = traceOf([
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa" })),
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["0a1b2c3d4e5f"] })),
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["ffffffffffff"] })),
+    ]);
+    expect([...t.packs]).toEqual([["aaaaaaaaaaaa", ["0a1b2c3d4e5f"]]]);
+    expect(t.packsLeftOut.size).toBe(0);
+  });
+
+  it("keeps the last 8 packs a turn names, so the answer's own pack is never the one left out", () => {
+    const b = (i: number) => `bbbbbbbbbb${String(i).padStart(2, "0")}`;
+    const t = traceOf([
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa", parts: ["0a1b2c3d4e5f"] })),
+      ...Array.from({ length: 6 }, (_, i) => reply("Hi", {}, stamp({ pack: b(i), parts: ["0a1b2c3d4e5f", `t:get_usage#${String(i).padStart(6, "0")}`] }))),
+      // The first pack named again moves to the end, with the tokens it first had.
+      reply("Hi", {}, stamp({ pack: "aaaaaaaaaaaa" })),
+      // Past 8, the pack named longest ago goes.
+      ...[6, 7, 8].map((i) => reply("Hi", {}, stamp({ pack: b(i) }))),
+    ]);
+    expect(t.packs.size).toBe(8);
+    expect([...t.packs.keys()]).toEqual([b(2), b(3), b(4), b(5), "aaaaaaaaaaaa", b(6), b(7), b(8)]);
+    expect(t.packs.get("aaaaaaaaaaaa")).toEqual(["0a1b2c3d4e5f"]);
+    expect([...t.packsLeftOut].sort()).toEqual([b(0), b(1)]);
+    // No pack or part hash is ever counted on the week.
+    expect(JSON.stringify(vizzyWeekTree(t, "done", "thinking"))).not.toMatch(/aaaaaaaaaaaa|bbbbbbbbbb|0a1b2c3d4e5f/);
   });
 });
 

@@ -44,6 +44,8 @@ export interface MadeBy {
   sources: WriterSource[];
   /** The pieces a person approved that the writer followed (CONTENT_APPROVED_EXAMPLES_ENABLED). */
   examples?: ExampleRef[];
+  /** The pack of what went in, by id, kept in the brand's region (STAMP_INPUTS_ENABLED, src/lib/agents/inputs.ts). */
+  pack?: string;
 }
 
 /** The prompt and model that made the copy, as exactly as today's code can say. */
@@ -68,6 +70,8 @@ export interface AiOriginalCopy {
   sources: WriterSource[];
   /** The approved pieces the writer followed as examples, when it followed any. */
   examples?: ExampleRef[];
+  /** The pack of what went in, by id (STAMP_INPUTS_ENABLED): readInputs in src/lib/agents/inputs.ts reads it. */
+  pack?: string;
 }
 
 /** How a person changed the AI original before approving it. */

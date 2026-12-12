@@ -139,6 +139,8 @@ interface Shell {
   vizzyChatDays: number | null;
   /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), from the server), for the How to drawer. */
   vizzyTrace: boolean;
+  /** Which ids each article draft and Vizzy answer used are kept (isStampInputsEnabled(), from the server), for the How to drawer. */
+  stampInputs: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), from the server), for the How to drawer. */
   loopsRetro: boolean;
   /**
@@ -236,6 +238,7 @@ export function ShellProvider({
   pageLanguages = false,
   vizzyChatDays = null,
   vizzyTrace = false,
+  stampInputs = false,
   loopsRetro = false,
   children,
 }: {
@@ -363,6 +366,8 @@ export function ShellProvider({
   vizzyChatDays?: number | null;
   /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), from the server): the How to drawer says so. */
   vizzyTrace?: boolean;
+  /** Which ids each article draft and Vizzy answer used are kept (isStampInputsEnabled(), from the server): the How to drawer says so. */
+  stampInputs?: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), from the server): the How to drawer says so. */
   loopsRetro?: boolean;
   children: ReactNode;
@@ -493,10 +498,11 @@ export function ShellProvider({
       pageLanguages,
       vizzyChatDays,
       vizzyTrace,
+      stampInputs,
       loopsRetro,
       onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

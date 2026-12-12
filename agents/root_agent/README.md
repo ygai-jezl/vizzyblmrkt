@@ -35,8 +35,10 @@ On the root, `before_model_callback` runs four callbacks in order:
 4. `harness/turn_stamp.py` notes the model and the thinking setting the call
    carries, for the version stamp (below). It does nothing while the stamp is off.
 
-Memory Bank is scoped per tenant per user by the composite `user_id`
-(`{tenantId}_{userId}`) the proxy sends (see `context/memory_config.py`).
+The chat reads no Memory Bank: no agent here has a memory tool or preloads
+memories. The proxy still sends the composite `user_id` (`{tenantId}_{userId}`,
+see `context/memory_config.py`), which would keep any memory to one brand and
+one person.
 
 ## Tools and sub-agents
 The agent never reads Firestore itself. Every tool calls back to the app over
@@ -61,7 +63,7 @@ answers with a plain "not switched on" message.
 
 ## Layout
 ```
-agent.py              root LlmAgent: instruction, the envelope callback, 4 model callbacks, the stamp, tools, sub-agents
+agent.py              root LlmAgent: instruction, the envelope callback, 4 model callbacks, the stamp, the tool callback, tools, sub-agents
 __init__.py           exposes root_agent for `adk deploy`
 _project_fix.py       swaps the runtime's project number for AGENT_PROJECT_ID (ADK bug workaround)
 model_config.py       DEFAULT_MODEL (overridden by ROOT_AGENT_MODEL)
@@ -71,7 +73,7 @@ prompts/              base system instruction
 tools/                root FunctionTools (pure *_client.py + ADK wrappers)
 sub_agents/           campaign_ops, lifecycle_ops, content_ops, raise_ops (each with prompts/ and tools/)
 agent_logging/        structured logging
-harness/              Vizzy's version: the hashes (version.py) and the stamp callbacks (turn_stamp.py)
+harness/              Vizzy's version: the hashes (version.py), the stamp callbacks (turn_stamp.py) and the inputs (inputs.py)
 tests/                unit tests (pure clients; the tool declaration tests need ADK)
 deploy.sh             renders .agent_engine_config.json (not committed), then runs `adk deploy agent_engine`
 ```
@@ -113,6 +115,30 @@ Only hashes and names are sent: never message text, tool arguments, replies or a
 id of a person or chat. The full manifest is logged once per process as
 "Vizzy version", hashes and names only. Building it never raises: on any failure it
 logs one warning and stamps nothing, so Vizzy always starts and answers.
+
+**What went in (the inputs).** While the app's `STAMP_INPUTS_ENABLED` and
+`VIZZY_TRACE_ENABLED` are on, the stamp can also say what a reply read, as
+hashes only. The ids stay in the brand's own region in the app, and Vizzy only
+ever holds their hashes (`harness/inputs.py`, mirroring `src/lib/agents/inputs.ts`):
+
+- the envelope carries `packEnv`, the hash of what the envelope carried. It counts
+  for this turn only: `callbacks/context_envelope.py` keeps it in temp state under
+  the invocation's id, never in the saved session;
+- the business profile, brand notes, context pack and image style replies carry
+  `packPart`. `collect_inputs`, the after tool callback on all 5 agents, takes it
+  off before the model reads the reply, whether or not the stamp is on, and notes
+  it for the turn by call id. Any other dict reply counts as `t:<tool>#<h6>`;
+- the profile's part is kept beside its cached block (`callbacks/business_profile.py`);
+- the stamp then adds `pack` (12 hex) for the inputs in force at that call, and
+  `parts` (at most 32 tokens) the first time that pack shows in the turn:
+
+```
+{..., "pack": "60c87db69700", "parts": ["0a1b2c3d4e5f", "t:get_usage#4e5f6a"]}
+```
+
+With no `packEnv` this turn, every reply and every stamp is exactly as before.
+The app must accept a 12 hex `pack` before an engine that sends one is deployed,
+and the engine goes out before the app's switch is turned on.
 
 The app reads the stamp in its chat route while `VIZZY_TRACE_ENABLED` is on
 (`src/lib/agents/vizzyTrace.ts`), and counts each turn into the brand's weekly

@@ -68,4 +68,21 @@ describe("Vizzy and What we've seen", () => {
       open: { count: 1, questions: [{ question: "When did a weekly check miss a change?", askedFor: ["How often to check"] }] },
     });
   });
+
+  it("names the notes and open questions it read by id and last change for the inputs, only with them on", async () => {
+    const d = deps();
+    vi.stubEnv("BRAND_NOTES_QUESTIONS_ENABLED", "true");
+    const made = await createNote(member, { text: "We tested daily checks for a month.", kind: "tested", subjectIds: [], canName: false }, { source: "typed" }, d);
+    if (!made.ok) throw new Error("the note wasn't made");
+    const kept = made.value;
+    await askQuestions(member, { questions: ["When did a weekly check miss a change?"], article: { ref: "ws_1/plan_1", title: "How often to check" } }, d);
+    expect(await agentReadNotes(member, {}, d)).not.toHaveProperty("refs");
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    vi.stubEnv("VIZZY_TRACE_ENABLED", "true");
+    const r = await agentReadNotes(member, {}, d);
+    expect(r.refs).toHaveLength(2);
+    expect(r.refs).toContain(`note:${kept.id}@${kept.updatedAt}`);
+    for (const ref of r.refs!) expect(ref).toMatch(/^note:bn_[a-z0-9]+@\d{4}-\d{2}-\d{2}T/);
+    expect(JSON.stringify(r.body)).not.toContain("note:bn_");
+  });
 });

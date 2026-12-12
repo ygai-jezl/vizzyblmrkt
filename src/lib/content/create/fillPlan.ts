@@ -13,6 +13,7 @@ import { saveVersion } from "@/lib/content/blog/versions";
 import { pinOriginal } from "./aiOriginals";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
+import { stampWithPack } from "@/lib/agents/inputs";
 import type { AgentName } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
 import { countAction } from "@/lib/plans/meter";
@@ -96,8 +97,9 @@ export async function fillPlanNode(
 
   // What made the words (LOOPS_ENABLED, learning loops step 5): the writer's stamp, under the
   // purpose it wrote with. Nothing learns for writing yet, so reading after the call changes no prompt.
+  // What went in rides on the stamp as its pack, when the writer kept one (STAMP_INPUTS_ENABLED) and it fits.
   const made: Made = patch.madeBy
-    ? (await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp
+    ? stampWithPack((await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp, patch.madeBy.pack)
     : { unstamped: "nothing_made" };
   const aiDraft = aiDraftFor(node, patch, new Date().toISOString());
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),

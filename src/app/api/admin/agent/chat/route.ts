@@ -24,6 +24,7 @@ import {
 import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
 import { isVizzyChatExpiryEnabled, isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { countVizzyTurn, newTurnTrace, traceEvent, upstreamOutcome } from "@/lib/agents/vizzyTrace";
+import { envelopeInputs, keepTurnInputs } from "@/lib/agents/inputs";
 import type { TurnOutcome } from "@/lib/types/vizzyTrace";
 import { mintCanvasContextOrNull } from "@/lib/canvas/auth";
 import { getTenantById } from "@/lib/tenant/registry";
@@ -130,6 +131,10 @@ export async function POST(req: Request) {
     contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions }) +
     message;
 
+  // STAMP_INPUTS_ENABLED, with VIZZY_TRACE_ENABLED to read the stamps: what the envelope carries, by
+  // id only, is this turn's envelope part, sent in it as packEnv so Vizzy's stamps can say what went
+  // into each answer (src/lib/agents/inputs.ts). Null with either off, and the message goes as it was.
+  const turnInputs = envelopeInputs(text, mode);
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const emit = (event: unknown) => {
@@ -202,7 +207,7 @@ export async function POST(req: Request) {
         }
 
         const token = await getAccessToken();
-        const input: Record<string, unknown> = { user_id: userId, message: text };
+        const input: Record<string, unknown> = { user_id: userId, message: turnInputs?.message ?? text };
         if (resolvedSession) input.session_id = resolvedSession;
 
         const upstream = await fetch(reasoningEngineUrl("streamQuery", true), {
@@ -263,10 +268,11 @@ export async function POST(req: Request) {
         emit({ type: "done", sessionId: resolvedSession ?? undefined });
       } finally {
         // What the turn used is counted even when its stream broke halfway. Neither count ever
-        // throws, and one failing never stops the other.
+        // throws, and one failing never stops the other. The turn's inputs are kept first, so their
+        // counts ride the same write to the week.
         await Promise.allSettled([
           recordChatTokens(ctx, tokens, broke, finished ? chatTurnActions(mode, built) : null),
-          tracing ? countVizzyTurn(ctx, trace, outcome, mode) : Promise.resolve(),
+          tracing ? keepTurnInputs(ctx, turnInputs?.env ?? null, trace).then(() => countVizzyTurn(ctx, trace, outcome, mode)) : Promise.resolve(),
         ]);
         try {
           controller.close();

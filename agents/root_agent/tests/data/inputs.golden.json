@@ -1,0 +1,179 @@
+{
+  "s": 1,
+  "about": "The inputs' hashes and the envelope's refs (src/lib/agents/inputs.ts, agents/root_agent/harness/inputs.py). A Vitest test and a pytest test work out each example and must give exactly what is written here. part = the first 12 hex of sha256 over \"ip1\" and the refs sorted with each once, joined by U+001F; pack = the same over \"pack1\", \"e:\" and the envelope part, then the part tokens sorted with each once. A ref is kind:id or kind:id@ver, printable ASCII with no space, at most 80 characters, else kind:# and the first 12 hex of the sha256 of the whole ref. The envelope's refs leave out tenantId, userId, region, traceId, ctxToken, packEnv and empty values; personId is present only; page, and any value that isn't 1 to 64 of A to Z, a to z, 0 to 9, dot, underscore or hyphen, is a hash.",
+  "refs": [
+    {
+      "name": "a brand fact",
+      "kind": "bf",
+      "id": "bf_0123456789abcdef",
+      "ver": null,
+      "ref": "bf:bf_0123456789abcdef"
+    },
+    {
+      "name": "a note with when it last changed",
+      "kind": "note",
+      "id": "bn_k2l9x0ab12",
+      "ver": "2026-12-01T10:00:00.000Z",
+      "ref": "note:bn_k2l9x0ab12@2026-12-01T10:00:00.000Z"
+    },
+    {
+      "name": "a learned look",
+      "kind": "lv",
+      "id": "image_style.natural_photo",
+      "ver": 3,
+      "ref": "lv:image_style.natural_photo@3"
+    },
+    {
+      "name": "the profile's rev",
+      "kind": "bp",
+      "id": "profile",
+      "ver": 0,
+      "ref": "bp:profile@0"
+    },
+    {
+      "name": "no id",
+      "kind": "bf",
+      "id": "",
+      "ver": null,
+      "ref": null
+    },
+    {
+      "name": "too long, kept as a hash",
+      "kind": "hit",
+      "id": "article:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "ver": null,
+      "ref": "hit:#ef16462cd0a4"
+    },
+    {
+      "name": "a space, kept as a hash",
+      "kind": "hit",
+      "id": "knowledge:a page",
+      "ver": null,
+      "ref": "hit:#e558c0124204"
+    },
+    {
+      "name": "not ASCII, kept as a hash",
+      "kind": "q",
+      "id": "q_café",
+      "ver": null,
+      "ref": "q:#c1170bd8281c"
+    }
+  ],
+  "envelopes": [
+    {
+      "name": "the least the app sends, with its mode",
+      "payload": {
+        "tenantId": "ten_alpha",
+        "userId": "ten_alpha_u_1",
+        "region": "us",
+        "traceId": "tr_1"
+      },
+      "mode": "thinking",
+      "refs": [
+        "env:mode=thinking"
+      ],
+      "part": "b52154fa1a92"
+    },
+    {
+      "name": "words hashed, a person as present only, empty left out, the token skipped",
+      "payload": {
+        "tenantId": "ten_alpha",
+        "userId": "ten_alpha_u_1",
+        "region": "eu",
+        "traceId": "tr_2",
+        "ctxToken": "tok.abc.def",
+        "campaignId": "",
+        "page": "Launches › Clay Club › Signups",
+        "personId": "p_9f8e7d",
+        "journeyId": "jr_42",
+        "locale": "de",
+        "profileRev": "31",
+        "raiseShortlist": "1"
+      },
+      "mode": "fast",
+      "refs": [
+        "env:journeyId=jr_42",
+        "env:locale=de",
+        "env:mode=fast",
+        "env:page=#f4eedf79b3d4",
+        "env:personId=1",
+        "env:profileRev=31",
+        "env:raiseShortlist=1"
+      ],
+      "part": "1e45e82e92e8"
+    },
+    {
+      "name": "a value too long for a ref, a value with a space, and a key added later",
+      "payload": {
+        "tenantId": "ten_beta",
+        "userId": "ten_beta_u_2",
+        "region": "asia",
+        "traceId": "tr_3",
+        "connectionId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "workspaceId": "ws one",
+        "raiseRoomQuestions": "1",
+        "packEnv": "0123456789ab"
+      },
+      "mode": null,
+      "refs": [
+        "env:#ce8b75c60e5c",
+        "env:raiseRoomQuestions=1",
+        "env:workspaceId=#f909f3b3d208"
+      ],
+      "part": "c5d810e6f1c6"
+    }
+  ],
+  "parts": [
+    {
+      "name": "no refs",
+      "refs": [],
+      "part": "56891f6a629c"
+    },
+    {
+      "name": "one ref",
+      "refs": [
+        "bf:bf_0123456789abcdef"
+      ],
+      "part": "d9aa62653885"
+    },
+    {
+      "name": "refs given out of order and twice",
+      "refs": [
+        "note:bn_k2l9x0ab12@2026-12-01T10:00:00.000Z",
+        "bf:bf_0123456789abcdef",
+        "bf:bf_0123456789abcdef",
+        "r:5d41402abc4b"
+      ],
+      "part": "25624527d2dd"
+    }
+  ],
+  "packs": [
+    {
+      "name": "the envelope part alone",
+      "env": "1f2e3d4c5b6a",
+      "tokens": [],
+      "pack": "3ba05118ee0e"
+    },
+    {
+      "name": "parts and a reply with no part",
+      "env": "1f2e3d4c5b6a",
+      "tokens": [
+        "9a8b7c6d5e4f",
+        "t:get_usage#4e5f6a",
+        "0a1b2c3d4e5f"
+      ],
+      "pack": "60c87db69700"
+    },
+    {
+      "name": "the same tokens in another order, and twice",
+      "env": "1f2e3d4c5b6a",
+      "tokens": [
+        "t:get_usage#4e5f6a",
+        "0a1b2c3d4e5f",
+        "9a8b7c6d5e4f",
+        "0a1b2c3d4e5f"
+      ],
+      "pack": "60c87db69700"
+    }
+  ]
+}

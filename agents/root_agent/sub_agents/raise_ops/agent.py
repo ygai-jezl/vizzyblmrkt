@@ -34,7 +34,7 @@ from .tools.raise_tools import (
     shortlist_propose,
 )
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
-from ...harness.turn_stamp import note_model_call, stamp_model_response
+from ...harness.turn_stamp import collect_inputs, note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
 raise_ops_agent = LlmAgent(
@@ -54,6 +54,7 @@ raise_ops_agent = LlmAgent(
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
     before_model_callback=[strip_context_envelope, note_model_call],
     after_model_callback=stamp_model_response,
+    after_tool_callback=collect_inputs,
     tools=[
         draft_raise_doc,
         get_raise_doc,

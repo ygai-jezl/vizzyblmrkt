@@ -10,7 +10,8 @@ import { ROOM_HREF } from "./paths";
 import { readRoom } from "./store";
 import { ROOM_MAX_WAITING, decideRoomSuggestion, openRoomSuggestions, roomSuggestionReviewItems, suggestRoomChange } from "./suggestions";
 import { ROOM_DRAFT_AS, roomAgentGate, roomAgentRead, roomAgentSuggest, roomForVizzy, type RoomForVizzy } from "./vizzy";
-import { ROOM_MESSAGES, ROOM_VIZZY_WORDS, roomMessage } from "./words";
+import { ROOM_MESSAGES, ROOM_VIZZY_WORDS, roomMessage, shortDay } from "./words";
+import { waitingByItem } from "@/components/admin/raise-room/RoomView";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): Vizzy reads the room without links, suggests
@@ -299,6 +300,18 @@ describe("Confirm and Dismiss on the Room tab", () => {
 
   it("has a message for every refusal the tab can show", () => {
     for (const e of ["suggestion_stale", "suggestion_gone"]) expect(ROOM_MESSAGES[e]).toBeTruthy();
+  });
+
+  it("draws one waiting line per item, the newest, with the day it was suggested", async () => {
+    await suggest({ itemId: "s_cap_table", status: "not_needed", note: "Sole founder" });
+    const waiting = await openRoomSuggestions(ACME, { db, now: at(NOW) });
+    const byItem = waitingByItem([...waiting, { ...waiting[0]!, note: "older" }]);
+    expect([...byItem.keys()]).toEqual(["s_cap_table"]);
+    expect(byItem.get("s_cap_table")?.note).toBe("Sole founder");
+    expect(waitingByItem(undefined).size).toBe(0);
+    expect(ROOM_VIZZY_WORDS.suggests("Not needed", "Sole founder")).toBe('Vizzy suggests: Not needed, "Sole founder"');
+    expect(ROOM_VIZZY_WORDS.fromChat(shortDay(waiting[0]!.at))).toBe("From a chat on 12 Dec.");
+    expect(shortDay("nope")).toBe("");
   });
 });
 

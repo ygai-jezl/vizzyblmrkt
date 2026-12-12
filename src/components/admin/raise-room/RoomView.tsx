@@ -1,15 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { useShell } from "@/components/admin/nav/ShellProvider";
 import { ROOM_API } from "@/lib/raise/room/paths";
+import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
-import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, ROOM_WHERE_WORDS as WH, ROOM_WORDS as W, roomMessage } from "@/lib/raise/room/words";
+import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, ROOM_VIZZY_WORDS as VZ, ROOM_WHERE_WORDS as WH, ROOM_WORDS as W, roomMessage, shortDay } from "@/lib/raise/room/words";
 
 /**
  * Content › Raise kit › Room (RAISE_ROOM_ENABLED): the brand's data room checklist, grouped, with how
  * many items are ready. An admin sets each item's status, link, where it lives and a note, switches
  * the list between an investor round and a loan or grant, hides starter items and adds their own.
  * Members read it. Files stay in the brand's own tool: Open goes to the link.
+ *
+ * With RAISE_ROOM_VIZZY_ENABLED (`vizzy`), a suggestion Vizzy made in a chat waits under its item, with
+ * Confirm and Dismiss for admins, and Ask Vizzy what's missing opens the chat.
  */
 
 type Draft = { status: RoomStatus; link: string; where: RoomWhere | ""; note: string };
@@ -24,11 +29,11 @@ export function itemChanges(item: Pick<RoomItemView, "status" | "link" | "where"
   return out;
 }
 
-async function post(body: unknown): Promise<{ ok: boolean; room?: Room; error?: string }> {
+async function post(body: unknown): Promise<{ ok: boolean; room?: Room; suggestions?: WaitingRoomChange[]; error?: string }> {
   try {
     const res = await fetch(ROOM_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const data = (await res.json().catch(() => ({}))) as { room?: Room; error?: string };
-    return { ok: res.ok, room: data.room, error: data.error };
+    const data = (await res.json().catch(() => ({}))) as { room?: Room; suggestions?: WaitingRoomChange[]; error?: string };
+    return { ok: res.ok, room: data.room, suggestions: data.suggestions, error: data.error };
   } catch {
     return { ok: false, error: "network" };
   }
@@ -40,8 +45,31 @@ const pill: Record<RoomStatus, string> = {
   not_needed: "text-neutral-500",
 };
 
-export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted: boolean; isAdmin: boolean }) {
+/** Each item's waiting suggestion, by item id. */
+export function waitingByItem(suggestions: readonly WaitingRoomChange[] | undefined): Map<string, WaitingRoomChange> {
+  const out = new Map<string, WaitingRoomChange>();
+  for (const s of suggestions ?? []) if (!out.has(s.itemId)) out.set(s.itemId, s);
+  return out;
+}
+
+export function RoomView({
+  initial,
+  granted,
+  isAdmin,
+  suggestions: initialSuggestions,
+  vizzy = false,
+}: {
+  initial: Room;
+  granted: boolean;
+  isAdmin: boolean;
+  /** Vizzy's suggestions waiting (RAISE_ROOM_VIZZY_ENABLED). */
+  suggestions?: WaitingRoomChange[];
+  /** RAISE_ROOM_VIZZY_ENABLED is on. */
+  vizzy?: boolean;
+}) {
+  const shell = useShell();
   const [room, setRoom] = useState(initial);
+  const [suggestions, setSuggestions] = useState(initialSuggestions ?? []);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,6 +84,8 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
     setError(null);
     const r = await post(body);
     setBusy(false);
+    // What waits comes back with every answer, a refusal too, so a line set aside goes at once.
+    if (r.suggestions) setSuggestions(r.suggestions);
     if (r.ok && r.room) {
       setRoom(r.room);
       return true;
@@ -86,6 +116,7 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
     if (await change({ op: "add", name: addName, group: addGroup })) setAddName("");
   }
 
+  const waiting = vizzy ? waitingByItem(suggestions) : new Map<string, WaitingRoomChange>();
   const groups = ROOM_GROUPS.map((g) => ({ g, items: room.items.filter((i) => i.group === g) })).filter((x) => x.items.length);
 
   return (
@@ -122,6 +153,11 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
             <span className="text-neutral-900 dark:text-neutral-100">{K[room.kit]}</span>
           )}
         </label>
+        {vizzy && granted && shell ? (
+          <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 text-sm dark:border-neutral-700" onClick={() => shell.ask(VZ.askPrompt)}>
+            {VZ.ask}
+          </button>
+        ) : null}
       </div>
 
       <div className="rounded-md border border-neutral-200 dark:border-neutral-800">
@@ -130,7 +166,7 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
             <h3 className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">{G[g]}</h3>
             <ul>
               {items.map((item) => (
-                <li key={item.id} className="border-t border-neutral-100 px-3 py-2 text-sm first:border-0 dark:border-neutral-900">
+                <li key={item.id} id={`room-${item.id}`} className="scroll-mt-20 border-t border-neutral-100 px-3 py-2 text-sm first:border-0 dark:border-neutral-900">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="min-w-0 flex-1">
                       <b className="font-medium">{item.name}</b>
@@ -150,6 +186,28 @@ export function RoomView({ initial, granted, isAdmin }: { initial: Room; granted
                       </button>
                     ) : null}
                   </div>
+                  {(() => {
+                    const s = waiting.get(item.id);
+                    if (!s) return null;
+                    return (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-violet-50 px-2 py-1.5 text-xs text-violet-950 dark:bg-violet-950 dark:text-violet-100">
+                        <span className="min-w-0 flex-1">
+                          <span className="font-medium">{VZ.suggests(ST[s.status], s.note)}</span>
+                          <span className="block text-violet-800 dark:text-violet-300">{VZ.fromChat(shortDay(s.at))}</span>
+                        </span>
+                        {canEdit ? (
+                          <span className="flex items-center gap-2">
+                            <button type="button" className="rounded-md bg-violet-700 px-2.5 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "confirm" })}>
+                              {VZ.confirm}
+                            </button>
+                            <button type="button" className="rounded-md border border-violet-300 px-2.5 py-1 disabled:opacity-50 dark:border-violet-700" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "dismiss" })}>
+                              {VZ.dismiss}
+                            </button>
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
                   {canEdit && editing === item.id && draft ? (
                     <div className="mt-2 space-y-2 rounded-md border border-blue-300 p-3 dark:border-blue-800">
                       <fieldset className="flex flex-wrap items-center gap-3">

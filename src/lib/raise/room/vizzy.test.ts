@@ -203,6 +203,14 @@ describe("Vizzy's suggestion", () => {
     expect(Date.parse(action!.expiresAt) - NOW.getTime()).toBe(30 * DAY);
   });
 
+  it("is stamped as Vizzy's chat suggestion with the learning loops on, and unstamped with them off", async () => {
+    const off = await getAgentAction(ACME, idOf(await suggest({ itemId: "s_articles", status: "not_needed" })), { db });
+    expect(off?.made).toBeUndefined();
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const on = await getAgentAction(ACME, idOf(await suggest({ itemId: "s_debts", status: "not_needed", note: "None" })), { db });
+    expect(on?.made).toMatchObject({ kind: "vizzy_chat" });
+  });
+
   it("answers with the one waiting for the same suggestion, and replaces a different one for the same item", async () => {
     const first = await suggest({ itemId: "s_board_minutes", status: "missing", note: "Two meetings to write up" });
     const again = await suggest({ itemId: "s_board_minutes", status: "missing", note: "Two meetings to write up" });

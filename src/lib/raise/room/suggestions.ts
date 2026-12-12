@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { proposeAgentAction, transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Made } from "@/lib/types/loopStamp";
 import { deterministicAgentActionId } from "@/lib/crm/identifiers";
 import { agentActionReviewItem, getAgentAction, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
@@ -118,7 +119,7 @@ export type SuggestRoomResult =
 export async function suggestRoomChange(
   ctx: TenantContext,
   input: { itemId: string; status: RoomSuggestStatus; note?: string | null },
-  deps: RoomSuggestDeps = {},
+  deps: RoomSuggestDeps & { made?: Made } = {},
 ): Promise<SuggestRoomResult> {
   const now = nowOf(deps);
   const at = now.toISOString();
@@ -164,6 +165,8 @@ export async function suggestRoomChange(
       requestedBy: { type: "member", id: ctx.userId ?? null },
       expiresAt: new Date(now.getTime() + ROOM_SUGGESTION_DAYS * DAY_MS).toISOString(),
       clearDetailsOnClose: true,
+      // What made it (vizzy_chat, by Vizzy): kept only with LOOPS_ENABLED on, so a confirm or dismiss counts against it.
+      ...(deps.made ? { made: deps.made } : {}),
       at,
     },
     { db: deps.db },

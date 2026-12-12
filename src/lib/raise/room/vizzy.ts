@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import type { SectionKey } from "@/lib/raise/docs/types";
@@ -153,8 +155,11 @@ export async function roomAgentSuggest(ctx: TenantContext, raw: unknown, deps: R
   if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await limited(deps, `tenant:${ctx.tenantId}`, ROOM_SUGGEST_LIMIT)) return { status: 429, body: { error: "rate_limited" } };
-  const r = await suggestRoomChange(ctx, parsed.data, { db: deps.db, now: deps.now });
+  // What made it: vizzy_chat, by Vizzy, as Vizzy's other chat suggestions (unstamped while LOOPS_ENABLED is off).
+  const { stamp } = await learnedFor(ctx, "vizzy_chat", { by: "vizzy" });
+  const r = await suggestRoomChange(ctx, parsed.data, { db: deps.db, now: deps.now, made: stamp });
   if (!r.ok) return { status: SUGGEST_STATUS[r.error], body: { error: r.error } };
+  if (r.outcome !== "open") await countMade(ctx, "vizzy_chat", stamp, { type: "agent_action", db: deps.db });
   const url = roomItemHref(r.suggestion.itemId);
   const status = ROOM_STATUS_WORDS[r.suggestion.status];
   return {

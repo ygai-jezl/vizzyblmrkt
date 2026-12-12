@@ -55,7 +55,7 @@ set -euo pipefail
 CMD="${1:-help}"
 PROJECT="${2:-}"
 
-usage() { sed -n '2,50p' "$0"; }
+usage() { sed -n '2,51p' "$0"; }
 
 case "$CMD" in
   secret|worker-secret|signing-key|rotate-signing-key|retire-signing-key|ttl|scheduler|run|verify) ;;

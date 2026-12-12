@@ -114,7 +114,7 @@ export function roomPageHtml(v: RoomPageView): string {
 <div class="progress"><strong>${escapeHtml(ROOM_WORDS.progress(v.ready, v.counted))}</strong><span class="bar"><i style="width:${pct}%"></i></span></div>
 ${sections}
 ${v.ask ? askHtml(v.ask) : ""}
-<p class="foot">${escapeHtml(W.foot(v.brand))}</p>`;
+<p class="foot">${escapeHtml(v.ask?.passOn ? W.footAsk(v.brand) : W.foot(v.brand))}</p>`;
   return htmlPage(W.title(v.brand), body);
 }
 

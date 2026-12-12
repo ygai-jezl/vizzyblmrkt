@@ -46,6 +46,7 @@ export const INTRO_WORDS = {
 
 /** Errors the intro and I sent it routes answer with, in words. */
 export const SAID_MESSAGES: Record<string, string> = {
+  gap_left: "Fill in each [Add: ] part Vizzy left, or take it out, then save.",
   setup_needed: "Press Set up for raising in Settings › Data model first: it adds Deck sent.",
   no_email: "They have no email address. Send it on LinkedIn instead.",
   no_linkedin: "They have no LinkedIn profile. Send it by email instead.",
@@ -78,8 +79,13 @@ export function saidMessage(error: string | undefined, where: "person" | "faq" |
 }
 
 export const FAQ_WORDS = {
-  title: "Questions investors asked",
-  line: "From the replies and notes you paste into Ask Vizzy. No investor's name is on a question.",
+  title: "Your FAQ",
+  line: "Questions investors asked, most asked first, from the replies and notes you paste into Ask Vizzy. No investor's name is on a question.",
+  /** The line, naming Ask the room too when the team answers room questions into the FAQ (ROOM_QUESTIONS_ENABLED). */
+  lineFor: (fromRoom: boolean) =>
+    fromRoom
+      ? "Questions investors asked, most asked first, from the replies and notes you paste into Ask Vizzy and the room questions you answer. No investor's name is on a question."
+      : "Questions investors asked, most asked first, from the replies and notes you paste into Ask Vizzy. No investor's name is on a question.",
   empty: "No questions yet. Paste an investor's reply into Ask Vizzy and it offers to add their questions here.",
   asked: (n: number) => (n === 1 ? "Asked once" : `Asked ${n} times`),
   noAnswer: "No answer yet. Write one here, or ask Vizzy to draft an answer.",

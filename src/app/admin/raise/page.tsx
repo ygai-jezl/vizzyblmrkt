@@ -20,7 +20,7 @@ import { RoomView } from "@/components/admin/raise-room/RoomView";
 import { lookResultsFor } from "@/lib/raise/said/lookResults";
 import { LookResultsCard } from "@/components/admin/raise-deck/LookResultsCard";
 import { RoomChatPanel } from "@/components/admin/raise-room/RoomChatPanel";
-import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
+import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { roomChatRead, type RoomChatRead } from "@/lib/raise/room/chat/adminApi";
 import { getTenantById } from "@/lib/tenant";
 
@@ -85,7 +85,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
         </div>
       ) : null}
       <div className="max-w-4xl">
-        <FaqCard initial={faq} isAdmin={ctx.role === "admin"} />
+        <FaqCard initial={faq} isAdmin={ctx.role === "admin"} fromRoom={isRoomQuestionsEnabled()} />
       </div>
     </div>
   ) : (

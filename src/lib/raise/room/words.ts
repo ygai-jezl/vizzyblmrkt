@@ -93,6 +93,8 @@ export const ROOM_PAGE_WORDS = {
   open: "Open",
   onItsWay: "On its way",
   foot: (brand: string) => `Files open in ${brand}'s own tools. Questions go to ${brand} by email.`,
+  /** With an Ask box that passes questions on to the team (ROOM_QUESTIONS_ENABLED): the line says only where files open. */
+  footAsk: (brand: string) => `Files open in ${brand}'s own tools.`,
   goneTitle: "This room isn't available",
   goneLine: "The link may have been switched off. Ask whoever sent it to you for a new one.",
   busyTitle: "Too many requests",
@@ -186,6 +188,7 @@ export const ALL_ROOM_STRINGS: readonly string[] = [
   ROOM_PAGE_WORDS.sharedWith("Jo Example", "Meadow Seed Fund"),
   ROOM_PAGE_WORDS.sharedWith(null, null),
   ROOM_PAGE_WORDS.foot("Acme"),
+  ROOM_PAGE_WORDS.footAsk("Acme"),
   ...Object.values(ROOM_SEND_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
   ROOM_SEND_WORDS.subject("Acme"),
   ROOM_SEND_WORDS.subject(null),

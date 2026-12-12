@@ -1,3 +1,4 @@
+import { gapsIn } from "@/lib/raise/gaps";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { readRaiseDoc } from "@/lib/raise/docs/store";
@@ -61,8 +62,8 @@ export interface PackDeps {
   db?: FirestoreLike;
 }
 
-/** An FAQ answer a person wrote or accepted: Vizzy's own drafts wait until someone does. */
-export const approvedAnswer = (q: FaqQuestion): boolean => !!q.answer?.trim() && !!q.answerBy && q.answerBy !== "vizzy";
+/** An FAQ answer a person wrote or accepted, with no gap left to fill: Vizzy's own drafts wait until someone does. */
+export const approvedAnswer = (q: FaqQuestion): boolean => !!q.answer?.trim() && !!q.answerBy && q.answerBy !== "vizzy" && !gapsIn(q.answer);
 
 /** The slides a person was sent, else the brand's choice at its newest version, else none. */
 async function deckFor(ctx: TenantContext, personId: string | null, chosen: string | null, deps: PackDeps): Promise<{ docId: string; title: string; n: number; slides: Slide[]; sent: boolean } | null> {

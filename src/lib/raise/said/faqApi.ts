@@ -1,3 +1,4 @@
+import { gapsIn, withoutGaps } from "@/lib/raise/gaps";
 import { z } from "zod";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { brandCanUse } from "@/lib/plans/brandAccess";
@@ -56,7 +57,8 @@ export async function answerProblem(ctx: TenantContext, answer: string, question
 
 /** The same, with the figures `allowed` names besides the decks' own. */
 export async function answerProblemFrom(ctx: TenantContext, answer: string, allowed: readonly string[], deps: FaqDeps): Promise<string | null> {
-  if (madeUpFigures(answer, [...allowed, ...(await deckFigures(ctx, deps))]).length) return "figures";
+  // A gap ("[Add: ARR for 2025]") is the founder's to fill, never a claim: its figures aren't checked.
+  if (madeUpFigures(withoutGaps(answer), [...allowed, ...(await deckFigures(ctx, deps))]).length) return "figures";
   if (dashesIn(answer).length) return "dashes";
   if (aiTellsIn(answer).length) return "ai_tells";
   return null;
@@ -73,6 +75,8 @@ export async function faqRead(ctx: TenantContext, deps: FaqDeps = {}): Promise<A
 export async function faqAdminChange(ctx: TenantContext, raw: unknown, deps: FaqDeps = {}): Promise<ApiResult> {
   const body = AdminBody.safeParse(raw);
   if (!body.success) return { status: 400, body: { error: "invalid_input" } };
+  // An answer that still has a gap Vizzy left never becomes one Ask the room could quote.
+  if (body.data.op === "answer" && gapsIn(body.data.answer)) return { status: 400, body: { error: "gap_left" } };
   if (await limited(ctx, deps)) return { status: 429, body: { error: "rate_limited" } };
   const now = deps.now?.();
   const r =

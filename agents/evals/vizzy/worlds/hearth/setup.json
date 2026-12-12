@@ -451,6 +451,12 @@
             "url": "http://localhost:3002/help/send-the-room"
           },
           {
+            "page": "application-drafts",
+            "title": "Application drafts",
+            "summary": "Paste an accelerator's or grant's questions, get answers drafted from your deck and numbers, check them and copy each into the form.",
+            "url": "http://localhost:3002/help/application-drafts"
+          },
+          {
             "page": "ask-the-room",
             "title": "Ask the room",
             "summary": "Let investors ask questions on their room page, answered only from what you approved for investors, with every question kept for you.",

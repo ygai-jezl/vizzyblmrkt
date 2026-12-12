@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-121 types: 103 built and 18 planned.
+123 types: 105 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -22,7 +22,7 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Stores:
   - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages.
-- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
+- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
 - Erase:
@@ -49,6 +49,42 @@ The key a brand's own site uses to send sign-ups to one launch, sealed, with its
 - Export: none. A sealed secret, never exported.
 - Search: none. A secret, never searched.
 - Numbers: none. No numbers an agent reads.
+
+### Page key (`page_key`)
+
+The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `launch_page_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `page_keys`, control plane Firestore, in `src/lib/tenant/pageKeys.ts`. The lookup from page key to brand and launch, no personal data.
+- Links: `idea` through the launch id
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `deletePageKey` in `src/lib/tenant/pageKeys.ts`, on removing the record
+- Export: none. A setting with no one's personal data.
+- Search: none. A setting a page carries, never searched.
+- Numbers: none. No numbers an agent reads.
+
+### Test sign-up (`test_signup`)
+
+Someone trying a launch's waitlist parts on their own computer, or from a part marked test (SITES_TEST_SIGNUPS_ENABLED): what they typed into the test form, kept apart from sign-ups so nothing counts it, with no person record, consent record, referral credit, sync or journey, and gone a day after it was made.
+
+- Status: built
+- Home: the brand's region
+- Personal: yes, the brand's people
+- Stores:
+  - `test_signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token.
+- Links: `idea` through test_signups.campaignId
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `createTestSignup` in `src/lib/sites/testSignups.ts`, on retention (each test goes a day after it was made, through the time to live on ttlAt)
+  - Gap: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
+- Export: gap. A test sign-up is never exported: it lasts a day and is never a real sign-up.
+- Search: none. A test lasts a day and is never searched.
+- Numbers: none. A test is never counted anywhere.
 
 ### Sign-up (`signup`)
 
@@ -2250,6 +2286,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 - Idea (`idea`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool
+- Test sign-up (`test_signup`):
+  - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
+  - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):

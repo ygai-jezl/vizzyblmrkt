@@ -1355,6 +1355,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Application drafts: Content › Raise kit › Applications, where the team pastes an accelerator's or
+  # grant's questions, writes or checks an answer to each, and copies them into the form; with
+  # VIZZY_RAISE_ENABLED, Vizzy drafts answers from the chat. YouGrow never submits anything. Needs
+  # RAISE_KIT_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_APPLICATIONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

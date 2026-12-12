@@ -33,6 +33,8 @@ export const SEARCH_KINDS = [
   "image",
   "learned",
   "raise_doc",
+  // An application's questions and the answers kept now (RAISE_APPLICATIONS_ENABLED).
+  "raise_application",
   // A list's name, what it is for, its stages and its field labels (LISTS_ENABLED, piece E): never who is in it.
   "list",
 ] as const;

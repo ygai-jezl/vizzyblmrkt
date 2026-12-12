@@ -1,0 +1,232 @@
+import { forTenant, TenantIsolationError, type TenantCollection, type WhereClause } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import {
+  RAISE_APPLICATION_LIMITS as L,
+  cleanAnswer,
+  isRaiseApplicationId,
+  newApplicationId,
+  newQuestionId,
+  oneLine,
+  parseRaiseApplication,
+  type AnswerLimit,
+  type ApplicationQuestion,
+  type RaiseApplication,
+} from "./types";
+
+/**
+ * Application drafts in the brand's `raise_docs` store (kind "application"), through forTenant(ctx)
+ * only. A save names the version it was made from and is refused as stale when the application has
+ * moved on, so two people (or a person and Vizzy) never undo each other. An answer keeps who wrote it:
+ * a person's own is never replaced by Vizzy unless they asked. Lists read every application of the
+ * brand and sort in memory, so no composite index is needed. A brand holds at most 20.
+ */
+
+export type AppResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; version?: number; questions?: string[] };
+
+export interface AppStoreDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+const APPLICATIONS_ONLY: WhereClause[] = [["kind", "==", "application"]];
+
+// The store's typed view is the deck's: an application is another kind in the same collection.
+const repoOf = (ctx: TenantContext, deps: AppStoreDeps) => forTenant(ctx, deps.db).raiseDocs as unknown as TenantCollection<RaiseApplication>;
+const nowOf = (deps: AppStoreDeps) => (deps.now?.() ?? new Date()).toISOString();
+const fail = (status: number, error: string, extra: { version?: number; questions?: string[] } = {}): AppResult<never> => ({ ok: false, status, error, ...extra });
+
+/** Every application of the brand, most recently edited first. */
+export async function listApplications(ctx: TenantContext, deps: AppStoreDeps = {}): Promise<RaiseApplication[]> {
+  const rows = await repoOf(ctx, deps).find({ where: APPLICATIONS_ONLY, limit: L.listed });
+  return rows
+    .flatMap((r) => {
+      const a = parseRaiseApplication(r);
+      return a ? [a] : [];
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+}
+
+export async function readApplication(ctx: TenantContext, id: string, deps: AppStoreDeps = {}): Promise<RaiseApplication | null> {
+  if (!isRaiseApplicationId(id)) return null;
+  return parseRaiseApplication(await repoOf(ctx, deps).getById(id));
+}
+
+export interface NewApplication {
+  name: string;
+  questions: Array<{ q: string; limit?: AnswerLimit }>;
+  /** The person's user id. */
+  by: string;
+}
+
+/** A new application. Refused at 20. */
+export async function createApplication(ctx: TenantContext, input: NewApplication, deps: AppStoreDeps = {}): Promise<AppResult<RaiseApplication>> {
+  const name = oneLine(input.name, L.name);
+  if (!name) return fail(400, "name_needed");
+  const repo = repoOf(ctx, deps);
+  if ((await repo.count(APPLICATIONS_ONLY)) >= L.applications) return fail(409, "application_limit");
+  const at = nowOf(deps);
+  const questions = input.questions.slice(0, L.questions).map((x) => ({ id: newQuestionId(), q: oneLine(x.q, L.question), ...(x.limit ? { limit: x.limit } : {}) }));
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const id = newApplicationId();
+    const doc = parseRaiseApplication({ id, tenantId: ctx.tenantId, kind: "application", name, questions, version: 1, createdAt: at, createdBy: input.by, updatedAt: at, updatedBy: input.by });
+    if (!doc) return fail(400, "invalid_input");
+    try {
+      const { id: _i, tenantId: _t, ...data } = doc;
+      await repo.create(id, data);
+    } catch (err) {
+      if (err instanceof TenantIsolationError) continue;
+      throw err;
+    }
+    return { ok: true, value: doc };
+  }
+  return fail(500, "id_collision");
+}
+
+/** A question as the page sends it: its id when it is already kept, none when it is new. */
+export interface QuestionEdit {
+  id?: string;
+  q: string;
+  limit?: AnswerLimit | null;
+  answer: string;
+}
+
+export interface ApplicationChange {
+  baseVersion: number;
+  name?: string;
+  /** The whole list, in order: a kept question left out is removed. */
+  questions?: QuestionEdit[];
+  /** The person's user id. */
+  by: string;
+}
+
+/** The questions after a person's save: an answer they changed is theirs from now; one they left keeps who wrote it. Pure. */
+export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string): ApplicationQuestion[] {
+  const kept = new Map(was.map((q) => [q.id, q]));
+  const seen = new Set<string>();
+  const out: ApplicationQuestion[] = [];
+  for (const e of edits.slice(0, L.questions)) {
+    const q = oneLine(e.q, L.question);
+    if (!q) continue;
+    const before = e.id && !seen.has(e.id) ? kept.get(e.id) : undefined;
+    const id = before?.id ?? newQuestionId();
+    seen.add(id);
+    const answer = cleanAnswer(e.answer);
+    const limit = e.limit === undefined ? before?.limit : (e.limit ?? undefined);
+    const sameAnswer = !!before && (before.answer ?? "") === answer;
+    const who = !answer ? {} : sameAnswer ? { by: before!.by, at: before!.at } : { by, at };
+    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}) });
+  }
+  return out;
+}
+
+const sameQuestions = (a: readonly ApplicationQuestion[], b: readonly ApplicationQuestion[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Save a person's change in one transaction. A stale version is a 409 with the version now. */
+export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<{ application: RaiseApplication; saved: boolean }>> {
+  if (!isRaiseApplicationId(id)) return fail(404, "not_found");
+  if (change.name !== undefined && !oneLine(change.name, L.name)) return fail(400, "name_needed");
+  let outcome = fail(404, "not_found") as AppResult<{ application: RaiseApplication; saved: boolean }>;
+  const at = nowOf(deps);
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const a = parseRaiseApplication(raw);
+    if (!a) {
+      outcome = fail(404, "not_found");
+      return null;
+    }
+    if (a.version !== change.baseVersion) {
+      outcome = fail(409, "stale_version", { version: a.version });
+      return null;
+    }
+    const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at) : a.questions;
+    if (name === a.name && sameQuestions(questions, a.questions)) {
+      outcome = { ok: true, value: { application: a, saved: false } };
+      return null;
+    }
+    const next = parseRaiseApplication({ ...a, name, questions, version: a.version + 1, updatedAt: at, updatedBy: change.by });
+    if (!next) {
+      outcome = fail(400, "invalid_input");
+      return null;
+    }
+    outcome = { ok: true, value: { application: next, saved: true } };
+    const { id: _i, tenantId: _t, createdAt: _c, createdBy: _cb, ...patch } = next;
+    return patch;
+  });
+  return outcome;
+}
+
+export interface VizzyAnswers {
+  baseVersion: number;
+  answers: Array<{ questionId: string; answer: string }>;
+  /** True only when the founder asked Vizzy to rewrite an answer a person wrote. */
+  replace?: boolean;
+}
+
+/**
+ * Vizzy's answers, in one transaction, each marked as Vizzy's. Refused as stale when the
+ * application moved on, when a question isn't there, and when an answer a person wrote would be
+ * replaced without `replace` (the 409 names those questions).
+ */
+export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: VizzyAnswers, deps: AppStoreDeps = {}): Promise<AppResult<{ application: RaiseApplication; saved: number }>> {
+  if (!isRaiseApplicationId(id)) return fail(404, "not_found");
+  let outcome = fail(404, "not_found") as AppResult<{ application: RaiseApplication; saved: number }>;
+  const at = nowOf(deps);
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const a = parseRaiseApplication(raw);
+    if (!a) {
+      outcome = fail(404, "not_found");
+      return null;
+    }
+    if (a.version !== input.baseVersion) {
+      outcome = fail(409, "stale_version", { version: a.version });
+      return null;
+    }
+    const byId = new Map(a.questions.map((q) => [q.id, q]));
+    const unknown = input.answers.filter((x) => !byId.has(x.questionId)).map((x) => x.questionId);
+    if (unknown.length) {
+      outcome = fail(404, "question_not_found", { questions: unknown.slice(0, 10) });
+      return null;
+    }
+    const theirs = input.answers.filter((x) => {
+      const q = byId.get(x.questionId)!;
+      return (q.answer ?? "").trim() && q.by !== "vizzy";
+    });
+    if (theirs.length && !input.replace) {
+      outcome = fail(409, "person_answered", { questions: theirs.map((x) => x.questionId) });
+      return null;
+    }
+    const next = new Map<string, string>();
+    for (const x of input.answers) {
+      const answer = cleanAnswer(x.answer);
+      if (answer) next.set(x.questionId, answer);
+    }
+    let saved = 0;
+    const questions = a.questions.map((q) => {
+      const answer = next.get(q.id);
+      if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
+      saved += 1;
+      return { ...q, answer, by: "vizzy", at };
+    });
+    if (!saved) {
+      outcome = { ok: true, value: { application: a, saved: 0 } };
+      return null;
+    }
+    const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
+    if (!doc) {
+      outcome = fail(400, "invalid_input");
+      return null;
+    }
+    outcome = { ok: true, value: { application: doc, saved } };
+    return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
+  });
+  return outcome;
+}
+
+/** Delete an application and its answers. */
+export async function deleteApplication(ctx: TenantContext, id: string, deps: AppStoreDeps = {}): Promise<AppResult<true>> {
+  if (!isRaiseApplicationId(id)) return fail(404, "not_found");
+  const repo = repoOf(ctx, deps);
+  if (!parseRaiseApplication(await repo.getById(id))) return fail(404, "not_found");
+  await repo.delete(id);
+  return { ok: true, value: true };
+}

@@ -301,6 +301,9 @@ export const CANVAS_LINES: Readonly<Record<CanvasKindName, { action: RecordActio
   raise_update: {
     none: "not recorded yet: an update stays a draft until an admin sends it from its page, and the sent copy, kept on the update, is what it said",
   },
+  raise_application: {
+    none: "not recorded: each answer is marked as Vizzy's on the application until a person changes it, and the team copies it out of YouGrow, so nothing shows whether it was used",
+  },
   list_draft: { none: "recorded already, as list.draft (piece E): saved, dismissed or expired, with its details cleared" },
   list_entries: { none: "recorded already, as list_entries.add (piece E): added or dismissed from Review" },
   list_entry: { none: "recorded already, as list_entry.suggest (piece E): confirmed, dismissed or undone on the person's page" },

@@ -2004,7 +2004,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "raise_docs",
-        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them)",
+        "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_APPLICATIONS_ENABLED also one kind \"application\" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it (\"vizzy\" or a user id) and when; never anything about the people who read it",
       ),
       control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token"),
     ],
@@ -2017,7 +2017,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      paths: [brandPath("deleteRaiseDoc", "src/lib/raise/docs/store.ts", "an admin deletes the deck on Content › Raise kit")],
+      paths: [
+        brandPath("deleteRaiseDoc", "src/lib/raise/docs/store.ts", "an admin deletes the deck on Content › Raise kit"),
+        brandPath("deleteApplication", "src/lib/raise/applications/store.ts", "an admin deletes an application on Content › Raise kit › Applications"),
+      ],
       gaps: [
         "no path deletes a whole brand and everything it holds",
         "a team member's erase does not find a team slide that names them: it is free text",
@@ -2025,11 +2028,16 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet",
       ],
     },
-    export: { paths: [{ fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" }] },
-    search: { kinds: ["raise_doc"] },
+    export: {
+      paths: [
+        { fn: "exportRaiseDoc", file: "src/lib/raise/docs/store.ts", trigger: "member", when: "an admin downloads the deck's data on its page" },
+        { fn: "readApplication", file: "src/lib/raise/applications/store.ts", trigger: "member", when: "anyone on the team copies an application's answers on its page (Copy all)" },
+      ],
+    },
+    search: { kinds: ["raise_doc", "raise_application"] },
     // Every number in the measure registry a deck can show (src/lib/metrics/measures.ts), and the talk track's length.
     numbers: { meanings: [...MEASURE_KEYS, "talkSeconds"], tool: "get_raise_doc" },
-    madeBy: ["raise_write", "deck_outline", "canvas.raise_deck"],
+    madeBy: ["raise_write", "deck_outline", "canvas.raise_deck", "canvas.raise_application"],
   },
   {
     id: "room_question",

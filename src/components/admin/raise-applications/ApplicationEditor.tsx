@@ -1,0 +1,286 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useShell } from "@/components/admin/nav/ShellProvider";
+import { APPLICATIONS_HREF, applicationApi } from "@/lib/raise/applications/paths";
+import { RAISE_APPLICATION_LIMITS as L, STARTER_QUESTIONS, allAnswersText, answerLength, overLimit, type AnswerLimit, type ApplicationView } from "@/lib/raise/applications/types";
+import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from "@/lib/raise/applications/words";
+
+/**
+ * One application (RAISE_APPLICATIONS_ENABLED): its questions, an answer to each with who wrote it,
+ * its length against the question's limit and what to check, Copy for each answer and Copy all. An
+ * admin edits the name, the questions and the answers and saves them together; a save from an older
+ * version is refused, so nobody undoes anyone else's. Members read and copy. With Vizzy on (`vizzy`),
+ * Ask Vizzy to answer them opens the chat, and the page reads the answers again when Vizzy saves.
+ * YouGrow never submits anything.
+ */
+
+type Row = { id?: string; q: string; limit: AnswerLimit | null; answer: string };
+type Draft = { name: string; questions: Row[] };
+
+const draftOf = (v: ApplicationView): Draft => ({ name: v.name, questions: v.questions.map((q) => ({ id: q.id, q: q.q, limit: q.limit, answer: q.answer })) });
+const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
+
+export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: { initial: ApplicationView; granted: boolean; isAdmin: boolean; vizzy?: boolean }) {
+  const shell = useShell();
+  const router = useRouter();
+  const [view, setView] = useState(initial);
+  const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
+  const [paste, setPaste] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const canEdit = isAdmin && granted;
+  const dirty = !same(draft, draftOf(view));
+
+  const show = useCallback((v: ApplicationView) => {
+    setView(v);
+    setDraft(draftOf(v));
+  }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const res = await fetch(applicationApi(initial.id), { headers: { accept: "application/json" } });
+      if (!res.ok) return;
+      const data = (await res.json()) as { application?: ApplicationView };
+      if (data.application) show(data.application);
+    } catch {
+      // The next save or reload shows it.
+    }
+  }, [initial.id, show]);
+
+  // Vizzy saved answers in the chat: read them again, unless the person has changes not yet saved.
+  const subscribe = shell?.onCanvasSaved ?? null;
+  useEffect(() => {
+    if (!subscribe || !vizzy) return;
+    return subscribe((card) => {
+      if (card.kind !== "raise_application" || card.id !== initial.id) return;
+      if (dirty) setNote(W.vizzySavedWhileEditing);
+      else void reload();
+    });
+  }, [subscribe, vizzy, reload, dirty, initial.id]);
+
+  async function save(extra: { paste?: string } = {}) {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const res = await fetch(applicationApi(view.id), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ baseVersion: view.version, name: draft.name, questions: draft.questions, ...(extra.paste ? { paste: extra.paste } : {}) }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { application?: ApplicationView; error?: string };
+      if (res.ok && data.application) {
+        show(data.application);
+        setPaste("");
+        setNote(W.saved);
+      } else setError(applicationMessage(data.error));
+    } catch {
+      setError(applicationMessage("network"));
+    }
+    setBusy(false);
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(applicationApi(view.id), { method: "DELETE" });
+      if (res.ok) {
+        router.push(APPLICATIONS_HREF);
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(applicationMessage(data.error));
+    } catch {
+      setError(applicationMessage("network"));
+    }
+    setBusy(false);
+  }
+
+  async function copy(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied((k) => (k === key ? null : k)), 2000);
+    } catch {
+      setCopied(null);
+    }
+  }
+
+  const setRow = (i: number, row: Partial<Row>) => setDraft((d) => ({ ...d, questions: d.questions.map((r, j) => (j === i ? { ...r, ...row } : r)) }));
+  const removeRow = (i: number) => setDraft((d) => ({ ...d, questions: d.questions.filter((_, j) => j !== i) }));
+  const saved = new Map(view.questions.map((q) => [q.id, q]));
+
+  return (
+    <section aria-labelledby="application-h" className="max-w-4xl space-y-5">
+      <Link href={APPLICATIONS_HREF} className="text-sm text-blue-700 hover:underline dark:text-blue-300">
+        {W.back}
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {canEdit ? (
+          <label className="min-w-[240px] flex-1">
+            <span className="sr-only">{W.nameLabel}</span>
+            <input
+              id="application-h"
+              className="w-full rounded-md border border-transparent px-1 text-xl font-semibold hover:border-neutral-300 focus:border-neutral-300 dark:bg-transparent dark:hover:border-neutral-700"
+              maxLength={L.name}
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+          </label>
+        ) : (
+          <h1 id="application-h" className="text-xl font-semibold">
+            {view.name}
+          </h1>
+        )}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {vizzy && canEdit && shell && view.questions.length ? (
+            <button type="button" className="rounded-md border border-violet-300 px-3 py-1 text-violet-800 dark:border-violet-700 dark:text-violet-300" onClick={() => shell.ask(W.askPrompt(view.name))}>
+              {W.ask}
+            </button>
+          ) : null}
+          {view.answered ? (
+            <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 dark:border-neutral-700" onClick={() => void copy(allAnswersText(view.questions), "all")}>
+              {copied === "all" ? W.copied : W.copyAll}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <p className="text-xs text-neutral-500">{W.neverSubmits}</p>
+
+      {!draft.questions.length && canEdit ? (
+        <div className="space-y-2 rounded-md border border-dashed border-neutral-300 p-4 text-sm dark:border-neutral-700">
+          <p className="font-medium">{W.starterTitle}</p>
+          <p className="text-neutral-600 dark:text-neutral-400">{W.starterLead}</p>
+          <ol className="list-decimal pl-5 text-neutral-700 dark:text-neutral-300">
+            {STARTER_QUESTIONS.map((q) => (
+              <li key={q}>{q}</li>
+            ))}
+          </ol>
+          <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 disabled:opacity-50 dark:border-neutral-700" disabled={busy || dirty} onClick={() => void save({ paste: STARTER_QUESTIONS.join("\n") })}>
+            {W.useStarter}
+          </button>
+        </div>
+      ) : null}
+
+      <ol className="space-y-4">
+        {draft.questions.map((row, i) => {
+          const kept = row.id ? saved.get(row.id) : undefined;
+          const unchanged = !!kept && kept.answer === row.answer;
+          const length = answerLength(row.answer, row.limit?.unit ?? "chars");
+          const over = overLimit(row.answer, row.limit ?? undefined);
+          return (
+            <li key={row.id ?? `new-${i}`} className="rounded-md border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+              <div className="flex items-start gap-2">
+                <span className="mt-1 text-neutral-500">{i + 1}.</span>
+                {canEdit ? (
+                  <label className="flex-1">
+                    <span className="sr-only">{W.question}</span>
+                    <input
+                      className="w-full rounded-md border border-transparent px-1 py-0.5 font-medium hover:border-neutral-300 focus:border-neutral-300 dark:bg-transparent dark:hover:border-neutral-700"
+                      maxLength={L.question}
+                      value={row.q}
+                      onChange={(e) => setRow(i, { q: e.target.value })}
+                    />
+                  </label>
+                ) : (
+                  <p className="flex-1 font-medium">{row.q}</p>
+                )}
+                {row.limit ? <span className="mt-1 whitespace-nowrap text-xs text-neutral-500">{limitWords(row.limit)}</span> : null}
+                {kept?.by && unchanged ? (
+                  <span className={`mt-1 whitespace-nowrap text-xs ${kept.by === "Vizzy" ? "text-violet-700 dark:text-violet-300" : "text-neutral-500"}`}>
+                    {W.answeredBy(kept.by, shortDay(kept.at))}
+                  </span>
+                ) : null}
+              </div>
+              {canEdit ? (
+                <label className="mt-2 block">
+                  <span className="sr-only">{W.answer}</span>
+                  <textarea
+                    className="h-28 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
+                    maxLength={L.answer}
+                    placeholder={W.answerPlaceholder}
+                    value={row.answer}
+                    onChange={(e) => setRow(i, { answer: e.target.value })}
+                  />
+                </label>
+              ) : row.answer ? (
+                <p className="mt-2 whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{row.answer}</p>
+              ) : null}
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
+                <span className={over ? "font-medium text-red-700 dark:text-red-400" : "text-neutral-500"}>{W.length(length, row.limit)}</span>
+                {row.answer.trim() ? (
+                  <button type="button" className="text-blue-700 underline dark:text-blue-300" onClick={() => void copy(row.answer.trim(), row.id ?? `new-${i}`)}>
+                    {copied === (row.id ?? `new-${i}`) ? W.copied : W.copy}
+                  </button>
+                ) : null}
+                {canEdit ? (
+                  <button type="button" className="ml-auto text-neutral-600 underline dark:text-neutral-400" onClick={() => removeRow(i)}>
+                    {W.removeQuestion}
+                  </button>
+                ) : null}
+              </div>
+              {kept && unchanged && kept.warnings.length ? (
+                <ul className="mt-2 space-y-1 text-xs text-amber-800 dark:text-amber-300">
+                  {kept.warnings.map((w) => (
+                    <li key={w.code}>⚠ {w.text}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+
+      {canEdit ? (
+        <div className="space-y-2 text-sm">
+          <label className="block">
+            <span className="text-xs text-neutral-500">{W.addQuestions}</span>
+            <textarea
+              className="mt-1 h-20 w-full rounded-md border border-neutral-300 px-2 py-1 font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
+              maxLength={L.paste}
+              placeholder={W.pasteHint}
+              value={paste}
+              onChange={(e) => setPaste(e.target.value)}
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="rounded-md bg-blue-600 px-3 py-1 font-medium text-white disabled:opacity-50" disabled={busy || (!dirty && !paste.trim())} onClick={() => void save({ paste })}>
+              {W.save}
+            </button>
+            {confirmDelete ? (
+              <span className="ml-auto flex items-center gap-2">
+                <span>{W.deleteConfirm}</span>
+                <button type="button" className="rounded-md bg-red-700 px-3 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void remove()}>
+                  {W.deleteYes}
+                </button>
+                <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 dark:border-neutral-700" onClick={() => setConfirmDelete(false)}>
+                  {W.cancel}
+                </button>
+              </span>
+            ) : (
+              <button type="button" className="ml-auto text-red-700 underline dark:text-red-400" onClick={() => setConfirmDelete(true)}>
+                {W.deleteApplication}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-neutral-500">{granted ? W.memberNote : W.notIncluded}</p>
+      )}
+
+      {note ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{note}</p> : null}
+      {error ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

@@ -9,9 +9,10 @@ import { checkPage, readPage, type PageReader } from "./pageCheck";
 /**
  * The daily check of connected pages (Work task 20, SITES_PAGES_ENABLED), a lane of the scheduled
  * tick like Found live's: each connected page is read again once its last check is a day old, and
- * each page seen on a visit is read once to confirm it. A seen page that can't be read, or isn't on
- * a verified domain, leaves the list: anyone can send a visit, so a page is only kept on one's word
- * while it loads. A tick checks a few pages across a few brands, starting from a different brand
+ * each page seen on a visit is read once to confirm it. A seen page that isn't on a verified domain
+ * leaves the list. One the check can't read stays, showing Couldn't reach it until its next visit:
+ * a real page behind a bot screen keeps its visits, and a made-up one says so and is the first to
+ * make room under the cap on seen pages. A tick checks a few pages across a few brands, starting from a different brand
  * each time, and stops at its deadline. Only pages on a brand's verified domains are ever read
  * (src/lib/sites/pageCheck.ts).
  */
@@ -37,7 +38,7 @@ export interface PageCheckLaneResult {
   brands: number;
   checked: number;
   changed: number;
-  /** Seen pages dropped because they couldn't be read or weren't on a verified domain. */
+  /** Seen pages dropped because they weren't on a verified domain. */
   dropped: number;
 }
 
@@ -71,7 +72,7 @@ export async function runPageChecks(opts: { deadlineMs: number }, deps: PageChec
           deps.read ?? readPage,
         );
         result.checked += 1;
-        if (!page.connected && (outcome === "unreachable" || outcome === "not_verified")) {
+        if (!page.connected && outcome === "not_verified") {
           await removePage(ctx, page, { db: deps.db });
           result.dropped += 1;
           continue;

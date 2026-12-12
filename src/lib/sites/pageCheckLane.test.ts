@@ -46,17 +46,18 @@ describe("runPageChecks", () => {
     expect(again.checked).toBe(0);
   });
 
-  it("drops a seen page it can't read or that isn't on a verified domain, and keeps a connected one", async () => {
+  it("keeps a seen page it can't read, saying so, and drops one off the verified domains", async () => {
     const fake = new FakeFirestore();
     fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
     const db = fake as unknown as FirestoreLike;
-    await recordSeen(A, "spring", "https://fernhill.example/junk-1", { db, nowMs: NOW - DAY });
+    await recordSeen(A, "spring", "https://fernhill.example/behind-a-screen", { db, nowMs: NOW - DAY });
+    await recordSeen(A, "spring", "https://old.fernhill.example/x", { db, nowMs: NOW - DAY });
     await connectPage(A, "spring", "https://fernhill.example/down", "live", { db, nowMs: NOW - 2 * DAY });
     const out = await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [tenant()], clock: () => NOW, read: async () => null });
-    expect(out).toMatchObject({ checked: 2, dropped: 1 });
+    expect(out).toMatchObject({ checked: 3, dropped: 1 });
     const pages = await pagesOf(db);
-    expect(pages.map((p) => p.url)).toEqual(["https://fernhill.example/down"]);
-    expect(pages[0]?.lastCheck?.result).toBe("unreachable");
+    expect(pages.map((p) => p.url).sort()).toEqual(["https://fernhill.example/behind-a-screen", "https://fernhill.example/down"]);
+    expect(pages.every((p) => p.lastCheck?.result === "unreachable")).toBe(true);
   });
 
   it("stops at its page budget, its deadline, and skips a suspended brand", async () => {

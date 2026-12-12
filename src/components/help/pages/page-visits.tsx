@@ -120,8 +120,8 @@ export default function PageVisitsHelp({ ideaWords = isIdeaWordsEnabled() }: Hel
         and never keeps their words.
       </P>
       <P>
-        A page found by a visit is read once to confirm it. If YouGrow can&apos;t read it, or it isn&apos;t on one of your verified
-        domains, it leaves the list. {ideaWords ? "An idea" : "A launch"} keeps up to 50 connected pages and, apart from them, up to 20
+        A page found by a visit is read once to confirm it. If it isn&apos;t on one of your verified domains, it leaves the list. If
+        YouGrow can&apos;t read it, it shows <strong>{PAGE_STATUS_WORDS.unreachable.label}</strong> until its next visit. {ideaWords ? "An idea" : "A launch"} keeps up to 50 connected pages and, apart from them, up to 20
         pages found by a visit: a new one makes room by dropping the one visited longest ago. A page that isn&apos;t on the list still
         counts its visits, under {PAGE_CARD_WORDS.other}.
       </P>

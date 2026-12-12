@@ -11,9 +11,9 @@ import type { LaunchPage, PageCheckResult } from "@/lib/types/launchPage";
  * A visit can be sent by anyone, so seen pages never crowd out the rest: a launch keeps up to 50
  * connected pages and, apart from them, up to 20 pages seen on a visit. A new seen page makes room
  * by dropping the seen page visited longest ago, at most 5 new seen pages join a launch an hour on
- * each instance, and the daily check reads each new seen page once and drops it when it can't be
- * read or isn't on a verified domain (src/lib/sites/pageCheckLane.ts). A page past the caps still
- * counts its visits, under other pages.
+ * each instance, and the daily check reads each new seen page once, dropping it when it isn't on a
+ * verified domain and showing Couldn't reach it when it can't be read (src/lib/sites/pageCheckLane.ts).
+ * A page past the caps still counts its visits, under other pages.
  */
 
 export const MAX_CONNECTED_PAGES = 50;

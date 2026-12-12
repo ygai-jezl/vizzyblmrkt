@@ -163,7 +163,7 @@ export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: 
               <li key={q}>{q}</li>
             ))}
           </ol>
-          <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 disabled:opacity-50 dark:border-neutral-700" disabled={busy || dirty} onClick={() => void save({ paste: STARTER_QUESTIONS.join("\n") })}>
+          <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 disabled:opacity-50 dark:border-neutral-700" disabled={busy} onClick={() => void save({ paste: STARTER_QUESTIONS.join("\n") })}>
             {W.useStarter}
           </button>
         </div>

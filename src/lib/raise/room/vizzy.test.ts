@@ -12,7 +12,7 @@ import { cleanRoomNote } from "./types";
 import { ROOM_MAX_WAITING, decideRoomSuggestion, openRoomSuggestions, roomSuggestionReviewItems, suggestRoomChange } from "./suggestions";
 import { ROOM_DRAFT_AS, roomAgentGate, roomAgentRead, roomAgentSuggest, roomForVizzy, type RoomForVizzy } from "./vizzy";
 import { ROOM_MESSAGES, ROOM_VIZZY_WORDS, roomMessage, shortDay } from "./words";
-import { waitingByItem } from "@/components/admin/raise-room/RoomView";
+import { errorAt, waitingByItem } from "@/components/admin/raise-room/RoomView";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): Vizzy reads the room without links, suggests
@@ -395,6 +395,17 @@ describe("Confirm and Dismiss on the Room tab", () => {
     expect(ROOM_VIZZY_WORDS.suggests("Not needed", "Sole founder")).toBe('Vizzy suggests: Not needed, "Sole founder"');
     expect(ROOM_VIZZY_WORDS.fromChat(shortDay(waiting[0]!.at))).toBe("From a chat on 12 Dec.");
     expect(shortDay("nope")).toBe("");
+  });
+
+  it("shows a refusal under the item it is about, not at the foot of the list", () => {
+    const stale = { text: roomMessage("suggestion_stale"), itemId: "s_cap_table" };
+    expect(errorAt(stale, "s_cap_table")).toBe("This item changed after Vizzy suggested it. Ask again.");
+    expect(errorAt(stale, "s_incorporation")).toBeNull();
+    expect(errorAt(stale, null)).toBeNull();
+    const whole = { text: roomMessage("rate_limited"), itemId: null };
+    expect(errorAt(whole, null)).toBe(roomMessage("rate_limited"));
+    expect(errorAt(whole, "s_cap_table")).toBeNull();
+    expect(errorAt(null, null)).toBeNull();
   });
 });
 

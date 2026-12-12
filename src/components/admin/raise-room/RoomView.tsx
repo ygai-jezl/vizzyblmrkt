@@ -52,6 +52,14 @@ export function waitingByItem(suggestions: readonly WaitingRoomChange[] | undefi
   return out;
 }
 
+/** A refusal, with the item it is about, or null when it is about the whole room (the list, Add an item). */
+export type RoomError = { text: string; itemId: string | null };
+
+/** The refusal to show at one place: under an item's row (its id) or under the list (null). */
+export function errorAt(error: RoomError | null, at: string | null): string | null {
+  return error && error.itemId === at ? error.text : null;
+}
+
 export function RoomView({
   initial,
   granted,
@@ -73,7 +81,7 @@ export function RoomView({
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<RoomError | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [addName, setAddName] = useState("");
   const [addGroup, setAddGroup] = useState<RoomGroup>("other");
@@ -100,7 +108,8 @@ export function RoomView({
     });
   }, [subscribe, vizzy, reload]);
 
-  async function change(body: Record<string, unknown>): Promise<boolean> {
+  /** `itemId`: the item the change is about, so a refusal shows under it and not at the foot of a long list. */
+  async function change(body: Record<string, unknown>, itemId: string | null = null): Promise<boolean> {
     setBusy(true);
     setError(null);
     const r = await post(body);
@@ -111,7 +120,7 @@ export function RoomView({
       setRoom(r.room);
       return true;
     }
-    setError(roomMessage(r.error));
+    setError({ text: roomMessage(r.error), itemId });
     return false;
   }
 
@@ -125,7 +134,7 @@ export function RoomView({
     if (!draft) return;
     // Only what was changed, so two admins editing one item don't undo each other's other fields.
     const body = itemChanges(item, draft);
-    const ok = Object.keys(body).length ? await change({ op: "item", id: item.id, ...body }) : true;
+    const ok = Object.keys(body).length ? await change({ op: "item", id: item.id, ...body }, item.id) : true;
     if (ok) {
       setEditing(null);
       setDraft(null);
@@ -219,10 +228,10 @@ export function RoomView({
                         {/* Not while this item's editor is open: a later Save would put the draft's old values back. */}
                         {canEdit && editing !== item.id ? (
                           <span className="flex items-center gap-2">
-                            <button type="button" className="rounded-md bg-violet-700 px-2.5 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "confirm" })}>
+                            <button type="button" className="rounded-md bg-violet-700 px-2.5 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "confirm" }, item.id)}>
                               {VZ.confirm}
                             </button>
-                            <button type="button" className="rounded-md border border-violet-300 px-2.5 py-1 disabled:opacity-50 dark:border-violet-700" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "dismiss" })}>
+                            <button type="button" className="rounded-md border border-violet-300 px-2.5 py-1 disabled:opacity-50 dark:border-violet-700" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "dismiss" }, item.id)}>
                               {VZ.dismiss}
                             </button>
                           </span>
@@ -293,16 +302,21 @@ export function RoomView({
                           {W.cancel}
                         </button>
                         {item.custom ? (
-                          <button type="button" className="ml-auto text-red-700 underline disabled:opacity-50 dark:text-red-400" disabled={busy} onClick={() => void change({ op: "remove", id: item.id }).then((ok) => ok && setEditing(null))}>
+                          <button type="button" className="ml-auto text-red-700 underline disabled:opacity-50 dark:text-red-400" disabled={busy} onClick={() => void change({ op: "remove", id: item.id }, item.id).then((ok) => ok && setEditing(null))}>
                             {W.remove}
                           </button>
                         ) : (
-                          <button type="button" className="ml-auto text-neutral-600 underline disabled:opacity-50 dark:text-neutral-400" disabled={busy} onClick={() => void change({ op: "hide", id: item.id }).then((ok) => ok && setEditing(null))}>
+                          <button type="button" className="ml-auto text-neutral-600 underline disabled:opacity-50 dark:text-neutral-400" disabled={busy} onClick={() => void change({ op: "hide", id: item.id }, item.id).then((ok) => ok && setEditing(null))}>
                             {W.hide}
                           </button>
                         )}
                       </div>
                     </div>
+                  ) : null}
+                  {errorAt(error, item.id) ? (
+                    <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-400">
+                      {errorAt(error, item.id)}
+                    </p>
                   ) : null}
                 </li>
               ))}
@@ -358,9 +372,9 @@ export function RoomView({
       ) : null}
 
       <p className="text-xs text-neutral-500">{W.filesStay}</p>
-      {error ? (
+      {errorAt(error, null) ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          {error}
+          {errorAt(error, null)}
         </p>
       ) : null}
     </section>

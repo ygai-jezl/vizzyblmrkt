@@ -565,6 +565,20 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Visits with their page and source: the hosted waitlist page's visit, the parts' visit route
+  # (POST /api/sites/visit, needs SITES_PAGE_KEYS_ENABLED), and the page and source counts in
+  # widget_view_days and in BigQuery widget_views (its page_url, page_kind and source columns come
+  # from infra/bigquery-analytics/setup.sh schema).
+  - variable: SITES_VISITS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The Page card on an idea's Overview, Your pages with Connect a page and a daily check, and
+  # Vizzy's get_page_results (needs the widget_view_days tenantId, campaignId, day index).
+  - variable: SITES_PAGES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).

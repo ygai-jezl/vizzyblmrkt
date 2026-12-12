@@ -4,6 +4,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { pageAgentActions } from "@/lib/ontology/agentActions";
 import { readMap } from "@/lib/connect/repoAnalysis";
+import { readRaiseDoc } from "@/lib/raise/docs/store";
 import type { AgentAction } from "@/lib/types/agentAction";
 import type { Tenant } from "@/lib/types/tenant";
 import { isAgentRecordEnabled } from "./flags";
@@ -22,6 +23,7 @@ import { SOURCES, type CatchUpReader, type SourceLine } from "./sources";
  * - a brand map run with none of its keys still waiting: acted if any were accepted, dismissed if
  *   all went to the map's dismissed list (mapRuns.ts);
  * - a learning run that failed or found nothing: stale;
+ * - a deck deleted: stale; a deck whose version Vizzy saved, or a later one, was marked sent: acted;
  * - past its expiry: expired, checked in memory, so it also works where person links are off.
  * Nobody deciding is never a no: stale and expired are the system's. Each day's read of an action
  * starts at a different point in the ids (dayStart), so a brand with more open records than a day
@@ -151,6 +153,13 @@ async function verdictOf(ctx: TenantContext, a: AgentAction, reader: CatchUpRead
     }
     case "brand_map_run":
       return { to: "map" };
+    case "raise_deck": {
+      // Its routes close it where a person decides; this catches a deck gone, or a send missed.
+      const doc = await readRaiseDoc(ctx, ref, { db });
+      if (!doc) return { to: "stale" };
+      const was = typeof a.proposal?.version === "number" ? a.proposal.version : null;
+      return was !== null && (doc.sent ?? []).some((n) => n >= was) ? { to: "acted" } : null;
+    }
   }
 }
 

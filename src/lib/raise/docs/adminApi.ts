@@ -69,6 +69,7 @@ import {
   type SlideNeed,
 } from "./types";
 import { NOTE_WORDS, OP_ISSUES, WHERE_WORDS } from "./words";
+import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
 
 /**
  * The Raise kit's admin APIs (Content › Raise kit): origin, switch, sign-in and role, in that order,
@@ -526,12 +527,16 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
   const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader, deps);
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: parsed.data.baseVersion, title: parsed.data.title, slides, note: parsed.data.note, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
+  // Agent record: a person's version over Vizzy's keeps it, edited (never throws).
+  if (saved.value.saved) await closeDeckDraft(ctx, doc.id, { kind: "saved", version: saved.value.doc.current }, { db: deps.db });
   return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), saved: saved.value.saved });
 }
 
 export async function deleteFromRequest(ctx: TenantContext, docId: string, deps: ApiDeps = {}): Promise<Response> {
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   if (!(await deleteRaiseDoc(ctx, docId, deps))) return json({ error: "not_found" }, 404);
+  // Agent record: deleting the deck dismisses Vizzy's version waiting on it (never throws).
+  await closeDeckDraft(ctx, docId, { kind: "deleted" }, { db: deps.db });
   return json({ ok: true });
 }
 
@@ -582,6 +587,8 @@ export async function restoreFromRequest(ctx: TenantContext, docId: string, rawN
   if (await overLimit(ctx, SAVE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   const saved = await restoreRaiseVersion(ctx, docId, { n, baseVersion: parsed.data.baseVersion, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
+  // Agent record: putting back a version older than Vizzy's dismisses it (never throws).
+  if (saved.value.saved) await closeDeckDraft(ctx, docId, { kind: "restored", n }, { db: deps.db });
   return json({ doc: await deckView(ctx, saved.value.doc, deps) });
 }
 
@@ -645,5 +652,7 @@ export async function copyFromRequest(ctx: TenantContext, docId: string, body: u
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const made = await copyRaiseDoc(ctx, docId, { fund: parsed.data.fund, companyId: parsed.data.companyId, look: defaultLookOf(tenant), by: ctx.userId ?? "unknown" }, deps);
   if (!made.ok) return failed(made);
+  // Agent record: copying a deck for a fund keeps Vizzy's version waiting on it (never throws).
+  await closeDeckDraft(ctx, docId, { kind: "copied", version: () => readRaiseDoc(ctx, docId, deps).then((d) => d?.current ?? null) }, { db: deps.db });
   return json({ doc: await deckView(ctx, made.value, deps) }, 201);
 }

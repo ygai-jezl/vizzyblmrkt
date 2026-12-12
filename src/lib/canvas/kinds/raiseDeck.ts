@@ -13,6 +13,7 @@ import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDe
 import { defaultLookOf } from "@/lib/raise/docs/looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { getTenantById } from "@/lib/tenant";
+import { closeDeckDraft, recordDeckDraft } from "@/lib/agentRecord/deckDrafts";
 import { DECK_AUDIENCES, INVESTOR_STAGES, RAISE_DOC_ID, RAISE_DOC_LIMITS as L, type RaiseDoc } from "@/lib/raise/docs/types";
 import { CARD_NOTE, CHAT_WORDS } from "@/lib/raise/docs/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasSaved } from "../types";
@@ -133,8 +134,12 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   if (req.mode === "copy") {
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
     const tenant = await getTenantById(ctx.tenantId).catch(() => null);
-    const r = await copyRaiseDoc(ctx, req.scope!.docId!, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
+    const sourceId = req.scope!.docId!;
+    const r = await copyRaiseDoc(ctx, sourceId, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
     if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);
+    // Agent record (AGENT_RECORD_DECKS_ENABLED): the deck copied was kept, and the copy is Vizzy's draft.
+    await closeDeckDraft(ctx, sourceId, { kind: "copied", version: () => readRaiseDoc(ctx, sourceId, deps).then((d) => d?.current ?? null) }, { db: deps.db });
+    await recordDeckDraft(ctx, r.value, { db: deps.db });
     return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.copyOf?.n ?? r.value.version), statusLine(r.value)].join(" "), [], "none");
   }
 
@@ -147,6 +152,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     );
     if (!r.ok) return refused(r.status, r.error);
     const { doc, drafted, warnings, menu } = r.value;
+    await recordDeckDraft(ctx, doc, { db: deps.db });
     const first = CHAT_WORDS.drafted(doc.current.slides.length, kindLabel(doc.audience, doc.stage));
     return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc, menu, deps.now?.() ?? new Date())].join(" "), warnings, "none");
   }
@@ -162,6 +168,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   if (!r.ok) return refused(r.status, r.error, r.issues);
   const next = r.value.doc;
   if (!r.value.saved) return saved(next, onlyRefresh(ops.ops) ? CHAT_WORDS.upToDate : CHAT_WORDS.unchanged, r.value.warnings, "none");
+  await recordDeckDraft(ctx, next, { db: deps.db });
   const note = next.changes[0]?.note ?? "";
   return saved(next, [CHAT_WORDS.saved(next.version, note), statusLine(next)].join(" "), r.value.warnings, "rewritten");
 }

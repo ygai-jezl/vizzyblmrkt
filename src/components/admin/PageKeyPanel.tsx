@@ -7,12 +7,14 @@ import { Banner, Button, Section } from "./connect/ui";
 import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "./nav/WordsProvider";
 import { PANEL_WORDS, pageSnippet, panelWords } from "@/lib/sites/words";
+import { YourPages } from "./YourPages";
 
 /**
  * Put it on any page, on a launch's Page & widget tab (SITES_COMPONENTS_ENABLED and
  * SITES_PAGE_KEYS_ENABLED, read on the server): the launch's page key, the snippet to paste, the
  * verified domains it works on, and how to try it on your own computer. Admins make or replace the
- * key; everyone on the team can copy the snippet. Never shown for a link only list.
+ * key; everyone on the team can copy the snippet. Never shown for a link only list. With
+ * SITES_PAGES_ENABLED (`pages`), Your pages lists the pages that carry the launch's waitlist.
  */
 
 interface KeyView {
@@ -23,7 +25,7 @@ interface KeyView {
 
 type Load = { state: "loading" } | { state: "error" } | { state: "ready"; key: KeyView | null; origins: string[]; scriptUrl: string };
 
-export function PageKeyPanel({ campaignId, canEdit, domains }: { campaignId: string; canEdit: boolean; domains: { label: string; href: string } }) {
+export function PageKeyPanel({ campaignId, canEdit, domains, pages = false }: { campaignId: string; canEdit: boolean; domains: { label: string; href: string }; pages?: boolean }) {
   const api = `/api/admin/campaigns/${encodeURIComponent(campaignId)}/page-key`;
   const w = ideaWord(useWords().ideas);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -147,6 +149,8 @@ export function PageKeyPanel({ campaignId, canEdit, domains }: { campaignId: str
           </Link>
         </p>
       </Section>
+
+      {pages ? <YourPages campaignId={campaignId} canEdit={canEdit} one={w.one} /> : null}
 
       <Section title={PANEL_WORDS.tryIt}>
         <p className="text-sm text-neutral-600 dark:text-neutral-300">{PANEL_WORDS.tryItHelp}</p>

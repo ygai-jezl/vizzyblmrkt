@@ -207,6 +207,208 @@
         }
       }
     },
+    "GET /api/agent/results/page?days=30&launch=recurring-invoices": {
+      "body": {
+        "launch": "recurring-invoices",
+        "period": "last 30 days",
+        "from": "2026-11-08",
+        "to": "2026-12-07",
+        "totals": {
+          "pageVisits": 42,
+          "pageSignups": 6,
+          "pageSignupRate": 0.1429
+        },
+        "pages": [
+          {
+            "kind": "hosted",
+            "url": null,
+            "pageVisits": 42,
+            "pageSignups": 6,
+            "pageSignupRate": 0.1429
+          }
+        ],
+        "sources": [
+          {
+            "source": "search",
+            "pageVisits": 10,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2381
+          },
+          {
+            "source": "ai",
+            "pageVisits": 11,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2619
+          },
+          {
+            "source": "social",
+            "pageVisits": 10,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2381
+          },
+          {
+            "source": "email",
+            "pageVisits": 0,
+            "pageSignups": 0,
+            "pageSignupRate": null,
+            "pageSourceShare": 0
+          },
+          {
+            "source": "direct",
+            "pageVisits": 11,
+            "pageSignups": 6,
+            "pageSignupRate": 0.5455,
+            "pageSourceShare": 0.2619
+          },
+          {
+            "source": "other",
+            "pageVisits": 0,
+            "pageSignups": 0,
+            "pageSignupRate": null,
+            "pageSourceShare": 0
+          }
+        ],
+        "name": "Recurring invoices waitlist",
+        "meanings": {
+          "pageVisits": {
+            "name": "Page visits",
+            "definition": "Visits to the pages that carry an idea's waitlist: its YouGrow page, and the brand's own pages with the waitlist parts or the embed. One page load is one visit.",
+            "grain": "one page load",
+            "unit": "count",
+            "source": "the app's own visit counts, kept per idea per day with no person in them",
+            "caveat": "Only browsers count: bots and scripts are left out. A visit keeps its page and source, never a cookie or an address, so one person visiting twice counts twice. Visits from before page visits were counted, and pages not on the idea's list, count under other."
+          },
+          "pageSignups": {
+            "name": "Page sign-ups",
+            "definition": "Sign-ups to an idea's waitlist from the pages that carry it, in the same days as the visits.",
+            "grain": "one sign-up",
+            "unit": "count",
+            "source": "the app's own sign-up records",
+            "caveat": "Spam, removed sign-ups and sign-ups from the brand's own form through a site key are left out, since that form's visits can't be counted."
+          },
+          "pageSignupRate": {
+            "name": "Sign-up rate",
+            "definition": "Page sign-ups divided by page visits, for the idea, one page or one source.",
+            "grain": "a group of visits",
+            "unit": "ratio",
+            "source": "the app's own visit counts and sign-up records",
+            "caveat": "Visits and sign-ups are counted apart, so a small number of visits makes a rate swing, and a page whose visits weren't counted can show more sign-ups than visits."
+          },
+          "pageSourceShare": {
+            "name": "Share of visits",
+            "definition": "One source's visits divided by all the idea's page visits: search, AI answers, social, email, direct or other.",
+            "grain": "a group of visits",
+            "unit": "ratio",
+            "source": "the app's own visit counts, sorted by the referrer's address and the utm tags",
+            "caveat": "AI answers are visits from an answer engine's own address or tag, such as chatgpt.com. Google's AI answers come from google.com, so they count as search. Direct means nothing said where the visit came from."
+          }
+        }
+      }
+    },
+    "GET /api/agent/results/page?days=7&launch=recurring-invoices": {
+      "body": {
+        "launch": "recurring-invoices",
+        "period": "last 7 days",
+        "from": "2026-12-01",
+        "to": "2026-12-07",
+        "totals": {
+          "pageVisits": 42,
+          "pageSignups": 0,
+          "pageSignupRate": 0
+        },
+        "pages": [
+          {
+            "kind": "hosted",
+            "url": null,
+            "pageVisits": 42,
+            "pageSignups": 0,
+            "pageSignupRate": 0
+          }
+        ],
+        "sources": [
+          {
+            "source": "search",
+            "pageVisits": 10,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2381
+          },
+          {
+            "source": "ai",
+            "pageVisits": 11,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2619
+          },
+          {
+            "source": "social",
+            "pageVisits": 10,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2381
+          },
+          {
+            "source": "email",
+            "pageVisits": 0,
+            "pageSignups": 0,
+            "pageSignupRate": null,
+            "pageSourceShare": 0
+          },
+          {
+            "source": "direct",
+            "pageVisits": 11,
+            "pageSignups": 0,
+            "pageSignupRate": 0,
+            "pageSourceShare": 0.2619
+          },
+          {
+            "source": "other",
+            "pageVisits": 0,
+            "pageSignups": 0,
+            "pageSignupRate": null,
+            "pageSourceShare": 0
+          }
+        ],
+        "name": "Recurring invoices waitlist",
+        "meanings": {
+          "pageVisits": {
+            "name": "Page visits",
+            "definition": "Visits to the pages that carry an idea's waitlist: its YouGrow page, and the brand's own pages with the waitlist parts or the embed. One page load is one visit.",
+            "grain": "one page load",
+            "unit": "count",
+            "source": "the app's own visit counts, kept per idea per day with no person in them",
+            "caveat": "Only browsers count: bots and scripts are left out. A visit keeps its page and source, never a cookie or an address, so one person visiting twice counts twice. Visits from before page visits were counted, and pages not on the idea's list, count under other."
+          },
+          "pageSignups": {
+            "name": "Page sign-ups",
+            "definition": "Sign-ups to an idea's waitlist from the pages that carry it, in the same days as the visits.",
+            "grain": "one sign-up",
+            "unit": "count",
+            "source": "the app's own sign-up records",
+            "caveat": "Spam, removed sign-ups and sign-ups from the brand's own form through a site key are left out, since that form's visits can't be counted."
+          },
+          "pageSignupRate": {
+            "name": "Sign-up rate",
+            "definition": "Page sign-ups divided by page visits, for the idea, one page or one source.",
+            "grain": "a group of visits",
+            "unit": "ratio",
+            "source": "the app's own visit counts and sign-up records",
+            "caveat": "Visits and sign-ups are counted apart, so a small number of visits makes a rate swing, and a page whose visits weren't counted can show more sign-ups than visits."
+          },
+          "pageSourceShare": {
+            "name": "Share of visits",
+            "definition": "One source's visits divided by all the idea's page visits: search, AI answers, social, email, direct or other.",
+            "grain": "a group of visits",
+            "unit": "ratio",
+            "source": "the app's own visit counts, sorted by the referrer's address and the utm tags",
+            "caveat": "AI answers are visits from an answer engine's own address or tag, such as chatgpt.com. Google's AI answers come from google.com, so they count as search. Direct means nothing said where the visit came from."
+          }
+        }
+      }
+    },
     "GET /api/agent/results/posts": {
       "body": {
         "period": "last 30 days",

@@ -114,3 +114,39 @@ def test_a_launch_the_person_left_is_never_read(monkeypatch):
     asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=message)))
     assert rc.get_email_results(state, "launch", "")["code"] == "id_required"
     assert calls == []
+
+
+# --- get_page_results: an idea's page visits, sign-ups and rate --------------------------------
+
+
+def test_reads_page_results_for_the_launch_and_days(monkeypatch):
+    calls = _capture(monkeypatch, 200, {"period": "last 30 days", "meanings": {"pageVisits": {"name": "Page visits"}}})
+    out = rc.get_page_results(STATE, "bread-club", 30)
+    assert out["status"] == "success" and out["meanings"]["pageVisits"]["name"] == "Page visits"
+    assert calls[0]["url"] == "https://app.example.com/api/agent/results/page?launch=bread-club&days=30"
+    assert calls[0]["token"] == "tok"
+
+
+def test_page_results_read_7_days_unless_30_and_the_launch_in_view(monkeypatch):
+    calls = _capture(monkeypatch)
+    rc.get_page_results(ON_LAUNCH)
+    rc.get_page_results(ON_LAUNCH, "", 14)
+    rc.get_page_results(ON_LAUNCH, "", "soon")
+    assert [c["url"] for c in calls] == ["https://app.example.com/api/agent/results/page?launch=bread-club&days=7"] * 3
+
+
+def test_page_results_ask_which_idea_without_a_safe_one(monkeypatch):
+    calls = _capture(monkeypatch)
+    assert rc.get_page_results(STATE)["code"] == "id_required"
+    assert rc.get_page_results(STATE, "a/b")["code"] == "id_required"
+    assert rc.get_page_results(STATE, 42)["code"] == "id_required"
+    assert calls == []
+
+
+def test_page_results_say_plainly_when_page_visits_are_off(monkeypatch):
+    _capture(monkeypatch, 503, {"error": "sites_pages_disabled"})
+    assert rc.get_page_results(STATE, "bread-club")["message"] == "Page visits aren't switched on in this environment yet."
+
+
+def test_the_prompt_names_the_page_tool():
+    assert "get_page_results" in ROOT_SYSTEM_INSTRUCTION

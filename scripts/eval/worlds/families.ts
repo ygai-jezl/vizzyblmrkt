@@ -90,6 +90,8 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
         get("/api/agent/results/posts", { channel: "linkedin", days: "90" }),
         get("/api/agent/results/email", { scope: "overview" }),
         get("/api/agent/results/email", { scope: "launch", id: s.launchId }),
+        get("/api/agent/results/page", { launch: s.launchId, days: "7" }),
+        get("/api/agent/results/page", { launch: s.launchId, days: "30" }),
       ],
     },
     { name: "insights", calls: [get("/api/agent/insights/summary")] },

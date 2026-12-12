@@ -202,6 +202,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "signup", via: "signups.campaignId", many: true },
       { to: "site_key", via: "launch_site_keys, by launch id", many: false },
+      { to: "page_key", via: "launch_page_keys, by launch id", many: false },
+      { to: "test_signup", via: "test_signups.campaignId", many: true },
       { to: "launch_journey", via: "journeys.campaignId", many: false },
       { to: "broadcast", via: "broadcasts.campaignId", many: true },
       { to: "invite", via: "invites.campaignId", many: true },
@@ -234,6 +236,52 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { none: "a sealed secret, never exported" },
     search: { none: "a secret, never searched" },
     numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "page_key",
+    name: "Page key",
+    description:
+      "The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("launch_page_keys"), control("page_keys", "src/lib/tenant/pageKeys.ts", "the lookup from page key to brand and launch, no personal data")],
+    links: [{ to: "idea", via: "the launch id", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageKey", "src/lib/tenant/pageKeys.ts")] },
+    export: { none: "a setting with no one's personal data" },
+    search: { none: "a setting a page carries, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "test_signup",
+    name: "Test sign-up",
+    description:
+      "Someone trying a launch's waitlist parts on their own computer, or from a part marked test (SITES_TEST_SIGNUPS_ENABLED): what they typed into the test form, kept apart from sign-ups so nothing counts it, with no person record, consent record, referral credit, sync or journey, and gone a day after it was made.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "test_signups",
+        "one document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token",
+      ),
+    ],
+    links: [{ to: "idea", via: "test_signups.campaignId", many: false }],
+    events: [],
+    erase: {
+      paths: [LAUNCH_DELETE, retention("createTestSignup", "src/lib/sites/testSignups.ts", "each test goes a day after it was made, through the time to live on ttlAt")],
+      gaps: [
+        "a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that",
+      ],
+    },
+    export: { gap: "a test sign-up is never exported: it lasts a day and is never a real sign-up" },
+    search: { none: "a test lasts a day and is never searched" },
+    numbers: { none: "a test is never counted anywhere" },
   },
   {
     id: "signup",

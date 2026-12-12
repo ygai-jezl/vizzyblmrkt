@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+/**
+ * The words of the waitlist on any page: what a refused page is told, and (with the Page & widget
+ * section) what the brand reads. Kept to src/lib/content/writingRules.ts; words.test.ts checks.
+ * The help page quotes each refusal as it is written here.
+ */
+
+/** Why a page's request was refused. Each answers with its own message. */
+export type PageRefusal =
+  | "page_key_unknown"
+  | "page_key_other_launch"
+  | "origin_missing"
+  | "origin_not_verified"
+  | "tests_off"
+  | "unknown_tenant"
+  | "unavailable"
+  | "too_many";
+
+/** A refused page's answer, as the OpenAPI spec documents it. */
+export const PageRefusalReplySchema = z.object({
+  error: z.enum(["page_key_unknown", "page_key_other_launch", "origin_missing", "origin_not_verified", "tests_off", "unknown_tenant", "unavailable", "too_many"]),
+  message: z.string().describe("What the form shows: a reason and what to do."),
+});
+
+/** What the form shows when a page's request is refused: a reason and what to do. */
+export const PAGE_REFUSALS: Record<PageRefusal, string> = {
+  page_key_unknown: "This form's page key isn't one YouGrow knows. It may have been replaced: copy the snippet again from the idea's Page & widget tab.",
+  page_key_other_launch: "This page key belongs to another idea. Copy the snippet again from this idea's Page & widget tab.",
+  origin_missing: "YouGrow couldn't tell which site this page is on, so the form can't take sign-ups here.",
+  origin_not_verified: "This site isn't one of the brand's verified domains, so the form can't take sign-ups here. Add and verify the domain in YouGrow first.",
+  tests_off: "Test sign-ups are turned off, so this form can't take sign-ups from this page.",
+  unknown_tenant: "This brand isn't taking sign-ups right now.",
+  unavailable: "YouGrow couldn't answer just now. Try again in a minute.",
+  too_many: "Too many tries from this page. Wait a minute, then try again.",
+};
+
+/**
+ * Put it on any page, on an idea's Page & widget tab. `{one}` is the word for one idea or launch,
+ * `{place}` where the brand verifies its domains (place("sending")).
+ */
+export const PANEL_WORDS = {
+  pill: "Any page",
+  title: "Put it on any page",
+  intro:
+    "Add this {one}'s waitlist to a page you host, such as a Lovable, Webflow or hand made page. It takes the page's font and colours and uses this {one}'s questions, consent words and emails.",
+  keyTitle: "Page key",
+  keyHelp: "The key is public, like the snippet it sits in. It only works on pages on your verified domains.",
+  noKey: "Make a page key to get the snippet.",
+  noKeyMember: "An admin can make the page key.",
+  make: "Make a page key",
+  snippetTitle: "Snippet",
+  snippetHelp: "Paste it where the form should go. Load the script once on each page.",
+  copy: "Copy snippet",
+  copied: "Copied",
+  worksOn: "Works on",
+  worksOnHelp: "Pages on these verified domains can take sign-ups.",
+  noDomains: "No verified domains yet, so real sign-ups can't come in. Add and verify a domain in {place}.",
+  addDomain: "Add a domain in {place}",
+  tryIt: "Try it on your computer",
+  tryItHelp:
+    "Open your page from localhost or 127.0.0.1 and every sign-up is a test. Tests never count, send no emails except to your team's own addresses, and are gone after a day. Add the test attribute to try it on a live page.",
+  style: "Style",
+  styleHelp: "The form uses your page's font and colours. Set --yg-accent, --yg-accent-text, --yg-radius, --yg-border, --yg-gap, --yg-field-bg or --yg-muted to change it.",
+  replace: "Replace the key",
+  replaceAsk: "Replace this key? Pages with the old key stop taking sign-ups until you paste the new snippet.",
+  replaceConfirm: "Replace key",
+  cancel: "Cancel",
+  loadError: "The page key couldn't be loaded. Refresh the page to try again.",
+  failed: "That didn't work. Try again.",
+} as const;
+
+/** The page a test's confirm link opens when its test page is on a person's own computer. */
+export const TEST_CONFIRMED_WORDS = {
+  title: "Test confirmed",
+  body: "This was a test sign-up: nothing was counted, and it is gone after a day.",
+  back: "Back to your test page",
+} as const;
+
+/** A panel line with its names filled in. */
+export function panelWords(text: string, names: { one?: string; place?: string } = {}): string {
+  return text.replace(/\{(one|place)\}/g, (all, k: "one" | "place") => names[k] ?? all);
+}
+
+/** The snippet a brand pastes: the script, once, and the form. */
+export function pageSnippet(scriptUrl: string, keyId: string): string {
+  return `<script src="${scriptUrl}" defer></script>\n<yg-waitlist key="${keyId}"></yg-waitlist>`;
+}

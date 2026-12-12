@@ -36,8 +36,13 @@ export interface CreateSignupOptions {
    * opt-in setting. Site sign-ups always confirm by email (src/lib/waitlist/siteSignup.ts).
    */
   requireVerification?: boolean;
-  /** Server-set fields the public form can never send (site sign-ups). */
-  extra?: Pick<Partial<Signup>, "joinedVia" | "siteSource" | "confirmationSentAt" | "consentTextVersion" | "consentOffersVersion" | "consentFormVersion">;
+  /** Server-set fields the public form can never send (site sign-ups, and the page a part was on). */
+  extra?: Pick<Partial<Signup>, "joinedVia" | "siteSource" | "confirmationSentAt" | "consentTextVersion" | "consentOffersVersion" | "consentFormVersion" | "pageUrl">;
+  /**
+   * The page a waitlist part signed them up on, already checked to be on one of the brand's
+   * verified domains (SITES_PAGE_KEYS_ENABLED): their referral link points back at it.
+   */
+  referralPageUrl?: string | null;
 }
 
 export interface SignupResult {
@@ -52,7 +57,13 @@ function buildReferralLink(
   token: string,
   hostedPageBaseUrl?: string,
   tenantId?: string,
+  referralPageUrl?: string | null,
 ): string {
+  // A sign-up from a part on the brand's own page shares that page.
+  if (referralPageUrl) {
+    const sep = referralPageUrl.includes("?") ? "&" : "?";
+    return `${referralPageUrl}${sep}ref=${token}`;
+  }
   // A custom waitlist URL is the customer's own page (origin-resolved); only the
   // platform-hosted fallback needs the tenant hint to resolve on the shared host.
   if (campaign.waitlistUrlLocation) {
@@ -119,6 +130,7 @@ export async function createSignup(
       referralToken,
       opts.hostedPageBaseUrl,
       opts.tenantId,
+      opts.referralPageUrl,
     ),
     referredBySignupToken: input.referredBySignupToken ?? null,
     verificationToken,

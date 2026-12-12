@@ -1,6 +1,7 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
+import { isSitesPanelEnabled } from "@/lib/sites/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -19,7 +20,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups" | "work_keys" | "lists_api";
+  onlyWhen?: "site_signups" | "sites" | "work_keys" | "lists_api";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -49,6 +50,14 @@ export const DOC_PAGES: DocPage[] = [
     summary:
       "Your own sign-up box: your server adds each email to a launch with its site key, and YouGrow confirms it. The call, fields, responses and limits.",
     onlyWhen: "site_signups",
+  },
+  {
+    slug: "page-components",
+    path: "/developers/page-components",
+    label: "Page components",
+    summary:
+      "The waitlist on a page you host: the /sites.js script, its five parts, their attributes, events and CSS variables, the calls they make with a page key, and their refusals.",
+    onlyWhen: "sites",
   },
   {
     slug: "context-endpoint",
@@ -102,6 +111,7 @@ export const DOC_PAGES: DocPage[] = [
 /** Whether a page is listed and served now (its switch, if it has one, is on). */
 export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
   if (page.onlyWhen === "site_signups") return isSiteSignupsEnabled();
+  if (page.onlyWhen === "sites") return isSitesPanelEnabled();
   if (page.onlyWhen === "work_keys") return isWorkKeysEnabled();
   if (page.onlyWhen === "lists_api") return isListsApiEnabled();
   return true;

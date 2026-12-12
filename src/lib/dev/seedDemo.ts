@@ -1,4 +1,5 @@
 import {
+  addAllowedOrigin,
   createTenant,
   backfillTenantFavicon,
   ensureBrandOrganisation,
@@ -22,8 +23,15 @@ export const SEED_CAMPAIGN_ID = "beta-launch";
 /** Second demo campaign with double opt-in ON (for testing email verification). */
 export const SEED_VERIFY_CAMPAIGN_ID = "beta-verify";
 
-/** The local app ports: `npm run dev` / `npm run local` (3002) and the smoke test (3099). */
-export const SEED_ALLOWED_ORIGINS = ["http://localhost:3002", "http://localhost:3099"];
+/**
+ * A page on your own computer the demo brand treats as verified, so the waitlist parts' real
+ * sign-up path (SITES_PAGE_KEYS_ENABLED) can be tried on `npm run local`: serve a test page from
+ * http://127.0.0.1:5501. A page on localhost (any port) takes the test path instead. Emulator only.
+ */
+export const SEED_PAGE_ORIGIN = "http://127.0.0.1:5501";
+
+/** The local app ports: `npm run dev` / `npm run local` (3002) and the smoke test (3099), and the page origin above. */
+export const SEED_ALLOWED_ORIGINS = ["http://localhost:3002", "http://localhost:3099", SEED_PAGE_ORIGIN];
 
 /**
  * The origins the demo brand answers on. Public pages find their brand by host,
@@ -76,6 +84,8 @@ export async function seedDemoData(): Promise<SeedResult> {
     if (err instanceof TenantIsolationError) result.tenant = "exists";
     else throw err;
   }
+  // A demo brand seeded before the page origin existed gets it too (idempotent).
+  if (result.tenant === "exists") await addAllowedOrigin(SEED_TENANT_ID, SEED_PAGE_ORIGIN).catch(() => {});
 
   // Its own organisation on Self-hosted. A brand that has one already keeps it (a re-run
   // never moves the demo brand, nor changes a plan set with scripts/set-plan.ts).

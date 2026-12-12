@@ -23,6 +23,7 @@
     "agents:check": "node scripts/agents-check.mjs",
     "eval:vizzy": "tsx scripts/eval-vizzy.ts",
     "ontology:doc": "tsx scripts/ontology-doc.ts",
+    "sites:kit": "tsx scripts/sites-kit.ts",
     "smoke": "(test -f .next/BUILD_ID || next build) && node scripts/emulators.mjs exec --config firebase.integration.json --project demo-yougrow 'bash scripts/smoke.sh'",
     "emulators": "node scripts/emulators.mjs start --only firestore,auth --project demo-yougrow"
   },

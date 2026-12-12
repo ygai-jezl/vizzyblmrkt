@@ -10,6 +10,7 @@ import { GET as eventsMarkdown } from "@/app/developers/events.md/route";
 import SecurityDocs from "@/app/developers/security/page";
 import UsersDocs from "@/app/developers/users/page";
 import SiteSignupsDocs from "@/app/developers/site-signups/page";
+import PageComponentsDocs from "@/app/developers/page-components/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
 import ListsDocs from "@/app/developers/lists/page";
@@ -28,6 +29,8 @@ import { STATE_NOTES, USER_FIELDS } from "./userFields";
 // Every switched page is shown, so its links, sections and Markdown are checked too.
 vi.hoisted(() => {
   process.env.LAUNCH_SITE_SIGNUPS_ENABLED = "true";
+  process.env.SITES_COMPONENTS_ENABLED = "true";
+  process.env.SITES_PAGE_KEYS_ENABLED = "true";
   // Work for coding agents (K's Work slice) needs Work on too.
   process.env.WORK_ENABLED = "true";
   process.env.WORK_KEYS_ENABLED = "true";
@@ -41,6 +44,7 @@ const PAGES: Record<string, () => ReactNode> = {
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
   "site-signups": SiteSignupsDocs,
+  "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,
   webhooks: WebhooksDocs,
   security: SecurityDocs,

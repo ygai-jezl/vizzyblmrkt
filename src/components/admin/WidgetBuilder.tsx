@@ -30,6 +30,8 @@ import { SocialIcon } from "@/components/waitlist/socialIcons";
 import { ShareSection } from "@/components/waitlist/ShareSection";
 import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SiteFormPanel } from "./SiteFormPanel";
+import { PageKeyPanel } from "./PageKeyPanel";
+import { PANEL_WORDS } from "@/lib/sites/words";
 
 interface CampaignOption {
   id: string;
@@ -118,6 +120,7 @@ export function WidgetBuilder({
   campaigns,
   initialCampaignId,
   siteForm,
+  anyPage,
   languages,
 }: {
   /** The admin's own request origin — used for the (authenticated) preview iframe. */
@@ -133,11 +136,17 @@ export function WidgetBuilder({
    * launch's site key and the call its server makes. Absent = no such choice.
    */
   siteForm?: { canEdit: boolean };
+  /**
+   * Offer "Any page" (SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED, read on the server): the
+   * launch's page key and the snippet for a page the brand hosts. Absent = no such choice.
+   */
+  anyPage?: { canEdit: boolean; domains: { label: string; href: string } };
   /** The launch's languages (PAGE_LANGUAGES_ENABLED): the snippet can say which its page is in. */
   languages?: Array<{ code: string; name: string }>;
 }) {
   const router = useRouter();
   const [ownForm, setOwnForm] = useState(false);
+  const [onAnyPage, setOnAnyPage] = useState(false);
   const [tab, setTab] = useState<Tab>("design");
   const [campaignId, setCampaignId] = useState(initialCampaignId);
   const [surface, setSurface] = useState<PreviewSurface>("WIDGET_1");
@@ -385,6 +394,9 @@ export function WidgetBuilder({
           ownForm={ownForm && Boolean(siteForm)}
           setOwnForm={setOwnForm}
           siteForm={siteForm ? { ...siteForm, campaignId } : undefined}
+          onAnyPage={onAnyPage && Boolean(anyPage)}
+          setOnAnyPage={setOnAnyPage}
+          anyPage={anyPage ? { ...anyPage, campaignId } : undefined}
           mode={mode}
           setMode={setMode}
           branding={branding}
@@ -437,6 +449,9 @@ function DesignTab({
   ownForm,
   setOwnForm,
   siteForm,
+  onAnyPage,
+  setOnAnyPage,
+  anyPage,
   mode,
   setMode,
   branding,
@@ -457,6 +472,9 @@ function DesignTab({
   ownForm: boolean;
   setOwnForm: (on: boolean) => void;
   siteForm?: { canEdit: boolean; campaignId: string };
+  onAnyPage: boolean;
+  setOnAnyPage: (on: boolean) => void;
+  anyPage?: { canEdit: boolean; campaignId: string; domains: { label: string; href: string } };
   mode: PreviewMode;
   setMode: (m: PreviewMode) => void;
   branding: BrandingDraft;
@@ -506,19 +524,49 @@ function DesignTab({
           onClick={() => {
             setSurface(s.id);
             setOwnForm(false);
+            setOnAnyPage(false);
           }}
-          className={pillClass(!ownForm && s.id === surface)}
+          className={pillClass(!ownForm && !onAnyPage && s.id === surface)}
         >
           {s.label}
         </button>
       ))}
       {siteForm ? (
-        <button type="button" onClick={() => setOwnForm(true)} className={pillClass(ownForm)}>
+        <button
+          type="button"
+          onClick={() => {
+            setOwnForm(true);
+            setOnAnyPage(false);
+          }}
+          className={pillClass(ownForm)}
+        >
           Your own form
+        </button>
+      ) : null}
+      {anyPage ? (
+        <button
+          type="button"
+          onClick={() => {
+            setOnAnyPage(true);
+            setOwnForm(false);
+          }}
+          className={pillClass(onAnyPage)}
+        >
+          {PANEL_WORDS.pill}
         </button>
       ) : null}
     </div>
   );
+
+  if (onAnyPage && anyPage) {
+    return (
+      <div className="space-y-6">
+        {pills}
+        <h3 className="text-sm font-semibold">{PANEL_WORDS.title}</h3>
+        <PageKeyPanel campaignId={anyPage.campaignId} canEdit={anyPage.canEdit} domains={anyPage.domains} />
+      </div>
+    );
+  }
 
   if (ownForm && siteForm) {
     return (

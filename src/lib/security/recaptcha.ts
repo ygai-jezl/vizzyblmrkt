@@ -31,9 +31,15 @@ function getAuth(): GoogleAuth {
   return auth;
 }
 
+/**
+ * `allowedHosts`: when given, the token must have been made on one of these hostnames (a page on a
+ * brand's verified domains, SITES_PAGE_KEYS_ENABLED), so a token from one brand's site can't be
+ * spent on another brand's launch. Without it, any host on the key passes, as before.
+ */
 export async function verifyRecaptcha(
   token: string | undefined,
   expectedAction: string,
+  opts: { allowedHosts?: readonly string[] } = {},
 ): Promise<RecaptchaResult> {
   if (!recaptchaEnabled()) return { ok: true, skipped: true };
   if (!token) return { ok: false, skipped: false, reason: "missing-token" };
@@ -48,7 +54,7 @@ export async function verifyRecaptcha(
   try {
     const client = await getAuth().getClient();
     const res = await client.request<{
-      tokenProperties?: { valid?: boolean; action?: string; invalidReason?: string };
+      tokenProperties?: { valid?: boolean; action?: string; invalidReason?: string; hostname?: string };
       riskAnalysis?: { score?: number };
     }>({
       url: `https://recaptchaenterprise.googleapis.com/v1/projects/${project}/assessments`,
@@ -62,6 +68,9 @@ export async function verifyRecaptcha(
     }
     if (props.action !== expectedAction) {
       return { ok: false, skipped: false, reason: "action-mismatch" };
+    }
+    if (opts.allowedHosts && !opts.allowedHosts.includes((props.hostname ?? "").toLowerCase())) {
+      return { ok: false, skipped: false, reason: "hostname-mismatch" };
     }
     const score = res.data.riskAnalysis?.score ?? 0;
     return { ok: score >= MIN_SCORE, skipped: false, score, reason: score >= MIN_SCORE ? undefined : "low-score" };

@@ -27,3 +27,17 @@ export function isRaiseRoomEnabled(): boolean {
 export function isRaiseRoomLinksEnabled(): boolean {
   return isRaiseRoomEnabled() && process.env.RAISE_ROOM_LINKS_ENABLED === "true";
 }
+
+/**
+ * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED, room PR 2): Vizzy's get_raise_room reads the room
+ * (names, statuses, where each file lives and notes, never a link or a file) and room_propose
+ * suggests Missing or Not needed with a note for one item. A suggestion waits under its item on the
+ * Room tab and in Review until an admin confirms or dismisses it. Needs the room; every call also
+ * needs the brand's Raise kit grant.
+ *
+ * Off, Vizzy's room tools answer that they aren't switched on, the waiting lines and the Review rows
+ * are gone, and suggestions already made stay until they run out of time.
+ */
+export function isRaiseRoomVizzyEnabled(): boolean {
+  return isRaiseRoomEnabled() && process.env.RAISE_ROOM_VIZZY_ENABLED === "true";
+}

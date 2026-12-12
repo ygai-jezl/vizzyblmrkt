@@ -6,8 +6,9 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { isRaiseRoomEnabled } from "./flags";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled } from "./flags";
 import { changeRoom, readRoom } from "./store";
+import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
 import {
   CUSTOM_ITEM_ID,
   ROOM_GROUPS,
@@ -58,6 +59,8 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("show"), id: ItemId }).strict(),
   z.object({ op: z.literal("add"), name: z.string().trim().min(1).max(L.name * 2), group: z.enum(ROOM_GROUPS), hint: z.string().max(L.hint * 2).optional() }).strict(),
   z.object({ op: z.literal("remove"), id: z.string().regex(CUSTOM_ITEM_ID) }).strict(),
+  /** Vizzy's suggestion for an item (RAISE_ROOM_VIZZY_ENABLED): confirm it, or dismiss it. */
+  z.object({ op: z.literal("suggestion"), id: z.string().min(1).max(128), decision: z.enum(["confirm", "dismiss"]) }).strict(),
 ]);
 
 export interface RoomDeps {
@@ -93,13 +96,23 @@ const NOT_INCLUDED: ApiResult = { status: 403, body: { error: "not_included" } }
 export interface RoomRead {
   room: RoomView;
   granted: boolean;
+  /** Vizzy's suggestions waiting for an admin, one per item (RAISE_ROOM_VIZZY_ENABLED, with the grant). */
+  suggestions?: WaitingRoomChange[];
 }
 
-/** The room as the tab shows it, and whether the brand's plan includes the Raise kit. */
+/** Vizzy's suggestions waiting, only with the switch on and the grant; none when they can't be read. */
+async function waitingFor(ctx: TenantContext, granted: boolean, deps: RoomDeps): Promise<Pick<RoomRead, "suggestions">> {
+  if (!granted || !isRaiseRoomVizzyEnabled()) return {};
+  return { suggestions: await openRoomSuggestions(ctx, { db: deps.db, now: deps.now }).catch(() => []) };
+}
+
+/** The room as the tab shows it, whether the brand's plan includes the Raise kit, and Vizzy's suggestions waiting. */
 export async function roomRead(ctx: TenantContext, deps: RoomDeps = {}): Promise<ApiResult> {
   const [room, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
-  return { status: 200, body: { room: roomView(room), granted } satisfies RoomRead };
+  return { status: 200, body: { room: roomView(room), granted, ...(await waitingFor(ctx, granted, deps)) } satisfies RoomRead };
 }
+
+const DECIDE_STATUS: Record<DecideRoomError, number> = { not_found: 404, suggestion_stale: 409, suggestion_gone: 409, room_unreadable: 409, no_user: 403 };
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newCustomId = () => `ri_${[...randomBytes(8)].map((b) => ALPHABET[b % ALPHABET.length]).join("")}`;
@@ -119,8 +132,15 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
   const parsed = Body.safeParse(raw);
   if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
   const body = parsed.data;
+  // Vizzy's suggestions are gone with their switch off: the op is as unknown as the item would be.
+  if (body.op === "suggestion" && !isRaiseRoomVizzyEnabled()) return { status: 404, body: { error: "not_found" } };
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await isRateLimited(`tenant:${ctx.tenantId}`, ROOM_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
+  if (body.op === "suggestion") {
+    const r = await decideRoomSuggestion(ctx, body.id, body.decision, { db: deps.db, now: deps.now });
+    if (!r.ok) return { status: DECIDE_STATUS[r.error], body: { error: r.error, ...(await waitingFor(ctx, true, deps)) } };
+    return { status: 200, body: { room: roomView(r.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
+  }
 
   // Check what the words allow before the write, so a refused link or an empty name writes nothing.
   let link: string | undefined;
@@ -198,5 +218,5 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
     return { status: 400, body: { error: "invalid_input" } };
   }
   if (body.op === "item" && body.where && body.where !== whereWas) logRoomWhere(body.where, deps.log);
-  return { status: 200, body: { room: roomView(changed.room), granted: true } satisfies RoomRead };
+  return { status: 200, body: { room: roomView(changed.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
 }

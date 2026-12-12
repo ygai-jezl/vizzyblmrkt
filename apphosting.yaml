@@ -1313,6 +1313,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Vizzy and the data room: Vizzy reads the room (names, statuses, where each file lives, never a
+  # link or a file) and asks about one gap at a time; it suggests Missing or Not needed with a note,
+  # which waits under the item on the Room tab and in Review until an admin confirms or dismisses it.
+  # Needs RAISE_ROOM_ENABLED and VIZZY_RAISE_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_ROOM_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

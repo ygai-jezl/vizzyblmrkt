@@ -20,6 +20,7 @@ import {
 } from "@/lib/widget/types";
 import { waitlistNameSizeClass, signupCountSizeClass } from "@/lib/widget/textSize";
 import { EmbedAutoResize } from "./EmbedAutoResize";
+import { isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 
 export const runtime = "nodejs";
@@ -119,7 +120,7 @@ export default async function EmbedPage({
     <>
       {/* Force a transparent canvas so the widget blends into the host page. */}
       <style>{"html,body{background:transparent!important}body{margin:0}"}</style>
-      <EmbedAutoResize background={backgroundColor} campaignId={campaign.id}>
+      <EmbedAutoResize background={backgroundColor} campaignId={campaign.id} countVisits={isSitesVisitsEnabled()}>
         <div
           className="mx-auto flex max-w-md flex-col gap-5 px-4 py-4"
           lang={locale}

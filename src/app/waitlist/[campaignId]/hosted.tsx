@@ -29,6 +29,8 @@ import { resolveFooterBrand } from "@/lib/email/sender";
 import { UPDATE_WORDS } from "@/lib/raise/updates/words";
 import type { Tenant } from "@/lib/types/tenant";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
+import { isSitesVisitsEnabled } from "@/lib/sites/flags";
+import { VisitBeacon } from "./VisitBeacon";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -91,6 +93,14 @@ export async function hostedMetadata(campaignId: string, sp: Search, pathLang: s
     // A language whose words aren't approved yet shows the launch's own words: kept out of search.
     ...(pathLang && !words ? { robots: { index: false, follow: true } } : {}),
   };
+}
+
+/**
+ * Whether the hosted page sends its visit: only while the server counts visits
+ * (SITES_VISITS_ENABLED), and never for a link only list, whose page stays private.
+ */
+export function countsVisits(campaign: Pick<Campaign, "linkOnly">): boolean {
+  return isSitesVisitsEnabled() && campaign.linkOnly !== true;
 }
 
 export async function renderHostedPage(campaignId: string, sp: Search, pathLang: string | null) {
@@ -214,6 +224,7 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
       dir={dir}
       style={style.widgetFontColor ? { color: style.widgetFontColor } : undefined}
     >
+      {countsVisits(campaign) ? <VisitBeacon campaignId={campaign.id} /> : null}
       <LanguageSwitcher
         locales={supportedLocales}
         current={locale}

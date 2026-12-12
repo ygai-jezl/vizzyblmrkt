@@ -151,9 +151,9 @@ _DATA_ROOM_ERRORS = {
     "no_change": "That item already says that, so there's nothing to suggest.",
     "too_many_waiting": "20 suggestions are already waiting on the Room tab. Ask them to confirm or dismiss some first.",
     "already_decided": "Someone on the team already decided that suggestion, so I won't make it again.",
-    "room_unreadable": "I couldn't read the data room just now. Please try again in a few minutes.",
+    "room_unreadable": "The data room couldn't be read, so I can't see its items. Ask whoever runs your YouGrow to look at it.",
     "rate_limited": "I've suggested several room changes just now. Please try again in a few minutes.",
-    "invalid_input": "The request was missing something",
+    "invalid_input": "The request was missing something.",
     "canvas_auth_unconfigured": "The data room from chat isn't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
@@ -564,6 +564,10 @@ def draft_room_answer(state: "dict | None", question_id: str, answer: str) -> di
 _ROOM_ITEM_ID = re.compile(r"^(s_[a-z0-9_]{2,40}|ri_[a-z0-9]{8})$")
 ROOM_SUGGEST_STATUSES = ("missing", "not_needed")
 _LINK = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+# A link written without https, as the app's cleanRoomNote takes it out: a host whose last part is
+# letters, followed by a path ("drive.google.com/file/d/abc"). Words with dots and no path ("e.g.",
+# "1.5") stay.
+_BARE_LINK = re.compile(r"(?:^|(?<=[\s(\"'\[]))(?:www\.\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}/\S*)", re.IGNORECASE)
 _ROOM_NOTE_CHARS = 200
 
 
@@ -572,8 +576,8 @@ def is_room_item_id(value: str) -> bool:
 
 
 def room_note(raw: str) -> str:
-    """A note as it is sent: one line, no email address or link, at most 200 characters."""
-    text = _LINK.sub("", _EMAIL.sub("", str(raw or "")))
+    """A note as it is sent: one line, no email address or link (with or without https), at most 200 characters."""
+    text = _BARE_LINK.sub("", _LINK.sub("", _EMAIL.sub("", str(raw or ""))))
     return " ".join(text.split())[:_ROOM_NOTE_CHARS]
 
 

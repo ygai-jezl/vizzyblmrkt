@@ -538,6 +538,26 @@ env:
     availability:
       - RUNTIME
 
+  # == Sites: the waitlist on any page ==
+  # /sites.js, the waitlist parts a brand puts on a page it hosts, and the public form settings
+  # they read (GET /api/sites/form; needs SITES_PAGE_KEYS_ENABLED to answer).
+  - variable: SITES_COMPONENTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Page keys on the Page & widget tab, and the sign-up, status and leaderboard routes answering
+  # pages on a brand's verified web routing domains.
+  - variable: SITES_PAGE_KEYS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Test sign-ups from localhost, kept apart and deleted after a day (needs SITES_PAGE_KEYS_ENABLED,
+  # and the test_signups.ttlAt TTL policy from infra/lifecycle/setup.sh ttl).
+  - variable: SITES_TEST_SIGNUPS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).
   - variable: LIFECYCLE_ENABLED

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant";
-import { __resetPageOriginCache, checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors } from "./cors";
+import { __resetPageOriginCache, checkPageRequest, pageKeyFromUrl, pageOrigin, pagePreflight, pageRefusal, withPageCors } from "./cors";
 import { __resetPageKeyCaches, invalidatePageKeyCaches, makePageKey, replacePageKey } from "./pageKeys";
 import { PAGE_REFUSALS } from "./words";
 
@@ -49,6 +49,23 @@ describe("pageKeyFromUrl", () => {
     expect(pageKeyFromUrl("https://yougrow.test/x?key=ygp_abc")).toBe("ygp_abc");
     expect(pageKeyFromUrl("https://yougrow.test/x")).toBeNull();
     expect(pageKeyFromUrl(`https://yougrow.test/x?key=${"a".repeat(65)}`)).toBeNull();
+  });
+});
+
+describe("pageOrigin", () => {
+  const at = (headers: Record<string, string>) => new Request("https://yougrow.test/api/sites/form?key=ygp_x", { headers });
+
+  it("is the Origin a browser sent", () => {
+    expect(pageOrigin(at({ origin: "https://shop.fernhill.test" }))).toBe("https://shop.fernhill.test");
+  });
+
+  it("is the address asked of, for a same-site call that sends no Origin (a GET from YouGrow's own pages)", () => {
+    expect(pageOrigin(at({ "sec-fetch-site": "same-origin", "x-forwarded-host": "fernhill.test", "x-forwarded-proto": "https" }))).toBe("https://fernhill.test");
+  });
+
+  it("is null with no Origin and no same-site marker, or a cross-site one", () => {
+    expect(pageOrigin(at({ "x-forwarded-host": "fernhill.test", "x-forwarded-proto": "https" }))).toBeNull();
+    expect(pageOrigin(at({ "sec-fetch-site": "cross-site", "x-forwarded-host": "fernhill.test", "x-forwarded-proto": "https" }))).toBeNull();
   });
 });
 
@@ -106,6 +123,14 @@ describe("checkPageRequest", () => {
     await replacePageKey(ctxA, "spring", { db: w.db, nowMs: NOW });
     invalidatePageKeyCaches(w.keyId, "ten_A", "spring");
     expect(await checkPageRequest(pageReq(w.keyId, "https://fernhill.test"), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "page_key_unknown" });
+  });
+
+  it("answers a same-site page on a verified domain that sent no Origin, and refuses one on an unverified one", async () => {
+    const w = await world();
+    const sameSite = (host: string) =>
+      new Request(`https://${host}/api/sites/form?key=${w.keyId}`, { headers: { "sec-fetch-site": "same-origin", "x-forwarded-host": host, "x-forwarded-proto": "https" } });
+    expect(await checkPageRequest(sameSite("fernhill.test"), { db: w.db, nowMs: NOW })).toMatchObject({ ok: true, origin: "https://fernhill.test", test: false });
+    expect(await checkPageRequest(sameSite("yougrow.test"), { db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
   });
 
   it("refuses a suspended brand", async () => {

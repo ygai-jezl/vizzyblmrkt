@@ -1,6 +1,7 @@
 import { fetchHtml, mayFetch, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
 import { groupByMeaning, type PointDeps } from "@/lib/competitors/points";
 import { decodeEntities } from "@/lib/competitors/titles";
+import { withoutTracking } from "@/lib/content/blog/brief";
 import { figureSet, normalizeFigure, wordingShared, wordsOf } from "@/lib/content/blog/figures";
 import { OLD_SOURCE_YEARS, oldFigureYears } from "@/lib/content/blog/freshness";
 import { htmlToText } from "@/lib/content/create/siteText";
@@ -417,7 +418,8 @@ function pressCandidates(usable: readonly PressArticle[]): Candidate[] {
   const keys = new Set<string>();
   for (const f of usable) {
     for (const stat of f.article.stats) {
-      const url = stat.theirOwn ? f.article.url : (stat.source?.url ?? "");
+      // A page named is read and cited without its tracking parameters (a robots.txt may refuse any query).
+      const url = stat.theirOwn ? f.article.url : withoutTracking(stat.source?.url ?? "");
       if (!url) continue;
       const key = `${url}|${[...figureSet(stat.figure)].sort().join(",")}`;
       if (keys.has(key)) continue;

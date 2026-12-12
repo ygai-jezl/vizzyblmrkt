@@ -27,6 +27,9 @@ export function briefOf(plan: { blog?: BlogBrief | null }): BlogBrief {
   return plan.blog ?? EMPTY_BLOG_BRIEF;
 }
 
+/** Query parameters that only say where a click came from, never which page it is. */
+const TRACKING_PARAM = /^(utm_[a-z]+|gclid|fbclid|mc_[a-z]+|ref|ref_src)$/i;
+
 /**
  * One spelling per URL, for comparing links: lower-case host, no fragment, no tracking
  * parameters, no trailing slash. Returns "" for anything that is not an http(s) URL.
@@ -41,11 +44,32 @@ export function normalizeUrl(raw: string): string {
   if (url.protocol !== "https:" && url.protocol !== "http:") return "";
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
-    if (/^(utm_[a-z]+|gclid|fbclid|mc_[a-z]+|ref|ref_src)$/i.test(key)) url.searchParams.delete(key);
+    if (TRACKING_PARAM.test(key)) url.searchParams.delete(key);
   }
   const path = url.pathname.replace(/\/+$/, "");
   const query = url.searchParams.toString();
   return `${url.protocol}//${url.host.toLowerCase()}${path}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * The page a link names, without its tracking parameters; the rest exactly as given. For reading
+ * and citing a page someone else linked to: a robots.txt may refuse any address with a query, and a
+ * citation carries no one's tracking. A link with none, or not an http(s) URL, comes back as given
+ * (trimmed). Pure.
+ */
+export function withoutTracking(raw: string): string {
+  const given = (raw ?? "").trim();
+  let url: URL;
+  try {
+    url = new URL(given);
+  } catch {
+    return given;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return given;
+  const tracking = [...new Set(url.searchParams.keys())].filter((key) => TRACKING_PARAM.test(key));
+  if (!tracking.length) return given;
+  for (const key of tracking) url.searchParams.delete(key);
+  return url.toString();
 }
 
 /** A URL's host without "www.", or "" when it is not a URL. */

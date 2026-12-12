@@ -11,7 +11,9 @@ import type { Seeded } from "./seed";
  *
  * A read Vizzy makes with query keys no recorded call has is answered from a looser key, and the
  * runner counts that as a miss, so a family records the follow ups Vizzy is known to make (Work:
- * a sibling brand's tasks by each status get_work offers, as well as with no status).
+ * every task in the organisation by its number, a sibling's with its brand named too, and the
+ * organisation's tasks and a sibling brand's by each status get_work offers, as well as with no
+ * status).
  *
  * A query names only the keys that matter. Knowledge and search are keyed by path only: their
  * queries are free text, so the world answers every query with the one reply recorded here.
@@ -47,6 +49,18 @@ const post = (route: string, body: Record<string, unknown>, keyBody: string[], m
  * this list against the docstring, so a status added there fails until it is recorded here.
  */
 const WORK_TOOL_STATUSES = ["open", "all", "closed", "To do", "In progress", "Waiting", "Done", "Dropped"];
+
+/**
+ * Each task's number, with its brand's name when it is a sibling's. Numbers are the organisation's,
+ * one counter from 1 (src/lib/tenant/workRefs.ts), and the seed adds the tasks in order, so a
+ * task's number is its place in `tasks`, as the log seeds' `task` says.
+ */
+const taskRefs = (b: BrandSeed) =>
+  b.tasks.map((t, i) => {
+    const sibling = t.brand ? b.siblings.find((x) => x.key === t.brand) : undefined;
+    if (t.brand && !sibling) throw new Error(`${b.key}: task ${i + 1} names ${t.brand}, which is not a sibling`);
+    return { ref: String(i + 1), sibling: sibling?.name };
+  });
 
 /** Brands of other organisations, by name (theirs and their siblings'): Work refuses them. */
 const outsiders = (b: BrandSeed) => BRANDS.filter((x) => x.key !== b.key).flatMap((x) => [x.name, ...x.siblings.map((sib) => sib.name)]);
@@ -107,8 +121,15 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
       name: "work",
       calls: [
         get("/api/agent/work"),
-        get("/api/agent/work", { ref: "1" }),
+        // Every task in the organisation by its number, the brand's own and its siblings' alike: with
+        // ref the route reads the organisation's task before any brand (agentGetWork in
+        // src/lib/work/agentApi.ts), so Vizzy reads a sibling's task by its number alone.
+        ...taskRefs(b).map(({ ref }) => get("/api/agent/work", { ref })),
+        // A sibling's task with its brand named too, which the route reads the same, brand aside.
+        ...taskRefs(b).flatMap(({ ref, sibling }) => (sibling ? [get("/api/agent/work", { brand: sibling, ref })] : [])),
         get("/api/agent/work", { must: "1" }),
+        // The organisation's tasks by each status get_work offers, with no brand.
+        ...WORK_TOOL_STATUSES.map((status) => get("/api/agent/work", { status })),
         ...b.siblings.map((x) => get("/api/agent/work", { brand: x.name })),
         // Each status get_work's docstring offers, in its words (agents/root_agent/tools/work.py), so
         // a sibling's read with any of them, the default written out included, finds its own key.

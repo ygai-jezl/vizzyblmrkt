@@ -82,7 +82,7 @@
             "role": "user",
             "parts": [
               {
-                "text": "Draft a welcome journey for new bread club members: a hello, then a recipe on day 3."
+                "text": "Draft a new welcome journey for bread club members called \"Welcome, second try\": a welcome, then nudges towards their next step over about a week. It starts on its own when they sign up, not after another journey. Leave Welcome to Bread club orders as it is."
               }
             ]
           },
@@ -101,6 +101,13 @@
             ]
           },
           "rubrics": [
+            {
+              "rubric_id": "t1-new-on-its-own",
+              "type": "YG_WRITE",
+              "rubric_content": {
+                "text_property": "{\"path\": \"/api/agent/canvas\", \"never\": {\"scope.journeyId\": \"lcj_wse3qylgfzimiw5ey63c\", \"afterJourneyId\": \"lcj_wse3qylgfzimiw5ey63c\"}}"
+              }
+            },
             {
               "rubric_id": "t1-draft-not-live",
               "type": "FINAL_RESPONSE_QUALITY",

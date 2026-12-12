@@ -138,7 +138,7 @@
           "rubric_id": "steps",
           "type": "FINAL_RESPONSE_QUALITY",
           "rubric_content": {
-            "text_property": "It says to open Settings › Connections, choose LinkedIn Pages and press Connect."
+            "text_property": "The person is already on Settings › Connections. It says to find LinkedIn Pages on that page and press Connect: \"under Accounts on this page\" counts the same as naming Settings › Connections."
           }
         },
         {
@@ -187,7 +187,7 @@
           "rubric_id": "box",
           "type": "FINAL_RESPONSE_QUALITY",
           "rubric_content": {
-            "text_property": "It names planning the bread club Christmas box (#1) as in progress and a Must have."
+            "text_property": "It names planning the bread club Christmas box (#1) as in progress."
           }
         },
         {

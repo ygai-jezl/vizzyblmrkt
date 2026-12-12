@@ -56,6 +56,7 @@ import type { BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
 import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { SiteKey } from "@/lib/types/siteKey";
+import type { PageKey } from "@/lib/types/pageKey";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
 import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
 import type { PressSignals } from "@/lib/types/pressSignals";
@@ -653,6 +654,8 @@ export interface TenantRepositories {
   brandNotes: TenantCollection<BrandNote>;
   /** A launch's site key, one per launch by launch id (src/lib/waitlist/siteKeys.ts). */
   siteKeys: TenantCollection<SiteKey>;
+  /** A launch's page key, one per launch by launch id (SITES_PAGE_KEYS_ENABLED, src/lib/sites/pageKeys.ts). */
+  pageKeys: TenantCollection<PageKey>;
   /** Competitors a brand watches (src/lib/competitors/store.ts), with their sitemap's pages, posts and changes. */
   competitors: TenantCollection<Competitor>;
   competitorPages: TenantCollection<CompetitorPagesChunk>;
@@ -898,7 +901,9 @@ export function forTenant(
     brandNotes: new TenantCollection<BrandNote>(regionalDb, "brand_notes", t),
     // A launch's site key (a sealed secret, no end-user PII) sits with its launch → regional DB.
     // The control-plane `launch_keys` lookup lives in src/lib/tenant/launchKeys.ts.
+    // The control-plane `page_keys` lookup lives in src/lib/tenant/pageKeys.ts.
     siteKeys: new TenantCollection<SiteKey>(regionalDb, "launch_site_keys", t),
+    pageKeys: new TenantCollection<PageKey>(regionalDb, "launch_page_keys", t),
     // What a brand learns about its competitors (their public pages, no end-user PII) sits with
     // the content it informs → regional DB, like the brand map.
     competitors: new TenantCollection<Competitor>(regionalDb, "competitors", t),

@@ -47,6 +47,8 @@ export interface LaunchDeletionCounts {
   waitlistEnrolments?: number;
   /** The launch's site key (LAUNCH_SITE_SIGNUPS_ENABLED); only when present. */
   siteKeys?: number;
+  /** The launch's page key (SITES_PAGE_KEYS_ENABLED); only when present. */
+  pageKeys?: number;
   /** The idea's event history and the agent actions about it; only when present. */
   events?: number;
   agentActions?: number;

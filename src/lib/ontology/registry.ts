@@ -202,6 +202,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "signup", via: "signups.campaignId", many: true },
       { to: "site_key", via: "launch_site_keys, by launch id", many: false },
+      { to: "page_key", via: "launch_page_keys, by launch id", many: false },
       { to: "launch_journey", via: "journeys.campaignId", many: false },
       { to: "broadcast", via: "broadcasts.campaignId", many: true },
       { to: "invite", via: "invites.campaignId", many: true },
@@ -233,6 +234,24 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { paths: [LAUNCH_DELETE, brandPath("deleteLaunchKey", "src/lib/tenant/launchKeys.ts")] },
     export: { none: "a sealed secret, never exported" },
     search: { none: "a secret, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "page_key",
+    name: "Page key",
+    description:
+      "The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("launch_page_keys"), control("page_keys", "src/lib/tenant/pageKeys.ts", "the lookup from page key to brand and launch, no personal data")],
+    links: [{ to: "idea", via: "the launch id", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageKey", "src/lib/tenant/pageKeys.ts")] },
+    export: { none: "a setting with no one's personal data" },
+    search: { none: "a setting a page carries, never searched" },
     numbers: { none: NO_NUMBERS },
   },
   {

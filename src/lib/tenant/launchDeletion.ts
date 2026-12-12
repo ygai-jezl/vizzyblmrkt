@@ -10,6 +10,7 @@ import {
 import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
 import { deleteLaunchKey } from "./launchKeys";
+import { deletePageKey } from "./pageKeys";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -130,6 +131,13 @@ export async function deleteLaunch(
       await deleteLaunchKey(siteKey.keyId, ctx.tenantId, db);
       await repo.siteKeys.delete(campaignId);
       deleted.siteKeys = 1;
+    }
+    // Its page key (SITES_PAGE_KEYS_ENABLED) the same way: the routing first, then the key.
+    const pageKey = await repo.pageKeys.getById(campaignId);
+    if (pageKey) {
+      await deletePageKey(pageKey.keyId, ctx.tenantId, db);
+      await repo.pageKeys.delete(campaignId);
+      deleted.pageKeys = 1;
     }
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {

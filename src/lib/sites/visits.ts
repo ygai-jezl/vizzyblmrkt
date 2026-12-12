@@ -10,6 +10,7 @@ import {
 } from "@/lib/analytics/viewIngest";
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { recordSeen } from "./launchPages";
 import { pageSource, type PageSource } from "./sources";
 
 /**
@@ -77,13 +78,15 @@ export interface IngestedVisit extends VisitFacts {
 
 /**
  * Count one visit: its BigQuery row when `bq` is on, and its day count with page and source when
- * it comes from a browser. Best effort: a failed write never throws to the beacon.
+ * it comes from a browser. A counted visit from a page on one of `pageOrigins` (the brand's verified
+ * domains) also puts the page on the launch's list, Your pages. Best effort: a failed write never
+ * throws to the beacon.
  */
 export async function ingestVisit(
   ctx: TenantContext,
   campaignId: string,
   visit: Visit,
-  deps: { bq: boolean; db?: FirestoreLike; nowMs?: number },
+  deps: { bq: boolean; db?: FirestoreLike; nowMs?: number; pageOrigins?: () => Promise<readonly string[]> },
 ): Promise<IngestedVisit> {
   const facts = describeVisit(visit);
   const uaClass = classifyUa(visit.input.ua || visit.headers.get("user-agent"));
@@ -100,5 +103,9 @@ export async function ingestVisit(
   const counted = await countWidgetView(ctx, campaignId, { db: deps.db, nowMs: deps.nowMs, page: facts.page, source: facts.source })
     .then(() => true)
     .catch(() => false);
+  if (counted && facts.pageUrl && visit.kind !== "hosted" && deps.pageOrigins) {
+    const origins = await deps.pageOrigins().catch((): readonly string[] => []);
+    if (origins.includes(new URL(facts.pageUrl).origin)) await recordSeen(ctx, campaignId, facts.pageUrl, { db: deps.db, nowMs: deps.nowMs });
+  }
   return { ...facts, counted };
 }

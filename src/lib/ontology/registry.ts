@@ -204,6 +204,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "site_key", via: "launch_site_keys, by launch id", many: false },
       { to: "page_key", via: "launch_page_keys, by launch id", many: false },
       { to: "test_signup", via: "test_signups.campaignId", many: true },
+      { to: "launch_page", via: "launch_pages.campaignId", many: true },
       { to: "launch_journey", via: "journeys.campaignId", many: false },
       { to: "broadcast", via: "broadcasts.campaignId", many: true },
       { to: "invite", via: "invites.campaignId", many: true },
@@ -282,6 +283,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { gap: "a test sign-up is never exported: it lasts a day and is never a real sign-up" },
     search: { none: "a test lasts a day and is never searched" },
     numbers: { none: "a test is never counted anywhere" },
+  },
+  {
+    id: "launch_page",
+    name: "Launch page",
+    description:
+      "A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED, SITES_PAGES_ENABLED): found by its first counted visit on one of the brand's verified domains, or added with Connect a page and checked each day. Keeps the page's address (origin and path) and when it was seen and checked, never the page's words or anything about the people who visit it.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional(
+        "launch_pages",
+        "one document per page per launch (`lp:<launch id>:<page key>`): the address, how it was found, first and last visit, and the last check; read by equality on campaignId, and on connected for the daily check",
+      ),
+    ],
+    links: [{ to: "idea", via: "launch_pages.campaignId", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("removePage", "src/lib/sites/launchPages.ts")] },
+    export: { none: "a page's address, with no one's personal data" },
+    search: { none: "a page's address, never searched" },
+    numbers: { none: "its visits are counted with the form views (widget_view_days), by page" },
   },
   {
     id: "signup",

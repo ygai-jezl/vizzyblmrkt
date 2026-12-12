@@ -74,6 +74,18 @@ describe("deleteLaunch", () => {
     expect(db.raw("launch_page_keys", "camp2")).toBeDefined();
   });
 
+  it("removes the pages that carried the launch's waitlist, and counts them", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    const page = { tenantId: "ten_A", url: "https://shop.example/", pageKey: "0123456789abcdef", found: "seen", connected: false, createdAt: "2026-12-12T00:00:00Z", updatedAt: "2026-12-12T00:00:00Z" };
+    db.seed("launch_pages", "lp:camp1:0123456789abcdef", { ...page, campaignId: "camp1" });
+    db.seed("launch_pages", "lp:camp2:0123456789abcdef", { ...page, campaignId: "camp2" });
+    const result = await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ launchPages: 1 });
+    expect(db.raw("launch_pages", "lp:camp1:0123456789abcdef")).toBeUndefined();
+    expect(db.raw("launch_pages", "lp:camp2:0123456789abcdef")).toBeDefined();
+  });
+
   it("also purges the launch's invites and invite waves, and counts them", async () => {
     const db = new FakeFirestore();
     seedLaunch(db, "ten_A", "camp1");

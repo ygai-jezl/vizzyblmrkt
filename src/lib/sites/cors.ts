@@ -4,7 +4,7 @@ import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageKey } from "@/lib/types/pageKey";
 import { isSitesTestSignupsEnabled } from "./flags";
-import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin } from "./origins";
+import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin, pageOrigins } from "./origins";
 import { isPageKeyId, resolvePageKey } from "./pageKeys";
 import { PAGE_REFUSALS, type PageRefusal } from "./words";
 
@@ -91,6 +91,15 @@ async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike)
   }
   tenantCache.set(tenantId, { value, until: nowMs + TENANT_CACHE_MS });
   return value;
+}
+
+/**
+ * The brand's verified domains a page of its own may be on, without YouGrow's own addresses, from
+ * the same short cache: where an embed's page may join the launch's list (Your pages).
+ */
+export async function brandPageOrigins(tenantId: string, opts: { exclude?: readonly string[]; nowMs?: number; db?: FirestoreLike } = {}): Promise<string[]> {
+  const brand = await brandOrigins(tenantId, opts.nowMs ?? Date.now(), opts.db);
+  return brand?.active ? pageOrigins(brand.allowedOrigins, opts.exclude ?? []) : [];
 }
 
 /** Test helper. */

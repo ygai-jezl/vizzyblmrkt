@@ -50,7 +50,8 @@ export async function POST(req: Request) {
     check.ctx,
     check.key.campaignId,
     { kind: "page", input: { ...parsed.data, page: samePage ? page : `${check.origin}/` }, headers: req.headers },
-    { bq: analyticsBqEnabled() },
+    // The page was checked against the brand's verified domains, so it may join Your pages.
+    { bq: analyticsBqEnabled(), pageOrigins: async () => [check.origin] },
   ).catch(() => undefined);
   return done();
 }

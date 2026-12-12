@@ -13,6 +13,7 @@ import { isSearchIndexEnabled } from "@/lib/search/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled } from "@/lib/brandMap/flags";
+import { isSitesPagesEnabled } from "@/lib/sites/flags";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { isSettingsEraseEnabled } from "@/lib/settings/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
@@ -116,6 +117,8 @@ const SIGNALS_BUDGET_MS = 25_000;
 const AUTOPILOT_BUDGET_MS = 90_000;
 /** Found live (BLOG_LIVE_WATCH_ENABLED): a few pages of the brands' own sites, every 10 minutes. */
 const LIVE_WATCH_BUDGET_MS = 25_000;
+// The daily check of connected pages (SITES_PAGES_ENABLED): a few page reads a tick.
+const PAGE_CHECKS_BUDGET_MS = 20_000;
 /** Connected data's lane (CONNECTORS_ENABLED): every 15th tick, at offset 7. */
 const CONNECTORS_BUDGET_MS = 25_000;
 /** Article freshness (BLOG_FRESHNESS_ENABLED): each brand's live articles once a day, a few brands a tick. */
@@ -160,6 +163,7 @@ export async function POST(req: Request) {
   const signals = isSignalsDataForSeoEnabled();
   const autopilot = isAutopilotEnabled();
   const liveWatch = isBlogLiveWatchEnabled();
+  const pageChecks = isSitesPagesEnabled();
   const connectors = isConnectorsEnabled();
   const freshness = isBlogFreshnessEnabled();
   const refresh = isBlogRefreshEnabled();
@@ -175,7 +179,7 @@ export async function POST(req: Request) {
   const bqAnonymise = isBqAnonymiseDeletedEnabled();
   const delivery = isWorkDeliveryEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -244,6 +248,16 @@ export async function POST(req: Request) {
             return runLiveWatch({ deadlineMs });
           }).catch((err: unknown) => {
             console.warn(`[live-watch] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
+      const pageChecksRun = pageChecks
+        ? timedTickJob("page-checks", async () => {
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + PAGE_CHECKS_BUDGET_MS);
+            const { runPageChecks } = await import("@/lib/sites/pageCheckLane");
+            return runPageChecks({ deadlineMs });
+          }).catch((err: unknown) => {
+            console.warn(`[page-checks] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
             return null;
           })
         : Promise.resolve(null);
@@ -442,6 +456,7 @@ export async function POST(req: Request) {
       const signalResult = await signalCollect;
       const autopilotResult = await autopilotRun;
       const liveWatchResult = await liveWatchRun;
+      const pageChecksResult = await pageChecksRun;
       const connectorsResult = await connectorsRun;
       const freshnessResult = await freshnessRun;
       const refreshResult = await refreshRun;
@@ -467,6 +482,7 @@ export async function POST(req: Request) {
         ...(signalResult?.tenants ? { signals: signalResult } : {}),
         ...(autopilotResult?.tenants ? { autopilot: autopilotResult } : {}),
         ...(liveWatchResult?.brands ? { liveWatch: liveWatchResult } : {}),
+        ...(pageChecksResult?.checked ? { pageChecks: pageChecksResult } : {}),
         ...(connectorsResult?.brands ? { connectors: connectorsResult } : {}),
         ...(freshnessResult?.brands ? { freshness: freshnessResult } : {}),
         ...(refreshResult?.brands ? { refresh: refreshResult } : {}),

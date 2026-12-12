@@ -142,6 +142,9 @@ export async function deleteLaunch(
     // Its test sign-ups (SITES_TEST_SIGNUPS_ENABLED), which would go within a day anyway.
     const testSignups = await repo.testSignups.deleteWhere(where);
     if (testSignups) deleted.testSignups = testSignups;
+    // The pages that carried its waitlist (Your pages): only their addresses and when they were seen.
+    const launchPages = await repo.launchPages.deleteWhere(where);
+    if (launchPages) deleted.launchPages = launchPages;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));

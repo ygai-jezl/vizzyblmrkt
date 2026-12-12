@@ -5,6 +5,8 @@ import { analyticsBqEnabled, recordWidgetView } from "@/lib/analytics/bigquery";
 import { countWidgetView, isWidgetViewCountsEnabled } from "@/lib/metrics/dailyCounts";
 import { isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { ingestVisit } from "@/lib/sites/visits";
+import { brandPageOrigins } from "@/lib/sites/cors";
+import { platformOrigin } from "@/lib/platform/origin";
 import {
   ViewBeaconSchema,
   VIEW_LIMITS,
@@ -103,7 +105,9 @@ export async function POST(req: Request): Promise<Response> {
   // A visit with its page and source: one count, one row, whichever page sent it.
   if (visits) {
     const kind = parsed.data.kind ?? "embed";
-    await ingestVisit(ctx, campaignId, { kind, input: parsed.data, headers: req.headers }, { bq }).catch(() => undefined);
+    // An embed's page joins Your pages only on the brand's own verified domains, never YouGrow's.
+    const pageOrigins = () => brandPageOrigins(ctx.tenantId, { exclude: [platformOrigin(), origin] });
+    await ingestVisit(ctx, campaignId, { kind, input: parsed.data, headers: req.headers }, { bq, pageOrigins }).catch(() => undefined);
     return noContent();
   }
 

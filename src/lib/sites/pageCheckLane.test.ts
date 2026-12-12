@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forTenant } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { connectPage, recordSeen, __resetSeenPages } from "./launchPages";
+import { PAGE_CHECKS, runPageChecks } from "./pageCheckLane";
+
+// The daily check of connected pages: due pages only, a few a tick, within the deadline.
+
+const NOW = Date.parse("2026-12-12T10:00:00Z");
+const DAY = 24 * 60 * 60_000;
+const A = { tenantId: "ten_fernhill", region: "us" } as const;
+const tenant = (over: Partial<Tenant> = {}) => ({ id: "ten_fernhill", region: "us", status: "active", allowedOrigins: ["https://fernhill.example"], ...over }) as unknown as Tenant;
+const pagesOf = (db: FirestoreLike) => forTenant({ ...A, source: "system" } as TenantContext, db).launchPages.find({ where: [["campaignId", "==", "spring"]] });
+
+beforeEach(() => {
+  vi.stubEnv("SITES_PAGES_ENABLED", "true");
+  __resetSeenPages();
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("runPageChecks", () => {
+  it("does nothing with the switch off", async () => {
+    vi.stubEnv("SITES_PAGES_ENABLED", "");
+    const listTenants = vi.fn(async () => [tenant()]);
+    expect(await runPageChecks({ deadlineMs: NOW + 60_000 }, { listTenants, clock: () => NOW })).toEqual({ brands: 0, checked: 0, changed: 0 });
+    expect(listTenants).not.toHaveBeenCalled();
+  });
+
+  it("checks connected pages a day after their last check, and leaves the rest", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    await connectPage(A, "spring", "https://fernhill.example/old", "not_seen", { db, nowMs: NOW - 2 * DAY });
+    await connectPage(A, "spring", "https://fernhill.example/new", "not_seen", { db, nowMs: NOW - 60_000 });
+    await recordSeen(A, "spring", "https://fernhill.example/seen", { db, nowMs: NOW - 2 * DAY });
+    const read = vi.fn(async () => `<div data-vizzybl-campaign="spring"></div>`);
+    const out = await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [tenant()], clock: () => NOW, read });
+    expect(out).toEqual({ brands: 1, checked: 1, changed: 1 });
+    expect(read).toHaveBeenCalledWith("https://fernhill.example/old");
+    const old = (await pagesOf(db)).find((p) => p.url.endsWith("/old"));
+    expect(old?.lastCheck).toEqual({ result: "live", at: "2026-12-12T10:00:00.000Z" });
+  });
+
+  it("stops at its page budget, its deadline, and skips a suspended brand", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    for (let i = 0; i < PAGE_CHECKS.PAGES_PER_BRAND + 3; i += 1) await connectPage(A, "spring", `https://fernhill.example/p${i}`, "not_seen", { db, nowMs: NOW - 2 * DAY });
+    const read = vi.fn(async () => null);
+    const out = await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [tenant()], clock: () => NOW, read });
+    expect(out.checked).toBe(PAGE_CHECKS.PAGES_PER_BRAND);
+    const late = await runPageChecks({ deadlineMs: NOW + 1_000 }, { db, listTenants: async () => [tenant()], clock: () => NOW, read });
+    expect(late.checked).toBe(0);
+    const suspended = await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [tenant({ status: "suspended" } as Partial<Tenant>)], clock: () => NOW, read });
+    expect(suspended.brands).toBe(0);
+  });
+
+  it("calls a page no longer on a verified domain not verified, without reading it", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    await connectPage(A, "spring", "https://fernhill.example/x", "live", { db, nowMs: NOW - 2 * DAY });
+    const read = vi.fn(async () => "<html></html>");
+    await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [tenant({ allowedOrigins: [] } as Partial<Tenant>)], clock: () => NOW, read });
+    expect(read).not.toHaveBeenCalled();
+    expect((await pagesOf(db))[0]?.lastCheck?.result).toBe("not_verified");
+  });
+});

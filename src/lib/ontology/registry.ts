@@ -501,7 +501,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "widget_view",
     name: "Form view",
-    description: "Views of a launch's sign-up form: counts per launch per day, and one row per view in BigQuery with the referrer and campaign tags, never a person.",
+    description:
+      "Views of a launch's sign-up form: counts per launch per day, and one row per view in BigQuery with the referrer and campaign tags, never a person. With SITES_VISITS_ENABLED each is a visit to a page that carries the waitlist (the hosted page, the parts or the embed), counted by page and by source, and its BigQuery row keeps the page's address (origin and path), its kind and its source.",
     place: "signals",
     status: "built",
     madeBy: [],
@@ -516,7 +517,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "counts and page views with no person" },
     export: { none: "counts and page views with no person" },
     search: { none: "numbers, not text" },
-    numbers: { gap: "form view counts have no meanings yet (semantic layer)" },
+    numbers: { meanings: ["pageVisits", "pageSignups", "pageSignupRate", "pageSourceShare"], tool: "get_page_results" },
   },
   {
     id: "product_event_day",

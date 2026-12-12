@@ -9,6 +9,7 @@ import { listPostPerformance } from "@/lib/tenant/postPerformance";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { PostPerformance } from "@/lib/types/postPerformance";
 import { meaningsOf, numberKeys } from "./meanings";
+import { pageResults, type PageDays } from "@/lib/sites/pageResults";
 
 /**
  * The numbers Vizzy reads about a brand's emails and posts (RESULTS_CHAT_ENABLED), built from the
@@ -175,4 +176,16 @@ export async function postResults(ctx: TenantContext, args: { channel?: "linkedi
     };
   });
   return withMeanings({ period: `last ${days} days`, totals, posts: posts.slice(0, 50) });
+}
+
+/**
+ * An idea's page numbers (SITES_PAGES_ENABLED): visits, sign-ups and the sign-up rate over the
+ * last 7 or 30 days, per page and per source, every number explained. Totals only.
+ */
+export async function pageResultsAnswer(ctx: TenantContext, args: { launch: string; days: PageDays }): Promise<ApiResult> {
+  if (!args.launch || reservedId(args.launch)) return NOT_FOUND;
+  const campaign = await forTenant(ctx).campaigns.getById(args.launch);
+  if (!campaign || campaign.linkOnly) return NOT_FOUND;
+  const r = await pageResults(ctx, args.launch, args.days);
+  return withMeanings({ ...r, name: campaign.waitlistName });
 }

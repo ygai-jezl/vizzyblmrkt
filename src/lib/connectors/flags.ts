@@ -53,6 +53,17 @@ export function isStripeConnectorEnabled(): boolean {
 }
 
 /**
+ * Month by month reads (Raise next, piece 3a): a live read grouped by whole months, up to 13 of
+ * them, for a stream whose provider counts by month (Stripe's monthly recurring revenue, paying
+ * subscribers and payments, for a lender's 12 months). Needs CONNECTORS_ENABLED. Off, no stream read
+ * by month is offered, a deck's tool numbers reach 3 whole months as before, and nothing else
+ * changes: every other read keeps its days.
+ */
+export function isConnectorMonthsEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_MONTHS_ENABLED === "true";
+}
+
+/**
  * Google Search Console in the catalogue (Connectors 1b). Needs CONNECTORS_ENABLED, and a Google
  * sign in client (CONNECTOR_GOOGLE_CLIENT_ID and its secret) before Sign in with Google is offered.
  */

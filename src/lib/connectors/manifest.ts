@@ -68,11 +68,17 @@ export const STREAM_SHAPES = ["numbers", "events", "records", "text"] as const;
 /** The shared keys a stream may join on (ontology rule: one way of writing each). */
 export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea"] as const;
 export type JoinKey = (typeof JOIN_KEYS)[number];
-/** The fixed list of dimensions a live read may group by. */
-export const LIVE_BY = ["day", "page", "topic", "landing"] as const;
+/**
+ * The fixed list of dimensions a live read may group by. A month is a whole calendar month, its
+ * row keyed by its first day (a month's row joins on day), offered only while
+ * CONNECTOR_MONTHS_ENABLED is on (registry.ts streamOffered).
+ */
+export const LIVE_BY = ["day", "page", "topic", "landing", "month"] as const;
 export type LiveBy = (typeof LIVE_BY)[number];
-/** The shared key each grouping's rows join on: a landing page is a page. */
-export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page" };
+/** The groupings a day is collected by: never a month, as a collected day is one day's totals. */
+export const COLLECT_BY = ["day", "page", "topic", "landing"] as const;
+/** The shared key each grouping's rows join on: a landing page is a page, a month its first day. */
+export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page", month: "day" };
 /**
  * The filters a live read may use, where its stream lists them: one page path. Google Analytics
  * matches it exactly; Search Console matches it on every host of the site, keeping hosts apart
@@ -89,8 +95,11 @@ export const LIVE_FILTERS = ["page"] as const;
 export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue"] as const;
 export type ConnectorUse = (typeof USES)[number];
 
-/** Hard caps on every live read, whatever a manifest says. */
-export const LIVE_LIMITS = { maxDays: 93, maxRows: 100, maxBytes: 512 * 1024 } as const;
+/**
+ * Hard caps on every live read, whatever a manifest says: 93 days, or, for a read by month, 13
+ * whole months (a lender's 12 and the month they fall in), and 100 rows either way.
+ */
+export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxBytes: 512 * 1024 } as const;
 
 /** Plain words a person reads: one line, no markup. The house style test checks the words. */
 const Copy = (max = 300) =>
@@ -425,7 +434,7 @@ export const MAX_ROWS_PER_DAY = 500;
  */
 export const CollectSchema = z
   .object({
-    by: z.array(z.enum(LIVE_BY)).min(1).max(LIVE_BY.length),
+    by: z.array(z.enum(COLLECT_BY)).min(1).max(COLLECT_BY.length),
     rowsPerDay: z.number().int().min(1).max(MAX_ROWS_PER_DAY),
     keepDays: z.number().int().min(1).max(MAX_KEEP_DAYS),
     where: Copy(160),
@@ -471,6 +480,8 @@ export const ProduceSchema = z
     collect: CollectSchema.optional(),
     /** The most days one read may ask for, where the provider allows fewer than LIVE_LIMITS.maxDays (Stripe's daily metrics: 92). */
     maxDays: z.number().int().min(1).max(LIVE_LIMITS.maxDays).optional(),
+    /** The most whole months one read by month may ask for, where fewer than LIVE_LIMITS.maxMonths. Only for a stream read by month. */
+    maxMonths: z.number().int().min(1).max(LIVE_LIMITS.maxMonths).optional(),
     /** How an MCP connector reads it (ADR-0019): its tool, arguments and where its rows are. */
     mcp: McpStreamSchema.optional(),
   })
@@ -484,6 +495,11 @@ export const ProduceSchema = z
     for (const by of p.liveBy) {
       if (!Object.values(p.joins).includes(LIVE_BY_JOINS[by])) ctx.addIssue({ code: "custom", message: `liveBy ${by} has no key that joins on it` });
     }
+    const byMonth = p.liveBy.includes("month");
+    if (p.maxMonths !== undefined && !byMonth) ctx.addIssue({ code: "custom", message: "maxMonths is only for a stream read by month" });
+    // An MCP call names one grain in its fixed arguments, so a stream read by month is read by month only.
+    if (byMonth && p.mcp && p.liveBy.length > 1) ctx.addIssue({ code: "custom", message: "an mcp stream read by month is read by month only" });
+    if (byMonth && p.liveBy.length === 1 && p.maxDays !== undefined) ctx.addIssue({ code: "custom", message: "a stream read only by month caps its months (maxMonths), not its days" });
     // An MCP stream whose call takes the page is filtered by its tool, so its rows needn't carry it.
     const pageFilled = Object.values(p.mcp?.fill ?? {}).some((f) => f === "page" || f === "pageUrl");
     for (const f of p.liveFilters ?? []) {

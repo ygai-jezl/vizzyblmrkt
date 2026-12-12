@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { addDays, cappedNote, daysIn, daysWords, isDay, isoWeekOf, isTimeZone, nothingYetNote, periodWords, rangeWords, resolveWindow, todayIn, zoneWords } from "./period";
+import { addDays, cappedNote, daysIn, daysWords, isDay, isoWeekOf, isTimeZone, monthEnd, monthsIn, monthStart, nothingYetNote, periodWords, rangeWords, resolveWindow, todayIn, wholeMonths, wholeMonthsNote, zoneWords } from "./period";
 
 describe("days in a time zone", () => {
   it("works out today in the provider's zone, not the server's", () => {
@@ -76,5 +76,34 @@ describe("the ISO week of a day", () => {
     expect(isoWeekOf("2026-11-23")).toBe("2026-W48");
     expect(isoWeekOf("2027-01-01")).toBe("2026-W53");
     expect(isoWeekOf("2025-12-29")).toBe("2026-W01");
+  });
+});
+
+describe("whole months, for a read by month", () => {
+  it("counts calendar months both included, and finds a month's first and last day", () => {
+    expect(monthsIn("2025-12-01", "2026-11-30")).toBe(12);
+    expect(monthsIn("2025-12-15", "2026-12-02")).toBe(13);
+    expect(monthsIn("2026-11-01", "2026-11-30")).toBe(1);
+    expect(monthStart("2026-11-17")).toBe("2026-11-01");
+    expect(monthEnd("2026-11-17")).toBe("2026-11-30");
+    expect(monthEnd("2028-02-03")).toBe("2028-02-29");
+    expect(monthEnd("2026-12-31")).toBe("2026-12-31");
+  });
+
+  it("moves days to whole months, ending with the last month finished by the last complete day", () => {
+    // Asked mid month to yesterday (11 Dec): the first month whole, and December not finished yet.
+    expect(wholeMonths("2025-12-12", "2026-12-11", "2026-12-11")).toEqual({ from: "2025-12-01", to: "2026-11-30", changed: true, empty: false });
+    // Whole months already: nothing changes.
+    expect(wholeMonths("2025-12-01", "2026-11-30", "2026-12-11")).toEqual({ from: "2025-12-01", to: "2026-11-30", changed: false, empty: false });
+    // A month in the past that ends mid month is over, so it is read whole.
+    expect(wholeMonths("2026-05-03", "2026-06-15", "2026-12-11")).toEqual({ from: "2026-05-01", to: "2026-06-30", changed: true, empty: false });
+    // Only this month, not finished: nothing to read.
+    expect(wholeMonths("2026-12-01", "2026-12-11", "2026-12-11")).toMatchObject({ empty: true });
+    // The last day of a month is that month finished.
+    expect(wholeMonths("2026-11-01", "2026-11-30", "2026-11-30")).toEqual({ from: "2026-11-01", to: "2026-11-30", changed: false, empty: false });
+  });
+
+  it("says which whole months were read, in words without dashes", () => {
+    expect(wholeMonthsNote("Stripe", "2025-12-01", "2026-11-30")).toBe("Stripe counts whole months, so this read covers 1 Dec 2025 to 30 Nov 2026.");
   });
 });

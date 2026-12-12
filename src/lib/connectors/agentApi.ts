@@ -9,7 +9,7 @@ import { lagWords, PagePathSchema } from "./live";
 import { LIVE_BY, LIVE_LIMITS } from "./manifest";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage } from "./messages";
-import { getConnector, knownConnector } from "./registry";
+import { getConnector, knownConnector, withOfferedStreams } from "./registry";
 import { readLiveFor, type ServiceDeps } from "./service";
 import { PartCache, partLive } from "./sources";
 
@@ -62,7 +62,9 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
   }
   const connections = seen.map((c) => {
     const on = getConnector(c.connectorId);
-    const m = on ?? knownConnector(c.connectorId);
+    // A connector turned off still lists only the streams this copy offers (no month stream while that switch is off).
+    const known = on ? null : knownConnector(c.connectorId);
+    const m = on ?? (known ? withOfferedStreams(known) : null);
     const state = shownState(c, now);
     const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null);
     return {

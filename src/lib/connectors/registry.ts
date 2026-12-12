@@ -1,8 +1,8 @@
-import { isCloudflareConnectorEnabled, isGa4ConnectorEnabled, isGa4SignInEnabled, isMcpConnectorsEnabled, isSearchConsoleConnectorEnabled, isStripeConnectorEnabled, isVizzyblConnectorEnabled } from "./flags";
+import { isCloudflareConnectorEnabled, isConnectorMonthsEnabled, isGa4ConnectorEnabled, isGa4SignInEnabled, isMcpConnectorsEnabled, isSearchConsoleConnectorEnabled, isStripeConnectorEnabled, isVizzyblConnectorEnabled } from "./flags";
 import { isGoogleSignInConfigured } from "./google";
 import { isShareAccessConfigured } from "./shareAccess";
 import { allConnectors, knownConnector } from "./catalog";
-import { type ConnectMethod, type ConnectMethodName, type ConnectorManifest } from "./manifest";
+import { type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type ProducedStream } from "./manifest";
 import { MANIFESTS as WRITTEN } from "./manifests";
 
 export { allConnectors, knownConnector };
@@ -24,6 +24,8 @@ export { allConnectors, knownConnector };
  *   refused.
  * - A stream marked personal is refused until the data processing agreement covers connected
  *   data (the DPA line).
+ * - A stream read by month is offered only while CONNECTOR_MONTHS_ENABLED is on: off, an offered
+ *   connector lists, reads and verifies without it, exactly as before.
  */
 
 /** Every manifest in the repo, as written. */
@@ -85,9 +87,19 @@ export function refusals(m: ConnectorManifest, built: readonly ConnectMethodName
 
 const CATALOG = allConnectors();
 
-/** The connectors offered now: switch on, every method built, one ready, no personal stream. */
+/** Whether a stream is offered on this copy now: one read by month needs CONNECTOR_MONTHS_ENABLED. */
+export function streamOffered(p: Pick<ProducedStream, "liveBy">): boolean {
+  return !p.liveBy.includes("month") || isConnectorMonthsEnabled();
+}
+
+/** A manifest with only the streams offered now: the same manifest when every one is. */
+export function withOfferedStreams(m: ConnectorManifest): ConnectorManifest {
+  return m.produces.every(streamOffered) ? m : { ...m, produces: m.produces.filter(streamOffered) };
+}
+
+/** The connectors offered now: switch on, every method built, one ready, no personal stream; each with its streams offered now. */
 export function listConnectors(): ConnectorManifest[] {
-  return CATALOG.filter((m) => refusals(m).length === 0 && CONNECTOR_SWITCHES[m.switch]!() && readyMethods(m).length > 0);
+  return CATALOG.filter((m) => refusals(m).length === 0 && CONNECTOR_SWITCHES[m.switch]!() && readyMethods(m).length > 0).map(withOfferedStreams);
 }
 
 /** An offered connector by id, or null when it is unknown, switched off or refused. */

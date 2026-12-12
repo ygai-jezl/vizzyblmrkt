@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS } from "@/lib/metrics/meanings";
-import { collectedStream, ConnectorManifestSchema, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, shareMethod, streamOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
+import { collectedStream, ConnectorManifestSchema, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, shareMethod, streamOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
 import { searchConsoleManifest } from "./manifests/searchConsole";
@@ -313,5 +313,55 @@ describe("connectors that read an MCP server (ADR-0019)", () => {
     const daily = m.produces[0]!;
     const byPage = { ...daily, keys: ["day", "page"], joins: { day: "day" as const, page: "page" as const }, liveBy: ["day" as const, "page" as const], collect: { ...daily.collect!, by: ["day" as const, "page" as const] }, mcp: { ...daily.mcp!, keys: { day: "date", page: "url" } } };
     expect(issues({ ...m, produces: [byPage, ...m.produces.slice(1)] }).join()).toContain("collected by day only");
+  });
+});
+
+describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
+  const mcp = (): ConnectorManifestInput => clone(testMcpManifest);
+  /** The made-up MCP connector's daily stream, read by month instead. */
+  const byMonth = (over: Record<string, unknown> = {}): ConnectorManifestInput => {
+    const m = mcp();
+    const daily = (m.produces as Array<Record<string, unknown>>)[0]!;
+    delete daily.maxDays;
+    delete daily.collect;
+    delete (m.hooks as Record<string, unknown>).collect;
+    Object.assign(daily, { liveBy: ["month"], ...over });
+    return m;
+  };
+
+  it("caps a read by month at 13 whole months, beside the 93 days and 100 rows every read keeps", () => {
+    expect(LIVE_LIMITS).toEqual({ maxDays: 93, maxMonths: 13, maxRows: 100, maxBytes: 512 * 1024 });
+    expect(LIVE_BY_JOINS.month).toBe("day");
+    expect(issues(byMonth({ maxMonths: 13 }))).toEqual([]);
+    expect(issues(byMonth({ maxMonths: 14 })).join(" ")).toMatch(/maxMonths/);
+  });
+
+  it("refuses maxMonths on a stream not read by month, and maxDays on one read only by month", () => {
+    const daily = mcp();
+    (daily.produces as Array<Record<string, unknown>>)[0]!.maxMonths = 12;
+    expect(issues(daily)).toContain("produces.0: maxMonths is only for a stream read by month");
+    expect(issues(byMonth({ maxDays: 92 }))).toContain("produces.0: a stream read only by month caps its months (maxMonths), not its days");
+  });
+
+  it("reads an MCP stream by month only, as its call names one grain", () => {
+    expect(issues(byMonth({ liveBy: ["day", "month"] }))).toContain("produces.0: an mcp stream read by month is read by month only");
+  });
+
+  it("never collects by month: a collected day is one day's totals", () => {
+    const m = base();
+    const stream = (m.produces as Array<Record<string, unknown>>).find((p) => p.collect)!;
+    (stream.collect as Record<string, unknown>).by = ["month"];
+    expect(issues(m).join(" ")).toMatch(/collect\.by/);
+  });
+
+  it("leaves every connector but Stripe reading exactly as before: no other stream groups by month", () => {
+    for (const raw of MANIFESTS) {
+      const m = parseManifest(raw);
+      if (m.id === "stripe") continue;
+      for (const p of m.produces) {
+        expect(p.liveBy, `${m.id} ${p.stream}`).not.toContain("month");
+        expect(p.maxMonths, `${m.id} ${p.stream}`).toBeUndefined();
+      }
+    }
   });
 });

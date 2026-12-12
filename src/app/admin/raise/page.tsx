@@ -13,7 +13,7 @@ import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
-import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
 import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
@@ -33,7 +33,8 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * is off. With RAISE_NUMBERS_ENABLED, New deck shows what each kind of deck's readers look for, read
  * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
  * tab (?tab=updates) holds investor updates; with RAISE_ROOM_ENABLED, a Room tab (?tab=room) holds
- * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it.
+ * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it; with
+ * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items.
  */
 export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
@@ -62,7 +63,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
     return (
       <div className="max-w-4xl space-y-6">
         <RaiseTabs on="room" updates={updates} room />
-        <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} />
+        <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} suggestions={read.suggestions} vizzy={isRaiseRoomVizzyEnabled()} />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>
     );

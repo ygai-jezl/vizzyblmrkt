@@ -112,11 +112,18 @@ export function roomLink(raw: string): string | null {
   return kept.length > L.link ? null : kept;
 }
 
-/** A note as kept: one line, no email address or link, cut to length. Empty when nothing is left. */
+/**
+ * A link written without https: a www. address, or a host whose last part is letters followed by a
+ * path ("drive.google.com/file/d/abc"). A word with dots and no path ("e.g.", "1.5") is not one.
+ */
+const BARE_LINK = /(?:^|(?<=\s|[("'\[]))(?:www\.\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*)/gi;
+
+/** A note as kept: one line, no email address or link (with or without https), cut to length. Empty when nothing is left. */
 export function cleanRoomNote(raw: string): string {
   return raw
     .replace(/\S+@\S+\.\S+/g, "")
     .replace(/https?:\/\/\S+/gi, "")
+    .replace(BARE_LINK, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, L.note);

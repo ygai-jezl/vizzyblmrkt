@@ -127,6 +127,11 @@ export function contextEnvelope(
      */
     raiseRoomQuestions?: string | null;
     /**
+     * Vizzy and the data room for this brand (RAISE_ROOM_VIZZY_ENABLED and its Raise kit grant): "1", or ""
+     * so a chat that had it loses it. Raise Ops reads the room and suggests changes only on "1".
+     */
+    raiseRoom?: string | null;
+    /**
      * The brand profile's rev (ONBOARDING_ENABLED): digits only, so it stays brace-free. Vizzy
      * reads the profile again when it changes (callbacks/business_profile.py); "" = no profile.
      */
@@ -156,6 +161,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseReasons === "string" && /^1?$/.test(extras.raiseReasons)) payload.raiseReasons = extras.raiseReasons;
   if (typeof extras?.raiseShortlist === "string" && /^1?$/.test(extras.raiseShortlist)) payload.raiseShortlist = extras.raiseShortlist;
   if (typeof extras?.raiseRoomQuestions === "string" && /^1?$/.test(extras.raiseRoomQuestions)) payload.raiseRoomQuestions = extras.raiseRoomQuestions;
+  if (typeof extras?.raiseRoom === "string" && /^1?$/.test(extras.raiseRoom)) payload.raiseRoom = extras.raiseRoom;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;
   // Operator content language for the root agent. Omitted for English so the

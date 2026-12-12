@@ -73,6 +73,7 @@ WRITERS = {
     "answer_raise_faq": "It shows as drafted by Vizzy until the founder changes it.",
     "investor_fields_propose": "Never use it to record consent.",
     "shortlist_propose": "Nobody is added until an admin adds them.",
+    "room_propose": "Nothing changes until someone on your team confirms it",
 }
 
 #: Tools that only read but send their question in a POST body, each with its read-only line.

@@ -98,6 +98,15 @@ RAISE_ROOM_QUESTIONS_BLOCK = (
     "reads them and drafts FAQ answers a person accepts."
 )
 
+# Your data room (RAISE_ROOM_VIZZY_ENABLED): only while the app sends `raiseRoom` "1" for the brand. Off,
+# an ask about the data room routes as it always has.
+RAISE_ROOM_BLOCK = (
+    "## Your data room\n"
+    "When the operator asks what's missing from their data room, about its items or gaps, or to mark an "
+    "item as not yet or not needed, delegate to the Raise Ops specialist (`raise_ops_agent`): it reads the "
+    "room without its links and suggests changes a person confirms on the Room tab."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -137,6 +146,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
     if state and state.get("raiseRoomQuestions") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
+    if state and state.get("raiseRoom") == "1":
+        instruction = f"{instruction}\n\n{RAISE_ROOM_BLOCK}"
     return instruction
 
 

@@ -23,6 +23,7 @@ DOCS_PATH = "/api/agent/raise/docs"
 UPDATES_PATH = "/api/agent/raise/updates"
 FAQ_PATH = "/api/agent/raise/faq"
 ROOM_QUESTIONS_PATH = "/api/agent/raise/room-questions"
+ROOM_PATH = "/api/agent/raise/room"
 _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
@@ -138,6 +139,25 @@ _ROOM_ERRORS = {
     "canvas_auth_unconfigured": "Ask the room from chat isn't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
+
+# The data room (RAISE_ROOM_VIZZY_ENABLED) has its own words.
+_DATA_ROOM_OFF = "Vizzy and your data room aren't switched on in this environment yet."
+_DATA_ROOM_ERRORS = {
+    "unavailable": _DATA_ROOM_OFF,
+    "http_404": _DATA_ROOM_OFF,
+    "not_included": "The Raise kit isn't included in this brand's plan, so I can't read the data room.",
+    "forbidden": "Only an admin can suggest changes to the data room.",
+    "not_found": "That item isn't in their room. I'll read the room again with get_raise_room for its id.",
+    "no_change": "That item already says that, so there's nothing to suggest.",
+    "too_many_waiting": "20 suggestions are already waiting on the Room tab. Ask them to confirm or dismiss some first.",
+    "already_decided": "Someone on the team already decided that suggestion, so I won't make it again.",
+    "room_unreadable": "The data room couldn't be read, so I can't see its items. Ask whoever runs your YouGrow to look at it.",
+    "rate_limited": "I've suggested several room changes just now. Please try again in a few minutes.",
+    "invalid_input": "The request was missing something.",
+    "canvas_auth_unconfigured": "The data room from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
+}
+
 
 # Investor updates have their own words: none of the deck's.
 _UPDATE_OFF = "Investor updates from chat aren't switched on in this environment yet."
@@ -534,6 +554,78 @@ def draft_room_answer(state: "dict | None", question_id: str, answer: str) -> di
     if 200 <= status_code < 300:
         return {"status": "success", **body}
     return error_result(status_code, body, _ROOM_ERRORS)
+
+
+# ----- The data room (RAISE_ROOM_VIZZY_ENABLED) ---------------------------------------------------
+# Vizzy reads the room's items without their links and suggests one item's status and note for an
+# admin to confirm on the Room tab. Ready is never suggested: it needs the file's link, which only the
+# founder adds.
+
+_ROOM_ITEM_ID = re.compile(r"^(s_[a-z0-9_]{2,40}|ri_[a-z0-9]{8})$")
+ROOM_SUGGEST_STATUSES = ("missing", "not_needed")
+_LINK = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+# A link written without https, as the app's cleanRoomNote takes it out: a host whose last part is
+# letters, followed by a path ("drive.google.com/file/d/abc"). Words with dots and no path ("e.g.",
+# "1.5") stay.
+_BARE_LINK = re.compile(r"(?:^|(?<=[\s(\"'\[]))(?:www\.\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}/\S*)", re.IGNORECASE)
+_ROOM_NOTE_CHARS = 200
+
+
+def is_room_item_id(value: str) -> bool:
+    return bool(_ROOM_ITEM_ID.match((value or "").strip()))
+
+
+def room_note(raw: str) -> str:
+    """A note as it is sent: one line, no email address or link (with or without https), at most 200 characters."""
+    text = _BARE_LINK.sub("", _LINK.sub("", _EMAIL.sub("", str(raw or ""))))
+    return " ".join(text.split())[:_ROOM_NOTE_CHARS]
+
+
+def get_raise_room(state: "dict | None") -> dict:
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    status_code, body_text = _request("GET", base + ROOM_PATH, token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _DATA_ROOM_ERRORS)
+
+
+def propose_room_change(state: "dict | None", item_id: str, status: str, note: str = "") -> dict:
+    """Suggest one item's status and note. Someone on the team confirms it on the Room tab."""
+    iid = (item_id or "").strip()
+    st = (status or "").strip().lower().replace(" ", "_")
+    if st == "ready":
+        return {
+            "status": "needs_link",
+            "message": "Ready needs the file's link, which the founder adds on the Room tab. Ask them to paste it there; never ask for it here.",
+        }
+    if st not in ROOM_SUGGEST_STATUSES:
+        return {"status": "needs_status", "message": "Suggest \"missing\" (not yet) or \"not_needed\"."}
+    if not _ROOM_ITEM_ID.match(iid):
+        return {"status": "needs_item", "message": "Read the room with get_raise_room and pass an item's id."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    payload: dict = {"itemId": iid, "status": st}
+    cleaned = room_note(note)
+    if cleaned:
+        payload["note"] = cleaned
+    status_code, body_text = _request("POST", base + ROOM_PATH, token, payload)
+    body = _json(body_text)
+    if 200 <= status_code < 300 and body.get("ok"):
+        return {
+            "status": "success",
+            "suggestionId": body.get("id"),
+            "outcome": body.get("outcome"),
+            "url": body.get("url"),
+            "card": body.get("card"),
+            "message": body.get("summary") or "Saved as a suggestion on the Room tab. Nothing changes until someone on your team confirms it.",
+        }
+    return error_result(status_code, body, _DATA_ROOM_ERRORS)
 
 
 # ----- Investor updates (RAISE_UPDATES_ENABLED) -------------------------------------------------

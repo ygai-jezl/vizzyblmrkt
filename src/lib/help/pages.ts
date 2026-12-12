@@ -76,6 +76,8 @@ export interface HelpBodyProps {
   roomChat?: boolean;
   /** The team reads and answers those questions, in Review and with Vizzy (isRoomQuestionsEnabled()). */
   roomQuestions?: boolean;
+  /** Vizzy reads the data room and suggests changes for an admin to confirm (isRaiseRoomVizzyEnabled()). */
+  roomVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

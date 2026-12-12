@@ -7,7 +7,7 @@ import { breadcrumbsFor, type CrumbNames } from "@/lib/nav/model";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { shellChatContext, vizzyPageLabel } from "@/lib/nav/vizzy";
 import { useDashboardChat, type CanvasCardData, type UseDashboardChatReturn } from "../chat/useDashboardChat";
-import { cardListeners } from "../chat/cardData";
+import { cardListeners, pageHearsCard } from "../chat/cardData";
 
 interface Shell {
   /** The one Vizzy conversation, shared by Home and the Ask Vizzy panel. */
@@ -398,7 +398,7 @@ export function ShellProvider({
     // When Vizzy saves a draft of the page you're on, show its version.
     onCanvasSaved: (card) => {
       if (card.url.split("?")[0] === pathname) router.refresh();
-      if (journeyInContext || personInContext || raiseInContext) saved.emit(card);
+      if (pageHearsCard(card, journeyInContext || personInContext || raiseInContext)) saved.emit(card);
     },
   });
   const [vizzyOpen, setVizzyOpen] = useState(false);
@@ -506,7 +506,8 @@ export function ShellProvider({
       vizzyTrace,
       stampInputs,
       loopsRetro,
-      onCanvasSaved: journeyInContext || personInContext || raiseInContext ? saved.add : null,
+      // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
+      onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy ? saved.add : null,
     }),
     [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck, consentWording],
   );

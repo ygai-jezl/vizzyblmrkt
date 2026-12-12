@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, cardListeners } from "./cardData";
+import { asCard, cardListeners, pageHearsCard } from "./cardData";
 
 const card = (over: Record<string, unknown> = {}) => ({
   card: {
@@ -49,6 +49,14 @@ describe("asCard", () => {
     expect(asCard(card({ id: 7 }))).toBeNull();
     expect(asCard({ status: "ok" })).toBeNull();
     expect(asCard(undefined)).toBeNull();
+  });
+});
+
+describe("pageHearsCard", () => {
+  it("passes every card on while a page names what is in view, and Vizzy's data room cards whatever the page", () => {
+    expect(pageHearsCard({ kind: "person_fields" }, true)).toBe(true);
+    expect(pageHearsCard({ kind: "person_fields" }, false)).toBe(false);
+    expect(pageHearsCard({ kind: "raise_room" }, false)).toBe(true);
   });
 });
 

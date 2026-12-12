@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { ROOM_API } from "@/lib/raise/room/paths";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
@@ -78,6 +78,27 @@ export function RoomView({
   const [addName, setAddName] = useState("");
   const [addGroup, setAddGroup] = useState<RoomGroup>("other");
   const canEdit = isAdmin && granted;
+
+  // Vizzy saved a room suggestion in the chat: read the room and what waits again (its card's link
+  // only changes the hash, so nothing reloads by itself).
+  const reload = useCallback(async () => {
+    try {
+      const res = await fetch(ROOM_API, { headers: { accept: "application/json" } });
+      if (!res.ok) return;
+      const data = (await res.json()) as { room?: Room; suggestions?: WaitingRoomChange[] };
+      if (data.room) setRoom(data.room);
+      if (data.suggestions) setSuggestions(data.suggestions);
+    } catch {
+      // The next change or reload shows it.
+    }
+  }, []);
+  const subscribe = shell?.onCanvasSaved ?? null;
+  useEffect(() => {
+    if (!subscribe || !vizzy) return;
+    return subscribe((card) => {
+      if (card.kind === "raise_room") void reload();
+    });
+  }, [subscribe, vizzy, reload]);
 
   async function change(body: Record<string, unknown>): Promise<boolean> {
     setBusy(true);
@@ -195,7 +216,8 @@ export function RoomView({
                           <span className="font-medium">{VZ.suggests(ST[s.status], s.note)}</span>
                           <span className="block text-violet-800 dark:text-violet-300">{VZ.fromChat(shortDay(s.at))}</span>
                         </span>
-                        {canEdit ? (
+                        {/* Not while this item's editor is open: a later Save would put the draft's old values back. */}
+                        {canEdit && editing !== item.id ? (
                           <span className="flex items-center gap-2">
                             <button type="button" className="rounded-md bg-violet-700 px-2.5 py-1 font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void change({ op: "suggestion", id: s.id, decision: "confirm" })}>
                               {VZ.confirm}

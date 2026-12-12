@@ -47,6 +47,15 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
   };
 }
 
+/**
+ * Whether the page in view hears about a card Vizzy saved: every card while a page names what is in
+ * view (a journey, a person, a deck), and a data room suggestion (`raise_room`) whatever the page, so
+ * the Room tab shows it without a reload (its card link only changes the hash).
+ */
+export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boolean): boolean {
+  return inContext || card.kind === "raise_room";
+}
+
 /** Who hears about the cards one chat saves; `add` returns the unsubscribe. */
 export interface CardListeners {
   add: (listener: (card: CanvasCardData) => void) => () => void;

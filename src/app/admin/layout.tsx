@@ -30,6 +30,7 @@ import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/l
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
+import { isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
@@ -47,7 +48,7 @@ import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
-import { isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
+import { isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
@@ -253,6 +254,7 @@ export default async function AdminLayout({
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}
               roomQuestions={isRoomQuestionsEnabled()}
+              roomVizzy={isRaiseRoomVizzyEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
               connectorsChat={isConnectorsChatEnabled()}
@@ -293,6 +295,7 @@ export default async function AdminLayout({
               pageLanguages={isPageLanguagesEnabled()}
               vizzyChatDays={vizzyChatExpiryDays()}
               vizzyTrace={isVizzyTraceEnabled()}
+              stampInputs={isStampInputsEnabled()}
               loopsRetro={isLoopsRetroOn()}
             >
               {shell}

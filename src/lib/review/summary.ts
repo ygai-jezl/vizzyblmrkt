@@ -86,11 +86,11 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { REVIEW_WORDS } from "@/lib/raise/pipeline/words";
 import { THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
-import { ROOM_REVIEW_WORDS } from "@/lib/raise/room/words";
+import { ROOM_REVIEW_WORDS, ROOM_VIZZY_WORDS } from "@/lib/raise/room/words";
 import { ROOM_QUESTIONS_REVIEW_WORDS } from "@/lib/raise/room/chat/words";
 import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
-import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
 
 /**
  * Review (nav v2 phase 2): every decision waiting on a person, in one place,
@@ -129,6 +129,7 @@ export type ReviewKind =
   | "raise_room_gap"
   | "raise_room_question"
   | "raise_room_three"
+  | "raise_room_suggest"
   | "paste_batch"
   | "list_draft"
   | "list_add"
@@ -332,6 +333,11 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: ROOM_QUESTIONS_REVIEW_WORDS.threeSectionLine,
     from: ["room_asked_three"],
   },
+  raise_room_suggest: {
+    title: ROOM_VIZZY_WORDS.section,
+    description: ROOM_VIZZY_WORDS.sectionLine,
+    from: ["vizzy_chat"],
+  },
   list_draft: {
     title: LIST_REVIEW.sectionDraft,
     description: LIST_REVIEW.sectionDraftDescription,
@@ -395,6 +401,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "raise_room_gap",
   "raise_room_question",
   "raise_room_three",
+  "raise_room_suggest",
   "list_add",
   "list_draft",
   "repo_results",
@@ -1209,6 +1216,14 @@ export async function loadReview(
         [] as ReviewItem[],
       )
     : [];
+  // Vizzy's data room suggestions waiting for an admin (RAISE_ROOM_VIZZY_ENABLED, with the Raise kit): everyone sees them, admins confirm on the Room tab.
+  const roomSuggestions = isRaiseRoomVizzyEnabled()
+    ? await soft(
+        "room suggestions",
+        Promise.all([import("@/lib/raise/room/suggestions"), brandCanUse(ctx, "raise_kit").catch(() => false)]).then(([m, granted]) => (granted ? m.roomSuggestionReviewItems(ctx, db) : [])),
+        [] as ReviewItem[],
+      )
+    : [];
   // Articles and sign-up pages in other languages waiting to be checked (PAGE_LANGUAGES_ENABLED).
   const pageTranslations = isPageLanguagesEnabled()
     ? await soft(
@@ -1275,6 +1290,7 @@ export async function loadReview(
     ...threeAlike,
     ...roomGaps,
     ...roomQuestions,
+    ...roomSuggestions,
     ...translationChecks,
     ...pageTranslations,
     ...businessFacts,

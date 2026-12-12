@@ -202,6 +202,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "signup", via: "signups.campaignId", many: true },
       { to: "site_key", via: "launch_site_keys, by launch id", many: false },
+      { to: "page_key", via: "launch_page_keys, by launch id", many: false },
+      { to: "test_signup", via: "test_signups.campaignId", many: true },
       { to: "launch_journey", via: "journeys.campaignId", many: false },
       { to: "broadcast", via: "broadcasts.campaignId", many: true },
       { to: "invite", via: "invites.campaignId", many: true },
@@ -234,6 +236,52 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { none: "a sealed secret, never exported" },
     search: { none: "a secret, never searched" },
     numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "page_key",
+    name: "Page key",
+    description:
+      "The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("launch_page_keys"), control("page_keys", "src/lib/tenant/pageKeys.ts", "the lookup from page key to brand and launch, no personal data")],
+    links: [{ to: "idea", via: "the launch id", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageKey", "src/lib/tenant/pageKeys.ts")] },
+    export: { none: "a setting with no one's personal data" },
+    search: { none: "a setting a page carries, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "test_signup",
+    name: "Test sign-up",
+    description:
+      "Someone trying a launch's waitlist parts on their own computer, or from a part marked test (SITES_TEST_SIGNUPS_ENABLED): what they typed into the test form, kept apart from sign-ups so nothing counts it, with no person record, consent record, referral credit, sync or journey, and gone a day after it was made.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "test_signups",
+        "one document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token",
+      ),
+    ],
+    links: [{ to: "idea", via: "test_signups.campaignId", many: false }],
+    events: [],
+    erase: {
+      paths: [LAUNCH_DELETE, retention("createTestSignup", "src/lib/sites/testSignups.ts", "each test goes a day after it was made, through the time to live on ttlAt")],
+      gaps: [
+        "a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that",
+      ],
+    },
+    export: { gap: "a test sign-up is never exported: it lasts a day and is never a real sign-up" },
+    search: { none: "a test lasts a day and is never searched" },
+    numbers: { none: "a test is never counted anywhere" },
   },
   {
     id: "signup",
@@ -1625,6 +1673,31 @@ export const ONTOLOGY: readonly OntologyType[] = [
     // get_learning's `vizzy` section reads the brand's own last 8 weeks while VIZZY_TRACE_ENABLED is
     // on: turns and how they ended, the top versions, tools and models, with each model's tokens.
     numbers: { meanings: ["turns", "tokens"], tool: "get_learning" },
+  },
+  {
+    id: "inputs_list",
+    name: "What went into an answer",
+    description:
+      "Which inputs one Vizzy answer or one article draft used, by id only: the keys the chat's envelope carried, the brand facts, notes, learned items, brand map questions and search hits each of Vizzy's tools read, and a hash for each reply or line with no id. Each list is named by its pack hash, which Vizzy's stamp and the draft's stamp carry, and each part a tool read by its own hash. Ids and hashes only, never words, never a person's id (a person in view is kept as present only) and never a memory's id. A brand-locked read of whether each input is the same, changed or gone is a gap for agents: code in the app reads it (readInputs), and it is to be looked at again when the comparison of Vizzy's answers is planned.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional("loop_days", "`in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant"),
+      side("loop_days", "src/lib/tenant/loops.ts", {
+        note: "each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on",
+      }),
+    ],
+    links: [],
+    events: [],
+    erase: { none: "ids only, gone 400 days after last use" },
+    export: { none: NOT_PERSONAL },
+    search: { none: "ids and hashes, never text" },
+    // get_learning's `vizzy` section counts, per week, the turns whose answers named inputs and the
+    // lists kept, failed, mismatched or too big, while STAMP_INPUTS_ENABLED is on.
+    numbers: { meanings: ["turns"], tool: "get_learning" },
   },
   {
     id: "loop_lane",
@@ -3301,7 +3374,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "agent_action",
     name: "Agent action",
     description:
-      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
+      "One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's data room suggestions (action raise_room.suggest, RAISE_ROOM_VIZZY_ENABLED) are recorded here until an admin confirms them on the Room tab: one item's Missing or Not needed and a note, from proposed through approved (claimed by the admin confirming it) to acted, or declined (dismissed, replaced, out of date or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.",
     place: "partner_agent",
     status: "built",
     madeBy: [

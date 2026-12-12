@@ -24,6 +24,7 @@ import {
   VIZZY_TOP,
   VIZZY_WEEKS,
   VIZZY_WORDS,
+  VIZZY_INPUTS_WORDS,
 } from "./agentApi";
 import { loopWeekOf } from "./count";
 import { weekBefore } from "./fold";
@@ -498,6 +499,21 @@ describe("Vizzy's weeks (VIZZY_TRACE_ENABLED)", () => {
     expect(JSON.stringify(w)).not.toMatch(/Hearth secret|a note|"a b"/);
   });
 
+  it("gives what went into the answers only on a week that counted it, and its words only with STAMP_INPUTS_ENABLED on", async () => {
+    db.seed(LOOP_DAYS, loopDayId.vizzyWeek(hearth.tenantId, week(1)), {
+      tenantId: hearth.tenantId,
+      d: { turns: 3, out: { done: 3 }, inputs: { with: 2, without: 1, kept: 2, mismatch: 1, words: 4, abcdef012345: 1 } },
+    });
+    const off = (await ask()) as Body & VizzyBody;
+    expect(off.vizzy?.words).toEqual(VIZZY_WORDS);
+    expect(off.vizzy?.weeks.find((w) => w.week === week(1))?.inputs).toEqual({ with: 2, without: 1, kept: 2, mismatch: 1 });
+    expect(off.vizzy?.weeks.find((w) => w.week === week(0))).not.toHaveProperty("inputs");
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    const on = (await ask()) as Body & VizzyBody;
+    expect(on.vizzy?.words).toEqual({ ...VIZZY_WORDS, inputs: VIZZY_INPUTS_WORDS });
+    expect(JSON.stringify(on.vizzy)).not.toContain("abcdef012345");
+  });
+
   it("says Vizzy's weeks couldn't be read when the read fails, and gives the rest of the answer", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const down = {
@@ -531,7 +547,7 @@ describe("Vizzy's weeks (VIZZY_TRACE_ENABLED)", () => {
   });
 
   it("keeps its words in house style", () => {
-    const strings = [VIZZY_NOTE, LEARNING_OFF_NOTE, ...Object.values(VIZZY_WORDS)];
+    const strings = [VIZZY_NOTE, LEARNING_OFF_NOTE, VIZZY_INPUTS_WORDS, ...Object.values(VIZZY_WORDS)];
     for (const text of strings) expect([...dashesIn(text), ...aiTellsIn(text)], text).toEqual([]);
   });
 });

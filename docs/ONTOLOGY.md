@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-121 types: 103 built and 18 planned.
+124 types: 106 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -22,7 +22,7 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Stores:
   - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages.
-- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
+- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
 - Erase:
@@ -49,6 +49,42 @@ The key a brand's own site uses to send sign-ups to one launch, sealed, with its
 - Export: none. A sealed secret, never exported.
 - Search: none. A secret, never searched.
 - Numbers: none. No numbers an agent reads.
+
+### Page key (`page_key`)
+
+The public key a page on a brand's own site carries so the waitlist parts from /sites.js sign people up to one launch (SITES_PAGE_KEYS_ENABLED). Not a secret: a page is answered only on the brand's verified web routing domains. Its lookup from key to brand and launch is in the control plane.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `launch_page_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `page_keys`, control plane Firestore, in `src/lib/tenant/pageKeys.ts`. The lookup from page key to brand and launch, no personal data.
+- Links: `idea` through the launch id
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `deletePageKey` in `src/lib/tenant/pageKeys.ts`, on removing the record
+- Export: none. A setting with no one's personal data.
+- Search: none. A setting a page carries, never searched.
+- Numbers: none. No numbers an agent reads.
+
+### Test sign-up (`test_signup`)
+
+Someone trying a launch's waitlist parts on their own computer, or from a part marked test (SITES_TEST_SIGNUPS_ENABLED): what they typed into the test form, kept apart from sign-ups so nothing counts it, with no person record, consent record, referral credit, sync or journey, and gone a day after it was made.
+
+- Status: built
+- Home: the brand's region
+- Personal: yes, the brand's people
+- Stores:
+  - `test_signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token.
+- Links: `idea` through test_signups.campaignId
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `createTestSignup` in `src/lib/sites/testSignups.ts`, on retention (each test goes a day after it was made, through the time to live on ttlAt)
+  - Gap: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
+- Export: gap. A test sign-up is never exported: it lasts a day and is never a real sign-up.
+- Search: none. A test lasts a day and is never searched.
+- Numbers: none. A test is never counted anywhere.
 
 ### Sign-up (`signup`)
 
@@ -1835,7 +1871,7 @@ What the brand asked a partner to set up, which fields were sent (names only, va
 
 ### Agent action (`agent_action`)
 
-One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.
+One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's data room suggestions (action raise_room.suggest, RAISE_ROOM_VIZZY_ENABLED) are recorded here until an admin confirms them on the Room tab: one item's Missing or Not needed and a note, from proposed through approved (claimed by the admin confirming it) to acted, or declined (dismissed, replaced, out of date or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts; a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.
 
 - Status: built
 - Home: the brand's region
@@ -1914,6 +1950,21 @@ How each version of Vizzy did for a brand in one week: its chat turns and how ea
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Counts, not text.
 - Numbers: `turns`, `tokens`, through `get_learning`
+
+### What went into an answer (`inputs_list`)
+
+Which inputs one Vizzy answer or one article draft used, by id only: the keys the chat's envelope carried, the brand facts, notes, learned items, brand map questions and search hits each of Vizzy's tools read, and a hash for each reply or line with no id. Each list is named by its pack hash, which Vizzy's stamp and the draft's stamp carry, and each part a tool read by its own hash. Ids and hashes only, never words, never a person's id (a person in view is kept as present only) and never a memory's id. A brand-locked read of whether each input is the same, changed or gone is a gap for agents: code in the app reads it (readInputs), and it is to be looked at again when the comparison of Vizzy's answers is planned.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on.
+- Erase: none. Ids only, gone 400 days after last use.
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Ids and hashes, never text.
+- Numbers: `turns`, through `get_learning`
 
 ### Learning lane bookkeeping (`loop_lane`)
 
@@ -2250,6 +2301,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 - Idea (`idea`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool
+- Test sign-up (`test_signup`):
+  - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
+  - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):

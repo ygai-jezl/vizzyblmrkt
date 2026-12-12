@@ -148,6 +148,12 @@ export const SignupSchema = z.object({
   joinedVia: z.enum(["form", "site"]).nullable().optional(),
   /** Where on the brand's site they signed up, as its server said (site sign-ups only). */
   siteSource: z.string().max(200).nullable().optional(),
+  /**
+   * The page they signed up on, for a sign-up from the waitlist parts on a brand's own page
+   * (SITES_PAGE_KEYS_ENABLED): scheme, host, port and path, never its query. Set by the server only,
+   * and only for a page on one of the brand's verified domains. Their confirm link lands back on it.
+   */
+  pageUrl: z.string().max(2000).nullable().optional(),
   /** When the last confirmation email went (site sign-ups: at most one a day). */
   confirmationSentAt: z.string().nullable().optional(),
   /** When they confirmed again after unsubscribing, which lifted the unsubscribe. */

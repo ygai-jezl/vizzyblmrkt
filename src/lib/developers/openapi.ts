@@ -21,6 +21,9 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
+import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { FormSettingsSchema } from "@/lib/sites/formSettings";
+import { PageRefusalReplySchema } from "@/lib/sites/words";
 import { LIST_KEY_ERRORS, LIST_KEY_TOOLS, LIST_REST_READS } from "@/lib/lists/keyTools";
 import { inputSchemaOf, KEY_TOOLS } from "@/lib/work/keyTools";
 import { keyNote } from "@/lib/work/keys/words";
@@ -137,6 +140,16 @@ export const COMPONENTS: Record<string, Component> = {
     io: "output",
     description:
       "`confirmation_sent` (202): the confirmation email is on its way. `already_confirmed`: already on the list. `not_sent`: nothing was sent, because a confirmation went in the last day (`recently_sent`), the address bounced or reported spam (`blocked`), or they were taken off the launch (`removed`). Show your visitor the same message whatever it says.",
+  },
+  SitesFormSettings: {
+    schema: FormSettingsSchema,
+    io: "output",
+    description: "What the waitlist parts need to draw a launch's form: only what its hosted page already shows anyone.",
+  },
+  SitesRefusal: {
+    schema: PageRefusalReplySchema,
+    io: "output",
+    description: "A page's request refused: `error` is a stable code, `message` what the form shows.",
   },
   EventResponse: {
     schema: EventResponseSchema,
@@ -519,10 +532,40 @@ function listsPaths(): Json {
   return out;
 }
 
+/** GET /api/sites/form: what the waitlist parts on a brand's own page read (listed only while the parts and page keys are on). */
+function sitesFormPath(): Json {
+  const refused = (description: string) => ({ description, content: body("SitesRefusal") });
+  return {
+    "/api/sites/form": {
+      get: {
+        operationId: "getPageFormSettings",
+        tags: ["Page components"],
+        security: [],
+        summary: "A launch's form settings, for the waitlist parts on a page",
+        description:
+          "Read by the parts from /sites.js on a brand's own page. Public: the page key in the address names the launch, and the page's Origin must be one of the brand's verified domains, or localhost as a test. The answer echoes that origin (CORS, no credentials) and is cached for a minute.",
+        parameters: [
+          { name: "key", in: "query", required: true, description: "The launch's page key (`ygp_…`).", schema: { type: "string" } },
+          { name: "test", in: "query", required: false, description: "`1` for a part with the test attribute.", schema: { type: "string", enum: ["1"] } },
+          { name: "lang", in: "query", required: false, description: "The language to draw in, when the launch offers it.", schema: { type: "string" } },
+        ],
+        responses: {
+          "200": { description: "The launch's form settings.", content: body("SitesFormSettings") },
+          "403": refused("The page key is unknown or for another launch, or the page isn't on a verified domain."),
+          "404": refused("The parts are off, the launch is gone or is a link only list, or the brand is paused."),
+          "429": refused("Too many requests from this page."),
+          "503": refused("YouGrow couldn't check the page just now."),
+        },
+      },
+    },
+  };
+}
+
 function paths(): Json {
   return {
     ...apiPaths(),
     ...(isSiteSignupsEnabled() ? siteSignupPath() : {}),
+    ...(isSitesPanelEnabled() ? sitesFormPath() : {}),
     ...(isWorkKeysEnabled() ? { ...workPaths(), ...hookPaths() } : {}),
     ...(isListsApiEnabled() ? listsPaths() : {}),
   };
@@ -843,6 +886,7 @@ export function openApiSpec(origin: string): Json {
       { name: "Events", description: "Optional milestones." },
       { name: "Connection", description: "Check the key you're using." },
       ...(isSiteSignupsEnabled() ? [{ name: "Sign-ups", description: "Add sign-ups from your own site to a launch, with its site key." }] : []),
+      ...(isSitesPanelEnabled() ? [{ name: "Page components", description: "What the waitlist parts on a brand's own page read, with its page key." }] : []),
       ...(isWorkKeysEnabled()
         ? [
             {

@@ -114,6 +114,8 @@ export const LoopStampSchema = z
     root: MadeIdSchema.optional(),
     /** When it was made, ISO. */
     at: z.string().min(1).max(32),
+    /** The pack of what went in, by id, kept in the brand's region (STAMP_INPUTS_ENABLED, src/lib/agents/inputs.ts); added only when it fits in STAMP_MAX_BYTES. */
+    pack: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   })
   .superRefine((s, ctx) => {
     const m = MADE_ID_RE.exec(s.made);
@@ -125,6 +127,18 @@ export const LoopStampSchema = z
     }
   });
 export type LoopStamp = Omit<z.infer<typeof LoopStampSchema>, "kind"> & { kind: LoopKind };
+
+/**
+ * Why a stamped writer passes no pack of inputs (STAMP_INPUTS_ENABLED), from a closed list, so the
+ * stamp scan (src/lib/loops/stampedWriters.test.ts) can hold every writer to passing one or naming why.
+ */
+export const NO_PACK_REASONS = [
+  /** The stamp already names what went in: the learned items, the version and the prompt (images). */
+  "inputs_in_stamp",
+  /** Not yet: the writer's inputs come with a later piece, such as Vizzy's own drafts sending their pack. */
+  "inputs_later",
+] as const;
+export type NoPackReason = (typeof NO_PACK_REASONS)[number];
 
 export const UnstampedSchema = z.object({ unstamped: z.enum(UNSTAMPED_REASONS) });
 export type Unstamped = z.infer<typeof UnstampedSchema>;

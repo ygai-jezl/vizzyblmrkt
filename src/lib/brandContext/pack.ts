@@ -31,6 +31,8 @@ import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { isPress, pressOn, type PressOutcome } from "@/lib/publishers/press";
 import { leftOutLine, leftOutMoreLine } from "@/lib/publishers/pressWords";
 import type { PressPage, PressSource } from "@/lib/types/contentPlan";
+import { inputRef } from "@/lib/agents/inputs";
+import { isStampInputsEnabled } from "@/lib/agents/flags";
 
 /**
  * The context pack (BRAND_CONTEXT_ENABLED): everything the brand knows about one question,
@@ -65,6 +67,12 @@ export interface PackLine {
   source: string;
   url?: string;
   at?: string;
+  /**
+   * What it came from by id (STAMP_INPUTS_ENABLED): a search hit or a Learned list entry, as a ref
+   * of the inputs (src/lib/agents/inputs.ts). Internal: packRefs (./packRefs.ts) reads it, and it
+   * is taken off before any reply.
+   */
+  ref?: string;
 }
 
 export interface ContextPack {
@@ -294,8 +302,11 @@ async function mapPart(ctx: TenantContext, ask: PackAsk, deps: PackDeps): Promis
   return { ...m, subjectId: subject.id };
 }
 
+/** A line's ref of the inputs, only while STAMP_INPUTS_ENABLED is on, so lines are as before with it off. */
+const withRef = (ref: string | null): Pick<PackLine, "ref"> => (ref && isStampInputsEnabled() ? { ref } : {});
+
 function hitLine(h: SearchHit, source: string): PackLine {
-  return { text: cut(h.snippet ? `"${h.title}": ${h.snippet}` : `"${h.title}"`), source, ...(h.url ? { url: h.url } : {}) };
+  return { text: cut(h.snippet ? `"${h.title}": ${h.snippet}` : `"${h.title}"`), source, ...(h.url ? { url: h.url } : {}), ...withRef(inputRef("hit", h.sourceKey)) };
 }
 
 function numberLines(sig: BrandSignal | null): { lines: PackLine[]; figures: ContextPack["figures"] } {
@@ -451,7 +462,7 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
 
   // Learned: what the brand's people skipped, moved or added back before (CREATE_AUTOPILOT_LEARNING_ENABLED).
   const learned = await learnedPicked(ctx, { text: query, limit: PART_MAX }, { db: deps.db }).catch(() => []);
-  pack.learned = learned.map((e) => ({ text: learnedLine(e), source: "Learned list" }));
+  pack.learned = learned.map((e) => ({ text: learnedLine(e), source: "Learned list", ...withRef(inputRef("ll", e.id)) }));
 
   // Every figure in competitors' words above: their titles, angles, questions and cited numbers, brand
   // search's snippets of their articles (and the title after the competitor's name, never the name),

@@ -1,0 +1,153 @@
+import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { ideaWord } from "@/lib/nav/terms";
+import { place } from "@/lib/nav/places";
+import { PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
+
+const SNIPPET = `<script src="https://YOUR-YOUGROW/sites.js" defer></script>
+<yg-waitlist key="ygp_..."></yg-waitlist>`;
+
+const MORE_PARTS = `<yg-count key="ygp_..."></yg-count>
+<yg-leaderboard key="ygp_..."></yg-leaderboard>
+<yg-status key="ygp_..."></yg-status>
+<yg-share key="ygp_..."></yg-share>`;
+
+const STYLE = `yg-waitlist {
+  --yg-accent: #1f6f43;
+  --yg-accent-text: #ffffff;
+  --yg-radius: 999px;
+}`;
+
+/**
+ * Shown only while SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED are on
+ * (src/lib/help/pages.ts). Every message a page can be refused with is quoted from
+ * src/lib/sites/words.ts, as the form shows it.
+ */
+export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+  const w = ideaWord(ideaWords);
+  const sending = place("sending");
+  return (
+    <article>
+      <H1>Put your waitlist on any page</H1>
+      <Lead>
+        Add your {w.own} waitlist to a page you host, such as a Lovable, Webflow or hand made page. It looks like your page and uses the
+        same questions, consent words, confirmation email and referral link as your waitlist page.
+      </Lead>
+      <Meta items={["About 10 minutes", "Admins make the key, anyone can paste the snippet", "Once per page"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>
+              Your site&apos;s domain verified in <Open href={sending.href}>{sending.label}</Open>, so it can take real sign-ups
+            </li>
+            <li>A page you can add a script to</li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>Sign-ups from your own page, confirmed by the same email</li>
+            <li>Share links that bring friends back to your page</li>
+            <li>Places, counts and Check my place on your page</li>
+          </>
+        }
+      />
+
+      <H2 id="key">Make a page key</H2>
+      <Steps>
+        <li>
+          On the {w.own} <strong>Page &amp; widget</strong> tab, choose <strong>{PANEL_WORDS.pill}</strong>.
+        </li>
+        <li>
+          Press <strong>{PANEL_WORDS.make}</strong>.
+        </li>
+        <li>
+          Press <strong>{PANEL_WORDS.copy}</strong>.
+        </li>
+      </Steps>
+      <P>
+        The page key is public, like the snippet it sits in. It names this {w.one} and only works on pages on your verified domains. An
+        updates list is joined only from its private link, so it never gets one.
+      </P>
+
+      <H2 id="snippet">Add the snippet</H2>
+      <P>Paste it where the form should go. Load the script once on each page.</P>
+      <Code title="Your page">{SNIPPET}</Code>
+      <P>The same script has four more parts, each with the same key:</P>
+      <Code title="More parts">{MORE_PARTS}</Code>
+      <UL>
+        <li>
+          <strong>yg-count</strong> shows how many people have joined, unless the {w.one} hides counts.
+        </li>
+        <li>
+          <strong>yg-leaderboard</strong> shows the top referrers, as your waitlist page does.
+        </li>
+        <li>
+          <strong>yg-status</strong> lets people check their place with their email.
+        </li>
+        <li>
+          <strong>yg-share</strong> shows the share link and buttons once someone joins on the page.
+        </li>
+      </UL>
+      <P>
+        When someone confirms their email, the link brings them back to the page they signed up on, showing their place and share link.
+        Their share link points at that page too.
+      </P>
+
+      <H2 id="domain">Verify your domain</H2>
+      <P>
+        A page takes real sign-ups only on one of your verified domains. <strong>{PANEL_WORDS.worksOn}</strong> lists them. To add one,
+        verify it in <Open href={sending.href}>{sending.label}</Open> and turn on serving pages from it. A page on any other site is
+        refused with a message.
+      </P>
+
+      <H2 id="test">Try it on your computer</H2>
+      <P>
+        Open your page from localhost or 127.0.0.1 and every sign-up is a test. To try a live page, add the test attribute:
+        <code className="font-mono text-xs"> &lt;yg-waitlist key=&quot;ygp_...&quot; test&gt;</code>.
+      </P>
+      <UL>
+        <li>A test never counts anywhere: not in your count, the leaderboard, People, journeys or exports.</li>
+        <li>No person record, consent record or referral credit is made, and nothing goes to your email audience.</li>
+        <li>Every test is confirmed at once, so the form shows its place and share link straight away.</li>
+        <li>
+          On {ideaWords ? "an idea" : "a launch"} that asks people to confirm, your team&apos;s own addresses also get the confirmation
+          email, so you can see it and where its link goes. No one else is emailed.
+        </li>
+        <li>Each test is gone after a day.</li>
+      </UL>
+
+      <H2 id="style">Make it match your page</H2>
+      <P>The form uses your page&apos;s font and colours. To change the rest, set these on the part or on your page:</P>
+      <Code title="Your page's CSS">{STYLE}</Code>
+      <P>
+        You can also set --yg-border, --yg-gap, --yg-field-bg and --yg-muted. The form, its button and its messages can be styled with
+        the part names form, button, joined, error and note.
+      </P>
+
+      <H2 id="replace">Replace the key</H2>
+      <P>
+        Press <strong>{PANEL_WORDS.replace}</strong> if a key ends up somewhere it shouldn&apos;t. Pages with the old key stop taking
+        sign-ups within a minute, until you paste the new snippet.
+      </P>
+
+      <H2 id="messages">If the form shows a message</H2>
+      <Messages
+        rows={[
+          [PAGE_REFUSALS.origin_not_verified, <>Verify the page&apos;s domain, or use a page on one listed under Works on.</>],
+          [PAGE_REFUSALS.page_key_unknown, <>The key was replaced. Copy the snippet again.</>],
+          [PAGE_REFUSALS.page_key_other_launch, <>The snippet came from another {w.one}. Copy it from this {w.own} tab.</>],
+          [PAGE_REFUSALS.tests_off, <>Whoever runs your YouGrow needs to turn on SITES_TEST_SIGNUPS_ENABLED, or use a page on a verified domain.</>],
+          [PAGE_REFUSALS.origin_missing, <>The page was opened from a file or a privacy tool hid its address. Serve it from a web address.</>],
+          [PAGE_REFUSALS.too_many, <>The page sent too many requests. It works again after a minute.</>],
+          [PAGE_REFUSALS.unknown_tenant, <>The brand is paused. Whoever runs your YouGrow can say why.</>],
+          [PAGE_REFUSALS.unavailable, <>YouGrow had a problem. Try again in a minute.</>],
+        ]}
+      />
+
+      <NextPage slug="waitlist-on-any-page" ideaWords={ideaWords} />
+    </article>
+  );
+}

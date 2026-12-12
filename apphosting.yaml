@@ -314,6 +314,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # The inputs: which brand facts, notes and learned items each Vizzy answer and article draft used,
+  # kept in the brand's region by id, never words (loop_days in: and ip:, kept 400 days after last
+  # use). Vizzy's turns need VIZZY_TRACE_ENABLED, and Vizzy deployed with collect_inputs and
+  # VIZZY_STAMP_ENABLED=true first (agents/root_agent/deploy.sh).
+  - variable: STAMP_INPUTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Organisations and plans ==
   # Organisations and plans (src/lib/plans): an organisation above brands with a plan. Off, a
@@ -534,6 +542,26 @@ env:
   # the Confirm page, their versions in Settings › Sending, the offers box, and confirming on
   # for new ideas in EU brands (needs CONSENT_RECORD_ENABLED).
   - variable: CONSENT_WORDING_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+
+  # == Sites: the waitlist on any page ==
+  # /sites.js, the waitlist parts a brand puts on a page it hosts, and the public form settings
+  # they read (GET /api/sites/form; needs SITES_PAGE_KEYS_ENABLED to answer).
+  - variable: SITES_COMPONENTS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Page keys on the Page & widget tab, and the sign-up, status and leaderboard routes answering
+  # pages on a brand's verified web routing domains.
+  - variable: SITES_PAGE_KEYS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Test sign-ups from localhost, kept apart and deleted after a day (needs SITES_PAGE_KEYS_ENABLED,
+  # and the test_signups.ttlAt TTL policy from infra/lifecycle/setup.sh ttl).
+  - variable: SITES_TEST_SIGNUPS_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1302,6 +1330,14 @@ env:
   # reading them and drafting an answer to check. Off, replies never say a question was passed on.
   # Needs ROOM_CHAT_ENABLED and AUDIENCE_ONE_VIEW_ENABLED (a person's page, where they are answered).
   - variable: ROOM_QUESTIONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Vizzy and the data room: Vizzy reads the room (names, statuses, where each file lives, never a
+  # link or a file) and asks about one gap at a time; it suggests Missing or Not needed with a note,
+  # which waits under the item on the Room tab and in Review until an admin confirms or dismisses it.
+  # Needs RAISE_ROOM_ENABLED and VIZZY_RAISE_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_ROOM_VIZZY_ENABLED
     value: "false"
     availability:
       - RUNTIME

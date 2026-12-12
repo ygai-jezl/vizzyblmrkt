@@ -99,6 +99,8 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_CONTENT_STRATEGY_ENABLED = "true";
   process.env.NEXT_PUBLIC_BLOG_AI_SUMMARY_LINKS_ENABLED = "true";
   process.env.LAUNCH_SITE_SIGNUPS_ENABLED = "true";
+  process.env.SITES_COMPONENTS_ENABLED = "true";
+  process.env.SITES_PAGE_KEYS_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -223,6 +225,8 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_LINKS_ENABLED ??= "true";
   // Ask the room (ROOM_CHAT_ENABLED), with its help page.
   process.env.ROOM_CHAT_ENABLED ??= "true";
+  // Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): its section and the message it quotes on the data room page.
+  process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

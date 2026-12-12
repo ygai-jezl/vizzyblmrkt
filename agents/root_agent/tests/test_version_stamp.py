@@ -414,6 +414,31 @@ def test_the_stamp_stays_small(pkg):
     assert len(v.model_call_stamp(many, "root_x", "m1", "fast", [f"tool_{i}" for i in range(40)])["tools"]) == v.STAMP_TOOLS_MAX
 
 
+def test_a_pack_and_its_parts_go_only_in_the_shapes_the_app_accepts(pkg):
+    m = pkg.build()
+    plain = v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "fast")
+    tokens = ["0a1b2c3d4e5f", "t:get_usage#4e5f6a"]
+    stamp = v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "fast", pack="1f2e3d4c5b6a", parts=tokens)
+    assert stamp == {**plain, "pack": "1f2e3d4c5b6a", "parts": tokens}
+    # No pack: the stamp is as it was, parts or not.
+    assert v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "fast", parts=tokens) == plain
+    for bad in ("abcdef", "1F2E3D4C5B6A", "1f2e3d4c5b6a\n", 12, ""):
+        assert v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "fast", pack=bad, parts=tokens) == plain, bad
+    # Parts that the app wouldn't accept are left out whole, and the pack still goes.
+    for bad_parts in ([], ["t:Bad#4e5f6a"], ["0a1b2c3d4e5f", 7], "0a1b2c3d4e5f", [f"{i:012x}" for i in range(33)]):
+        odd = v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "fast", pack="1f2e3d4c5b6a", parts=bad_parts)
+        assert odd == {**plain, "pack": "1f2e3d4c5b6a"}, bad_parts
+
+
+def test_a_stamp_with_32_long_parts_stays_under_3_kb(pkg):
+    m = pkg.build()
+    parts = [f"t:{'x' * 60}_{i:03d}#abcdef" for i in range(v.STAMP_PARTS_MAX)]
+    assert all(v.PART_TOKEN_RE.fullmatch(t) for t in parts)
+    stamp = v.model_call_stamp(m, "root_x", "gemini-3.8-flash", "thinking", pack="1f2e3d4c5b6a", parts=parts)
+    assert stamp["parts"] == parts
+    assert len(json.dumps(stamp).encode()) < 3 * 1024
+
+
 @pytest.mark.parametrize("config,think", [
     (None, "default"),
     (types.SimpleNamespace(thinking_budget=0), "fast"),
@@ -440,9 +465,10 @@ def test_the_shapes_match_the_app(pytestconfig):
         assert found, name
         return found.group(1)
 
-    for name in ("HASH_RE", "NAME_RE", "MODEL_RE", "ADK_RE"):
+    for name in ("HASH_RE", "NAME_RE", "MODEL_RE", "ADK_RE", "PACK_RE", "PART_TOKEN_RE"):
         assert getattr(v, name).pattern == ts_regex(name), name
     think = re.search(r"export const THINK = \[(.+?)\] as const;", text)
     assert think and tuple(re.findall(r'"([a-z]+)"', think.group(1))) == v.THINK
     assert re.search(rf"export const STAMP_TOOLS_MAX = {v.STAMP_TOOLS_MAX};", text)
+    assert re.search(rf"export const STAMP_PARTS_MAX = {v.STAMP_PARTS_MAX};", text)
     assert re.search(rf"s: z\.literal\({v.STAMP_SCHEMA}\)", text)

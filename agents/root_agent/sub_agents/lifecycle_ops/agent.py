@@ -39,7 +39,7 @@ from .tools.lifecycle_tools import (
 )
 from .tools.raise_pipeline import get_raise_pipeline
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
-from ...harness.turn_stamp import note_model_call, stamp_model_response
+from ...harness.turn_stamp import collect_inputs, note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 from ...tools.journey_style import get_journey_email_style, set_journey_email_style
 
@@ -65,6 +65,7 @@ lifecycle_ops_agent = LlmAgent(
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
     before_model_callback=[strip_context_envelope, note_model_call],
     after_model_callback=stamp_model_response,
+    after_tool_callback=collect_inputs,
     tools=[
         get_lifecycle_context,
         draft_lifecycle_journey,

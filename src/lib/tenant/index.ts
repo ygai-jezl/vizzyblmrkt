@@ -171,6 +171,8 @@ export {
 export type { ConnectionKeyRecord } from "./connectionKeys";
 export { putLaunchKey, getLaunchKey, deleteLaunchKey } from "./launchKeys";
 export type { LaunchKeyRecord } from "./launchKeys";
+export { putPageKey, getPageKey, deletePageKey } from "./pageKeys";
+export type { PageKeyRecord } from "./pageKeys";
 export { putRoomLink, getRoomLink, deleteRoomLink } from "./roomLinks";
 export type { RoomLinkRecord } from "./roomLinks";
 export { applyProductMessage } from "./productIngest";

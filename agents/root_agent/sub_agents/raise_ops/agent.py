@@ -23,6 +23,7 @@ from .tools.raise_tools import (
     get_raise_doc,
     get_raise_evidence,
     get_raise_faq,
+    get_raise_room,
     get_raise_update,
     get_room_questions,
     fund_read,
@@ -31,10 +32,11 @@ from .tools.raise_tools import (
     investor_fit_read,
     revise_raise_doc,
     revise_raise_update,
+    room_propose,
     shortlist_propose,
 )
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
-from ...harness.turn_stamp import note_model_call, stamp_model_response
+from ...harness.turn_stamp import collect_inputs, note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
 
 raise_ops_agent = LlmAgent(
@@ -45,7 +47,7 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund or a deck's look."
+        "fund, a deck's look or a data room's gaps."
     ),
     instruction=build_raise_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
@@ -54,6 +56,7 @@ raise_ops_agent = LlmAgent(
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
     before_model_callback=[strip_context_envelope, note_model_call],
     after_model_callback=stamp_model_response,
+    after_tool_callback=collect_inputs,
     tools=[
         draft_raise_doc,
         get_raise_doc,
@@ -79,5 +82,10 @@ raise_ops_agent = LlmAgent(
         # Questions from investors (ROOM_QUESTIONS_ENABLED): what they asked Ask the room. Answers "not
         # switched on" unless the app sends raiseRoomQuestions "1"; drafting goes through answer_raise_faq.
         get_room_questions,
+        # Your data room (RAISE_ROOM_VIZZY_ENABLED): read the room without its links, and suggest one
+        # item's status and note for an admin to confirm on the Room tab. Both answer "not switched on"
+        # unless the app sends raiseRoom "1".
+        get_raise_room,
+        room_propose,
     ],
 )

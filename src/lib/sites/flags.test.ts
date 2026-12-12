@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isSitesComponentsEnabled, isSitesPageKeysEnabled, isSitesPanelEnabled, isSitesTestSignupsEnabled } from "./flags";
+
+// The waitlist on any page: three switches, each on only at exactly "true".
+
+afterEach(() => vi.unstubAllEnvs());
+
+const NOT_ON = ["", "TRUE", "True", "1", "yes", "true ", " true"];
+
+describe("each switch", () => {
+  const cases: Array<[string, () => boolean]> = [
+    ["SITES_COMPONENTS_ENABLED", isSitesComponentsEnabled],
+    ["SITES_PAGE_KEYS_ENABLED", isSitesPageKeysEnabled],
+  ];
+  for (const [name, read] of cases) {
+    it(`${name} is off when unset and on only at exactly "true"`, () => {
+      expect(read()).toBe(false);
+      vi.stubEnv(name, "true");
+      expect(read()).toBe(true);
+      for (const v of NOT_ON) {
+        vi.stubEnv(name, v);
+        expect(read(), JSON.stringify(v)).toBe(false);
+      }
+    });
+  }
+});
+
+describe("test sign-ups", () => {
+  it("need page keys on too, since a test still names its launch with a page key", () => {
+    vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", "true");
+    expect(isSitesTestSignupsEnabled()).toBe(false);
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    expect(isSitesTestSignupsEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", v);
+      expect(isSitesTestSignupsEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("the Page & widget section", () => {
+  it("shows only with the parts and page keys both on", () => {
+    expect(isSitesPanelEnabled()).toBe(false);
+    vi.stubEnv("SITES_COMPONENTS_ENABLED", "true");
+    expect(isSitesPanelEnabled()).toBe(false);
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    expect(isSitesPanelEnabled()).toBe(true);
+    vi.stubEnv("SITES_COMPONENTS_ENABLED", "");
+    expect(isSitesPanelEnabled()).toBe(false);
+  });
+});

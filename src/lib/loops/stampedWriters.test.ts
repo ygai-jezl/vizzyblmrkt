@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sourceFiles, stripComments } from "@/lib/ontology/storeScan";
+import { NO_PACK_REASONS, type NoPackReason } from "@/lib/types/loopStamp";
 
 /**
  * The create scan (learning loops step 5, 4.1 of the plan for steps 4 and 5): the records that
@@ -17,6 +18,9 @@ import { sourceFiles, stripComments } from "@/lib/ontology/storeScan";
  * The node writer, updateContentPlanNode, is the only writer of a node's stamps; a Save and a
  * create drop them (src/lib/tenant/workspaceContent.stamps.test.ts). Agent actions have their own
  * scan (appendOnly.test.ts): only proposeAgentAction creates one.
+ *
+ * 3. what went in (STAMP_INPUTS_ENABLED, src/lib/agents/inputs.ts): each stamped store's writers
+ *    pass the pack of inputs, in the files named, or the store names why not from NO_PACK_REASONS.
  */
 
 const ROOT = process.cwd();
@@ -28,6 +32,8 @@ interface Stamped {
   /** The writer's file, and the functions in it that create a record, each with why. */
   file: string;
   creates: Record<string, string>;
+  /** The files that put the pack of inputs on its stamp and records, or why it has none yet. */
+  inputs: { pack: string[] } | NoPackReason;
 }
 
 const STAMPED: Stamped[] = [
@@ -36,6 +42,7 @@ const STAMPED: Stamped[] = [
     collection: "image_assets",
     file: "src/lib/admin/brandKit.ts",
     creates: { recordImageAsset: "the one image writer, which takes made" },
+    inputs: "inputs_in_stamp",
   },
   {
     key: "scheduledPosts",
@@ -46,6 +53,7 @@ const STAMPED: Stamped[] = [
       enqueueAutoPlug: "stamps the comment auto_plug, rooted at its post",
       enqueuePerformanceFetch: "a job that only reads a post's numbers, so it makes nothing to stamp",
     },
+    inputs: "inputs_later",
   },
   {
     key: "emailSends",
@@ -55,29 +63,35 @@ const STAMPED: Stamped[] = [
       sendMetadata: "takes made from the sender",
       upsertEarlierSend: "the webhook's record of an email sent while send records were off: records_off",
     },
+    inputs: "inputs_later",
   },
   {
     key: "lifecycleDrafts",
     collection: "lifecycle_drafts",
     file: "src/lib/lifecycle/drafts.ts",
     creates: { scheduleDraft: "a pending draft with no line yet; prepareDraft writes the line and its stamp" },
+    inputs: "inputs_later",
   },
   {
     key: "nextUp",
     collection: "next_up",
     file: "src/lib/nextUp/pick.ts",
     creates: { pickNextUp: "stamps every pick" },
+    inputs: "inputs_later",
   },
   {
     key: "inviteWaves",
     collection: "invite_waves",
     file: "src/lib/invites/waves.ts",
     creates: { createWaveDraft: "takes made, Vizzy's canvas stamp or person_wrote" },
+    inputs: "inputs_later",
   },
   {
     collection: "content_plans",
     file: "src/lib/tenant/workspaceContent.ts",
     creates: { createContentPlan: "drops every node's stamps, and the plan keeps none of its own" },
+    // The node's stamp is made in fillPlan, the one path every writer fills a node through, and the AI original kept beside it.
+    inputs: { pack: ["src/lib/content/create/fillPlan.ts", "src/lib/content/create/aiOriginals.ts"] },
   },
 ];
 
@@ -168,6 +182,22 @@ describe("the create scan: stamped records are created only by their writers", (
   it("gives every writer function and named file a reason", () => {
     for (const s of STAMPED) for (const [fn, why] of Object.entries(s.creates)) expect(why.length, `${s.file} ${fn}`).toBeGreaterThan(10);
     for (const byFile of Object.values(NAMED_BY)) for (const why of Object.values(byFile)) expect(why.length).toBeGreaterThan(10);
+  });
+
+  it("holds every stamped store to passing the pack of inputs, or naming why not from the closed list", () => {
+    for (const s of STAMPED) {
+      if (typeof s.inputs === "string") {
+        expect(NO_PACK_REASONS, s.collection).toContain(s.inputs);
+        continue;
+      }
+      expect(s.inputs.pack.length, s.collection).toBeGreaterThan(0);
+      for (const file of s.inputs.pack) {
+        const code = stripComments(read(file));
+        // The stamp gets it through stampWithPack, a record beside it as its own `pack` field from what the writer made.
+        expect(/\bstampWithPack\s*\(/.test(code) || /\bpack:\s*\w+(?:\.\w+)*\.pack\b/.test(code), `${file} passes the pack for ${s.collection}`).toBe(true);
+      }
+    }
+    expect(new Set(STAMPED.filter((s) => typeof s.inputs !== "string").map((s) => s.collection))).toEqual(new Set(["content_plans"]));
   });
 
   it("would catch a new path that creates a stamped record around its writer", () => {

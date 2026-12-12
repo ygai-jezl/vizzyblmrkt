@@ -1,4 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -42,7 +43,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -75,6 +76,8 @@ export interface HelpBodyProps {
   roomChat?: boolean;
   /** The team reads and answers those questions, in Review and with Vizzy (isRoomQuestionsEnabled()). */
   roomQuestions?: boolean;
+  /** Vizzy reads the data room and suggests changes for an admin to confirm (isRaiseRoomVizzyEnabled()). */
+  roomVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */
@@ -173,6 +176,8 @@ export interface HelpBodyProps {
   vizzyChatDays?: number | null;
   /** Each Vizzy chat turn is counted by Vizzy's version (isVizzyTraceEnabled(), a server switch: the drawer gets it from the admin shell). */
   vizzyTrace?: boolean;
+  /** Which ids each article draft, and each Vizzy answer while vizzyTrace is on, used are kept (isStampInputsEnabled(), a server switch: the drawer gets it from the admin shell). */
+  stampInputs?: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), a server switch: the drawer gets it from the admin shell). */
   loopsRetro?: boolean;
 }
@@ -254,6 +259,13 @@ export const HELP_PAGES: HelpPage[] = [
     "launch",
     "Keep your own sign-up box: your server adds each email to a newsletter launch with a site key, and YouGrow confirms it and sends the newsletter.",
     "site_signups",
+  ),
+  page(
+    "waitlist-on-any-page",
+    "Put your waitlist on any page",
+    "launch",
+    "Add your waitlist to a page you host with one snippet: it looks like your page, and sign-ups confirm and share back to it.",
+    "sites",
   ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
@@ -383,6 +395,8 @@ export const HELP_PAGES: HelpPage[] = [
 /** Whether a page is listed and served now (its switch, if it has one, is on). */
 export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "site_signups") return isSiteSignupsEnabled();
+  // The waitlist parts and page keys (SITES_COMPONENTS_ENABLED, SITES_PAGE_KEYS_ENABLED), as the Page & widget tab offers them.
+  if (p.onlyWhen === "sites") return isSitesPanelEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

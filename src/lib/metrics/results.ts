@@ -4,6 +4,7 @@ import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { summariseEmailSends, type SendTotals } from "@/lib/email/sends";
 import { loadEmailInsights } from "@/lib/insights/email";
 import { journeyAnalytics } from "@/lib/lifecycle/adminApi";
+import { forTenant } from "@/lib/tenant";
 import { listPostPerformance } from "@/lib/tenant/postPerformance";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { PostPerformance } from "@/lib/types/postPerformance";
@@ -17,6 +18,16 @@ import { meaningsOf, numberKeys } from "./meanings";
 
 export type ApiResult = { status: number; body: unknown };
 export type EmailScope = "overview" | "launch" | "journey";
+
+/** The reply for a launch or journey id the brand has no such thing for, the same as journeyAnalytics gives. */
+const NOT_FOUND: ApiResult = { status: 404, body: { error: "not_found" } };
+
+/**
+ * An id Firestore reserves ("." or "..", or one wrapped in double underscores) names no launch or
+ * journey, and the server refuses to read it, so it is not found without a read (the same rule as
+ * checkUid in src/lib/tenant/emailCodes.ts).
+ */
+const reservedId = (id: string) => id === "." || id === ".." || /^__.*__$/.test(id);
 
 const withMeanings = (body: Record<string, unknown>): ApiResult => ({ status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } });
 
@@ -70,7 +81,11 @@ export async function emailResults(ctx: TenantContext, args: { scope: EmailScope
     });
   }
   if (!args.id) return { status: 400, body: { error: "id_required" } };
+  if (reservedId(args.id)) return NOT_FOUND;
   if (args.scope === "launch") {
+    // A launch this brand doesn't have (a guessed id, or another brand's) is not found, as a
+    // missing journey is: never zeros, which would read as a real launch that sent nothing yet.
+    if (!(await forTenant(ctx).campaigns.getById(args.id))) return NOT_FOUND;
     const [a, detail, tests] = await Promise.all([
       computeHybridEmailAnalytics(ctx, args.id),
       summariseEmailSends(ctx, { campaignId: args.id }),

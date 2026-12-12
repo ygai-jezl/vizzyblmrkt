@@ -30,6 +30,17 @@ export async function readRoom(ctx: TenantContext, db?: FirestoreLike): Promise<
   return p.success ? { kit: p.data.kit, items: p.data.items, custom: p.data.custom, updatedAt: p.data.updatedAt } : null;
 }
 
+/**
+ * The brand's room as readRoom gives it, but telling a kept room that doesn't read ("unreadable")
+ * from no room at all, so a reader can say so instead of showing an empty room.
+ */
+export async function readRoomChecked(ctx: TenantContext, db?: FirestoreLike): Promise<{ ok: true; room: RoomState | null } | { ok: false; error: "unreadable" }> {
+  const raw = await repoOf(ctx, db).getById(roomDocId(ctx.tenantId));
+  if (!raw) return { ok: true, room: null };
+  const p = RoomDocSchema.safeParse(raw);
+  return p.success ? { ok: true, room: { kit: p.data.kit, items: p.data.items, custom: p.data.custom, updatedAt: p.data.updatedAt } } : { ok: false, error: "unreadable" };
+}
+
 const empty = (): RoomBody => ({ kit: "investor", items: {}, custom: [] });
 
 /** Why a change wrote nothing: refused by `change`, a kept room that doesn't read, or a result that wouldn't read back. */

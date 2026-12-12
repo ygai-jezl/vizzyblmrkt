@@ -504,6 +504,8 @@ export const LOOP_RULES = {
   foldedKeepDays: 730,
   /** Vizzy's weekly counts by version are kept 400 days after the week ends, so a week compares with the same week a year before. */
   vizzyWeekDays: 400,
+  /** What went into an answer or a draft is kept 400 days after it was last used, as long as Vizzy's weeks, so the two can be read together. */
+  inputsDays: 400,
 
   // ----- Stamps (src/lib/loops/stamp.ts) -----
   /** A stamp handed to the browser is good for 7 days, time to save a draft later that week, and a copied one soon stops counting. */

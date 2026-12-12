@@ -1,6 +1,8 @@
 import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
 import { coveredIn, inTime } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
+import { packRefs } from "@/lib/brandContext/packRefs";
+import { hashedRef, inputRef, keepInputs } from "@/lib/agents/inputs";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
 import { isResearchContextEnabled } from "@/lib/autopilot/flags";
 import { randomUUID } from "node:crypto";
@@ -345,6 +347,19 @@ export async function generateNode(
       ? { ...drafted.meta, ...(theirPts.length ? { theirPoints: { ...of(theirPts), at } } : {}), ...(pressPts.length ? { pressPoints: { ...of(pressPts), at } } : {}) }
       : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
+    // What went into the draft, by id (STAMP_INPUTS_ENABLED): the context pack's refs, the brand map's
+    // rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor angle and
+    // the brief itself. Kept in the brand's region; its pack rides on the draft's stamp and AI original.
+    const inputsPack = await keepInputs(ctx, [
+      ...(pack ? packRefs(pack) : []),
+      inputRef("map", "brand", input.brandMap?.rev),
+      ...[...(brief.seen?.notes ?? []), ...(brief.seen?.questions ?? [])].map((n) => inputRef("note", n.id)),
+      ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : null)),
+      ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
+      ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
+      ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),
+      hashedRef("cl", "brief", JSON.stringify(brief)),
+    ]);
     return {
       body: baked.body,
       placeholderValues: baked.applied,
@@ -353,6 +368,7 @@ export async function generateNode(
       format,
       blog: meta,
       madeBy: {
+        ...(inputsPack ? { pack: inputsPack } : {}),
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: drafted.promptId ?? "content.blog_draft",
         repaired: Boolean(drafted.repaired),

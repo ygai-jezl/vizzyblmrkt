@@ -7,6 +7,8 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
 import { localeInfo } from "@/lib/i18n/locale";
@@ -57,6 +59,7 @@ export default async function LaunchWidgetPage({
         ]}
         initialCampaignId={campaign.id}
         siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
+        anyPage={isSitesPanelEnabled() && !campaign.linkOnly ? { canEdit: ctx.role === "admin", domains: place("sending") } : undefined}
         languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
       />
     </div>

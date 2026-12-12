@@ -19,7 +19,7 @@ import type { DocRefLike, FirestoreLike, TenantContext, TransactionLike } from "
 
 /**
  * Tenant layer access for `loop_days` (regional, learning loops step 4): the loops' counts and
- * pointers per brand, with no words and no person (the seven kinds are in src/lib/types/loopDay.ts).
+ * pointers per brand, with no words and no person (the nine kinds are in src/lib/types/loopDay.ts).
  * Reads and counter writes go through `forTenant(ctx).loopDays`, which checks each document is
  * this brand's; the transaction that moves `lb:` with its version row reaches the collection here,
  * the only other place allowed to (ESLint exempts src/lib/tenant/**).
@@ -37,6 +37,14 @@ const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 function tenantPart(tenantId: string): string {
   if (!TENANT_ID_RE.test(tenantId)) throw new TenantValidationError("loop_days needs a tenant id of letters, digits, underscores and hyphens only");
   return tenantId;
+}
+
+/** A 12 hex hash: what names the inputs (`in:`) and each of their parts (`ip:`). */
+const H12_RE = /^[0-9a-f]{12}$/;
+
+function hashPart(h12: string): string {
+  if (!H12_RE.test(h12)) throw new TenantValidationError("loop_days needs a hash of 12 lower case hex digits");
+  return h12;
 }
 
 function weekPart(isoWeek: string): string {
@@ -71,6 +79,14 @@ export const loopDayId = {
   vizzyWeek(tenantId: string, isoWeek: string): string {
     return `${LOOP_DOC_PREFIXES.vizzy}:${tenantPart(tenantId)}:${weekPart(isoWeek)}`;
   },
+  /** The inputs of one Vizzy answer or article draft, by their pack hash (src/lib/agents/inputs.ts). */
+  inputs(tenantId: string, pack: string): string {
+    return `${LOOP_DOC_PREFIXES.inputs}:${tenantPart(tenantId)}:${hashPart(pack)}`;
+  },
+  /** One part of the inputs, by its hash. */
+  part(tenantId: string, h12: string): string {
+    return `${LOOP_DOC_PREFIXES.part}:${tenantPart(tenantId)}:${hashPart(h12)}`;
+  },
 };
 
 /** The Monday an ISO week starts on, at midnight UTC. */
@@ -92,6 +108,11 @@ export function loopDayTtlAt(kind: "week" | "folded" | "vizzy", isoWeek: string)
   const weekEnds = isoWeekStart(isoWeek).getTime() + 7 * DAY_MS;
   const days = kind === "week" ? LOOP_RULES.shardDays : kind === "folded" ? LOOP_RULES.foldedKeepDays : LOOP_RULES.vizzyWeekDays;
   return new Date(weekEnds + days * DAY_MS);
+}
+
+/** When an inputs document (`in:` or `ip:`) goes, by the time to live policy on ttlAt: LOOP_RULES.inputsDays after it was last used. */
+export function inputsTtlAt(now: Date): Date {
+  return new Date(now.getTime() + LOOP_RULES.inputsDays * DAY_MS);
 }
 
 const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike => db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
@@ -137,6 +158,50 @@ export async function addToVizzyWeek(ctx: TenantContext, isoWeek: string, deltas
  */
 export async function readVizzyWeeks(ctx: TenantContext, isoWeeks: readonly string[], db?: FirestoreLike): Promise<Array<LoopDayDoc | null>> {
   return readLoopDays(ctx, isoWeeks.map((w) => loopDayId.vizzyWeek(ctx.tenantId, w)), db);
+}
+
+/** What keepLoopDoc did: wrote it new, moved the time to live of the one there, or left it, as it was kept lately. */
+export type KeptLoopDoc = "created" | "refreshed" | "fresh";
+
+/**
+ * Keep a loop document whose `d` never changes once written (the inputs' `in:` and `ip:`, named by
+ * the hash of what they hold): create it with its time to live when it is absent, and when it is
+ * there already, move its ttlAt on only when the stored one is more than `refreshMs` older than the
+ * new one, so a document used often is written at most once in that time. A create that loses the
+ * race to another writer reads as there already (create refuses an id that exists), as stampKeyFor
+ * does. Never changes `d`.
+ */
+export async function keepLoopDoc(
+  ctx: TenantContext,
+  id: string,
+  d: Record<string, unknown>,
+  opts: { ttlAt: Date; refreshMs: number },
+  db?: FirestoreLike,
+): Promise<KeptLoopDoc> {
+  const repo = forTenant(ctx, db).loopDays;
+  const own = ownId(ctx, id);
+  try {
+    await repo.create(own, { d, ttlAt: opts.ttlAt });
+    return "created";
+  } catch (err) {
+    if (!(err instanceof TenantIsolationError)) throw err;
+  }
+  const doc = await repo.getById(own);
+  if (!doc) throw new TenantIsolationError(`${LOOP_DAYS}/${own} is not this brand's`);
+  const stored = ttlMs(doc.ttlAt);
+  if (stored !== null && opts.ttlAt.getTime() - stored < opts.refreshMs) return "fresh";
+  await repo.update(own, { ttlAt: opts.ttlAt });
+  return "refreshed";
+}
+
+/** A stored ttlAt in milliseconds, as a Date or a Firestore Timestamp; null when it isn't one. */
+export function ttlMs(ttlAt: LoopDayDoc["ttlAt"] | unknown): number | null {
+  if (ttlAt instanceof Date) return ttlAt.getTime();
+  if (ttlAt && typeof ttlAt === "object" && typeof (ttlAt as { toDate?: unknown }).toDate === "function") {
+    const d = (ttlAt as { toDate(): Date }).toDate();
+    return d instanceof Date && Number.isFinite(d.getTime()) ? d.getTime() : null;
+  }
+  return null;
 }
 
 /**

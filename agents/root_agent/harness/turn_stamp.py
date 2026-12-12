@@ -13,6 +13,20 @@ hashes and names only. Then for every model call of every agent:
   `custom_metadata["vizzy"]` when the response is not partial. ADK merges custom_metadata into
   the event it streams, and the app counts each turn by it (src/lib/agents/vizzyTrace.ts).
 
+The inputs (harness/inputs.py):
+
+- collect_inputs (the after tool callback) takes `packPart` off every reply that has one, stamp on
+  or off, so the model never reads it and the saved session never holds it. With the stamp on and
+  this turn's `packEnv`, it notes the reply's token for this turn in temp state, by invocation id
+  then function call id: the part, or `t:<tool>#<h6>` for a reply with none. Keyed by call id
+  because ADK runs one response's calls at once and merges their state key by key, so replies that
+  finish out of order keep both;
+- with this turn's `packEnv`, stamp_model_response adds `pack`, the hash of the envelope's part,
+  the profile's part (beside the cached block, callbacks/business_profile.py) and this turn's
+  tokens so far, and `parts`, the tokens, the first time that pack shows in the turn.
+
+With no `packEnv` this turn, every reply and every stamp is exactly as before.
+
 The stamp holds hashes and names only, never words. Nothing here ever raises: a failure logs one
 warning and stamps nothing, so Vizzy always starts and always answers. ADK types stay under
 TYPE_CHECKING, so this is unit tested without ADK.
@@ -22,15 +36,19 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from ..agent_logging.logger import logger
+from ..callbacks.business_profile import profile_part_for
+from . import inputs as ins
 from . import version as v
 
 if TYPE_CHECKING:
     from google.adk.agents.callback_context import CallbackContext
     from google.adk.models.llm_request import LlmRequest
     from google.adk.models.llm_response import LlmResponse
+    from google.adk.tools.base_tool import BaseTool
+    from google.adk.tools.tool_context import ToolContext
 
 # Where note_model_call leaves the call for stamp_model_response. temp: state lives only for the
 # turn and is never saved with the session.
@@ -155,12 +173,15 @@ async def stamp_model_response(
             model, think = call.get("model"), call.get("think")
         else:
             model, think = getattr(llm_response, "model_version", None), "other"
+        pack, parts, new = _turn_inputs(callback_context, state)
         stamp = v.model_call_stamp(
             manifest,
             getattr(callback_context, "agent_name", None),
             model,
             think,
             _called_tools(llm_response),
+            pack=pack,
+            parts=parts,
         )
         if stamp is None:
             return None
@@ -168,6 +189,66 @@ async def stamp_model_response(
         meta = dict(existing) if isinstance(existing, dict) else {}
         meta["vizzy"] = stamp
         llm_response.custom_metadata = meta
+        if new and "pack" in stamp:
+            # The pack's parts went with this stamp: later stamps in the turn name it alone.
+            inv = getattr(callback_context, "invocation_id", None)
+            state[ins.TEMP_PACKS] = ins.with_pack(state.get(ins.TEMP_PACKS), inv, stamp["pack"])
     except Exception as err:  # noqa: BLE001
         _warn("Vizzy stamp: stamping the response failed", error=type(err).__name__)
     return None
+
+
+def _turn_inputs(callback_context: Any, state: Any) -> Tuple[Optional[str], Optional[List[str]], bool]:
+    """(pack, parts, whether the pack is new in the turn) for this call: nothing unless this turn's
+    envelope carried packEnv. The tokens are this turn's replies so far and the profile's part when
+    its block is in use. Never raises: a failure logs one warning and stamps no pack."""
+    try:
+        if state is None:
+            return None, None, False
+        inv = getattr(callback_context, "invocation_id", None)
+        env = ins.turn_pack_env(state.get(ins.TEMP_PACK_ENV), inv)
+        if env is None:
+            return None, None, False
+        tokens = ins.turn_tokens(state.get(ins.TEMP_INPUTS), inv)
+        profile = profile_part_for(state)
+        if profile:
+            tokens.append(profile)
+        seen = ins.seen_packs(state.get(ins.TEMP_PACKS), inv)
+        pack, parts = ins.stamp_inputs(env, tokens, seen)
+        return pack, parts, pack not in seen
+    except Exception as err:  # noqa: BLE001
+        _warn("Vizzy stamp: reading the inputs failed", error=type(err).__name__)
+        return None, None, False
+
+
+async def collect_inputs(
+    tool: "BaseTool",
+    args: Dict[str, Any],
+    tool_context: "ToolContext",
+    tool_response: Any,
+) -> Optional[Dict[str, Any]]:
+    """Take `packPart` off a tool's reply, and note what the reply was for this turn's stamp.
+
+    ADK calls it by keyword after each tool, and uses any dict it returns as the reply. So it
+    returns a copy without `packPart` when the reply had one, whether or not the stamp is on, and
+    None otherwise (the reply as it was, and None for transfer_to_agent's). With the stamp on and
+    this turn's packEnv, it notes the reply's token: its part, or `t:<tool>#<h6>` for a dict reply
+    with none. Never raises.
+    """
+    if not isinstance(tool_response, dict):
+        return None
+    has_part = ins.PACK_PART_KEY in tool_response
+    reply = {k: val for k, val in tool_response.items() if k != ins.PACK_PART_KEY} if has_part else tool_response
+    if _manifest is not None:
+        try:
+            state = tool_context.state
+            inv = getattr(tool_context, "invocation_id", None)
+            if ins.turn_pack_env(state.get(ins.TEMP_PACK_ENV), inv) is not None:
+                part = tool_response.get(ins.PACK_PART_KEY)
+                token = part if ins.is_h12(part) else ins.tool_token(getattr(tool, "name", None), reply)
+                if token is not None:
+                    call_id = getattr(tool_context, "function_call_id", None)
+                    state[ins.TEMP_INPUTS] = ins.with_token(state.get(ins.TEMP_INPUTS), inv, call_id, token)
+        except Exception as err:  # noqa: BLE001
+            _warn("Vizzy stamp: noting a tool reply failed", error=type(err).__name__)
+    return reply if has_part else None

@@ -2,14 +2,15 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
+import { isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
+import { ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
  * /help/data-room, shown only while RAISE_ROOM_ENABLED is on. The tab's words are quoted from
  * src/lib/raise/room/words.ts, so the page says what the screen says. The examples use a made-up
- * app, Acme.
+ * app, Acme. With RAISE_ROOM_VIZZY_ENABLED (`roomVizzy`), a section on asking Vizzy about the room.
  */
-export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled() }: HelpBodyProps = {}) {
+export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Data room</H1>
@@ -77,10 +78,38 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
         </li>
       </UL>
 
+      {roomVizzy ? (
+        <>
+          <H2 id="ask-vizzy">Ask Vizzy about your room</H2>
+          <P>
+            Ask &quot;{ROOM_VIZZY_WORDS.askPrompt}&quot; in Ask Vizzy, or press <strong>{ROOM_VIZZY_WORDS.ask}</strong> on the Room tab. Vizzy
+            says how many items are ready and asks about one missing item at a time.
+          </P>
+          <UL>
+            <li>Vizzy reads each item&apos;s name, status, where it lives and your note. It never sees a link and never opens a file.</li>
+            <li>
+              Answer that an item isn&apos;t ready yet, or isn&apos;t needed, and Vizzy suggests {ROOM_STATUS_WORDS.missing} or{" "}
+              {ROOM_STATUS_WORDS.not_needed} with a short note. The suggestion waits under the item on the Room tab and in Review, for
+              example: <strong>{ROOM_VIZZY_WORDS.suggests(ROOM_STATUS_WORDS.missing, "Contractor hasn't signed yet")}</strong>.
+            </li>
+            <li>
+              Nothing changes until an admin presses <strong>{ROOM_VIZZY_WORDS.confirm}</strong>. <strong>{ROOM_VIZZY_WORDS.dismiss}</strong>{" "}
+              leaves the item as it is. A suggestion waits 30 days.
+            </li>
+            <li>
+              Vizzy never marks an item {ROOM_STATUS_WORDS.ready}. Paste the link with {ROOM_WORDS.edit}, then mark it {ROOM_STATUS_WORDS.ready}{" "}
+              yourself.
+            </li>
+            <li>For Use of funds or Founder bios, Vizzy offers to draft the matching slide in a deck, as a draft for you to check.</li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>An item you marked Ready shows {ROOM_WORDS.open}, and it opens your file in your own tool.</li>
         <li>The count at the top goes up as you mark items Ready.</li>
+        {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>
@@ -89,6 +118,9 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           [ROOM_MESSAGES.bad_link!, "Copy the share link from your tool again: it starts with https."],
           [ROOM_MESSAGES.room_full!, "You can add up to 30 items of your own."],
           [ROOM_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
+          ...(roomVizzy
+            ? ([[ROOM_MESSAGES.suggestion_stale!, "Someone changed the item after Vizzy suggested it, so nothing was changed. Ask Vizzy again if it still fits."]] as Array<[string, string]>)
+            : []),
         ]}
       />
 

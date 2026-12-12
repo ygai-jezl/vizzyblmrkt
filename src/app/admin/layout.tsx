@@ -30,6 +30,7 @@ import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/l
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
+import { isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
@@ -253,6 +254,7 @@ export default async function AdminLayout({
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}
               roomQuestions={isRoomQuestionsEnabled()}
+              roomVizzy={isRaiseRoomVizzyEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
               connectorsChat={isConnectorsChatEnabled()}

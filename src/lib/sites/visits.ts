@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { recordWidgetView } from "@/lib/analytics/bigquery";
 import {
   buildWidgetViewRow,
@@ -23,6 +24,18 @@ import { pageSource, type PageSource } from "./sources";
  */
 
 export type PageKind = "hosted" | "page" | "embed";
+
+const Str = (n: number) => z.string().trim().max(n).optional();
+
+/** A visit from the waitlist parts (POST /api/sites/visit): length bounded, nothing unknown. */
+export const SiteVisitSchema = z
+  .object({
+    page: Str(2000),
+    ref: Str(2048),
+    ua: Str(512),
+    utm: z.object({ source: Str(200), medium: Str(200), campaign: Str(200), content: Str(200), term: Str(200) }).strict().optional(),
+  })
+  .strict();
 
 export interface Visit {
   kind: PageKind;

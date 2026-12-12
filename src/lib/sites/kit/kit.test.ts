@@ -15,8 +15,7 @@ import {
   signupBody,
   utmFrom,
   type KitInput,
-  type KitSettings,
-} from "./kit";
+  type KitSettings, visitBody } from "./kit";
 
 const settings = (over: Partial<KitSettings> = {}): KitSettings => ({
   launch: "spring",
@@ -155,5 +154,17 @@ describe("leaderName", () => {
     expect(leaderName(row, {})).toBe("M***");
     expect(leaderName({ ...row, first_name: null }, {})).toBe("m***@e***.com");
     expect(leaderName({ ...row, first_name: null, email: null }, {})).toBe("Someone");
+  });
+});
+
+describe("visitBody (SITES_VISITS_ENABLED)", () => {
+  it("sends the page's address without its query, where the visitor came from, and the tags", () => {
+    const body = visitBody("https://fernhill.example/plants/?utm_source=chatgpt.com&email=a@example.com#top", "https://chatgpt.com/", "Mozilla/5.0 Chrome/131");
+    expect(body).toEqual({ page: "https://fernhill.example/plants/", ref: "https://chatgpt.com/", ua: "Mozilla/5.0 Chrome/131", utm: { source: "chatgpt.com" } });
+    expect(JSON.stringify(body)).not.toContain("email");
+  });
+
+  it("leaves out what the page doesn't have", () => {
+    expect(visitBody("https://fernhill.example/", "", "")).toEqual({ page: "https://fernhill.example/" });
   });
 });

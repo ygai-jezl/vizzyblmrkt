@@ -1,5 +1,6 @@
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { clientIp } from "@/lib/http/clientIp";
+import { VIEW_LIMITS, fixedWindowExceeded } from "@/lib/analytics/viewIngest";
 
 /**
  * Limits for pages calling YouGrow with a page key (SITES_PAGE_KEYS_ENABLED): per visitor on each
@@ -28,4 +29,13 @@ const BY_CALL: Record<PageCall, RateLimitConfig> = { signup: PAGE_SIGNUP_LIMIT, 
 export async function isPageLimited(req: Request, keyId: string, call: PageCall): Promise<boolean> {
   if (await isRateLimited(`${keyId}:${clientIp(req.headers)}`, BY_CALL[call])) return true;
   return call === "test" ? isRateLimited(keyId, PAGE_TEST_KEY_LIMIT) : false;
+}
+
+/**
+ * Visits from one visitor on one key (SITES_VISITS_ENABLED), a minute at a time. Kept in the
+ * instance, as the view beacon's are: a visit is only a count, and a shared counter would cost a
+ * write for every visit. The page sends one per page load, so a visitor over this is a script.
+ */
+export function isVisitLimited(req: Request, keyId: string, nowMs: number = Date.now()): boolean {
+  return fixedWindowExceeded(`sites_visit:${clientIp(req.headers)}:${keyId}`, nowMs, VIEW_LIMITS.perCampaign);
 }

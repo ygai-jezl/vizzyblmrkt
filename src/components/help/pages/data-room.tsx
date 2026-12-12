@@ -100,7 +100,10 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               Vizzy never marks an item {ROOM_STATUS_WORDS.ready}. Paste the link with {ROOM_WORDS.edit}, then mark it {ROOM_STATUS_WORDS.ready}{" "}
               yourself.
             </li>
-            <li>For Use of funds or Founder bios, Vizzy offers to draft the matching slide in a deck, as a draft for you to check.</li>
+            <li>
+              For Use of funds, What the money is for, Founder bios or Business plan, Vizzy offers to draft the matching slide in a deck,
+              as a draft for you to check.
+            </li>
           </UL>
         </>
       ) : null}

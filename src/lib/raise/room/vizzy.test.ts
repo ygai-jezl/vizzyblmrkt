@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { getAgentAction } from "@/lib/ontology/agentActions";
-import type { TenantContext } from "@/lib/tenant";
+import { transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import { isAgentActionId, type AgentActionId } from "@/lib/types/agentAction";
 import { roomAdminChange, roomRead, type RoomRead } from "./api";
 import { isRaiseRoomVizzyEnabled } from "./flags";
 import { ROOM_HREF } from "./paths";
-import { readRoom } from "./store";
+import { readRoom, roomDocId } from "./store";
+import { cleanRoomNote } from "./types";
 import { ROOM_MAX_WAITING, decideRoomSuggestion, openRoomSuggestions, roomSuggestionReviewItems, suggestRoomChange } from "./suggestions";
 import { ROOM_DRAFT_AS, roomAgentGate, roomAgentRead, roomAgentSuggest, roomForVizzy, type RoomForVizzy } from "./vizzy";
 import { ROOM_MESSAGES, ROOM_VIZZY_WORDS, roomMessage, shortDay } from "./words";
@@ -31,7 +32,8 @@ let db: FakeFirestore;
 const yes = async () => true;
 const no = async () => false;
 const at = (d: Date) => () => d;
-const deps = (extra: Record<string, unknown> = {}) => ({ db, now: at(NOW), granted: yes, rateLimited: async () => false, log: () => {}, ...extra });
+const forgot: string[] = [];
+const deps = (extra: Record<string, unknown> = {}) => ({ db, now: at(NOW), granted: yes, rateLimited: async () => false, log: () => {}, forget: (t: string) => forgot.push(t), ...extra });
 const read = async (ctx: TenantContext = ACME, extra: Record<string, unknown> = {}) => {
   const r = await roomAgentRead(ctx, deps(extra));
   expect(r.status).toBe(200);
@@ -47,6 +49,7 @@ const idOf = (r: { body: unknown }) => (r.body as { id: AgentActionId }).id;
 
 beforeEach(() => {
   db = new FakeFirestore();
+  forgot.length = 0;
   for (const k of ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED", "RAISE_ROOM_ENABLED", "RAISE_ROOM_VIZZY_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "test-only-canvas-key");
 });
@@ -110,7 +113,10 @@ describe("Vizzy's read", () => {
     expect(text).not.toContain("drive.example.test");
     expect(text).not.toContain("https://");
     expect(text).not.toContain("usr_admin");
+    expect(text).not.toMatch(/usr_|"by"|"link"/);
     expect(text).not.toContain("jo@example.test");
+    // The room as kept does hold the link and who changed it: the read leaves both out.
+    expect((await readRoom(ACME, db))?.items.s_cap_table).toMatchObject({ link: LINK, by: "usr_admin" });
     expect(v.kit).toBe("an investor round");
     expect(v.roomHref).toBe(ROOM_HREF);
     expect(v.note).toBe(ROOM_VIZZY_WORDS.readNote);
@@ -125,6 +131,19 @@ describe("Vizzy's read", () => {
     expect(v.ready).toBe(1);
     expect(v.missing).toBe(v.items.filter((i) => i.status === "missing").length);
     expect(v.nextGap).toEqual({ id: "s_incorporation", name: "Certificate of incorporation", hint: "Your company's registration" });
+    expect(v.gaps[0]).toEqual({ id: "s_incorporation", name: "Certificate of incorporation", hint: "Your company's registration", draftAs: null });
+    expect(v.gaps.map((g) => g.id)).toEqual(v.items.filter((i) => i.status === "missing").map((i) => i.id));
+    expect(v.gaps.find((g) => g.id === "s_use_of_funds")?.draftAs).toBe("ask");
+    // A member is told what's missing; only an admin may suggest.
+    expect(v.canSuggest).toBe(false);
+    expect((await read(ACME)).canSuggest).toBe(true);
+  });
+
+  it("answers room_unreadable for a kept room that doesn't read, never an empty room", async () => {
+    await edit({ op: "item", id: "s_cap_table", status: "ready" });
+    const id = roomDocId(ACME.tenantId);
+    db.seed("raise_docs", id, { ...(db.raw("raise_docs", id) as Record<string, unknown>), kit: "not_a_kit" });
+    expect(await roomAgentRead(ACME, deps())).toEqual({ status: 409, body: { error: "room_unreadable" } });
   });
 
   it("offers a deck slide only for the items that are mostly words", async () => {
@@ -145,6 +164,8 @@ describe("Vizzy's read", () => {
     const v = await read();
     expect(v.items.find((i) => i.id === "s_incorporation")?.waiting).toEqual({ status: "missing", note: "Being reissued" });
     expect(v.nextGap?.id).toBe("s_articles");
+    expect(v.gaps[0]?.id).toBe("s_articles");
+    expect(v.gaps.some((g) => g.id === "s_incorporation")).toBe(false);
   });
 
   it("never reads another brand's room or suggestions", async () => {
@@ -174,6 +195,11 @@ describe("Vizzy's suggestion", () => {
     // Missing with no note is where every item starts.
     expect(await suggest({ itemId: "s_cap_table", status: "missing" })).toEqual({ status: 409, body: { error: "no_change" } });
     expect(await suggest({ itemId: "s_cap_table", status: "missing", note: "   " })).toEqual({ status: 409, body: { error: "no_change" } });
+    // With a note of the team's own, the same status and no note (or the same note) changes nothing either.
+    await edit({ op: "item", id: "s_articles", status: "not_needed", note: "Lawyer has it" });
+    expect(await suggest({ itemId: "s_articles", status: "not_needed" })).toEqual({ status: 409, body: { error: "no_change" } });
+    expect(await suggest({ itemId: "s_articles", status: "not_needed", note: "Lawyer has it" })).toEqual({ status: 409, body: { error: "no_change" } });
+    expect((await suggest({ itemId: "s_articles", status: "not_needed", note: "Not needed for a SAFE" })).status).toBe(200);
   });
 
   it("saves a suggestion with a card, its note cleaned, and changes nothing in the room", async () => {
@@ -201,6 +227,11 @@ describe("Vizzy's suggestion", () => {
     expect(action?.proposal).toEqual({ itemId: "s_ip_assignments", status: "missing", note: "Contractor hasn't signed yet, ask or see" });
     expect(action?.basis).toEqual({ itemId: "s_ip_assignments", at: null });
     expect(Date.parse(action!.expiresAt) - NOW.getTime()).toBe(30 * DAY);
+    // Review's count is read again for the new row.
+    expect(forgot).toEqual(["ten_acme"]);
+    // With no note, the proposal holds none, so a confirm can't blank the team's own.
+    const bare = await getAgentAction(ACME, idOf(await suggest({ itemId: "s_articles", status: "not_needed" })), { db });
+    expect(bare?.proposal).toEqual({ itemId: "s_articles", status: "not_needed" });
   });
 
   it("is stamped as Vizzy's chat suggestion with the learning loops on, and unstamped with them off", async () => {
@@ -220,6 +251,21 @@ describe("Vizzy's suggestion", () => {
     expect((await getAgentAction(ACME, idOf(first), { db }))?.declined).toEqual({ reason: "superseded" });
     const waiting = await openRoomSuggestions(ACME, { db, now: at(NOW) });
     expect(waiting.map((w) => [w.itemId, w.status, w.note])).toEqual([["s_board_minutes", "not_needed", "We have no board yet"]]);
+  });
+
+  it("makes the same suggestion again once the item has changed, setting the old one aside as stale", async () => {
+    const first = idOf(await suggest({ itemId: "s_insurance", status: "not_needed", note: "None yet" }));
+    await edit({ op: "item", id: "s_insurance", note: "Quote asked" }, LATER);
+    const again = await suggest({ itemId: "s_insurance", status: "not_needed", note: "None yet" }, ACME, { now: at(LATER) });
+    expect(again.body).toMatchObject({ outcome: "replaced" });
+    expect(idOf(again)).not.toBe(first);
+    expect((await getAgentAction(ACME, first, { db }))?.declined).toEqual({ reason: "stale" });
+    // One a person dismissed can be made again too, once the item has changed since.
+    await decideRoomSuggestion(ACME, idOf(again), "dismiss", { db, now: at(LATER) });
+    expect((await suggest({ itemId: "s_insurance", status: "not_needed", note: "None yet" }, ACME, { now: at(LATER) })).body).toMatchObject({ error: "already_decided" });
+    const later = new Date(LATER.getTime() + 60_000);
+    await edit({ op: "item", id: "s_insurance", note: "Broker called" }, later);
+    expect((await suggest({ itemId: "s_insurance", status: "not_needed", note: "None yet" }, ACME, { now: at(later) })).body).toMatchObject({ outcome: "created" });
   });
 
   it("keeps at most 20 waiting, and a suggestion a person dismissed isn't made again", async () => {
@@ -259,9 +305,31 @@ describe("Confirm and Dismiss on the Room tab", () => {
     expect(body.room.items.find((i) => i.id === "s_ip_assignments")).toMatchObject({ status: "missing", note: "Contractor hasn't signed yet" });
     expect((await readRoom(ACME, db))?.items.s_ip_assignments).toEqual({ note: "Contractor hasn't signed yet", at: LATER.toISOString(), by: "usr_admin" });
     const action = await getAgentAction(ACME, id, { db });
-    expect(action).toMatchObject({ state: "acted", proposal: null, basis: null, actedBy: { type: "member", id: "usr_admin" } });
+    expect(action).toMatchObject({ state: "acted", proposal: null, basis: null, actedBy: { type: "member", id: "usr_admin" }, decidedBy: { type: "member", id: "usr_admin" } });
+    expect(forgot).toEqual(["ten_acme", "ten_acme"]);
     // Decided once: a second Confirm is refused.
     expect((await roomAdminChange(ACME, { op: "suggestion", id, decision: "confirm" }, deps())).body).toMatchObject({ error: "suggestion_gone" });
+  });
+
+  it("keeps the team's own note when Vizzy suggested none", async () => {
+    await edit({ op: "item", id: "s_debts", note: "Lawyer has it" });
+    const id = idOf(await suggest({ itemId: "s_debts", status: "not_needed" }));
+    const r = await roomAdminChange(ACME, { op: "suggestion", id, decision: "confirm" }, deps({ now: at(LATER) }));
+    expect(r.status).toBe(200);
+    expect((r.body as RoomRead).room.items.find((i) => i.id === "s_debts")).toMatchObject({ status: "not_needed", note: "Lawyer has it" });
+    expect((await readRoom(ACME, db))?.items.s_debts).toEqual({ status: "not_needed", note: "Lawyer has it", at: LATER.toISOString(), by: "usr_admin" });
+  });
+
+  it("writes nothing when another admin claimed it first", async () => {
+    const id = idOf(await suggest({ itemId: "s_forecast", status: "not_needed", note: "Too early" }));
+    const action = (await getAgentAction(ACME, id, { db }))!;
+    // Another admin's confirm has claimed it, and is writing the room.
+    expect((await transitionAgentAction(ACME, id, { to: "approved", by: { type: "member", id: "usr_other_admin" }, at: NOW.toISOString(), expectRev: action.rev }, { db })).ok).toBe(true);
+    const r = await roomAdminChange(ACME, { op: "suggestion", id, decision: "confirm" }, deps({ now: at(LATER) }));
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "suggestion_gone" });
+    expect(await readRoom(ACME, db)).toBeNull();
+    expect((await getAgentAction(ACME, id, { db }))?.state).toBe("approved");
   });
 
   it("refuses a suggestion made before a later change, and sets it aside", async () => {
@@ -269,7 +337,10 @@ describe("Confirm and Dismiss on the Room tab", () => {
     const id = idOf(await suggest({ itemId: "s_cap_table", status: "not_needed", note: "Sole founder" }));
     await edit({ op: "item", id: "s_cap_table", status: "ready", link: LINK }, LATER);
     const r = await roomAdminChange(ACME, { op: "suggestion", id, decision: "confirm" }, deps({ now: at(LATER) }));
-    expect(r).toEqual({ status: 409, body: { error: "suggestion_stale", suggestions: [] } });
+    expect(r.status).toBe(409);
+    // The room as it is now comes back with the refusal, so the tab shows what changed it.
+    expect(r.body).toMatchObject({ error: "suggestion_stale", suggestions: [], granted: true });
+    expect((r.body as RoomRead).room.items.find((i) => i.id === "s_cap_table")?.status).toBe("ready");
     expect(roomMessage("suggestion_stale")).toBe("This item changed after Vizzy suggested it. Ask again.");
     expect((await readRoom(ACME, db))?.items.s_cap_table?.status).toBe("ready");
     expect(await getAgentAction(ACME, id, { db })).toMatchObject({ state: "declined", declined: { reason: "stale" }, proposal: null });
@@ -283,6 +354,10 @@ describe("Confirm and Dismiss on the Room tab", () => {
     const late = new Date(NOW.getTime() + 31 * DAY);
     expect((await roomAdminChange(ACME, { op: "suggestion", id: old, decision: "confirm" }, deps({ now: at(late) }))).body).toMatchObject({ error: "suggestion_gone" });
     expect(await getAgentAction(ACME, old, { db })).toMatchObject({ state: "declined", declined: { reason: "expired" } });
+    // Dismiss checks the time first too.
+    const other = idOf(await suggest({ itemId: "s_key_numbers", status: "not_needed" }));
+    expect((await roomAdminChange(ACME, { op: "suggestion", id: other, decision: "dismiss" }, deps({ now: at(late) }))).body).toMatchObject({ error: "suggestion_gone" });
+    expect(await getAgentAction(ACME, other, { db })).toMatchObject({ state: "declined", declined: { reason: "expired" } });
   });
 
   it("dismisses: changes nothing in the room", async () => {
@@ -307,7 +382,7 @@ describe("Confirm and Dismiss on the Room tab", () => {
   });
 
   it("has a message for every refusal the tab can show", () => {
-    for (const e of ["suggestion_stale", "suggestion_gone"]) expect(ROOM_MESSAGES[e]).toBeTruthy();
+    for (const e of ["suggestion_stale", "suggestion_gone", "no_user", "room_unreadable", "not_found", "not_included", "forbidden", "rate_limited", "invalid_input"]) expect(ROOM_MESSAGES[e], e).toBeTruthy();
   });
 
   it("draws one waiting line per item, the newest, with the day it was suggested", async () => {
@@ -320,6 +395,21 @@ describe("Confirm and Dismiss on the Room tab", () => {
     expect(ROOM_VIZZY_WORDS.suggests("Not needed", "Sole founder")).toBe('Vizzy suggests: Not needed, "Sole founder"');
     expect(ROOM_VIZZY_WORDS.fromChat(shortDay(waiting[0]!.at))).toBe("From a chat on 12 Dec.");
     expect(shortDay("nope")).toBe("");
+  });
+});
+
+describe("notes", () => {
+  it("lose links written without https too, but keep words with dots", () => {
+    expect(cleanRoomNote("Signed copy at drive.google.com/file/d/abc?usp=sharing for now")).toBe("Signed copy at for now");
+    expect(cleanRoomNote("See www.example.test/x and WWW.example.test")).toBe("See and");
+    expect(cleanRoomNote("Shared on docs.example.test/a/b")).toBe("Shared on");
+    expect(cleanRoomNote("e.g. the lawyer has it, version 1.5/2, node.js")).toBe("e.g. the lawyer has it, version 1.5/2, node.js");
+    expect(cleanRoomNote("Acme Ltd. owns it")).toBe("Acme Ltd. owns it");
+  });
+
+  it("never reach Vizzy with a bare link in them", async () => {
+    await edit({ op: "item", id: "s_cap_table", note: "Copy on drive.google.com/file/d/abc" });
+    expect(JSON.stringify(await read())).not.toContain("drive.google.com");
   });
 });
 

@@ -79,6 +79,7 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   invalid_input: "That change can't be kept. Check the item's words and link, then try again.",
   suggestion_stale: "This item changed after Vizzy suggested it. Ask again.",
   suggestion_gone: "That suggestion isn't waiting any more. Reload the page.",
+  no_user: "Your sign in couldn't be read, so nothing was changed. Sign out and in again, then try again.",
 };
 
 export function roomMessage(error: string | undefined): string {

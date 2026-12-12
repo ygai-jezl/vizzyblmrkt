@@ -19,13 +19,17 @@ import { ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS } from "./words";
  * an item the Room tab shows. It waits under the item and in Review until an admin confirms or
  * dismisses it; nothing in the room changes until then.
  *
- * - One per item: a newer suggestion for the same item sets the waiting one aside as superseded.
- *   The same suggestion again answers with the one waiting, or, once a person decided it, says so
- *   and saves nothing. One set aside by nobody (replaced, out of time or out of date) can be made again.
+ * - One per item: a newer suggestion for the same item sets the waiting one aside as superseded (or
+ *   as stale, when the item changed after it was made). The same suggestion again, for the item as
+ *   it is now, answers with the one waiting, or, once a person decided it, says so and saves nothing.
+ *   One set aside by nobody (replaced, out of time or out of date) can be made again, and so can the
+ *   same suggestion once the item has changed since.
  * - At most 20 waiting per brand, each for 30 days.
  * - The basis keeps when the item last changed, so Confirm refuses a suggestion made before a later
- *   change (set aside as stale). Confirm writes the status and note as Edit and Save would, by the
- *   admin who confirmed it.
+ *   change (set aside as stale). Confirm writes the status, and the note only when Vizzy gave one, as
+ *   Edit and Save would, by the admin who confirmed it: a note the team wrote stays unless Vizzy
+ *   suggested another. Confirm first claims the suggestion (approved), so two admins confirming at
+ *   once write the room once, and the second is told it isn't waiting any more.
  * - Its words leave the action once it is decided or runs out (clearDetailsOnClose).
  */
 
@@ -45,7 +49,8 @@ export function roomItemHref(itemId: string): string {
   return `${ROOM_HREF}#room-${itemId}`;
 }
 
-const ProposalSchema = z.object({ itemId: z.string().regex(ROOM_ITEM_ID), status: z.enum(ROOM_SUGGEST_STATUSES), note: z.string().max(L.note) });
+/** The suggestion as stored: `note` only when Vizzy gave one, so Confirm never blanks the team's own. */
+const ProposalSchema = z.object({ itemId: z.string().regex(ROOM_ITEM_ID), status: z.enum(ROOM_SUGGEST_STATUSES), note: z.string().max(L.note).optional() });
 const BasisSchema = z.object({ itemId: z.string().regex(ROOM_ITEM_ID), at: z.string().max(40).nullable() });
 
 /** A suggestion waiting for an admin, as the Room tab shows it. */
@@ -94,9 +99,21 @@ export async function openRoomSuggestions(ctx: TenantContext, deps: RoomSuggestD
   return out;
 }
 
-/** A 40 hex hash of the item, status and note as kept. Never the words themselves in the key. */
-function suggestionHash(itemId: string, status: RoomSuggestStatus, note: string): string {
-  return createHash("sha1").update(`${itemId}\n${status}\n${note}`).digest("hex");
+/**
+ * A 40 hex hash of the item, status and note as kept, and when the item last changed: the same
+ * suggestion for the item as it is now is one suggestion, and after a change it is a new one. Never
+ * the words themselves in the key.
+ */
+function suggestionHash(itemId: string, status: RoomSuggestStatus, note: string, basisAt: string | null): string {
+  return createHash("sha1").update(`${itemId}\n${status}\n${note}\n${basisAt ?? ""}`).digest("hex");
+}
+
+/** Whether a suggestion was made for the item as it is now: its basis names the item's last change. */
+function basisFresh(a: AgentAction, room: Pick<RoomState, "items"> | null): boolean {
+  const b = BasisSchema.safeParse(a.basis);
+  if (!b.success) return false;
+  const was = room?.items[b.data.itemId];
+  return !was?.hidden && (was?.at ?? null) === b.data.at;
 }
 
 const dedupeKeyOf = (hash: string, round: number) => (round ? agentDedupeKey(ROOM_SUGGEST_ACTION, hash, `r${round}`) : agentDedupeKey(ROOM_SUGGEST_ACTION, hash));
@@ -127,11 +144,13 @@ export async function suggestRoomChange(
   const item = roomView(room).items.find((i) => i.id === input.itemId);
   if (!item) return { ok: false, error: "not_found" };
   const note = cleanRoomNote(input.note ?? "");
-  if (item.status === input.status && (item.note ?? "") === note) return { ok: false, error: "no_change" };
+  // No note keeps the item's own, so only the status is compared then.
+  if (item.status === input.status && (!note || (item.note ?? "") === note)) return { ok: false, error: "no_change" };
+  const basisAt = room?.items[item.id]?.at ?? null;
 
   // The same suggestion again: the one waiting, or "already decided" once a person decided it. Each
   // earlier one set aside by nobody moves it on to the next round's key.
-  const hash = suggestionHash(item.id, input.status, note);
+  const hash = suggestionHash(item.id, input.status, note, basisAt);
   let dedupeKey: string | null = null;
   for (let round = 0; round < MAX_ROUNDS && !dedupeKey; round += 1) {
     const key = dedupeKeyOf(hash, round);
@@ -139,7 +158,7 @@ export async function suggestRoomChange(
     if (!same) dedupeKey = key;
     else if (same.state === "proposed" || same.state === "approved") {
       const w = waitingRoomChangeOf(same);
-      if (w && same.expiresAt > at) return { ok: true, outcome: "open", suggestion: w, itemName: item.name };
+      if (w && same.expiresAt > at && basisFresh(same, room)) return { ok: true, outcome: "open", suggestion: w, itemName: item.name };
       // Out of time and not yet swept: the tick sets it aside, so try the next round.
     } else if (decidedByAPerson(same)) return { ok: false, error: "already_decided" };
   }
@@ -157,8 +176,8 @@ export async function suggestRoomChange(
       action: ROOM_SUGGEST_ACTION,
       target: { type: "brand", id: ctx.tenantId },
       personId: null,
-      proposal: { itemId: item.id, status: input.status, note },
-      basis: { itemId: item.id, at: room?.items[item.id]?.at ?? null },
+      proposal: { itemId: item.id, status: input.status, ...(note ? { note } : {}) },
+      basis: { itemId: item.id, at: basisAt },
       signals: [],
       review: { kind: "raise_room_suggest", href: roomItemHref(item.id) },
       // The admin who asked Vizzy, by user id.
@@ -176,11 +195,13 @@ export async function suggestRoomChange(
   if (!suggestion) return { ok: false, error: "already_decided" };
   if (saved.outcome === "open") return { ok: true, outcome: "open", suggestion, itemName: item.name };
 
-  // One per item: the one that was waiting for this item is set aside, by Vizzy, as replaced.
+  // One per item: the one that was waiting for this item is set aside, by Vizzy, as replaced, or as
+  // out of date when the item changed after it was made.
   let replaced = false;
   for (const old of forItem) {
     if (old.id === saved.action.id) continue;
-    const r = await transitionAgentAction(ctx, old.id, { to: "declined", reason: "superseded", by: { type: "agent", id: "vizzy" }, at, expectRev: old.rev }, { db: deps.db }).catch(() => null);
+    const reason = basisFresh(old, room) ? "superseded" : "stale";
+    const r = await transitionAgentAction(ctx, old.id, { to: "declined", reason, by: { type: "agent", id: "vizzy" }, at, expectRev: old.rev }, { db: deps.db }).catch(() => null);
     if (r?.ok) replaced = true;
   }
   return { ok: true, outcome: replaced ? "replaced" : "created", suggestion, itemName: item.name };
@@ -199,10 +220,12 @@ function tidy(s: RoomItemState): RoomItemState | null {
 }
 
 /**
- * Confirm or dismiss one waiting suggestion, by the admin in `ctx` (the caller checks the role).
- * Confirm writes the suggested status and note to the item, as Edit and Save would, unless the item
- * changed after Vizzy suggested it (set aside as stale) or the suggestion ran out of time (set aside
- * as expired). Dismiss sets it aside and changes nothing. Either way its words leave the action.
+ * Confirm or dismiss one waiting suggestion, by the admin in `ctx` (the caller checks the role). One
+ * out of time is set aside as expired whichever is pressed. Confirm claims it (approved, at the rev
+ * read, so a second admin at the same moment is refused with nothing written), then writes the
+ * suggested status, and its note when it has one, to the item as Edit and Save would, then marks it
+ * acted. An item that changed after Vizzy suggested it is left as it is, and the suggestion set aside
+ * as stale. Dismiss sets it aside and changes nothing. Either way its words leave the action.
  */
 export async function decideRoomSuggestion(ctx: TenantContext, actionId: string, decision: "confirm" | "dismiss", deps: RoomSuggestDeps = {}): Promise<DecideRoomResult> {
   const userId = ctx.userId;
@@ -213,14 +236,19 @@ export async function decideRoomSuggestion(ctx: TenantContext, actionId: string,
   if (action.state !== "proposed") return { ok: false, error: "suggestion_gone" };
   const by = { type: "member" as const, id: userId };
   const at = nowOf(deps).toISOString();
-  const setAside = (reason: "dismissed" | "stale" | "expired") =>
+  const setAside = (reason: "dismissed" | "stale" | "expired", rev = action.rev) =>
     transitionAgentAction(
       ctx,
       action.id,
-      { to: "declined", reason, by: reason === "expired" ? { type: "system", id: "agent_action_expiry" } : by, at, expectRev: action.rev, clearDetails: true },
+      { to: "declined", reason, by: reason === "expired" ? { type: "system", id: "agent_action_expiry" } : by, at, expectRev: rev, clearDetails: true },
       { db: deps.db },
     ).catch(() => null);
 
+  // Out of time and not yet swept: set aside as expired, whichever was pressed.
+  if (action.expiresAt <= at) {
+    await setAside("expired");
+    return { ok: false, error: "suggestion_gone" };
+  }
   if (decision === "dismiss") {
     const r = await setAside("dismissed");
     if (r?.ok) return { ok: true, room: await readRoom(ctx, deps.db) };
@@ -233,11 +261,13 @@ export async function decideRoomSuggestion(ctx: TenantContext, actionId: string,
     await setAside("stale");
     return { ok: false, error: "suggestion_stale" };
   }
-  if (action.expiresAt <= at) {
-    await setAside("expired");
-    return { ok: false, error: "suggestion_gone" };
-  }
-  const { itemId, status, note } = proposal.data;
+  // Claim it first, at the rev read: a second admin confirming or dismissing at the same moment is
+  // refused here, before anything in the room is written.
+  const claimed = await transitionAgentAction(ctx, action.id, { to: "approved", by, at, expectRev: action.rev }, { db: deps.db }).catch(() => null);
+  if (!claimed?.ok) return { ok: false, error: "suggestion_gone" };
+  const rev = claimed.action.rev;
+  const { itemId, status } = proposal.data;
+  const note = proposal.data.note ? cleanRoomNote(proposal.data.note) : "";
   let stale = false;
   const changed = await changeRoom(
     ctx,
@@ -248,7 +278,8 @@ export async function decideRoomSuggestion(ctx: TenantContext, actionId: string,
         stale = true;
         return null;
       }
-      const kept = tidy({ ...(was ?? { at }), status, note: cleanRoomNote(note), at, by: userId });
+      // The note only when Vizzy gave one: the team's own note stays otherwise.
+      const kept = tidy({ ...(was ?? { at }), status, ...(note ? { note } : {}), at, by: userId });
       const items = { ...r.items };
       if (kept) items[itemId] = kept;
       else delete items[itemId];
@@ -257,14 +288,14 @@ export async function decideRoomSuggestion(ctx: TenantContext, actionId: string,
     at,
     deps.db,
   );
-  if (stale) {
-    await setAside("stale");
+  if (stale || !changed.ok) {
+    // Claimed but not written: set aside, so it never waits half decided.
+    await setAside("stale", rev);
+    if (!stale && !changed.ok && changed.error === "unreadable") return { ok: false, error: "room_unreadable" };
     return { ok: false, error: "suggestion_stale" };
   }
-  if (!changed.ok) return { ok: false, error: changed.error === "unreadable" ? "room_unreadable" : "suggestion_stale" };
-  // The room is written; the decision follows. A second admin deciding it at the same moment leaves
-  // the same item written once, so a refused move here is not an error to show.
-  await transitionAgentAction(ctx, action.id, { to: "acted", by, at, expectRev: action.rev, result: { itemId, status } }, { db: deps.db }).catch(() => null);
+  // The room is written under the claim; the decision follows at the claimed rev.
+  await transitionAgentAction(ctx, action.id, { to: "acted", by, at: new Date(Date.parse(at) + 2).toISOString(), expectRev: rev, result: { itemId, status } }, { db: deps.db }).catch(() => null);
   return { ok: true, room: changed.room };
 }
 

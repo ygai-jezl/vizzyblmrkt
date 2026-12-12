@@ -9,7 +9,7 @@ import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/t
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRaiseRoomVizzyEnabled } from "./flags";
 import { ROOM_HREF } from "./paths";
-import { readRoom } from "./store";
+import { readRoomChecked } from "./store";
 import { ROOM_SUGGEST_STATUSES, openRoomSuggestions, roomItemHref, suggestRoomChange, type SuggestRoomError } from "./suggestions";
 import { ROOM_ITEM_ID, ROOM_LIMITS as L, roomView, type RoomKit, type RoomStatus } from "./types";
 import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS } from "./words";
@@ -37,6 +37,14 @@ export interface RoomVizzyDeps {
   /** The Raise kit grant (tests pass their own). */
   granted?: (ctx: TenantContext) => Promise<boolean>;
   rateLimited?: (subject: string, config: RateLimitConfig) => Promise<boolean>;
+  /** Review's count, forgotten after a suggestion is saved (tests pass their own). */
+  forget?: (tenantId: string) => void;
+}
+
+/** Review's sidebar count is cached: a new row should show on the next poll. Never throws. */
+export function forgetRoomReview(ctx: TenantContext, forget?: (tenantId: string) => void): void {
+  if (forget) forget(ctx.tenantId);
+  else void import("@/lib/review/summary").then((m) => m.forgetReviewCount(ctx.tenantId)).catch(() => null);
 }
 
 const hasKit = (ctx: TenantContext, deps: RoomVizzyDeps) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
@@ -89,6 +97,13 @@ export interface RoomItemForVizzy {
   draftAs: SectionKey | null;
 }
 
+export interface RoomGapForVizzy {
+  id: string;
+  name: string;
+  hint: string | null;
+  draftAs: SectionKey | null;
+}
+
 export interface RoomForVizzy {
   kit: string;
   ready: number;
@@ -96,16 +111,26 @@ export interface RoomForVizzy {
   missing: number;
   items: RoomItemForVizzy[];
   hidden: Array<{ id: string; name: string }>;
+  /** Every shown Missing item with nothing waiting, in the Room tab's order: the walk, one at a time. */
+  gaps: RoomGapForVizzy[];
+  /** The first of `gaps`. */
   nextGap: { id: string; name: string; hint: string | null } | null;
+  /** Whether this person may suggest a change (an admin): a member is told what's missing only. */
+  canSuggest: boolean;
   roomHref: string;
   note: string;
 }
 
-/** Vizzy's read of the room: the items the Room tab shows, the hidden ones by name, the first gap with nothing waiting, and what waits. Never a link. */
+/**
+ * Vizzy's read of the room: the items the Room tab shows, the hidden ones by name, the gaps with
+ * nothing waiting in order, what waits, and whether this person may suggest. Never a link. A kept
+ * room that doesn't read answers room_unreadable rather than an empty room.
+ */
 export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}): Promise<ApiResult> {
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
-  const [room, waiting] = await Promise.all([readRoom(ctx, deps.db), openRoomSuggestions(ctx, { db: deps.db, now: deps.now })]);
-  const v = roomView(room);
+  const [read, waiting] = await Promise.all([readRoomChecked(ctx, deps.db), openRoomSuggestions(ctx, { db: deps.db, now: deps.now })]);
+  if (!read.ok) return { status: 409, body: { error: "room_unreadable" } };
+  const v = roomView(read.room);
   const byItem = new Map(waiting.map((w) => [w.itemId, w] as const));
   const items: RoomItemForVizzy[] = v.items.map((i) => {
     const w = byItem.get(i.id);
@@ -123,7 +148,8 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
       draftAs: ROOM_DRAFT_AS[i.id] ?? null,
     };
   });
-  const gap = items.find((i) => i.status === "missing" && !i.waiting);
+  const gaps = items.filter((i) => i.status === "missing" && !i.waiting).map((i) => ({ id: i.id, name: i.name, hint: i.hint, draftAs: i.draftAs }));
+  const first = gaps[0];
   const body: RoomForVizzy = {
     kit: KIT_FOR_VIZZY[v.kit],
     ready: v.ready,
@@ -131,7 +157,9 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
     missing: items.filter((i) => i.status === "missing").length,
     items,
     hidden: v.hidden.map((i) => ({ id: i.id, name: i.name })),
-    nextGap: gap ? { id: gap.id, name: gap.name, hint: gap.hint } : null,
+    gaps,
+    nextGap: first ? { id: first.id, name: first.name, hint: first.hint } : null,
+    canSuggest: ctx.role === "admin",
     roomHref: ROOM_HREF,
     note: ROOM_VIZZY_WORDS.readNote,
   };
@@ -159,7 +187,10 @@ export async function roomAgentSuggest(ctx: TenantContext, raw: unknown, deps: R
   const { stamp } = await learnedFor(ctx, "vizzy_chat", { by: "vizzy" });
   const r = await suggestRoomChange(ctx, parsed.data, { db: deps.db, now: deps.now, made: stamp });
   if (!r.ok) return { status: SUGGEST_STATUS[r.error], body: { error: r.error } };
-  if (r.outcome !== "open") await countMade(ctx, "vizzy_chat", stamp, { type: "agent_action", db: deps.db });
+  if (r.outcome !== "open") {
+    await countMade(ctx, "vizzy_chat", stamp, { type: "agent_action", db: deps.db });
+    forgetRoomReview(ctx, deps.forget);
+  }
   const url = roomItemHref(r.suggestion.itemId);
   const status = ROOM_STATUS_WORDS[r.suggestion.status];
   return {

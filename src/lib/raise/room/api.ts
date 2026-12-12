@@ -7,8 +7,9 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled } from "./flags";
-import { changeRoom, readRoom } from "./store";
+import { changeRoom, readRoom, readRoomChecked } from "./store";
 import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
+import { forgetRoomReview } from "./vizzy";
 import {
   CUSTOM_ITEM_ID,
   ROOM_GROUPS,
@@ -69,6 +70,8 @@ export interface RoomDeps {
   /** The Raise kit grant (tests pass their own). */
   granted?: (ctx: TenantContext) => Promise<boolean>;
   log?: RoomLog;
+  /** Review's count, forgotten after a suggestion is decided (tests pass their own). */
+  forget?: (tenantId: string) => void;
 }
 
 export type RoomLog = (line: Record<string, unknown>) => void;
@@ -138,7 +141,15 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
   if (await isRateLimited(`tenant:${ctx.tenantId}`, ROOM_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
   if (body.op === "suggestion") {
     const r = await decideRoomSuggestion(ctx, body.id, body.decision, { db: deps.db, now: deps.now });
-    if (!r.ok) return { status: DECIDE_STATUS[r.error], body: { error: r.error, ...(await waitingFor(ctx, true, deps)) } };
+    // A row in Review went (decided, or set aside as stale or out of time): its count is read again.
+    if (r.ok || r.error === "suggestion_stale" || r.error === "suggestion_gone") forgetRoomReview(ctx, deps.forget);
+    if (!r.ok) {
+      // The room as it is now comes back with a refusal too, so the tab shows what changed it.
+      // A room that doesn't read sends none, so the tab keeps what it shows rather than an empty room.
+      const now = await readRoomChecked(ctx, deps.db).catch(() => null);
+      const room = now?.ok ? { room: roomView(now.room), granted: true } : {};
+      return { status: DECIDE_STATUS[r.error], body: { error: r.error, ...room, ...(await waitingFor(ctx, true, deps)) } };
+    }
     return { status: 200, body: { room: roomView(r.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
   }
 

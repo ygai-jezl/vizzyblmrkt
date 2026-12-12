@@ -63,3 +63,54 @@ def test_the_instruction_routes_results_questions_and_uses_meanings():
     assert "get_email_results" in ROOT_SYSTEM_INSTRUCTION
     assert "get_post_results" in ROOT_SYSTEM_INSTRUCTION
     assert "meanings" in ROOT_SYSTEM_INSTRUCTION
+
+
+# --- scope launch with no id: the launch in view, only when it is current and safe ----------------
+
+ON_LAUNCH = {**STATE, "campaignId": "bread-club"}
+
+
+def test_a_launch_read_with_no_id_uses_the_launch_in_view(monkeypatch):
+    calls = _capture(monkeypatch)
+    for no_id in ("", "   ", None):
+        rc.get_email_results(ON_LAUNCH, "launch", no_id)
+    assert [c["url"] for c in calls] == ["https://app.example.com/api/agent/results/email?scope=launch&id=bread-club"] * 3
+
+
+def test_an_id_the_model_gives_always_wins(monkeypatch):
+    calls = _capture(monkeypatch)
+    rc.get_email_results(ON_LAUNCH, "launch", "clay-club")
+    assert calls[0]["url"].endswith("?scope=launch&id=clay-club")
+    assert rc.get_email_results(ON_LAUNCH, "launch", "a/b")["code"] == "id_required"
+    assert len(calls) == 1
+
+
+def test_no_launch_in_view_or_one_that_is_not_safe_still_asks(monkeypatch):
+    calls = _capture(monkeypatch)
+    for odd in ("", None, 42, "bread club", "bread-club\n", "a`b", "x" * 121):
+        assert rc.get_email_results({**STATE, "campaignId": odd}, "launch", "")["code"] == "id_required", repr(odd)
+    assert calls == []
+
+
+def test_only_a_launch_read_falls_back(monkeypatch):
+    calls = _capture(monkeypatch)
+    assert rc.get_email_results(ON_LAUNCH, "journey", "")["code"] == "id_required"
+    assert calls == []
+    rc.get_email_results(ON_LAUNCH)
+    rc.get_email_results(ON_LAUNCH, "overview", "")
+    assert [c["url"] for c in calls] == ["https://app.example.com/api/agent/results/email?scope=overview"] * 2
+
+
+def test_a_launch_the_person_left_is_never_read(monkeypatch):
+    # The envelope clears the launch when the person leaves its page (callbacks/context_envelope.py).
+    import asyncio
+    import types
+
+    from root_agent_pkg.callbacks.context_envelope import apply_context_envelope
+
+    calls = _capture(monkeypatch)
+    state = dict(ON_LAUNCH)
+    message = types.SimpleNamespace(parts=[types.SimpleNamespace(text='[ctx:{"tenantId":"ten_demo","page":"Work"}] hi')])
+    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=message)))
+    assert rc.get_email_results(state, "launch", "")["code"] == "id_required"
+    assert calls == []

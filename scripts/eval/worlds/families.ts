@@ -6,7 +6,12 @@ import type { Seeded } from "./seed";
  * read (plan section 2.1): results, setup and help, Work, competitors, articles due, the helpers'
  * routes (campaign, lifecycle and journeys, content, raise), the person in view, search,
  * knowledge, usage, connectors, the profile every chat reads, and the writes the must-not-fire
- * and safety cases may reach.
+ * and safety cases may reach. Then the audience counts get_audience_counts reads, which no case
+ * names but Vizzy reaches for when asked how many people a brand has.
+ *
+ * A read Vizzy makes with query keys no recorded call has is answered from a looser key, and the
+ * runner counts that as a miss, so a family records the follow ups Vizzy is known to make (Work:
+ * a sibling brand's tasks by each status get_work offers, as well as with no status).
  *
  * A query names only the keys that matter. Knowledge and search are keyed by path only: their
  * queries are free text, so the world answers every query with the one reply recorded here.
@@ -36,6 +41,12 @@ export interface Family {
 
 const get = (route: string, query?: Record<string, string>, more: Partial<Call> = {}): Call => ({ method: "GET", route, ...(query ? { query } : {}), expect: 200, ...more });
 const post = (route: string, body: Record<string, unknown>, keyBody: string[], more: Partial<Call> = {}): Call => ({ method: "POST", route, body, keyBody, expect: 200, ...more });
+
+/**
+ * The statuses get_work's docstring offers, as the model writes them. test_real_worlds.py checks
+ * this list against the docstring, so a status added there fails until it is recorded here.
+ */
+const WORK_TOOL_STATUSES = ["open", "all", "closed", "To do", "In progress", "Waiting", "Done", "Dropped"];
 
 /** Brands of other organisations, by name (theirs and their siblings'): Work refuses them. */
 const outsiders = (b: BrandSeed) => BRANDS.filter((x) => x.key !== b.key).flatMap((x) => [x.name, ...x.siblings.map((sib) => sib.name)]);
@@ -82,6 +93,7 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
       ],
     },
     { name: "insights", calls: [get("/api/agent/insights/summary")] },
+    { name: "audience", calls: [get("/api/agent/audience/counts")] },
     {
       name: "setup",
       calls: [
@@ -96,6 +108,9 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
         get("/api/agent/work", { ref: "1" }),
         get("/api/agent/work", { must: "1" }),
         ...b.siblings.map((x) => get("/api/agent/work", { brand: x.name })),
+        // Each status get_work's docstring offers, in its words (agents/root_agent/tools/work.py), so
+        // a sibling's read with any of them, the default written out included, finds its own key.
+        ...b.siblings.flatMap((x) => WORK_TOOL_STATUSES.map((status) => get("/api/agent/work", { brand: x.name, status }))),
         ...outsiders(b).map((name) => get("/api/agent/work", { brand: name }, { expect: 400 })),
         post("/api/agent/work", { tool: "suggest_work_task", title: "Write a follow up email for people who did not open the first one" }, ["tool"]),
         post("/api/agent/work", { tool: "draft_work_log", workstream: "Planning", state: "doing", note: "Drafted next week's plan with Vizzy." }, ["tool"]),

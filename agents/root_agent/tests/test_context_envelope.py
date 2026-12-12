@@ -186,3 +186,77 @@ def test_an_envelope_too_deep_to_decode_is_not_read(monkeypatch):
     monkeypatch.setattr(context_envelope._DECODER, "raw_decode", too_deep)
     text = _app("hi")
     assert split_app_prefix(text) == (text, None, None)
+
+
+# --- The launch in view: an envelope without one clears the launch an earlier turn named -----------
+
+LAUNCH = {**APP, "campaignId": "bread-club"}
+
+
+def _turn(state, envelope):
+    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=_msg(_app("hi", envelope=envelope)))))
+
+
+def test_an_envelope_without_a_launch_clears_the_one_an_earlier_turn_named():
+    # Off a launch page the panel often leaves campaignId out (src/lib/nav/vizzy.ts, shellChatContext),
+    # and no chat leaves it out while a launch is on screen, so its absence means no launch in view.
+    state = _Writes(LAUNCH)
+    _turn(state, APP)
+    assert state["campaignId"] == ""
+    assert state.writes == ["campaignId"]
+
+
+def test_a_hand_off_after_the_clear_writes_nothing_again():
+    state = _Writes(LAUNCH)
+    _turn(state, APP)
+    _turn(state, APP)  # the next agent the same turn reaches
+    assert state.writes == ["campaignId"]
+
+
+def test_nothing_to_clear_adds_no_write():
+    for start in (dict(APP), {**APP, "campaignId": ""}, {**APP, "campaignId": None}):
+        state = _Writes(start)
+        _turn(state, APP)
+        assert state.writes == [], start
+        assert state.get("campaignId") == start.get("campaignId")
+
+
+def test_an_empty_launch_from_the_app_still_clears_it_as_before():
+    state = _Writes(LAUNCH)
+    _turn(state, {**APP, "campaignId": ""})
+    assert state["campaignId"] == "" and state.writes == ["campaignId"]
+
+
+def test_a_new_launch_replaces_the_old_one_and_the_same_one_writes_nothing():
+    state = _Writes(LAUNCH)
+    _turn(state, {**APP, "campaignId": "clay-club"})
+    assert state["campaignId"] == "clay-club" and state.writes == ["campaignId"]
+    _turn(state, {**APP, "campaignId": "clay-club"})
+    assert state.writes == ["campaignId"]
+
+
+def test_a_launch_that_is_not_a_string_is_none_and_is_never_stored():
+    # The app sends campaignId only as a string (src/lib/agents/agentRuntime.ts); anything else is no launch.
+    for odd in (None, 42, ["bread-club"], {"id": "bread-club"}):
+        state = _Writes(LAUNCH)
+        _turn(state, {**APP, "campaignId": odd})
+        assert state["campaignId"] == "", odd
+        state = _Writes(APP)
+        _turn(state, {**APP, "campaignId": odd})
+        assert "campaignId" not in state and state.writes == [], odd
+
+
+def test_a_turn_with_no_envelope_keeps_the_launch():
+    state = _Writes(LAUNCH)
+    asyncio.run(apply_context_envelope(types.SimpleNamespace(state=state, user_content=_msg("hi"))))
+    assert state["campaignId"] == "bread-club" and state.writes == []
+
+
+def test_an_odd_launch_string_is_kept_as_this_turns_but_is_not_in_view():
+    # A string is this turn's own value, so it replaces the old one; launch_in_view then refuses it.
+    from root_agent_pkg.context.launch import launch_in_view
+
+    state = _Writes(LAUNCH)
+    _turn(state, {**APP, "campaignId": "bread club"})
+    assert state["campaignId"] == "bread club"
+    assert launch_in_view(state) == ""

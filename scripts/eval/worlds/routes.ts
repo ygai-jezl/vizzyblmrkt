@@ -9,6 +9,7 @@ export type RouteModule = Partial<Record<"GET" | "POST" | "PATCH" | "PUT" | "DEL
 
 export const ROUTES: Record<string, () => Promise<unknown>> = {
   "/api/agent/articles-due": () => import("@/app/api/agent/articles-due/route"),
+  "/api/agent/audience/counts": () => import("@/app/api/agent/audience/counts/route"),
   "/api/agent/business-profile": () => import("@/app/api/agent/business-profile/route"),
   "/api/agent/business-profile/conversations/[conversationId]": () => import("@/app/api/agent/business-profile/conversations/[conversationId]/route"),
   "/api/agent/canvas": () => import("@/app/api/agent/canvas/route"),

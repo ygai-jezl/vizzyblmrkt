@@ -50,6 +50,10 @@ secrets shown. It sits beside this package, never in it. `agents/evals/README.md
   moves it into session state before each agent runs, and takes it off every message before each
   model call, on all 5 agents, so the model never sees the token. `[mode:...]` sets thinking for
   the whole turn (`callbacks/chat_mode.py`).
+- A key the envelope leaves out keeps its value, except the launch: an envelope without
+  `campaignId` clears it, since the app leaves it out only when no launch is in view. Read the
+  launch in view with `launch_in_view` (`context/launch.py`), which gives only an id safe to put in
+  the instruction or a query; the root's page block names it so the model passes the real id.
 - Keep request logic in a pure `tools/*_client.py`, tested without ADK, with a thin ADK wrapper
   beside it. When the app has the feature switched off, the tool says so in plain words.
 - Anything the agent writes is a draft or a suggestion that a person accepts in the app.

@@ -1,0 +1,33 @@
+{
+  "s": 1,
+  "routes": {
+    "GET /api/agent/audience/counts": {
+      "body": {
+        "people": 11,
+        "canEmail": 11,
+        "fromYourSite": 0,
+        "launches": [
+          {
+            "name": "Bread club",
+            "people": 9,
+            "canEmail": 9
+          }
+        ],
+        "products": [
+          {
+            "name": "Bread club orders \u00b7 Production",
+            "people": 2,
+            "stages": {
+              "new": 0,
+              "onboarding": 2,
+              "stuck": 0,
+              "activated": 0,
+              "quiet": 0
+            }
+          }
+        ],
+        "note": "One person per address across every launch (the app calls them ideas) and product. Stages are per product: someone stuck is not counted as onboarding, and quiet overlaps the other stages. A launch's canEmail is how many of its confirmed people its emails can reach, from each person's consent record, as every send checks it; canEmailAtLeast means more may, and null means it wasn't counted."
+      }
+    }
+  }
+}

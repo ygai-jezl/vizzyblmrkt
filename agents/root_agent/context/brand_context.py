@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Dict
 
 from ..prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
 from .language import language_directive
+from .launch import launch_in_view
 
 if TYPE_CHECKING:
     from google.adk.agents.readonly_context import ReadonlyContext
@@ -129,8 +130,9 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
 
     # The admin page the operator is chatting from (the Ask Vizzy panel sends its
     # breadcrumb in the [ctx:] envelope, e.g. "Launches › Beta › Signups"). Appended
-    # so "this launch" / "here" resolve to what is on screen.
-    page_block = _format_page_block(state.get("page") if state else None)
+    # so "this launch" / "here" resolve to what is on screen. The breadcrumb names a
+    # launch, never its id, so the launch in view's id comes with it (context/launch.py).
+    page_block = _format_page_block(state.get("page") if state else None, launch_in_view(state))
     if page_block:
         instruction = f"{instruction}\n\n{page_block}"
     # One person's page (the app sends `personId` only while their situation or fields can be read).
@@ -151,15 +153,20 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
     return instruction
 
 
-def _format_page_block(page: Any) -> str:
-    """One line naming the admin page in view, or "" when there is none."""
-    if not isinstance(page, str):
+def _format_page_block(page: Any, launch: str = "") -> str:
+    """The admin page in view and the launch in view's id, or "" when there is neither.
+
+    `launch` is launch_in_view's answer: an id already checked as safe to put here, or "".
+    """
+    page = " ".join(page.split())[:160] if isinstance(page, str) else ""
+    lines = []
+    if page:
+        lines.append(
+            f"They are looking at this page of the YouGrow admin: {page}. "
+            'When they say "this" or "here", assume they mean what is on that page.'
+        )
+    if launch:
+        lines.append(f"The launch on this page has the id `{launch}`. Use that id when a tool asks for this launch.")
+    if not lines:
         return ""
-    page = " ".join(page.split())[:160]
-    if not page:
-        return ""
-    return (
-        "## Where the admin is\n"
-        f"They are looking at this page of the YouGrow admin: {page}. "
-        'When they say "this" or "here", assume they mean what is on that page.'
-    )
+    return "## Where the admin is\n" + "\n".join(lines)

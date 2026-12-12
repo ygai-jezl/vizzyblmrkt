@@ -299,7 +299,8 @@ describe("brand search and Copy all", () => {
 
 describe("the words", () => {
   it("keep to house style", () => {
-    const all = [...Object.values(APPLICATION_WORDS).filter((w): w is string => typeof w === "string"), ...Object.values(APPLICATION_MESSAGES), WARNING_WORDS.gap, WARNING_WORDS.dashes, WARNING_WORDS.figures(["£1"]), APPLICATION_WORDS.askPrompt("Spring")];
+    const plain = Object.values(APPLICATION_WORDS as Record<string, unknown>).filter((w): w is string => typeof w === "string");
+    const all = [...plain, ...Object.values(APPLICATION_MESSAGES), WARNING_WORDS.gap, WARNING_WORDS.dashes, WARNING_WORDS.figures(["£1"]), APPLICATION_WORDS.askPrompt("Spring"), APPLICATION_WORDS.counts(6, 8)];
     for (const w of all) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

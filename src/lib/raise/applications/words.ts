@@ -81,7 +81,7 @@ export const APPLICATION_MESSAGES: Readonly<Record<string, string>> = {
   not_found: "That application isn't here any more. Go back to all applications.",
   not_included: APPLICATION_WORDS.notIncluded,
   forbidden: APPLICATION_WORDS.memberNote,
-  application_limit: APPLICATION_WORDS.full(20),
+  application_limit: "You have as many applications as a brand can keep. Delete one to start another.",
   stale_version: "Someone saved this application after you opened it. Reload the page to see their changes, then try again.",
   rate_limited: "Too many changes at once. Wait a minute and try again.",
   invalid_input: "That can't be saved. Check the name and the questions, then try again.",

@@ -6,7 +6,8 @@ decks). Adds What investors said only while the app sends `raiseReasons` "1" (RA
 on and the brand granted the Raise kit; "" clears it), and Investors that fit only while it sends
 `raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise), and Questions from investors only while it
 sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat), and Your data
-room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit). Appends what the brand told Vizzy about its
+room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit), and Application
+drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING
 from ...context.business_profile import profile_block_for
 from ...context.language import language_directive
 from .prompts.instruction import (
+    RAISE_APPLICATIONS_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
     RAISE_REASONS_INSTRUCTION,
     RAISE_ROOM_INSTRUCTION,
@@ -58,6 +60,11 @@ def room_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseRoom") == "1"
 
 
+def applications_on(state: "dict | None") -> bool:
+    """Application drafts are on for this brand: the app sends `raiseApplications` "1", or "" once they aren't."""
+    return (state or {}).get("raiseApplications") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -75,6 +82,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
         parts.append(RAISE_ROOM_QUESTIONS_INSTRUCTION)
     if room_on(state):
         parts.append(RAISE_ROOM_INSTRUCTION)
+    if applications_on(state):
+        parts.append(RAISE_APPLICATIONS_INSTRUCTION)
     doc_id = deck_in_view(state)
     if doc_id:
         parts.append(

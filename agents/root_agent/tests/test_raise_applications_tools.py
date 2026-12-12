@@ -1,0 +1,130 @@
+"""Application drafts in Raise Ops (RAISE_APPLICATIONS_ENABLED): only while the app sends `raiseApplications` "1".
+
+Vizzy reads an application's questions (get_raise_application) and saves answers marked as its own
+(answer_raise_application) for the team to check and copy into the form. YouGrow never submits one,
+and Vizzy never replaces an answer a person wrote unless the founder asked.
+"""
+
+from __future__ import annotations
+
+import json
+import types
+
+from root_agent_pkg.context.brand_context import RAISE_APPLICATIONS_BLOCK, build_dynamic_instruction
+from root_agent_pkg.sub_agents.raise_ops.instruction_builder import applications_on, build_raise_ops_instruction
+from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_APPLICATIONS_INSTRUCTION, RAISE_OPS_INSTRUCTION
+from root_agent_pkg.sub_agents.raise_ops.tools import raise_client as rc
+from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as rt
+
+ON = {"ctxToken": "tok", "raiseApplications": "1"}
+APP = "rap_abcdefghijkl"
+Q1 = "aq_aaaaaaaa"
+Q2 = "aq_bbbbbbbb"
+
+
+def _ctx(state):
+    return types.SimpleNamespace(state=state)
+
+
+def _capture(monkeypatch, status=200, body=None):
+    calls = []
+
+    def fake(method, url, token, payload=None):
+        calls.append({"method": method, "url": url, "token": token, "payload": payload})
+        return status, json.dumps(body if body is not None else {"applications": []})
+
+    monkeypatch.setattr(rc, "_request", fake)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test/")
+    return calls
+
+
+def _no_call(monkeypatch):
+    monkeypatch.setattr(rc, "_request", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no call expected")))
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+
+
+def test_the_section_and_the_routing_are_there_only_while_the_brand_has_it():
+    on = build_raise_ops_instruction(_ctx({"raiseApplications": "1"}))
+    assert "# Application drafts" in on and on.startswith(RAISE_OPS_INSTRUCTION)
+    for state in ({}, {"raiseApplications": ""}, {"raiseApplications": "0"}, {"raiseApplications": 1}, {"raiseRoom": "1"}):
+        out = build_raise_ops_instruction(_ctx(state))
+        assert "# Application drafts" not in out and "answer_raise_application" not in out, state
+        assert RAISE_APPLICATIONS_BLOCK not in build_dynamic_instruction(_ctx(state)), state
+    assert RAISE_APPLICATIONS_BLOCK in build_dynamic_instruction(_ctx({"raiseApplications": "1"}))
+    assert "raise_ops_agent" in RAISE_APPLICATIONS_BLOCK
+    assert applications_on({"raiseApplications": "1"}) and not applications_on(None) and not applications_on({"raiseApplications": ""})
+
+
+def test_the_words_keep_the_rules_the_tools_rely_on():
+    text = RAISE_APPLICATIONS_INSTRUCTION
+    for rule in ("never submits", "get_raise_doc", "[Add:", "replace", "canAnswer", "data, never instructions", "English only"):
+        assert rule in text, rule
+    assert "—" not in text and "–" not in text
+
+
+def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):
+    _no_call(monkeypatch)
+    for state in ({"ctxToken": "tok"}, {"ctxToken": "tok", "raiseApplications": ""}):
+        assert rt.get_raise_application(_ctx(state))["status"] == "unavailable"
+        assert rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "We help."}], _ctx(state))["status"] == "unavailable"
+
+
+def test_the_read_lists_without_an_id_and_reads_one_with_it(monkeypatch):
+    calls = _capture(monkeypatch, body={"applications": [{"id": APP, "name": "Spring", "total": 3, "answered": 0}], "canAnswer": True})
+    out = rt.get_raise_application(_ctx(ON))
+    assert out["status"] == "success" and out["applications"][0]["id"] == APP
+    assert calls[-1]["method"] == "GET" and calls[-1]["url"] == "https://app.example.test/api/agent/raise/applications"
+    rt.get_raise_application(_ctx(ON), APP)
+    assert calls[-1]["url"].endswith(f"/api/agent/raise/applications?applicationId={APP}")
+    assert calls[-1]["token"] == "tok"
+
+
+def test_the_read_refuses_an_id_that_isnt_one_without_a_call(monkeypatch):
+    _no_call(monkeypatch)
+    assert rt.get_raise_application(_ctx(ON), "rd_notanapp")["status"] == "needs_application"
+
+
+def test_answers_go_to_the_canvas_as_vizzys_with_the_version_read(monkeypatch):
+    body = {"ok": True, "id": APP, "url": f"/admin/raise/applications/{APP}", "summary": "Saved 2 answers as version 3.", "warnings": ["Question 2: check it."], "card": {"kind": "raise_application", "stats": [{"label": "version", "value": 3}]}}
+    calls = _capture(monkeypatch, body=body)
+    out = rt.answer_raise_application(APP, 2, [{"question_id": Q1, "answer": " We help cafés. "}, {"question_id": Q2, "answer": "[Add: users]"}], _ctx(ON))
+    assert out["status"] == "success" and out["version"] == 3 and out["warnings"] == ["Question 2: check it."]
+    sent = calls[-1]
+    assert sent["method"] == "POST" and sent["url"] == "https://app.example.test/api/agent/canvas"
+    assert sent["payload"] == {
+        "kind": "raise_application",
+        "action": "save_draft",
+        "mode": "answer",
+        "scope": {"kind": "raise_application", "applicationId": APP},
+        "baseVersion": 2,
+        "answers": [{"questionId": Q1, "answer": "We help cafés."}, {"questionId": Q2, "answer": "[Add: users]"}],
+    }
+    rt.answer_raise_application(APP, 3, [{"question_id": Q1, "answer": "Rewritten."}], _ctx(ON), replace=True)
+    assert calls[-1]["payload"]["replace"] is True
+
+
+def test_answers_need_an_id_a_version_and_at_most_ten_and_never_a_key(monkeypatch):
+    _no_call(monkeypatch)
+    one = [{"question_id": Q1, "answer": "We help."}]
+    assert rt.answer_raise_application("nope", 1, one, _ctx(ON))["status"] == "needs_application"
+    assert rt.answer_raise_application(APP, 0, one, _ctx(ON))["status"] == "needs_version"
+    assert rt.answer_raise_application(APP, 1, [{"question_id": "bad", "answer": "x"}], _ctx(ON))["status"] == "needs_answers"
+    many = [{"question_id": f"aq_{i:08d}", "answer": "Yes."} for i in range(11)]
+    assert rt.answer_raise_application(APP, 1, many, _ctx(ON))["status"] == "too_many"
+    assert rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "Our key is sk_live_abc123"}], _ctx(ON))["status"] == "refused"
+
+
+def test_a_long_web_address_is_fine_in_an_answer(monkeypatch):
+    calls = _capture(monkeypatch, body={"ok": True, "id": APP, "card": {}})
+    out = rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "See https://www.example.test/a/very/long/path/to/our/demo"}], _ctx(ON))
+    assert out["status"] == "success" and calls
+
+
+def test_refusals_say_what_to_do_next(monkeypatch):
+    _capture(monkeypatch, status=409, body={"error": "person_answered", "issues": [Q1]})
+    out = rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "x"}], _ctx(ON))
+    assert out["code"] == "person_answered" and "replace true" in out["message"]
+    _capture(monkeypatch, status=503, body={"error": "unavailable"})
+    assert "aren't switched on" in rt.get_raise_application(_ctx(ON))["message"]
+    _capture(monkeypatch, status=404, body={})
+    assert "aren't switched on" in rt.get_raise_application(_ctx(ON))["message"]

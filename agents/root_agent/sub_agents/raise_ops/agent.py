@@ -16,11 +16,13 @@ from google.adk.agents import LlmAgent
 from .instruction_builder import build_raise_ops_instruction
 from .tools.raise_tools import (
     add_raise_faq_questions,
+    answer_raise_application,
     answer_raise_faq,
     copy_raise_doc_for_fund,
     draft_raise_doc,
     draft_raise_update,
     get_raise_doc,
+    get_raise_application,
     get_raise_evidence,
     get_raise_faq,
     get_raise_room,
@@ -47,7 +49,7 @@ raise_ops_agent = LlmAgent(
         "YouGrow knows about the brand, slide by slide, saving drafts only. Delegate here for pitch "
         "decks, lender packs, a deck's speaker notes, changing one slide, what the brand can "
         "show investors or lenders, a monthly investor update (drafted, never sent), a deck for one "
-        "fund, a deck's look or a data room's gaps."
+        "fund, a deck's look, a data room's gaps or answers to an application's questions."
     ),
     instruction=build_raise_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
@@ -87,5 +89,10 @@ raise_ops_agent = LlmAgent(
         # unless the app sends raiseRoom "1".
         get_raise_room,
         room_propose,
+        # Application drafts (RAISE_APPLICATIONS_ENABLED): read an application's questions and save answers
+        # for the team to check and copy into the form. Both answer "not switched on" unless the app sends
+        # raiseApplications "1".
+        get_raise_application,
+        answer_raise_application,
     ],
 )

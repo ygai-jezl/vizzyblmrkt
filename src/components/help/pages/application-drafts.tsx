@@ -1,0 +1,131 @@
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
+import { RAISE_APPLICATION_LIMITS } from "@/lib/raise/applications/types";
+import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/raise/applications/words";
+
+/**
+ * /help/application-drafts, shown only while RAISE_APPLICATIONS_ENABLED is on. The tab's words are
+ * quoted from src/lib/raise/applications/words.ts, so the page says what the screen says. The examples
+ * use a made-up café brand. With Vizzy answering applications (`applicationsVizzy`), a section on it.
+ */
+export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = isVizzyRaiseApplicationsEnabled() }: HelpBodyProps = {}) {
+  return (
+    <article>
+      <H1>Application drafts</H1>
+      <Lead>
+        Answer an accelerator&apos;s or a grant&apos;s questions in one place, on Content › Raise kit › {APPLICATION_WORDS.tab}. Paste the
+        form&apos;s questions, write or check an answer to each, then copy them into the form. YouGrow never submits anything.
+      </Lead>
+      <Meta items={["Fifteen minutes", "Admins change it, the team reads and copies", "Before a deadline"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>
+              The <Open href="/help/raise-kit">Raise kit</Open> on your plan
+            </li>
+            <li>The application form open in another tab, so you can copy its questions</li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>Every answer in one place, with what to check before you send</li>
+            <li>Answers your team can find again next time, in Search</li>
+          </>
+        }
+      />
+
+      <H2 id="start">Start an application</H2>
+      <Steps>
+        <li>
+          Open Content › Raise kit and choose the <strong>{APPLICATION_WORDS.tab}</strong> tab.
+        </li>
+        <li>
+          Press <strong>{APPLICATION_WORDS.newApplication}</strong> and give it a name, for example the programme and the round.
+        </li>
+        <li>
+          Paste the form&apos;s questions, one per line. Numbers at the start of a line are taken off. Add a limit at the end of a line, such as
+          (500) for characters or (100 words) for words.
+        </li>
+        <li>
+          Press <strong>{APPLICATION_WORDS.create}</strong>. With no questions, the page offers questions most applications ask, which you can
+          use with <strong>{APPLICATION_WORDS.useStarter}</strong>.
+        </li>
+      </Steps>
+      <P>
+        An application holds up to {RAISE_APPLICATION_LIMITS.questions} questions, and a brand up to {RAISE_APPLICATION_LIMITS.applications}{" "}
+        applications. Add more questions later with <strong>{APPLICATION_WORDS.addQuestions}</strong>.
+      </P>
+
+      <H2 id="answer">Write and check each answer</H2>
+      <UL>
+        <li>
+          Type an answer under each question, then press <strong>{APPLICATION_WORDS.save}</strong>. The count under it shows its length
+          against the limit, for example &quot;{APPLICATION_WORDS.length(212, { n: 300, unit: "chars" })}&quot;.
+        </li>
+        <li>
+          After a save, each answer is checked. These are warnings, so you can still copy it:
+          <UL>
+            <li>a figure that isn&apos;t in your decks or your numbers, for example: {WARNING_WORDS.figures(["£400k"])}</li>
+            <li>going over the question&apos;s limit</li>
+            <li>a gap left to fill, such as [Add: active users this month]</li>
+            <li>a dash used as punctuation, or a phrase that reads as written by AI</li>
+          </UL>
+        </li>
+        <li>
+          <strong>{APPLICATION_WORDS.copy}</strong> copies one answer. <strong>{APPLICATION_WORDS.copyAll}</strong> copies every answer, each
+          under its question.
+        </li>
+        <li>Your team sees every application. Only admins change one.</li>
+      </UL>
+
+      {applicationsVizzy ? (
+        <>
+          <H2 id="ask-vizzy">Ask Vizzy to answer them</H2>
+          <P>
+            Press <strong>{APPLICATION_WORDS.ask}</strong> on an application, or ask &quot;{APPLICATION_WORDS.askPrompt("Spring accelerator")}&quot;
+            in Ask Vizzy.
+          </P>
+          <UL>
+            <li>Vizzy reads your deck, what it knows about your business and your numbers, then drafts an answer to each question.</li>
+            <li>
+              Every figure comes from your deck or your numbers. Where Vizzy doesn&apos;t know, it leaves a gap for you to fill, such as [Add:
+              monthly revenue].
+            </li>
+            <li>Each of its answers is marked {APPLICATION_WORDS.byVizzy} until you change it. Vizzy never replaces an answer you wrote unless you ask it to.</li>
+            <li>Vizzy says what to check in its answers, and the page shows the same warnings.</li>
+          </UL>
+        </>
+      ) : null}
+
+      <H2 id="what-is-kept">What YouGrow keeps</H2>
+      <UL>
+        <li>The application&apos;s name, its questions with their limits, and each answer with who wrote it and when.</li>
+        <li>YouGrow never sends or submits an application. You copy each answer into the form yourself.</li>
+        <li>
+          <strong>{APPLICATION_WORDS.deleteApplication}</strong> removes it and its answers for good.
+        </li>
+      </UL>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>The Applications tab shows your application with how many questions are answered, for example &quot;{APPLICATION_WORDS.counts(6, 8)}&quot;.</li>
+        <li>Pasting a copied answer into the form gives the same words you see on the page.</li>
+        {applicationsVizzy ? <li>After you ask Vizzy, its answers show on the page marked {APPLICATION_WORDS.byVizzy}.</li> : null}
+      </Checks>
+
+      <H2 id="messages">Messages you might see</H2>
+      <Messages
+        rows={[
+          [APPLICATION_MESSAGES.stale_version!, "Someone saved after you opened the page. Copy anything you changed, reload, then add it again."],
+          [APPLICATION_MESSAGES.application_limit!, "Delete an application you no longer need."],
+          [APPLICATION_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
+        ]}
+      />
+
+      <NextPage slug="application-drafts" ideaWords={ideaWords} />
+    </article>
+  );
+}

@@ -74,6 +74,7 @@ WRITERS = {
     "investor_fields_propose": "Never use it to record consent.",
     "shortlist_propose": "Nobody is added until an admin adds them.",
     "room_propose": "Nothing changes until someone on your team confirms it",
+    "answer_raise_application": "YouGrow never submits anything.",
 }
 
 #: Tools that only read but send their question in a POST body, each with its read-only line.

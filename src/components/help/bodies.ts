@@ -22,6 +22,7 @@ import InvestorUpdatesHelp from "./pages/investor-updates";
 import InvestorIntrosHelp from "./pages/investor-intros";
 import InvestorShortlistHelp from "./pages/investor-shortlist";
 import DataRoomHelp from "./pages/data-room";
+import ApplicationDraftsHelp from "./pages/application-drafts";
 import SendTheRoomHelp from "./pages/send-the-room";
 import AskTheRoomHelp from "./pages/ask-the-room";
 import ConnectedAccountsHelp from "./pages/connected-accounts";
@@ -68,6 +69,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "investor-intros": InvestorIntrosHelp,
   "investor-shortlist": InvestorShortlistHelp,
   "data-room": DataRoomHelp,
+  "application-drafts": ApplicationDraftsHelp,
   "send-the-room": SendTheRoomHelp,
   "ask-the-room": AskTheRoomHelp,
   "connected-accounts": ConnectedAccountsHelp,

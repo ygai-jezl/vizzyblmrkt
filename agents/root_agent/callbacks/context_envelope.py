@@ -19,6 +19,16 @@ Two callbacks, on all 5 agents:
    STAMP_INPUTS_ENABLED is on) is this turn's only: it goes into temp state under
    this invocation's id (harness/inputs.py), never into the saved session, so a
    later turn without it, or an earlier turn's value, never puts a pack on a stamp.
+   A key the envelope leaves out keeps its value, but for the launch: an envelope
+   without a string `campaignId` clears it to "" (a turn with no envelope changes
+   nothing). Every turn from the app comes through its one chat route
+   (src/app/api/admin/agent/chat/route.ts) with an envelope, and no chat leaves the launch out
+   while one is on screen: the Ask Vizzy panel sends the launch in view, "" off a
+   launch page only with journeyInContext (src/lib/nav/vizzy.ts, shellChatContext)
+   and otherwise nothing, and Home's own chat and the journey editor's chat never
+   send one. So a left out launch means none is in view, and "this launch" (the
+   page block, results, knowledge, journey and invite tools) never means one the
+   person has left.
 2. `strip_context_envelope` (the first before_model_callback) removes the app's
    prefix from every user text part of the request, earlier turns included. ADK
    rebuilds the request from the session on every call, so stripping only the
@@ -38,6 +48,7 @@ import re
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ..agent_logging.logger import logger
+from ..context.launch import CAMPAIGN_KEY
 from ..harness.inputs import PACK_ENV_KEY, TEMP_PACK_ENV, pack_env_of
 
 if TYPE_CHECKING:
@@ -115,12 +126,15 @@ async def apply_context_envelope(callback_context: "CallbackContext") -> None:
     for key, value in ctx_data.items():
         if key == PACK_ENV_KEY:
             continue  # this turn's only: kept in temp state below, never in the saved session
+        if key == CAMPAIGN_KEY and not isinstance(value, str):
+            continue  # not a launch: cleared below like a left out one
         try:
             if state.get(key) != value:
                 state[key] = value
                 changed.append(key)
         except Exception as e:  # pragma: no cover - defensive
             logger.warn("Failed to write state key", key=key, error=str(e))
+    _clear_launch_left(state, ctx_data, changed)
     _note_pack_env(callback_context, state, ctx_data)
     if changed:
         logger.info(
@@ -131,6 +145,20 @@ async def apply_context_envelope(callback_context: "CallbackContext") -> None:
             keys=changed,
         )
     return None
+
+
+def _clear_launch_left(state: Any, ctx_data: dict, changed: list) -> None:
+    """An envelope without a string campaignId means no launch is in view (the module docstring
+    says why): clear the one an earlier turn named. Written only while state still holds one, so a
+    turn or a hand off with nothing to clear adds no write."""
+    if isinstance(ctx_data.get(CAMPAIGN_KEY), str):
+        return
+    try:
+        if state.get(CAMPAIGN_KEY):
+            state[CAMPAIGN_KEY] = ""
+            changed.append(CAMPAIGN_KEY)
+    except Exception as e:  # pragma: no cover  (defensive)
+        logger.warn("Failed to clear the launch in view", error=str(e))
 
 
 def _note_pack_env(callback_context: Any, state: Any, ctx_data: dict) -> None:

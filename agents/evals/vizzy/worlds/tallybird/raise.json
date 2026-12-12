@@ -22,7 +22,11 @@
           }
         ],
         "toAdd": [],
-        "alsoHeld": [],
+        "alsoHeld": [
+          "People on Recurring invoices waitlist: 6, as of 7 Dec",
+          "People on your list: 6, as of 7 Dec",
+          "People on your list you may email: 6, as of 7 Dec"
+        ],
         "note": "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted."
       }
     },
@@ -38,6 +42,14 @@
             "priority": "helps",
             "state": "held",
             "says": "Sign-ups to your launches: 6, 12 weeks to 7 Dec"
+          },
+          {
+            "key": "audience",
+            "label": "People on your list",
+            "section": "go_to_market",
+            "priority": "helps",
+            "state": "held",
+            "says": "People on your list: 6, as of 7 Dec"
           }
         ],
         "toAdd": [
@@ -70,7 +82,10 @@
             "typeAs": "netBurn"
           }
         ],
-        "alsoHeld": [],
+        "alsoHeld": [
+          "People on Recurring invoices waitlist: 6, as of 7 Dec",
+          "People on your list you may email: 6, as of 7 Dec"
+        ],
         "note": "Say what is ready, then each missing item investors or lenders expect, in its says words, with its link exactly as given. You never connect, share or check a tool. When nothing in YouGrow reads a number, ask for the exact number, its month or each of 12 months, its currency and where it's from, then add it with typed_number and its about. When they name a tool YouGrow can't read, record it with tool_wanted."
       }
     },
@@ -78,7 +93,16 @@
       "body": {
         "outline": "lender_loan",
         "kindLabel": "Lender pack",
-        "ready": [],
+        "ready": [
+          {
+            "key": "audience",
+            "label": "People on your list",
+            "section": "sales",
+            "priority": "helps",
+            "state": "held",
+            "says": "People on your list: 6, as of 7 Dec"
+          }
+        ],
         "toAdd": [
           {
             "key": "monthly_revenue",
@@ -120,7 +144,9 @@
           }
         ],
         "alsoHeld": [
-          "Sign-ups to your launches: 6, 12 weeks to 7 Dec"
+          "Sign-ups to your launches: 6, 12 weeks to 7 Dec",
+          "People on Recurring invoices waitlist: 6, as of 7 Dec",
+          "People on your list you may email: 6, as of 7 Dec"
         ],
         "words": [
           {

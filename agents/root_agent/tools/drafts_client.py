@@ -33,6 +33,7 @@ KINDS = (
     "brand_map_research",
     "product_map",
     "autopilot",
+    "raise_deck",
 )
 MAX_DAYS = 90
 
@@ -42,6 +43,7 @@ _NO_LINK = "I can't reach the app from this chat yet. Please send that again."
 _ERRORS = {
     "agent_record_disabled": _OFF,
     "admins_only": "Only an admin can read what happened to the styles and notes I suggested.",
+    "decks_not_recorded": "I don't keep a record of deck versions on this copy yet. Raise Ops can read a deck's own versions.",
     "invalid_input": "I asked for that the wrong way. Please ask again in other words.",
     "rate_limited": "I've read a lot just now. Please try again in a minute.",
     "unauthorized": "My session to the app expired. Please send your message again.",

@@ -54,7 +54,10 @@ def test_passes_errors_on_in_plain_words(monkeypatch):
 
 
 def test_the_kinds_match_the_app_and_the_prompt_says_when_to_call_it():
-    assert len(dc.KINDS) == 12
+    assert len(dc.KINDS) == 13
+    assert "raise_deck" in dc.KINDS
+    assert dc.query_string("raise_deck") == "?kind=raise_deck"
+    assert dc.error_result(503, {"error": "decks_not_recorded"})["message"] == dc._ERRORS["decks_not_recorded"]
     assert "`get_drafts`" in ROOT_SYSTEM_INSTRUCTION
     assert "older drafts aren't in it" in ROOT_SYSTEM_INSTRUCTION
 

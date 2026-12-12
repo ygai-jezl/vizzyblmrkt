@@ -69,8 +69,10 @@ def test_root_routes_raising_money_to_raise_ops():
     assert "raise_ops_agent" in ROOT_SYSTEM_INSTRUCTION
     assert "make a lender pack for a stock loan" in ROOT_SYSTEM_INSTRUCTION
     assert "It never sends or shares a deck." in ROOT_SYSTEM_INSTRUCTION
-    # Decks aren't in the agent record, so a drafts question about one goes to Raise Ops.
-    assert "Decks and lender packs aren't in it either: for what happened to one, delegate to the Raise Ops specialist" in ROOT_SYSTEM_INSTRUCTION
+    # Deck versions are in the agent record where this copy records them; one deck's history goes to Raise Ops.
+    assert "Deck versions you saved are in it as `raise_deck` where this copy records them" in ROOT_SYSTEM_INSTRUCTION
+    assert "With no `raise_deck` in `kinds`, decks aren't recorded here." in ROOT_SYSTEM_INSTRUCTION
+    assert "For one deck's versions and changes, delegate to the Raise Ops specialist" in ROOT_SYSTEM_INSTRUCTION
 
 
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
@@ -95,7 +97,9 @@ def test_decks_stay_in_english_and_history_comes_from_versions():
     assert "answer from its `versions`" in text and "A deck is always a draft" in text
     assert "each one's number, note, who saved it and when" in text
     assert "when `olderVersions` is more than 0, say so" in text
-    assert "YouGrow doesn't know whether it was presented, saved as a PDF or sent." in text
+    assert "YouGrow doesn't know whether it was presented or saved as a PDF." in text
+    assert "It knows a version went out only when `sentVersions` lists it" in text
+    assert "never that YouGrow sent it" in text
     assert "A deck that isn't listed may have been deleted, which keeps no record." in text
     assert "Pass the operator's own words in `brief`, `ask` and `quote` as they said them" in text
     assert "a deck's `title`, a number's `name` and `source_note`, and a change `note`, in English." in text

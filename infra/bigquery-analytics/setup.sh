@@ -195,9 +195,17 @@ schema() {
         --time_partitioning_field=ingest_day --time_partitioning_type=DAY \
         --clustering_fields=tenant_id,campaign_id \
         "${PROJECT}:${dataset}.widget_views" \
-        event_id:STRING,tenant_id:STRING,campaign_id:STRING,event_ts:TIMESTAMP,referrer_host:STRING,utm_source:STRING,utm_medium:STRING,utm_campaign:STRING,utm_content:STRING,utm_term:STRING,ua_class:STRING,is_bot:BOOLEAN,ingest_day:DATE
+        event_id:STRING,tenant_id:STRING,campaign_id:STRING,event_ts:TIMESTAMP,referrer_host:STRING,utm_source:STRING,utm_medium:STRING,utm_campaign:STRING,utm_content:STRING,utm_term:STRING,ua_class:STRING,is_bot:BOOLEAN,ingest_day:DATE,page_url:STRING,page_kind:STRING,source:STRING
       echo "    created ${dataset}.widget_views"
     fi
+    # A visit's page and source (SITES_VISITS_ENABLED): added to a table made before they existed.
+    # Adding a nullable column changes no row and is safe to run again.
+    bq --project_id="${PROJECT}" --location="${loc}" query --use_legacy_sql=false --quiet "
+      ALTER TABLE \`${fq}.widget_views\`
+        ADD COLUMN IF NOT EXISTS page_url STRING,
+        ADD COLUMN IF NOT EXISTS page_kind STRING,
+        ADD COLUMN IF NOT EXISTS source STRING" >/dev/null
+    echo "    ${dataset}.widget_views has page_url, page_kind and source"
 
     # The typed views require the extension's *_raw_latest views to exist.
     if raw_latest_exists "${dataset}" "signups"; then

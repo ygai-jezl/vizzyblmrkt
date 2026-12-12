@@ -10,6 +10,12 @@ export interface WidgetViewDay {
   day: string;
   shard: number;
   views: number;
+  /** Visits by page (SITES_VISITS_ENABLED): `hosted`, `embed` or `page` when the page can't be
+   *  seen, else the page's key (src/lib/analytics/viewIngest.ts pageKeyOf). At most 50 keys, the
+   *  rest under `other`. */
+  pages?: Record<string, number>;
+  /** Visits by source, one of src/lib/sites/sources.ts PAGE_SOURCES (SITES_VISITS_ENABLED). */
+  sources?: Record<string, number>;
   updatedAt: string;
 }
 

@@ -16,9 +16,14 @@ passes tenant/user context and the reasoning mode as **message prefixes**:
 
 `callbacks/context_envelope.py` handles the prefix on all 5 agents. Its
 `before_agent_callback` writes this turn's envelope keys into session `state`
-before the instruction is built. Its `strip_context_envelope`, first in every
-agent's `before_model_callback`, takes the `[ctx:] [mode:]` prefix off every user
-message, earlier turns included, so Gemini never sees the token.
+before the instruction is built. A key the envelope leaves out keeps its value,
+except the launch: an envelope without a string `campaignId` clears the launch an
+earlier turn named, since the app leaves it out only when no launch is in view.
+`context/launch.py` gives the launch in view (only an id safe for the instruction
+or a query), which the root's page block names by its id. The envelope's
+`strip_context_envelope`, first in every agent's `before_model_callback`, takes
+the `[ctx:] [mode:]` prefix off every user message, earlier turns included, so
+Gemini never sees the token.
 
 On the root, `before_model_callback` runs four callbacks in order:
 1. `callbacks/context_envelope.py` strips the prefix (above).
@@ -68,7 +73,7 @@ __init__.py           exposes root_agent for `adk deploy`
 _project_fix.py       swaps the runtime's project number for AGENT_PROJECT_ID (ADK bug workaround)
 model_config.py       DEFAULT_MODEL (overridden by ROOT_AGENT_MODEL)
 callbacks/            [ctx:] envelope, [mode:] directive, business profile block
-context/              dynamic instruction, language, Memory Bank scoping, business profile block
+context/              dynamic instruction, language, Memory Bank scoping, business profile block, the launch in view
 prompts/              base system instruction
 tools/                root FunctionTools (pure *_client.py + ADK wrappers)
 sub_agents/           campaign_ops, lifecycle_ops, content_ops, raise_ops (each with prompts/ and tools/)

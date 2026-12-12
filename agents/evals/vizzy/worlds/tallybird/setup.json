@@ -373,6 +373,12 @@
             "url": "http://localhost:3002/help/newsletter-from-your-site"
           },
           {
+            "page": "waitlist-on-any-page",
+            "title": "Put your waitlist on any page",
+            "summary": "Add your waitlist to a page you host with one snippet: it looks like your page, and sign-ups confirm and share back to it.",
+            "url": "http://localhost:3002/help/waitlist-on-any-page"
+          },
+          {
             "page": "programmes-and-knowledge",
             "title": "Programmes and knowledge",
             "summary": "Start a content programme and give it your website and documents to write from.",

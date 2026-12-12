@@ -34,6 +34,8 @@ export interface KitSettings {
   messages: Record<string, string>;
   recaptchaSiteKey: string | null;
   test: boolean;
+  /** Send one visit per page load (SITES_VISITS_ENABLED); never on a test page. */
+  countVisits?: boolean;
 }
 
 export interface KitShare {
@@ -137,6 +139,19 @@ export function utmFrom(search: string): Record<string, string> | undefined {
 export function pageUrlOf(href: string): string {
   const u = new URL(href);
   return `${u.origin}${u.pathname}`;
+}
+
+/**
+ * A visit as the parts send it: the page's address (never its query or fragment), where the visitor
+ * came from, the browser's own name (only its class is kept) and the page's utm_ values.
+ */
+export function visitBody(href: string, referrer: string, userAgent: string): Record<string, unknown> {
+  const body: Record<string, unknown> = { page: pageUrlOf(href) };
+  if (referrer) body.ref = referrer.slice(0, 2048);
+  if (userAgent) body.ua = userAgent.slice(0, 512);
+  const utm = utmFrom(new URL(href).search);
+  if (utm) body.utm = utm;
+  return body;
 }
 
 /** The fields the form needs that are still empty. */
@@ -277,6 +292,7 @@ function defineParts(win: Win): void {
   // The visitor's language goes in the address, so the form settings answer can be cached by it.
   const visitorLang = (win.navigator.language || "").slice(0, 35) || null;
   const settingsCache = new Map<string, Promise<Loaded>>();
+  const visited = new Set<string>();
 
   const url = (path: string, key: string, extra = "") => `${base}${path}?key=${encodeURIComponent(key)}${extra}`;
 
@@ -285,12 +301,28 @@ function defineParts(win: Win): void {
     return { status: res.status, body: await res.json().catch(() => null) };
   }
 
+  // One visit per key per page load, sent as a simple request (no preflight) that never breaks the page.
+  function sendVisit(key: string): void {
+    if (visited.has(key)) return;
+    visited.add(key);
+    try {
+      const body = JSON.stringify(visitBody(win.location.href, doc.referrer, win.navigator.userAgent));
+      void win.fetch(url("/api/sites/visit", key), { method: "POST", body, credentials: "omit", mode: "cors", keepalive: true, headers: { "content-type": "text/plain" } }).catch(() => undefined);
+    } catch {
+      // a visit is only a count
+    }
+  }
+
   function loadSettings(key: string, test: boolean, lang: string | null): Promise<Loaded> {
     const cacheKey = `${key}|${test}|${lang ?? ""}`;
     let p = settingsCache.get(cacheKey);
     if (!p) {
       p = call(url("/api/sites/form", key, `${test ? "&test=1" : ""}${lang ? `&lang=${encodeURIComponent(lang)}` : ""}`))
         .then((r): Loaded => (r.status === 200 && r.body ? { ok: true, settings: r.body as KitSettings } : { ok: false, message: refusalMessage(r.body, null) }))
+        .then((loaded) => {
+          if (loaded.ok && loaded.settings.countVisits && !loaded.settings.test) sendVisit(key);
+          return loaded;
+        })
         .catch((): Loaded => ({ ok: false, message: say(null, "widget.common.networkError") }));
       settingsCache.set(cacheKey, p);
     }

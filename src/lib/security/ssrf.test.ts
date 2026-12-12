@@ -140,3 +140,26 @@ describe("safeFetch for signed calls (no redirects, fixed port)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("safeFetch kept to a brand's own origins", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("follows a redirect on an allowed origin and refuses one off it before requesting it", async () => {
+    const fetchMock = vi.fn(async (url: URL | string) => {
+      const href = String(url);
+      if (href === "https://fernhill.example/a") return new Response(null, { status: 301, headers: { location: "/b" } });
+      if (href === "https://fernhill.example/b") return new Response(null, { status: 302, headers: { location: "https://elsewhere.example/c?x=1" } });
+      return new Response("ok");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(safeFetch("https://fernhill.example/a", {}, { allowedOrigins: ["https://fernhill.example"] })).rejects.toThrow(/origin_blocked/);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["https://fernhill.example/a", "https://fernhill.example/b"]);
+  });
+
+  it("refuses a first address off the allowed origins without a request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(safeFetch("https://elsewhere.example/", {}, { allowedOrigins: ["https://fernhill.example"] })).rejects.toThrow(/origin_blocked/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

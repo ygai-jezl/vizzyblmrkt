@@ -51,7 +51,7 @@ from .tools.brand_notes import get_brand_notes, suggest_brand_notes
 from .tools.competitors import get_competitors
 from .tools.publishers import get_publishers
 from .tools.search import search_brand
-from .tools.results import get_email_results, get_post_results
+from .tools.results import get_email_results, get_page_results, get_post_results
 from .tools.connectors import get_connected_numbers, get_number_suggestions, list_connections, read_connected_live
 from .tools.context_pack import get_brand_context
 from .tools.next_up import get_next_up
@@ -107,6 +107,7 @@ root_agent = LlmAgent(
     # get_publishers reads Brand › Who we watch › Publishers, counts only (read only);
     # search_brand searches everything the brand wrote, by words and meaning (read only);
     # get_email_results/get_post_results read how emails and posts did, each number explained;
+    # get_page_results reads an idea's page visits, sign-ups and rate by page and source (totals);
     # list_connections/read_connected_live read connected data (Cloudflare, Search Console,
     # Google Analytics) live, only where an admin let Vizzy read it, each number explained;
     # get_connected_numbers reads the numbers YouGrow collects daily for the same connections, for
@@ -158,6 +159,7 @@ root_agent = LlmAgent(
         search_brand,
         get_email_results,
         get_post_results,
+        get_page_results,
         list_connections,
         read_connected_live,
         get_connected_numbers,

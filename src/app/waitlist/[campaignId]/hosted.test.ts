@@ -66,7 +66,7 @@ vi.mock("@/lib/i18n/launchTranslations", async (orig) => ({
   approvedLaunchWords: async (_c: unknown, _camp: unknown, _t: unknown, lang: string) => h.approved.get(lang) ?? null,
 }));
 
-const { hostedMetadata, renderHostedPage } = await import("./hosted");
+const { countsVisits, hostedMetadata, renderHostedPage } = await import("./hosted");
 
 function on() {
   for (const n of ["PAGE_LANGUAGES_ENABLED", "ASSET_TRANSLATIONS_ENABLED", "LANGUAGE_READERS_ENABLED", "CONTENT_LANGUAGE_ENABLED", "AUDIENCE_PERSON_LINKS_ENABLED"]) vi.stubEnv(n, "true");
@@ -192,5 +192,22 @@ describe("what people agree to (CONSENT_WORDING_ENABLED, piece F3)", () => {
     vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
     const html = renderToStaticMarkup((await renderHostedPage(LIST.id, {}, null)) as ReactElement);
     expect(html).not.toContain("Unsubscribe any time.");
+  });
+});
+
+describe("the page's visit (SITES_VISITS_ENABLED, website builder slice 2)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is sent only while the server counts visits, and never for a link only list", () => {
+    expect(countsVisits({})).toBe(false);
+    vi.stubEnv("SITES_VISITS_ENABLED", "true");
+    expect(countsVisits({})).toBe(true);
+    expect(countsVisits({ linkOnly: true })).toBe(false);
+  });
+
+  it("leaves the page itself as it was", async () => {
+    const off = await render({}, null);
+    vi.stubEnv("SITES_VISITS_ENABLED", "true");
+    expect(await render({}, null)).toBe(off);
   });
 });

@@ -32,6 +32,7 @@ export const ROUTES: Record<string, () => Promise<unknown>> = {
   "/api/agent/raise/pipeline": () => import("@/app/api/agent/raise/pipeline/route"),
   "/api/agent/raise/updates": () => import("@/app/api/agent/raise/updates/route"),
   "/api/agent/results/email": () => import("@/app/api/agent/results/email/route"),
+  "/api/agent/results/page": () => import("@/app/api/agent/results/page/route"),
   "/api/agent/results/posts": () => import("@/app/api/agent/results/posts/route"),
   "/api/agent/search": () => import("@/app/api/agent/search/route"),
   "/api/agent/setup": () => import("@/app/api/agent/setup/route"),

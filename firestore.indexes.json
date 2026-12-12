@@ -1024,6 +1024,24 @@
       ]
     },
     {
+      "collectionGroup": "widget_view_days",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "campaignId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "day",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "email_events",
       "queryScope": "COLLECTION",
       "fields": [

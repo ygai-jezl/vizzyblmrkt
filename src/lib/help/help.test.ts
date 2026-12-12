@@ -101,6 +101,7 @@ vi.hoisted(() => {
   process.env.LAUNCH_SITE_SIGNUPS_ENABLED = "true";
   process.env.SITES_COMPONENTS_ENABLED = "true";
   process.env.SITES_PAGE_KEYS_ENABLED = "true";
+  process.env.SITES_PAGES_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";

@@ -17,6 +17,20 @@
 export function sendViewBeacon(campaignId: string): void {
   // Sent when BigQuery keeps views, or when daily view counts are kept (either public switch).
   if (process.env.NEXT_PUBLIC_ANALYTICS_BQ_ENABLED !== "true" && process.env.NEXT_PUBLIC_WIDGET_VIEW_COUNTS_ENABLED !== "true") return;
+  postBeacon(campaignId, {});
+}
+
+/**
+ * A visit with its page (SITES_VISITS_ENABLED): the hosted waitlist page and the embed send this
+ * when the server says visits are counted, so no public switch is needed. The hosted page sends its
+ * own address (origin and path; the server drops anything else); the embed's page is its referrer.
+ */
+export function sendVisitBeacon(campaignId: string, kind: "hosted" | "embed"): void {
+  if (typeof window === "undefined") return;
+  postBeacon(campaignId, kind === "hosted" ? { kind, page: `${window.location.origin}${window.location.pathname}` } : { kind });
+}
+
+function postBeacon(campaignId: string, extra: { kind?: "hosted" | "embed"; page?: string }): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   try {
     const sp = new URLSearchParams(window.location.search);
@@ -31,6 +45,7 @@ export function sendViewBeacon(campaignId: string): void {
       // headers. Sent here so the server can classify real browsers vs bots
       // (only the bucketed class is stored, never this raw string).
       ua: navigator.userAgent || undefined,
+      ...extra,
       utm: {
         source: sp.get("utm_source") ?? undefined,
         medium: sp.get("utm_medium") ?? undefined,

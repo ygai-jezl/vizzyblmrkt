@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { PAGE_REFUSALS, PANEL_WORDS, TEST_CONFIRMED_WORDS, pageSnippet, panelWords } from "./words";
+import { PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
 function allWords(): Array<[string, string]> {
-  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v])];
+  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]])];
 }
 
 describe("the waitlist on any page's words", () => {

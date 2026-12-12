@@ -21,7 +21,7 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH, SiteSignupReplySchema, SiteSignupRequestSchema } from "@/lib/waitlist/siteSignupContract";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesPanelEnabled, isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { FormSettingsSchema } from "@/lib/sites/formSettings";
 import { PageRefusalReplySchema } from "@/lib/sites/words";
 import { LIST_KEY_ERRORS, LIST_KEY_TOOLS, LIST_REST_READS } from "@/lib/lists/keyTools";
@@ -561,11 +561,62 @@ function sitesFormPath(): Json {
   };
 }
 
+/** POST /api/sites/visit: one visit from the waitlist parts on a brand's own page (listed only while the parts, page keys and visits are on). */
+function sitesVisitPath(): Json {
+  const refused = (description: string) => ({ description, content: body("SitesRefusal") });
+  const text = (description: string) => ({ type: "string", description });
+  return {
+    "/api/sites/visit": {
+      post: {
+        operationId: "countPageVisit",
+        tags: ["Page components"],
+        security: [],
+        summary: "Count one visit to a page with the waitlist parts",
+        description:
+          "Sent by the parts from /sites.js once per page load, when the form settings say countVisits. Public: the page key in the address names the launch, and the page's Origin must be one of the brand's verified domains. Sent as text, so the browser needs no preflight. A test page is answered and never counted. A visit keeps its page (origin and path), its source and the browser class: no cookie, no IP address and no full referrer.",
+        parameters: [
+          { name: "key", in: "query", required: true, description: "The launch's page key (`ygp_…`).", schema: { type: "string" } },
+          { name: "test", in: "query", required: false, description: "`1` for a part with the test attribute.", schema: { type: "string", enum: ["1"] } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "text/plain": {
+              schema: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  page: text("The page's address. Only its origin and path are kept, and only when it is on the page's own origin."),
+                  ref: text("The page's document.referrer: where the visitor came from. Only its host is kept."),
+                  ua: text("The browser's navigator.userAgent. Only its class (a browser or not) is kept."),
+                  utm: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: { source: text("utm_source"), medium: text("utm_medium"), campaign: text("utm_campaign"), content: text("utm_content"), term: text("utm_term") },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "204": { description: "Counted, or answered without counting for a test page or a body it can't read." },
+          "403": refused("The page key is unknown, or the page isn't on a verified domain."),
+          "404": { description: "Visits or page keys are off." },
+          "429": refused("Too many visits from this visitor."),
+          "503": refused("YouGrow couldn't check the page just now."),
+        },
+      },
+    },
+  };
+}
+
 function paths(): Json {
   return {
     ...apiPaths(),
     ...(isSiteSignupsEnabled() ? siteSignupPath() : {}),
     ...(isSitesPanelEnabled() ? sitesFormPath() : {}),
+    ...(isSitesPanelEnabled() && isSitesVisitsEnabled() ? sitesVisitPath() : {}),
     ...(isWorkKeysEnabled() ? { ...workPaths(), ...hookPaths() } : {}),
     ...(isListsApiEnabled() ? listsPaths() : {}),
   };

@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-124 types: 106 built and 18 planned.
+125 types: 107 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -22,7 +22,7 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Stores:
   - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages.
-- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
+- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_page` through launch_pages.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
 - Erase:
@@ -85,6 +85,23 @@ Someone trying a launch's waitlist parts on their own computer, or from a part m
 - Export: gap. A test sign-up is never exported: it lasts a day and is never a real sign-up.
 - Search: none. A test lasts a day and is never searched.
 - Numbers: none. A test is never counted anywhere.
+
+### Launch page (`launch_page`)
+
+A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED, SITES_PAGES_ENABLED): found by its first counted visit on one of the brand's verified domains, or added with Connect a page and checked each day. Keeps the page's address (origin and path) and when it was seen and checked, never the page's words or anything about the people who visit it.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `launch_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per page per launch (`lp:<launch id>:<page key>`): the address, how it was found, first and last visit, and the last check; read by equality on campaignId, and on connected for the daily check.
+- Links: `idea` through launch_pages.campaignId
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `removePage` in `src/lib/sites/launchPages.ts`, on removing the record
+- Export: none. A page's address, with no one's personal data.
+- Search: none. A page's address, never searched.
+- Numbers: none. Its visits are counted with the form views (widget_view_days), by page.
 
 ### Sign-up (`signup`)
 
@@ -245,7 +262,7 @@ One kind of thing that happened to an email for one person (sent, opened, clicke
 
 ### Form view (`widget_view`)
 
-Views of a launch's sign-up form: counts per launch per day, and one row per view in BigQuery with the referrer and campaign tags, never a person.
+Views of a launch's sign-up form: counts per launch per day, and one row per view in BigQuery with the referrer and campaign tags, never a person. With SITES_VISITS_ENABLED each is a visit to a page that carries the waitlist (the hosted page, the parts or the embed), counted by page and by source, and its BigQuery row keeps the page's address (origin and path), its kind and its source.
 
 - Status: built
 - Home: the brand's region
@@ -257,7 +274,7 @@ Views of a launch's sign-up form: counts per launch per day, and one row per vie
 - Erase: none. Counts and page views with no person.
 - Export: none. Counts and page views with no person.
 - Search: none. Numbers, not text.
-- Numbers: gap. Form view counts have no meanings yet (semantic layer).
+- Numbers: `pageVisits`, `pageSignups`, `pageSignupRate`, `pageSourceShare`, through `get_page_results`
 
 ### Product event count (`product_event_day`)
 
@@ -2312,8 +2329,6 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Email event (`email_event`):
   - Erase: deleting a launch removes its sign-ups but leaves their rows here
   - Erase: while AUDIENCE_ONE_VIEW_ENABLED is off a person's erase keeps their product users, so a product user's rows keep that person's personId until the product user is erased (src/lib/crm/eraseWorker.ts step 2)
-- Form view (`widget_view`):
-  - Numbers: form view counts have no meanings yet (semantic layer)
 - Product event count (`product_event_day`):
   - Numbers: product event counts have no meanings yet (semantic layer)
 - Social engagement (`social_event`):

@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isSitesComponentsEnabled, isSitesPageKeysEnabled, isSitesPanelEnabled, isSitesTestSignupsEnabled } from "./flags";
+import {
+  isSitesComponentsEnabled,
+  isSitesPageKeysEnabled,
+  isSitesPagesEnabled,
+  isSitesPanelEnabled,
+  isSitesTestSignupsEnabled,
+  isSitesVisitsEnabled,
+} from "./flags";
 
-// The waitlist on any page: three switches, each on only at exactly "true".
+// The waitlist on any page and its visits: each switch on only at exactly "true".
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -11,6 +18,8 @@ describe("each switch", () => {
   const cases: Array<[string, () => boolean]> = [
     ["SITES_COMPONENTS_ENABLED", isSitesComponentsEnabled],
     ["SITES_PAGE_KEYS_ENABLED", isSitesPageKeysEnabled],
+    ["SITES_VISITS_ENABLED", isSitesVisitsEnabled],
+    ["SITES_PAGES_ENABLED", isSitesPagesEnabled],
   ];
   for (const [name, read] of cases) {
     it(`${name} is off when unset and on only at exactly "true"`, () => {

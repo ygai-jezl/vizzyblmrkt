@@ -8,6 +8,7 @@ import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 import { getMessage, getWidgetMessages } from "@/lib/i18n/messages";
 import { localeInfo, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
 import { recaptchaEnabled } from "@/lib/security/recaptcha";
+import { isSitesVisitsEnabled } from "./flags";
 
 /**
  * What the waitlist parts on a brand's own page need to draw the launch's form
@@ -44,6 +45,7 @@ export const FormSettingsSchema = z.object({
   messages: z.record(z.string(), z.string()).describe("The parts' words in the visitor's language."),
   recaptchaSiteKey: z.string().nullable().describe("The public reCAPTCHA site key, while reCAPTCHA is on and the page isn't a test on localhost."),
   test: z.boolean().describe("The page is a test: nothing it sends is counted."),
+  countVisits: z.boolean().describe("The parts send one visit per page load to POST /api/sites/visit. Never for a test page."),
 });
 export type FormSettings = z.infer<typeof FormSettingsSchema>;
 
@@ -76,5 +78,6 @@ export async function formSettings(
     messages: getWidgetMessages(locale),
     recaptchaSiteKey: recaptchaEnabled() && !opts.localTest ? siteKey : null,
     test: opts.test,
+    countVisits: isSitesVisitsEnabled() && !opts.test,
   };
 }

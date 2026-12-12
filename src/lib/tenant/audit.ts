@@ -51,6 +51,7 @@ export interface LaunchDeletionCounts {
   pageKeys?: number;
   /** Its test sign-ups (SITES_TEST_SIGNUPS_ENABLED); only when present. */
   testSignups?: number;
+  launchPages?: number;
   /** The idea's event history and the agent actions about it; only when present. */
   events?: number;
   agentActions?: number;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { sendViewBeacon } from "@/lib/analytics/viewBeacon";
+import { sendViewBeacon, sendVisitBeacon } from "@/lib/analytics/viewBeacon";
 
 // Module-level fire-once guard: survives React 18 StrictMode's dev double-invoke
 // of effects, while still firing exactly once per iframe document load (each
@@ -23,10 +23,13 @@ export function EmbedAutoResize({
   children,
   background,
   campaignId,
+  countVisits = false,
 }: {
   children: React.ReactNode;
   background?: string;
   campaignId?: string;
+  /** The server counts visits with their page and source (SITES_VISITS_ENABLED). */
+  countVisits?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -34,8 +37,9 @@ export function EmbedAutoResize({
   useEffect(() => {
     if (!campaignId || beaconFired.has(campaignId)) return;
     beaconFired.add(campaignId);
-    sendViewBeacon(campaignId);
-  }, [campaignId]);
+    if (countVisits) sendVisitBeacon(campaignId, "embed");
+    else sendViewBeacon(campaignId);
+  }, [campaignId, countVisits]);
 
   useEffect(() => {
     const el = ref.current;

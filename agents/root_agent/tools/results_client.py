@@ -1,11 +1,11 @@
-"""Pure, ADK-free client logic for the get_email_results and get_post_results tools.
+"""Pure, ADK-free client logic for the get_email_results, get_post_results and get_page_results tools.
 
 Mirrors search_client.py: the request/response logic lives here (no ADK import) so it stays
 unit-testable without ADK; the only side effect, the HTTP call, is isolated in `_request` so
 tests can monkeypatch it. Auth reuses the signed canvas capability token (`ctxToken` in session
 state); the app takes the brand from that token, never from here.
 
-Both tools return aggregates only (never a person) and a `meanings` map that explains every
+Each tool returns aggregates only (never a person) and a `meanings` map that explains every
 number in the answer: its definition, what one count is of, and what to bear in mind.
 """
 
@@ -22,6 +22,7 @@ from ..context.launch import launch_in_view
 
 EMAIL_PATH = "/api/agent/results/email"
 POSTS_PATH = "/api/agent/results/posts"
+PAGE_PATH = "/api/agent/results/page"
 _TIMEOUT_SECONDS = 30
 
 SCOPES = ("overview", "launch", "journey")
@@ -41,6 +42,7 @@ _ERRORS = {
     "canvas_auth_unconfigured": "Reading results from chat isn't set up in this environment yet.",
     "invalid_input": "I couldn't read results for that. Check the waitlist, journey or period.",
     "network_error": "I couldn't reach the app just now. Please try again.",
+    "sites_pages_disabled": "Page visits aren't switched on in this environment yet.",
 }
 
 
@@ -105,3 +107,22 @@ def get_post_results(state: "dict | None", channel: str = "", days: int = 30, po
         d = 30
     ch = channel if channel in CHANNELS else None
     return _call(state, POSTS_PATH, {"channel": ch, "days": d, "post": (post or "").strip()[:200] or None})
+
+
+def get_page_results(state: "dict | None", launch: str = "", days: int = 7) -> dict:
+    """How an idea's page is doing over the last 7 or 30 days: visits, sign-ups and the sign-up
+    rate, per page and per source. Never raises.
+
+    No launch reads the launch in view (context/launch.py), as a launch's email results do: only
+    this turn's, and only an id safe to send. Any number of days other than 30 reads 7.
+    """
+    ident = (launch or "").strip() if isinstance(launch, str) else ""
+    if not ident:
+        ident = launch_in_view(state)
+    if not _ID.match(ident):
+        return {"status": "error", "code": "id_required", "message": _ERRORS["id_required"]}
+    try:
+        d = 30 if int(days) == 30 else 7
+    except (TypeError, ValueError):
+        d = 7
+    return _call(state, PAGE_PATH, {"launch": ident, "days": d})

@@ -11,6 +11,7 @@ import EmailStyleHelp from "./pages/email-style";
 import LaunchAndWaitlistHelp from "./pages/launch-and-waitlist";
 import NewsletterFromYourSiteHelp from "./pages/newsletter-from-your-site";
 import WaitlistOnAnyPageHelp from "./pages/waitlist-on-any-page";
+import PageVisitsHelp from "./pages/page-visits";
 import ProgrammesAndKnowledgeHelp from "./pages/programmes-and-knowledge";
 import BrandMapHelp from "./pages/brand-map";
 import WriteAndScheduleHelp from "./pages/write-and-schedule";
@@ -56,6 +57,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "launch-and-waitlist": LaunchAndWaitlistHelp,
   "newsletter-from-your-site": NewsletterFromYourSiteHelp,
   "waitlist-on-any-page": WaitlistOnAnyPageHelp,
+  "page-visits": PageVisitsHelp,
   "programmes-and-knowledge": ProgrammesAndKnowledgeHelp,
   "brand-map": BrandMapHelp,
   "write-and-schedule": WriteAndScheduleHelp,

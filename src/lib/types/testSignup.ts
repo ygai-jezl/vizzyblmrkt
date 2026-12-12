@@ -21,9 +21,12 @@ export const TestSignupSchema = z.object({
   email: z.string().nullable(),
   phone: z.string().nullable(),
   answers: z.array(AnswerSchema).optional(),
-  /** Unconfirmed only while a confirm email went to a team member's own address. */
+  /** Every test is confirmed at once, so every test gets the same answer. */
   status: z.enum(["unverified", "verified_active"]),
-  /** `test.` and a random token, so the confirm link can tell a test from a real sign-up. */
+  /**
+   * `test.` and a random token, only when a confirm email goes to a team member's own address, so
+   * the confirm link can tell a test from a real sign-up.
+   */
   verificationToken: z.string().nullable(),
   referralToken: z.string(),
   /** The page's own address with `?ref=`: a test's share link points back at the test page. */

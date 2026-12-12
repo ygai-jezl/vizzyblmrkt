@@ -37,6 +37,10 @@ describe("GET /api/sites/form", () => {
     expect(res.headers.get("vary")).toBe("Origin, Accept-Language");
   });
 
+  it("varies by origin alone when the language is in the address, so a CDN can keep it", async () => {
+    expect((await GET(req("GET", "&lang=en-GB"))).headers.get("vary")).toBe("Origin");
+  });
+
   it("marks a test on a person's own computer", async () => {
     m.check = check({ origin: "http://localhost:5500", test: true });
     expect(await (await GET(req())).json()).toMatchObject({ test: true, localTest: true });

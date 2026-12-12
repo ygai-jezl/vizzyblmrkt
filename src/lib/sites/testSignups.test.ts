@@ -83,12 +83,12 @@ describe("a test sign-up", () => {
     expect(later.test.createdAt).toBe(new Date(NOW + TEST_KEEP_MS).toISOString());
   });
 
-  it("sends a confirm email only to a team member's own address, on a launch that confirms", async () => {
+  it("is confirmed at once whoever it is, and emails only a team member's own address, on a launch that confirms", async () => {
     const db = new FakeFirestore();
     const confirming = campaign({ usesSignupVerification: true });
     const mine = await createTestSignup(ctx, confirming, { email: "owner@example.com" }, { pageUrl: PAGE, isTeam: team, db, nowMs: NOW });
     expect(mine.sendConfirm).toBe(true);
-    expect(mine.test.status).toBe("unverified");
+    expect(mine.test.status).toBe("verified_active");
     expect(isTestToken(mine.test.verificationToken)).toBe(true);
     const theirs = await createTestSignup(ctx, confirming, { email: "visitor@example.com" }, { pageUrl: PAGE, isTeam: notTeam, db, nowMs: NOW });
     expect(theirs.sendConfirm).toBe(false);
@@ -100,12 +100,14 @@ describe("a test sign-up", () => {
 });
 
 describe("confirming a test", () => {
-  it("confirms by its test token once, and nothing else", async () => {
+  it("finds the test by its test token, and changes nothing else", async () => {
     const db = new FakeFirestore();
     const made = await createTestSignup(ctx, campaign({ usesSignupVerification: true }), { email: "owner@example.com" }, { pageUrl: PAGE, isTeam: team, db, nowMs: NOW });
     const token = made.test.verificationToken!;
-    expect(await confirmTestSignup(ctx, "spring", token, { db, nowMs: NOW })).toMatchObject({ status: "verified", test: { status: "verified_active" } });
-    expect(await confirmTestSignup(ctx, "spring", token, { db, nowMs: NOW })).toMatchObject({ status: "already_verified" });
+    expect(await confirmTestSignup(ctx, "spring", token, { db, nowMs: NOW })).toMatchObject({ status: "already_verified", test: { id: made.test.id } });
+    // A test kept unconfirmed (from before every test was confirmed at once) is confirmed by its link.
+    db.seed("test_signups", "sig_old", { tenantId: "ten_A", campaignId: "spring", status: "unverified", verificationToken: "test.old", referralToken: "R", createdAt: new Date(NOW).toISOString() });
+    expect(await confirmTestSignup(ctx, "spring", "test.old", { db, nowMs: NOW })).toMatchObject({ status: "verified", test: { status: "verified_active" } });
     expect(await confirmTestSignup(ctx, "autumn", token, { db, nowMs: NOW })).toEqual({ status: "invalid" });
     expect(await confirmTestSignup(ctx, "spring", "not-a-test-token", { db, nowMs: NOW })).toEqual({ status: "invalid" });
   });

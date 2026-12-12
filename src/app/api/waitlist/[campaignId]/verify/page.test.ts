@@ -100,15 +100,30 @@ describe("a test's confirm link", () => {
     return fake;
   }
 
-  it("confirms only the test and lands back on the test page", async () => {
+  it("confirms only the test, and for a page on a person's own computer opens a page with a link back, never a redirect", async () => {
     vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
     vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", "true");
     const fake = seedTest("http://localhost:5500/launch");
     const res = await get("test.abc");
-    expect(res.headers.get("location")).toBe("http://localhost:5500/launch?yg_verified=1&yg_rt=TREF&yg_test=1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    const html = await res.text();
+    expect(html).toContain("Test confirmed");
+    expect(html).toContain('href="http://localhost:5500/launch?yg_verified=1&amp;yg_rt=TREF&amp;yg_test=1"');
     expect(verifySignupByToken).not.toHaveBeenCalled();
     expect(afterVerify).not.toHaveBeenCalled();
     expect((fake.raw("test_signups", "sig_test") as { status: string }).status).toBe("verified_active");
+  });
+
+  it("lands a test from a page on a verified domain back on it", async () => {
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", "true");
+    seedTest("https://shop.fernhill.test/launch");
+    const res = await get("test.abc");
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://shop.fernhill.test/launch?yg_verified=1&yg_rt=TREF&yg_test=1");
   });
 
   it("is invalid with test sign-ups off, and never lands on a page that isn't local or verified", async () => {

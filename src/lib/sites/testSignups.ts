@@ -14,8 +14,10 @@ import { renderMergeVars } from "@/lib/email/mergeVars";
  * on a person's own computer before any domain is verified, with nothing real touched. A test is
  * written only to `test_signups` (never `signups`), so nothing that reads sign-ups can count it.
  * It skips every side effect a real sign-up has: no person record, consent record, referral
- * credit, audience sync, journey or count. A confirm email goes only to a team member's own
- * address; any other test is confirmed at once with no email, so the form still shows You're in.
+ * credit, audience sync, journey or count. Every test is confirmed at once, so the form shows
+ * You're in and every test gets the same answer: the answer never says whether an address is on
+ * the brand's team. On a launch that asks people to confirm, a team member's own address also gets
+ * the confirm email, so they can see it and where its link lands; no one else is ever emailed.
  * Each test is deleted a day after it was made, by a time to live on `ttlAt`, and reads treat an
  * older one as gone even before the time to live removes it.
  */
@@ -54,7 +56,7 @@ export interface TestSignupResult {
   test: TestSignup;
   /** The same address tried this launch within the day. */
   alreadyJoined: boolean;
-  /** Send the confirm email now (a new test, to a team member's address, on a launch that confirms). */
+  /** Send the confirm email now (a new test, to a team member's own address, on a launch that confirms). Never changes the answer. */
   sendConfirm: boolean;
 }
 
@@ -73,7 +75,7 @@ export async function createTestSignup(
   const email = input.email ? normalizeEmail(input.email) : null;
   const phone = input.phone?.trim() || null;
   const id = deterministicSignupId(campaign.id, email ?? phone ?? "");
-  // A launch that asks people to confirm sends a test's confirm email only to the team's own inbox.
+  // A launch that asks people to confirm also emails a test's confirm link, only to the team's own inbox.
   const team = campaign.usesSignupVerification && email ? await opts.isTeam(email) : false;
   const referralToken = generateReferralToken();
   const fresh: Omit<TestSignup, "id" | "tenantId"> = {
@@ -91,7 +93,7 @@ export async function createTestSignup(
           })),
         }
       : {}),
-    status: team ? "unverified" : "verified_active",
+    status: "verified_active",
     verificationToken: team ? `${TEST_TOKEN_PREFIX}${generateVerificationToken()}` : null,
     referralToken,
     referralLink: pageReferralLink(opts.pageUrl, referralToken),
@@ -106,7 +108,7 @@ export async function createTestSignup(
   const existing = await repo.getById(id);
   if (existing && expired(existing, nowMs)) await repo.delete(id).catch(() => {});
   const { doc, created } = await repo.upsert(id, () => fresh, () => null);
-  return { test: doc, alreadyJoined: !created, sendConfirm: created && doc.status === "unverified" && Boolean(doc.verificationToken) };
+  return { test: doc, alreadyJoined: !created, sendConfirm: created && Boolean(doc.verificationToken) };
 }
 
 /** Note that a test's confirm email went. Best effort. */

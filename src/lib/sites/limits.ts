@@ -2,20 +2,23 @@ import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { clientIp } from "@/lib/http/clientIp";
 
 /**
- * Limits for pages calling YouGrow with a page key (SITES_PAGE_KEYS_ENABLED), on top of every
- * limit the routes already have: per visitor on each key, per key overall, and a stricter one for
- * test sign-ups, which skip reCAPTCHA on a person's own computer. Counters live in the shared
- * `rate_limits` store, keyed by a hash, so no key or address is kept.
+ * Limits for pages calling YouGrow with a page key (SITES_PAGE_KEYS_ENABLED): per visitor on each
+ * key, for each kind of call, and for test sign-ups (which skip reCAPTCHA on a person's own
+ * computer) a cap on the whole key too. Real sign-ups and reads have no key-wide cap: a page key is
+ * public and the visitor's address can be forged while TRUSTED_CLIENT_IP_ENABLED is off, so a
+ * key-wide cap would let anyone use it up and stop a brand's real sign-ups. Floods of tests fill
+ * only the test cap. Counters live in the shared `rate_limits` store, keyed by a hash, so no key or
+ * address is kept.
  */
 
 /** Sign-ups from one visitor on one key. */
 export const PAGE_SIGNUP_LIMIT: RateLimitConfig = { prefix: "sites_signup", burstLimit: 10, hourlyLimit: 60 };
 /** Test sign-ups from one visitor on one key. */
 export const PAGE_TEST_LIMIT: RateLimitConfig = { prefix: "sites_test", burstLimit: 5, hourlyLimit: 30 };
+/** Test sign-ups on one key, whoever sends them: what bounds a flood of forged tests. */
+export const PAGE_TEST_KEY_LIMIT: RateLimitConfig = { prefix: "sites_test_key", burstLimit: 60, hourlyLimit: 600 };
 /** Reads (the form settings, Check my place, the leaderboard) from one visitor on one key. */
 export const PAGE_READ_LIMIT: RateLimitConfig = { prefix: "sites_read", burstLimit: 60, hourlyLimit: 600 };
-/** Everything on one key, whoever sends it: a backstop for a flood that spreads across addresses. */
-export const PAGE_KEY_LIMIT: RateLimitConfig = { prefix: "sites_key", burstLimit: 600, hourlyLimit: 10_000 };
 
 export type PageCall = "signup" | "test" | "read";
 
@@ -24,5 +27,5 @@ const BY_CALL: Record<PageCall, RateLimitConfig> = { signup: PAGE_SIGNUP_LIMIT, 
 /** Whether this call from this visitor on this key is over a limit. Counts it when it isn't. */
 export async function isPageLimited(req: Request, keyId: string, call: PageCall): Promise<boolean> {
   if (await isRateLimited(`${keyId}:${clientIp(req.headers)}`, BY_CALL[call])) return true;
-  return isRateLimited(keyId, PAGE_KEY_LIMIT);
+  return call === "test" ? isRateLimited(keyId, PAGE_TEST_KEY_LIMIT) : false;
 }

@@ -11,7 +11,7 @@ import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import { afterVerify } from "@/lib/waitlist/afterVerify";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesPageKeysEnabled, isSitesTestSignupsEnabled } from "@/lib/sites/flags";
-import { landingUrl, pageLanding } from "@/lib/sites/pageLinks";
+import { landingUrl, pageLanding, testLanding } from "@/lib/sites/pageLinks";
 import { confirmTestSignup, isTestToken } from "@/lib/sites/testSignups";
 import type { Signup } from "@/lib/types/signup";
 
@@ -57,20 +57,33 @@ export async function GET(
   if (!campaign) return back("verify=invalid");
 
   // A sign-up from a part on a brand's own page lands back on that page, while it is still on one of
-  // the brand's verified domains (SITES_PAGE_KEYS_ENABLED); a test, on the page it came from. 303 with
-  // an absolute address on the brand's own site, read from the record, never from the link.
-  const toPage = async (pageUrl: string | null | undefined, referralToken: string | null, test = false) => {
+  // the brand's verified domains (SITES_PAGE_KEYS_ENABLED). 303 with an absolute address on the brand's
+  // own site, read from the record, never from the link.
+  const allowedOrigins = async () => (await getTenantById(ctx.tenantId).catch(() => null))?.allowedOrigins ?? [];
+  const toPage = async (pageUrl: string | null | undefined, referralToken: string | null) => {
     if (!pageUrl) return null;
-    const tenant = await getTenantById(ctx.tenantId).catch(() => null);
-    const page = pageLanding(pageUrl, tenant?.allowedOrigins ?? [], { test });
-    return page ? new NextResponse(null, { status: 303, headers: { Location: landingUrl(page, referralToken, { test }) } }) : null;
+    const page = pageLanding(pageUrl, await allowedOrigins());
+    return page ? new NextResponse(null, { status: 303, headers: { Location: landingUrl(page, referralToken) } }) : null;
   };
 
   // A test's confirm link (SITES_TEST_SIGNUPS_ENABLED): confirmed in its own store, and nothing else.
+  // Back to its page on a verified domain; for a page on a person's own computer, a small page with a
+  // link back, never a redirect to an address anyone could have named.
   if (isSitesTestSignupsEnabled() && isTestToken(token)) {
     const confirmed = await confirmTestSignup(ctx, campaignId, token);
     if (confirmed.status === "invalid") return back("verify=invalid");
-    return (await toPage(confirmed.test.pageUrl, confirmed.test.referralToken, true)) ?? back("verify=invalid");
+    const landing = testLanding(confirmed.test.pageUrl, await allowedOrigins(), confirmed.test.referralToken);
+    if (!landing) return back("verify=invalid");
+    if ("redirect" in landing) return new NextResponse(null, { status: 303, headers: { Location: landing.redirect } });
+    return new NextResponse(landing.html, {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+      },
+    });
   }
 
   // A site sign-up confirms on the Confirm subscription page, never on a click

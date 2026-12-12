@@ -111,7 +111,11 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
       <UL>
         <li>A test never counts anywhere: not in your count, the leaderboard, People, journeys or exports.</li>
         <li>No person record, consent record or referral credit is made, and nothing goes to your email audience.</li>
-        <li>A confirmation email goes only to your team&apos;s own addresses. Anyone else&apos;s test is confirmed at once.</li>
+        <li>Every test is confirmed at once, so the form shows its place and share link straight away.</li>
+        <li>
+          On {ideaWords ? "an idea" : "a launch"} that asks people to confirm, your team&apos;s own addresses also get the confirmation
+          email, so you can see it and where its link goes. No one else is emailed.
+        </li>
         <li>Each test is gone after a day.</li>
       </UL>
 

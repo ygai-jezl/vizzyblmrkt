@@ -64,7 +64,7 @@ describe("resolving a key a page carries", () => {
     const made = await makePageKey(ctxA, "spring", { db, nowMs: NOW });
     if ("error" in made) throw new Error("expected a key");
     const resolved = await resolvePageKey(made.key.keyId, NOW, db);
-    expect(resolved?.ctx).toEqual({ tenantId: "ten_A", region: "us", source: "api_key" });
+    expect(resolved?.ctx).toEqual({ tenantId: "ten_A", region: "us", source: "tenant_param" });
     expect(resolved?.key.campaignId).toBe("spring");
   });
 

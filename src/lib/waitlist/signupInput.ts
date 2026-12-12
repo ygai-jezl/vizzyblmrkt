@@ -60,6 +60,8 @@ export type SignupInputWithWords = z.infer<typeof SignupInputWithWordsSchema>;
  * key; without one these fields stay unknown and the strict schema refuses them, as before.
  */
 export const PageSignupInputSchema = SignupInputWithWordsSchema.extend({
+  // A page is reachable by anyone with its public key: its answers are capped, as no form needs more.
+  answers: z.array(z.object({ question_value: z.string().min(1).max(500), answer_value: z.string().max(2000) })).max(50).optional(),
   pageUrl: z.string().trim().max(2000).optional(),
   test: z.boolean().optional(),
 });

@@ -70,6 +70,13 @@ export const PANEL_WORDS = {
   failed: "That didn't work. Try again.",
 } as const;
 
+/** The page a test's confirm link opens when its test page is on a person's own computer. */
+export const TEST_CONFIRMED_WORDS = {
+  title: "Test confirmed",
+  body: "This was a test sign-up: nothing was counted, and it is gone after a day.",
+  back: "Back to your test page",
+} as const;
+
 /** A panel line with its names filled in. */
 export function panelWords(text: string, names: { one?: string; place?: string } = {}): string {
   return text.replace(/\{(one|place)\}/g, (all, k: "one" | "place") => names[k] ?? all);

@@ -94,7 +94,7 @@ async function signup(req: Request, campaignId: string, page: PageRun | null): P
   const tenantId = tenantParamFromUrl(req.url);
 
   // Resolve tenant + region from the explicit ?t= hint, else the request host
-  // (routing only — never an authorization grant). A page's sign-up has its brand from its page key.
+  // (routing only, never an authorization grant). A page's sign-up has its brand from its page key.
   let ctx: TenantContext;
   if (page) ctx = page.check.ctx;
   else {
@@ -165,7 +165,7 @@ async function signup(req: Request, campaignId: string, page: PageRun | null): P
 
   // When resolved via the shared platform host (?t=), links back to ourselves
   // must carry the tenant id so they resolve the same tenant. On a custom domain
-  // (origin-resolved) it's omitted — the host already identifies the tenant. A page's sign-up came
+  // (origin-resolved) it's omitted: the host already identifies the tenant. A page's sign-up came
   // to YouGrow's own address with only its page key, so its links always carry the tenant id.
   const linkTenantId = page || ctx.source === "tenant_param" ? ctx.tenantId : undefined;
   // Links back to YouGrow: this request's host, or for a page's sign-up YouGrow's own address.
@@ -423,9 +423,11 @@ function hostnameOf(origin: string): string {
 }
 
 /**
- * A test sign-up from a part (SITES_TEST_SIGNUPS_ENABLED): written only to `test_signups`. A launch
- * that asks people to confirm sends the confirm email only to a team member's own address; any
- * other test is confirmed at once. The answer has the same shape as a real sign-up's, with `test`.
+ * A test sign-up from a part (SITES_TEST_SIGNUPS_ENABLED): written only to `test_signups`, and
+ * confirmed at once. Every test gets the same answer, whoever's address it is, with no count: the
+ * answer never says who is on the brand's team or how many people joined. On a launch that asks
+ * people to confirm, a team member's own address also gets the confirm email, with no name in it,
+ * since anyone can send a test.
  */
 async function testSignup(
   ctx: TenantContext,
@@ -445,7 +447,7 @@ async function testSignup(
     try {
       const sender = resolveSender(opts.tenant, campaign);
       const r = await sendEmail({
-        ...verificationEmail({ to: test.email, waitlistName: resolveProductName(campaign), firstName: test.firstName, verifyUrl, locale: opts.locale }),
+        ...verificationEmail({ to: test.email, waitlistName: resolveProductName(campaign), firstName: null, verifyUrl, locale: opts.locale }),
         fromEmail: sender.fromEmail,
         fromName: sender.fromName,
         replyTo: sender.replyTo,
@@ -461,15 +463,14 @@ async function testSignup(
       return NextResponse.json({ error: "verification_unavailable" }, { status: 503 });
     }
   }
-  const totalSignups = await forTenant(ctx).signups.count([["campaignId", "==", campaign.id]]).catch(() => null);
   return NextResponse.json(
     {
       test: true,
       alreadyJoined: result.alreadyJoined,
-      status: test.status,
-      needsVerification: test.status === "unverified",
+      status: "verified_active",
+      needsVerification: false,
       referralToken: test.referralToken,
-      totalSignups,
+      totalSignups: null,
       ...testSharePayload(campaign, test),
       ...(process.env.FIRESTORE_EMULATOR_HOST && test.verificationToken ? { _devVerificationToken: test.verificationToken } : {}),
     },

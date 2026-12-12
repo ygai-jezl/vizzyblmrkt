@@ -207,23 +207,33 @@ describe("a test sign-up from a page", () => {
     const res = await POST(pageRequest("POST", { email: "visitor@example.com", pageUrl: "http://localhost:5500/" }, "http://localhost:5500"), params);
     expect(res.status).toBe(201);
     expect(res.headers.get("access-control-allow-origin")).toBe("http://localhost:5500");
-    expect(await res.json()).toMatchObject({ test: true, status: "verified_active", rank: null, referralToken: "TREF", totalSignups: 41 });
+    expect(await res.json()).toMatchObject({ test: true, status: "verified_active", needsVerification: false, rank: null, referralToken: "TREF", totalSignups: null });
     expect(m.createTestSignup.mock.calls[0]![3]).toMatchObject({ pageUrl: "http://localhost:5500/" });
     for (const fn of [m.createSignup, m.creditReferral, m.syncSignupToAudience, m.enrol, m.recordSignupContact, m.consentOnSignup, m.sendEmail, m.verifyRecaptcha]) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
 
-  it("sends a confirm email to a team member's own address, with a test token", async () => {
+  it("emails a team member's own address with a test token and no name, answering as for anyone", async () => {
     m.check = okCheck({ origin: "http://localhost:5500", test: true });
-    m.createTestSignup.mockResolvedValue(test({ status: "unverified", verificationToken: "test.xyz", email: "owner@example.com" }));
-    m.createTestSignup.mockResolvedValueOnce({ ...test({ status: "unverified", verificationToken: "test.xyz", email: "owner@example.com" }), sendConfirm: true });
-    const res = await POST(pageRequest("POST", { email: "owner@example.com" }, "http://localhost:5500"), params);
+    m.createTestSignup.mockResolvedValueOnce({ ...test({ verificationToken: "test.xyz", email: "owner@example.com", firstName: "Mallory" }), sendConfirm: true });
+    const res = await POST(pageRequest("POST", { email: "owner@example.com", firstName: "Mallory" }, "http://localhost:5500"), params);
     expect(res.status).toBe(201);
-    const email = m.sendEmail.mock.calls[0]![0] as { to: string; text: string };
+    const email = m.sendEmail.mock.calls[0]![0] as { to: string; text: string; html: string };
     expect(email.to).toBe("owner@example.com");
     expect(email.text).toContain("/api/waitlist/spring/verify?token=test.xyz&t=ten_A");
+    expect(email.text).not.toContain("Mallory");
+    expect(email.html).not.toContain("Mallory");
     expect(m.markTestEmailed).toHaveBeenCalledWith(PAGE_CTX, "sig_t");
+    // The same answer a stranger's test gets: it never says who is on the team.
+    expect(await res.json()).toMatchObject({ test: true, status: "verified_active", needsVerification: false, totalSignups: null });
+  });
+
+  it("refuses answers longer than any form needs", async () => {
+    m.check = okCheck({ origin: "http://localhost:5500", test: true });
+    const res = await POST(pageRequest("POST", { email: "visitor@example.com", answers: [{ question_value: "Why?", answer_value: "a".repeat(2001) }] }, "http://localhost:5500"), params);
+    expect(res.status).toBe(400);
+    expect(m.createTestSignup).not.toHaveBeenCalled();
   });
 
   it("checks reCAPTCHA for a test on a real domain", async () => {

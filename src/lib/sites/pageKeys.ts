@@ -138,8 +138,10 @@ export type ResolvedPageKey = { ctx: TenantContext; key: PageKey };
 
 /**
  * A page key → its launch, or null when the key is unknown or was replaced. The tenant and the
- * launch come only from the key's records, never from the request. Throws when the control plane
- * can't be read (the caller answers 503).
+ * launch come only from the key's records, never from the request. The context is a public
+ * request's (`tenant_param`, routing only, never a grant), so what it records is the person's own
+ * doing, as on the hosted form, not a connected product's. Throws when the control plane can't be
+ * read (the caller answers 503).
  */
 export async function resolvePageKey(keyId: string, nowMs: number, db?: FirestoreLike): Promise<ResolvedPageKey | null> {
   if (!isPageKeyId(keyId)) return null; // not a page key: no read
@@ -151,7 +153,7 @@ export async function resolvePageKey(keyId: string, nowMs: number, db?: Firestor
     remember(keyCache, keyId, { rec, until: nowMs + (rec ? KEY_CACHE_MS : UNKNOWN_KEY_CACHE_MS) });
   }
   if (!rec) return null;
-  const ctx: TenantContext = { tenantId: rec.tenantId, region: rec.region, source: "api_key" };
+  const ctx: TenantContext = { tenantId: rec.tenantId, region: rec.region, source: "tenant_param" };
   const cacheKey = `${rec.tenantId}/${rec.campaignId}`;
   const cached = pageKeyCache.get(cacheKey);
   let key: PageKey | null;

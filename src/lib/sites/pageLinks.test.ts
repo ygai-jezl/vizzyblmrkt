@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { landingUrl, pageLanding } from "./pageLinks";
+import { landingUrl, pageLanding, testLanding } from "./pageLinks";
 
 const allowed = ["https://shop.fernhill.test"];
 
@@ -27,3 +27,23 @@ describe("landingUrl", () => {
     expect(landingUrl("http://localhost:5500/", null, { test: true })).toBe("http://localhost:5500/?yg_verified=1&yg_test=1");
   });
 });
+
+describe("testLanding", () => {
+  it("redirects back to a test page on a verified domain", () => {
+    expect(testLanding("https://shop.fernhill.test/launch", allowed, "T1")).toEqual({ redirect: "https://shop.fernhill.test/launch?yg_verified=1&yg_rt=T1&yg_test=1" });
+  });
+
+  it("never redirects to a person's own computer: a page with an escaped link back instead", () => {
+    const landing = testLanding("http://localhost:5500/a\"b<c", allowed, "T1");
+    expect(landing && "html" in landing).toBe(true);
+    const html = (landing as { html: string }).html;
+    expect(html).toContain("Test confirmed");
+    expect(html).not.toContain('a"b<c');
+  });
+
+  it("is null for a page that is neither local nor verified", () => {
+    expect(testLanding("https://elsewhere.test/", allowed, "T1")).toBeNull();
+    expect(testLanding(null, allowed, "T1")).toBeNull();
+  });
+});
+

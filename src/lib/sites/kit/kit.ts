@@ -242,6 +242,7 @@ const STYLE = `
 :host { display: block; font: inherit; color: inherit; }
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
+p { margin: 0; }
 .yg { display: grid; gap: var(--yg-gap, 0.75rem); }
 .yg-row { display: grid; gap: var(--yg-gap, 0.75rem); grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 label { display: grid; gap: 0.25rem; font-size: 0.9em; }
@@ -273,6 +274,8 @@ function defineParts(win: Win): void {
   const own = doc.currentScript as HTMLScriptElement | null;
   const found = own?.src || Array.from(doc.querySelectorAll<HTMLScriptElement>("script[src]")).find((s) => /\/sites\.js(\?|$)/.test(s.src))?.src;
   const base = scriptOrigin(found, win.location.href);
+  // The visitor's language goes in the address, so the form settings answer can be cached by it.
+  const visitorLang = (win.navigator.language || "").slice(0, 35) || null;
   const settingsCache = new Map<string, Promise<Loaded>>();
 
   const url = (path: string, key: string, extra = "") => `${base}${path}?key=${encodeURIComponent(key)}${extra}`;
@@ -358,7 +361,7 @@ function defineParts(win: Win): void {
     }
     protected async settings(): Promise<Loaded> {
       if (!this.key) return { ok: false, message: say(null, "widget.common.error") };
-      return loadSettings(this.key, this.hasAttribute("test"), this.language);
+      return loadSettings(this.key, this.hasAttribute("test"), this.language ?? visitorLang);
     }
     protected shareView(settings: KitSettings, share: KitShare, title: string): HTMLDivElement {
       const m = settings.messages;

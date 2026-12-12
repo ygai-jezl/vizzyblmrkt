@@ -73,6 +73,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     loops: shell?.loops ?? false,
     imageVersions: shell?.imageVersions ?? false,
     agentRecord: shell?.agentRecord ?? false,
+    agentRecordDecks: shell?.agentRecordDecks ?? false,
     languageReaders: shell?.languageReaders ?? false,
     raiseFollowUps: shell?.raiseFollowUps ?? false,
     raiseKit: shell?.raiseKit ?? false,

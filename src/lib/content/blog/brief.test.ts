@@ -17,6 +17,7 @@ import {
   normalizeUrl,
   ownHosts,
   usableSources,
+  withoutTracking,
 } from "./brief";
 import { SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { theirFiguresIn, unsupportedFigures } from "./figures";
@@ -29,6 +30,16 @@ describe("blog brief", () => {
     expect(normalizeUrl("https://example.com/")).toBe("https://example.com");
     expect(normalizeUrl("javascript:alert(1)")).toBe("");
     expect(normalizeUrl("not a url")).toBe("");
+  });
+
+  it("takes only the tracking parameters off a link, leaving the page it names as given", () => {
+    expect(withoutTracking("https://www.example.org/study?utm_source=article&utm_medium=media&utm_campaign=x")).toBe("https://www.example.org/study");
+    expect(withoutTracking("https://example.org/report/?id=7&utm_source=x&fbclid=abc#method")).toBe("https://example.org/report/?id=7#method");
+    // Nothing to take off: the same string, its case, slash and query untouched.
+    expect(withoutTracking(" https://Example.org/Report/?ID=7 ")).toBe("https://Example.org/Report/?ID=7");
+    expect(withoutTracking("not a url")).toBe("not a url");
+    expect(withoutTracking("mailto:someone@example.com?utm_source=x")).toBe("mailto:someone@example.com?utm_source=x");
+    expect(withoutTracking("")).toBe("");
   });
 
   it("gives the writer only sources that were checked or added by a person", () => {

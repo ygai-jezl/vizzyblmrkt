@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originFromHeaders } from "@/lib/http/origin";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageKey } from "@/lib/types/pageKey";
@@ -24,6 +25,20 @@ import { PAGE_REFUSALS, type PageRefusal } from "./words";
  */
 
 export const PAGE_KEY_PARAM = "key";
+
+/**
+ * The page's origin. A browser sends `Origin` on every cross-site call, but not on a same-site
+ * `GET`: a page on YouGrow's own address (the brand YouGrow runs as itself) reads the form settings
+ * with none. Such a request says `Sec-Fetch-Site: same-origin`, so its origin is the address it was
+ * sent to. Both headers can be written by a script outside a browser, as `Origin` can: this decides
+ * which page is asking, never what it may do, and the brand's verified origins still decide that.
+ */
+export function pageOrigin(req: Request): string | null {
+  const sent = normaliseOrigin(req.headers.get("origin"));
+  if (sent) return sent;
+  if (req.headers.get("sec-fetch-site") !== "same-origin") return null;
+  return normaliseOrigin(originFromHeaders(req.headers));
+}
 
 /** The page key a part put in the request's address, or null. */
 export function pageKeyFromUrl(url: string): string | null {
@@ -94,7 +109,7 @@ export async function checkPageRequest(
   const nowMs = opts.nowMs ?? Date.now();
   const keyId = pageKeyFromUrl(req.url);
   if (!isPageKeyId(keyId)) return { ok: false, error: "page_key_unknown" };
-  const origin = normaliseOrigin(req.headers.get("origin"));
+  const origin = pageOrigin(req);
   if (!origin) return { ok: false, error: "origin_missing" };
   let resolved;
   let brand;

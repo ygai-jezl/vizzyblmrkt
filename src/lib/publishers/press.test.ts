@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, BlogPressSchema } from "@/lib/types/contentPlan";
 import { parsePublisherArticle, publisherArticleId } from "@/lib/types/publisher";
 import { indexPublisherArticle } from "./articleIndex";
-import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, checkPressSources, figureTokens, isPress, namedCompetitor, originalMeta, pressOn, saysTheSame, sentenceWith, sentencesOf, usablePress, type PressArticle, type PressDeps } from "./press";
+import { MAX_PRESS_FETCHES, NO_PRESS, PRESS_SIM, briefWithPress, checkPressSources, figureTokens, isPress, namedCompetitor, originalMeta, pagesToRead, pressOn, saysTheSame, sentenceWith, sentencesOf, usablePress, type PressArticle, type PressDeps } from "./press";
 
 /**
  * The press in the article (PUBLISHER_SOURCES_ENABLED), on made-up publishers writing about knees for
@@ -528,5 +528,20 @@ describe("checking the press's figures, for pressOn and the freshness watch's ne
     expect(none.leftOut.map((l) => [l.figure, l.reason])).toEqual([["62%", "not_checked"]]);
     expect(none.fetched).toBe(0);
     expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([RESEARCH]);
+  });
+
+  it("reads and cites a page named without its tracking parameters, so a robots.txt that refuses any query lets it through", async () => {
+    const strict = "https://strict.example.org/knees-2026";
+    const rw = found(RW, "2123456789abcdef", { stats: [named("62%", `${strict}?utm_source=article&utm_medium=media&utm_campaign=knees`, { about: "people with clicking knees who reported no pain" })] });
+    const { usable } = usablePress([rw], RIVALS);
+    expect(pagesToRead(usable, RIVALS)).toEqual([strict]);
+    const { fetch, fetched } = sites({
+      "https://strict.example.org/robots.txt": { status: 200, body: "User-agent: *\nDisallow: *?utm\nDisallow: *?\n", type: "text/plain" },
+      [strict]: { status: 200, body: ORIGINAL_HTML, type: "text/html" },
+    });
+    const got = await checkPressSources(usable, RIVALS, NOW(), { fetch: fetch as never });
+    expect(got.leftOut).toEqual([]);
+    expect(got.sources.map((s) => [s.source.figure, s.source.url])).toEqual([["62%", strict]]);
+    expect(fetched.filter((u) => !u.endsWith("/robots.txt"))).toEqual([strict]);
   });
 });

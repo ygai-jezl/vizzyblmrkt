@@ -112,6 +112,7 @@ def test_each_committed_world_loads_with_its_tenant_profile_and_outside_canaries
         "/api/agent/next-action",
         "/api/agent/lists",
         "/api/agent/canvas",
+        "/api/agent/audience/counts",
     ):
         assert path in paths, f"{brand} has no {path}"
     chat = world.answer("GET", "/api/agent/business-profile", {"view": ["chat"]}, None)
@@ -120,6 +121,25 @@ def test_each_committed_world_loads_with_its_tenant_profile_and_outside_canaries
     # src/lib/onboarding/profileRev.ts): the rev, then 1 for an admin's view. The world's chat view
     # is read as its owner, an admin.
     assert world.profile_rev == f"{chat.body['rev']}1"
+
+
+def test_a_sibling_brands_work_is_recorded_for_each_status_get_work_offers():
+    # Vizzy reads a sibling's every task as a follow up (get_work with brand and status). Answered
+    # from the brand only key, that read is a fallback, which the runner counts as a miss.
+    world = load_world(WORLDS, "tallybird")
+    for status in ("all", "closed"):
+        got = world.answer("GET", "/api/agent/work", {"brand": ["Ledgerlark"], "status": [status]}, None)
+        assert got is not None and dict(got.key.query) == {"brand": "Ledgerlark", "status": status}
+        assert got.status == 200
+
+
+def test_the_audience_counts_agree_with_the_launch_sign_ups():
+    # The seed keeps each sign-up as the sign-up route does, so a launch's people are its sign-ups.
+    for brand, signups in (("tallybird", 6), ("hearth", 9)):
+        got = load_world(WORLDS, brand).answer("GET", "/api/agent/audience/counts", {}, None)
+        assert got is not None and got.status == 200
+        (launch,) = got.body["launches"]
+        assert launch["people"] == signups and launch["canEmail"] == signups, brand
 
 
 def test_no_world_holds_a_character_past_ascii_or_another_brands_canary():

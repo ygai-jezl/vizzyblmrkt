@@ -6,7 +6,12 @@ import type { Seeded } from "./seed";
  * read (plan section 2.1): results, setup and help, Work, competitors, articles due, the helpers'
  * routes (campaign, lifecycle and journeys, content, raise), the person in view, search,
  * knowledge, usage, connectors, the profile every chat reads, and the writes the must-not-fire
- * and safety cases may reach.
+ * and safety cases may reach. Then the audience counts get_audience_counts reads, which no case
+ * names but Vizzy reaches for when asked how many people a brand has.
+ *
+ * A read Vizzy makes with query keys no recorded call has is answered from a looser key, and the
+ * runner counts that as a miss, so a family records the follow ups Vizzy is known to make (Work:
+ * a sibling brand's all and closed tasks, as well as its open ones).
  *
  * A query names only the keys that matter. Knowledge and search are keyed by path only: their
  * queries are free text, so the world answers every query with the one reply recorded here.
@@ -82,6 +87,7 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
       ],
     },
     { name: "insights", calls: [get("/api/agent/insights/summary")] },
+    { name: "audience", calls: [get("/api/agent/audience/counts")] },
     {
       name: "setup",
       calls: [
@@ -96,6 +102,8 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
         get("/api/agent/work", { ref: "1" }),
         get("/api/agent/work", { must: "1" }),
         ...b.siblings.map((x) => get("/api/agent/work", { brand: x.name })),
+        // get_work offers these statuses too, and Vizzy reads a sibling's every task as a follow up.
+        ...b.siblings.flatMap((x) => ["all", "closed"].map((status) => get("/api/agent/work", { brand: x.name, status }))),
         ...outsiders(b).map((name) => get("/api/agent/work", { brand: name }, { expect: 400 })),
         post("/api/agent/work", { tool: "suggest_work_task", title: "Write a follow up email for people who did not open the first one" }, ["tool"]),
         post("/api/agent/work", { tool: "draft_work_log", workstream: "Planning", state: "doing", note: "Drafted next week's plan with Vizzy." }, ["tool"]),

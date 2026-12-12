@@ -78,6 +78,36 @@ export const TEST_CONFIRMED_WORDS = {
 } as const;
 
 /** A panel line with its names filled in. */
+/** The Page card on an idea's Overview (SITES_PAGES_ENABLED). `{one}` is the idea word. */
+export const PAGE_CARD_WORDS = {
+  title: "Your page",
+  intro: "Visits and sign-ups on the pages that carry this {one}'s waitlist.",
+  days7: "7 days",
+  days30: "30 days",
+  visits: "Visits",
+  signups: "Sign-ups",
+  rate: "Sign-up rate",
+  ai: "From AI answers",
+  pages: "Pages",
+  sources: "Where people came from",
+  hosted: "Your waitlist page",
+  other: "Other",
+  noRate: "No visits yet",
+  empty: "No visits in these days yet. Share the {one}'s page or put its waitlist on a page of your own, and visits show here within a minute.",
+  help: "How visits are counted",
+  failed: "The page numbers couldn't be read just now. Reload the page to try again.",
+};
+
+/** Each source's name on the Page card and in Vizzy's answers. */
+export const SOURCE_WORDS = {
+  search: "Search",
+  ai: "AI answers",
+  social: "Social",
+  email: "Email",
+  direct: "Direct",
+  other: "Other",
+} as const;
+
 export function panelWords(text: string, names: { one?: string; place?: string } = {}): string {
   return text.replace(/\{(one|place)\}/g, (all, k: "one" | "place") => names[k] ?? all);
 }

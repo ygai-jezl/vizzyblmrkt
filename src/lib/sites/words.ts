@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * The words of the waitlist on any page: what a refused page is told, and (with the Page & widget
  * section) what the brand reads. Kept to src/lib/content/writingRules.ts; words.test.ts checks.
@@ -14,6 +16,12 @@ export type PageRefusal =
   | "unknown_tenant"
   | "unavailable"
   | "too_many";
+
+/** A refused page's answer, as the OpenAPI spec documents it. */
+export const PageRefusalReplySchema = z.object({
+  error: z.enum(["page_key_unknown", "page_key_other_launch", "origin_missing", "origin_not_verified", "tests_off", "unknown_tenant", "unavailable", "too_many"]),
+  message: z.string().describe("What the form shows: a reason and what to do."),
+});
 
 /** What the form shows when a page's request is refused: a reason and what to do. */
 export const PAGE_REFUSALS: Record<PageRefusal, string> = {

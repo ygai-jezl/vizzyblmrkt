@@ -6,6 +6,7 @@ import OpenSourceDocs from "@/app/developers/open-source/page";
 import SecurityDocs from "@/app/developers/security/page";
 import UsersDocs from "@/app/developers/users/page";
 import SiteSignupsDocs from "@/app/developers/site-signups/page";
+import PageComponentsDocs from "@/app/developers/page-components/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
 import ListsDocs from "@/app/developers/lists/page";
@@ -27,6 +28,7 @@ const RENDER: Record<string, () => ReactNode> = {
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
   "site-signups": SiteSignupsDocs,
+  "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,
   webhooks: WebhooksDocs,
   security: SecurityDocs,

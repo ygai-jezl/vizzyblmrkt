@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
@@ -14,35 +15,37 @@ import { recaptchaEnabled } from "@/lib/security/recaptcha";
  * language and its words, whether it is closed, and the count unless the launch hides counts.
  * Everything here is what the hosted page already shows anyone; nothing private (no sign-up, no
  * address, no setting a visitor can't see). A link only list never gets here: it has no page key.
+ * The schema documents GET /api/sites/form in the OpenAPI spec.
  */
-export interface FormSettings {
-  launch: string;
-  /** The launch's heading, as the hosted page shows it. */
-  name: string;
-  closed: boolean;
-  hideCounts: boolean;
-  /** People on the list, or null when the launch hides counts. */
-  count: number | null;
-  /** What the form asks for: EMAIL, PHONE, BOTH or EITHER. */
-  contact: Campaign["requiredContactDetail"];
-  /** First and last name too. */
-  names: boolean;
-  questions: Array<{ question: string; options: string[] | null; optional: boolean }>;
-  /** The launch's own button label, else the language's. */
-  joinLabel: string | null;
-  leaderboard: boolean;
-  /** The words under the button and their versions (CONSENT_WORDING_ENABLED), else null. */
-  consent: ReturnType<typeof formConsent> | null;
-  locale: string;
-  languages: string[];
-  dir: "ltr" | "rtl";
-  /** The parts' words in the visitor's language. */
-  messages: Record<string, string>;
-  /** The public reCAPTCHA site key, while reCAPTCHA is on and the page isn't a test on a person's own computer. */
-  recaptchaSiteKey: string | null;
-  /** The page is a test: nothing it sends is counted. */
-  test: boolean;
-}
+export const FormSettingsSchema = z.object({
+  launch: z.string().describe("The launch's id, as the waitlist routes name it."),
+  name: z.string().describe("The launch's heading, as the hosted page shows it."),
+  closed: z.boolean().describe("The launch takes no new sign-ups."),
+  hideCounts: z.boolean(),
+  count: z.number().int().nullable().describe("People on the list, or null when the launch hides counts."),
+  contact: z.enum(["EMAIL", "PHONE", "BOTH", "EITHER"]).describe("What the form asks for."),
+  names: z.boolean().describe("First and last name too."),
+  questions: z.array(z.object({ question: z.string(), options: z.array(z.string()).nullable(), optional: z.boolean() })),
+  joinLabel: z.string().nullable().describe("The launch's own button label, else null for the language's."),
+  leaderboard: z.boolean(),
+  consent: z
+    .object({
+      words: z.string(),
+      version: z.string(),
+      privacyUrl: z.string().nullable(),
+      privacyLabel: z.string(),
+      offers: z.object({ words: z.string(), version: z.string() }).nullable(),
+    })
+    .nullable()
+    .describe("The words under the button and the versions a sign-up sends back, while What people agree to is on."),
+  locale: z.string(),
+  languages: z.array(z.string()),
+  dir: z.enum(["ltr", "rtl"]),
+  messages: z.record(z.string(), z.string()).describe("The parts' words in the visitor's language."),
+  recaptchaSiteKey: z.string().nullable().describe("The public reCAPTCHA site key, while reCAPTCHA is on and the page isn't a test on localhost."),
+  test: z.boolean().describe("The page is a test: nothing it sends is counted."),
+});
+export type FormSettings = z.infer<typeof FormSettingsSchema>;
 
 export async function formSettings(
   ctx: TenantContext,

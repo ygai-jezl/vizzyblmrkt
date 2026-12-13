@@ -312,6 +312,7 @@ describe("Vizzy", () => {
     expect(r.summary).toContain("Left question 2");
     expect(r.summary).toContain("replace true");
     expect(r.card.stats).toContainEqual({ label: "saved", value: 1 });
+    expect(r.card.stats).toContainEqual({ label: "version", value: expect.any(Number), labelFirst: true });
     expect(r.card.note).toContain("question 2");
     expect(dashesIn(`${r.summary} ${r.card.note}`)).toEqual([]);
     const after = await view(id);

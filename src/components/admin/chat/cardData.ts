@@ -3,6 +3,16 @@
  * result comes off the agent stream, so every field is checked before it's shown.
  */
 
+/**
+ * One headline number on a card: read as its value then its label ("12 slides"), its label first
+ * when `labelFirst` ("version 2"), or its value alone when the label is blank.
+ */
+export interface CardStat {
+  label: string;
+  value: string | number;
+  labelFirst?: boolean;
+}
+
 /** A draft an agent saved on a canvas during this turn (shown as a card). */
 export interface CanvasCardData {
   kind: string;
@@ -10,7 +20,7 @@ export interface CanvasCardData {
   title: string;
   subtitle?: string;
   url: string;
-  stats: Array<{ label: string; value: string | number }>;
+  stats: CardStat[];
   warnings: number;
   /** The line under the stats; the card says "Draft — nothing sends until you publish." without it. */
   note?: string;
@@ -27,6 +37,20 @@ function clip(value: unknown, max: number): string | undefined {
   return value.trim().slice(0, max).trim() || undefined;
 }
 
+/** A stat off the stream, or null for anything that isn't one (a value is a string or a number). */
+function asStat(stat: unknown): CardStat | null {
+  if (!stat || typeof stat !== "object") return null;
+  const { label, value, labelFirst } = stat as Record<string, unknown>;
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  return { label: typeof label === "string" ? label : "", value, ...(labelFirst === true ? { labelFirst: true } : {}) };
+}
+
+/** The card's line under its title: the subtitle, then each stat, joined by dots. */
+export function statLine(subtitle: string | undefined, stats: readonly CardStat[]): string {
+  const read = (s: CardStat) => (!s.label ? `${s.value}` : s.labelFirst ? `${s.label} ${s.value}` : `${s.value} ${s.label}`);
+  return [subtitle, ...stats.map(read)].filter(Boolean).join(" · ");
+}
+
 export function asCard(result: Record<string, unknown> | undefined): CanvasCardData | null {
   const card = result?.card as Partial<CanvasCardData> | undefined;
   if (!card || typeof card !== "object" || typeof card.url !== "string" || typeof card.id !== "string") return null;
@@ -40,7 +64,7 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
     title: String(card.title ?? "Draft"),
     subtitle: typeof card.subtitle === "string" ? card.subtitle : undefined,
     url: card.url,
-    stats: Array.isArray(card.stats) ? card.stats.slice(0, 6) : [],
+    stats: Array.isArray(card.stats) ? card.stats.slice(0, 6).map(asStat).filter((s): s is CardStat => s !== null) : [],
     warnings: typeof card.warnings === "number" ? card.warnings : 0,
     ...(note ? { note } : {}),
     ...(cta ? { cta } : {}),

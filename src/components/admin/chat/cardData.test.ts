@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, cardListeners, pageHearsCard } from "./cardData";
+import { asCard, cardListeners, pageHearsCard, statLine } from "./cardData";
 
 const card = (over: Record<string, unknown> = {}) => ({
   card: {
@@ -49,6 +49,25 @@ describe("asCard", () => {
     expect(asCard(card({ id: 7 }))).toBeNull();
     expect(asCard({ status: "ok" })).toBeNull();
     expect(asCard(undefined)).toBeNull();
+  });
+});
+
+describe("statLine", () => {
+  it("reads each stat as its value then its label, a label first stat as \"version 2\", and a bare value alone", () => {
+    expect(
+      statLine("Investor deck", [
+        { label: "slides", value: 12 },
+        { label: "version", value: 2, labelFirst: true },
+        { label: "", value: "Draft" },
+      ]),
+    ).toBe("Investor deck · 12 slides · version 2 · Draft");
+    expect(statLine(undefined, [{ label: "answered", value: 5 }])).toBe("5 answered");
+  });
+
+  it("keeps a label first stat that came off the stream as a stat, and drops anything that isn't one", () => {
+    const c = asCard(card({ stats: [{ label: "version", value: 3, labelFirst: true }, "junk", { value: 1 }] }));
+    expect(c?.stats).toEqual([{ label: "version", value: 3, labelFirst: true }, { label: "", value: 1 }]);
+    expect(statLine(c?.subtitle, c?.stats ?? [])).toBe("version 3 · 1");
   });
 });
 

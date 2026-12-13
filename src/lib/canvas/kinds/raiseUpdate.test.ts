@@ -50,6 +50,7 @@ describe("the raise_update canvas", () => {
     expect(await authorRaiseUpdate(args({ mode: "draft" }), deps({ granted: async () => false }))).toMatchObject({ status: 403, error: "not_included" });
     const out = await authorRaiseUpdate(args({ mode: "draft" }, ACME_MEMBER, "We shipped sharing."), deps());
     expect(out).toMatchObject({ ok: true, status: "draft", saved: "none", card: { kind: "raise_update", cta: "Open the update" } });
+    expect((out as { card: { stats: unknown[] } }).card.stats).toContainEqual({ label: "version", value: 1, labelFirst: true });
     expect((out as { summary: string }).summary).toContain("an admin checks it and sends it");
     expect(db.dump("email_jobs")).toEqual([]);
   });

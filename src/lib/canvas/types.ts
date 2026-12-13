@@ -69,7 +69,8 @@ export interface CanvasCard {
   title: string;
   subtitle?: string;
   url: string;
-  stats: Array<{ label: string; value: string | number }>;
+  /** Each read as its value then its label ("12 slides"), or its label first when `labelFirst` ("version 2"). */
+  stats: Array<{ label: string; value: string | number; labelFirst?: boolean }>;
   warnings: number;
   /** The line under the stats, when the draft note doesn't fit (e.g. a suggestion). */
   note?: string;

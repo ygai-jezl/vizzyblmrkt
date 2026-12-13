@@ -1047,7 +1047,8 @@ series shows, the first of two the same, so the 12 beside 3 draws the 12; anothe
 the first series' place. The browser learns the switch from the deck's view, and the studio, its
 thumbnails and versions, Present and the PDF all pass it to the slide. With the switch on, the
 prompt says the slide should read sales for 12 months by month, unless a slide of that section
-already holds a number of them over the 12 (so a rewrite or the fix pass never adds them twice), and
+already holds them, a number over the 12 or sales the person typed (so a rewrite or the fix pass
+never adds them twice, or beside the person's own), and
 get_raise_doc gives the item `wants` (its number and months), which Vizzy's tool follows; neither
 says so off, where 12 months can't be read. A level read by month is said to the model, and in a check's words, as where it stood
 at each month's end. Off, no stream read by month is offered, a read by month is refused as invalid

@@ -435,6 +435,7 @@ export const DRIVE_COPY = {
   pick: "Pick a file to check",
   opening: "Opening Google's Picker…",
   didntLoad: "Google's Picker didn't load. Check your connection and try again.",
+  notYours: "Only the admin who connected this Google account picks its files. Connect your own Google account on Browse to pick yours.",
   picked: (names: readonly string[]) => `Picked ${names.join(", ")}. YouGrow can open ${names.length > 1 ? "them" : "it"} now.`,
 } as const;
 

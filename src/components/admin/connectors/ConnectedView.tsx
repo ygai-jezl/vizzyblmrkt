@@ -23,6 +23,7 @@ import {
   TAG,
   TONE_CLASS,
   COLLECTED_COPY,
+  DRIVE_COPY,
   NOTE_SOFT,
   ORGANISATION_PATH,
   PART_COPY,
@@ -216,7 +217,7 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
       {isAdmin ? (
         <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
           {selected ? (
-            <ManageCard c={selected} chat={chat} collect={collect} planning={planning} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
+            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
           ) : live.length ? (
             <p className={NOTE_PLAIN}>{CONNECTED_COPY.chooseRow}</p>
           ) : null}
@@ -433,6 +434,7 @@ export function AttentionBanner({
 
 function ManageCard({
   c,
+  uid,
   chat,
   collect,
   planning,
@@ -443,6 +445,8 @@ function ManageCard({
   cardRef,
 }: {
   c: ConnectionView;
+  /** The signed in person: only the admin who signed a Drive connection in opens its Picker. */
+  uid: string;
   chat: boolean;
   collect: boolean;
   planning: boolean;
@@ -529,7 +533,14 @@ function ManageCard({
           ))}
         </div>
       ) : null}
-      {files && c.connectorOn && c.status === "connected" ? <DrivePickCheck connectionId={c.id} disabled={any || paused} /> : null}
+      {files && c.connectorOn && c.status === "connected" ? (
+        // The Picker opens on the signed in account's whole Drive, so only for the admin who signed in.
+        c.details?.ownerUid === uid ? (
+          <DrivePickCheck connectionId={c.id} disabled={any || paused} />
+        ) : (
+          <p className={HINT}>{DRIVE_COPY.notYours}</p>
+        )
+      ) : null}
       {sa ? (
         <div className="space-y-1">
           <p className={HINT}>{CONNECTED_COPY.address}</p>

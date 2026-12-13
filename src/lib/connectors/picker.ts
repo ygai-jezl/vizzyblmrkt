@@ -33,6 +33,11 @@ export function pickerSettings(env: NodeJS.ProcessEnv = process.env): { apiKey: 
 
 /** The words when this copy has no Picker key or project number. */
 export const PICKER_UNCONFIGURED = "Google's Picker isn't set up on this copy of YouGrow yet. Whoever runs it adds the Picker's key and project number.";
+/**
+ * The words for another admin: Google's Picker shows the whole Drive of the account it opens on, so
+ * it opens only for the person who signed in, never on a teammate's Google account.
+ */
+export const PICKER_NOT_YOURS = "Only the admin who connected this Google account can open its files. Connect your own Google account to pick yours.";
 /** The words when the connection isn't one that picks files. */
 export const PICKER_NOT_FILES = "This connection doesn't pick files.";
 /** The words when Google Drive and Slides is off on this copy. */

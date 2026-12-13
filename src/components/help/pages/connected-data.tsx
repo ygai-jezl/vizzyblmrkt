@@ -6,7 +6,7 @@ import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignals
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
-import { DRIVE_OFF_MESSAGE, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
+import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /** "A and B", or "A, B and C". */
@@ -109,6 +109,10 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             </li>
             <li>Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.</li>
           </Steps>
+          <P>
+            Only the admin who connected a Google account picks its files, since Google&apos;s Picker shows that account&apos;s whole
+            Drive. Each admin who wants to pick their own files connects their own Google account.
+          </P>
           <P>
             Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
             of your Drive. The check keeps nothing.
@@ -505,6 +509,8 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.already_connected, "That Google account is on Connected already. Use that connection, or sign in with another account."],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
+                [DRIVE_COPY.notYours, "Google's Picker shows the whole Drive of the account it opens on, so only the admin who signed in opens it. Connect your own Google account from Browse."],
+                [PICKER_NOT_YOURS, "The same: connect your own Google account from Browse, then pick your files on that connection."],
                 [DRIVE_COPY.didntLoad, "Something stopped Google's script from loading, such as a blocker in your browser. Allow apis.google.com, then press the button again."],
               ] satisfies Array<[string, string]>)
             : []),

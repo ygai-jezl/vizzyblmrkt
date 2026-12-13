@@ -31,7 +31,7 @@ const DRIVE = connectionView({
   canReadLive: false,
   details: { method: "oauth_pkce", account: "alex@example.com", grants: [{ to: "members", can: "read" }] },
 });
-const draw = (c = DRIVE) => textOf(renderToStaticMarkup(createElement(ConnectedView, { connections: [c], isAdmin: true, uid: "usr_alex", chat: true, selected: c.id, now: NOW.toISOString() })));
+const draw = (c = DRIVE, uid = "usr_alex") => textOf(renderToStaticMarkup(createElement(ConnectedView, { connections: [c], isAdmin: true, uid, chat: true, selected: c.id, now: NOW.toISOString() })));
 
 describe("Google's Picker answer", () => {
   it("gives each picked file's id, name, type and link, and nothing for a cancel", () => {
@@ -63,6 +63,13 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(whoCanReadOf(DRIVE, true)).toBe("Admins");
   });
 
+  it("opens the Picker only for the admin who signed in, never on a teammate's Google account", () => {
+    expect(DRIVE.details?.ownerUid).toBe("usr_alex");
+    const other = draw(DRIVE, "usr_sam");
+    expect(other).not.toContain(DRIVE_COPY.pick);
+    expect(other).toContain(DRIVE_COPY.notYours);
+  });
+
   it("offers no Picker while it is turned off here", () => {
     expect(draw({ ...DRIVE, connectorOn: false })).not.toContain(DRIVE_COPY.pick);
   });
@@ -80,7 +87,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
   });
 
   it("keeps its words in house style", () => {
-    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
+    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

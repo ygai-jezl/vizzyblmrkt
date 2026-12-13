@@ -19,13 +19,14 @@ const callbackRoute = await import("./callback/route");
 const pickerRoute = await import("./connections/[connectionId]/picker/route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
-const { PICKER_UNCONFIGURED, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
+const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
 const { SIGNIN_REASONS } = await import("@/lib/connectors/messages");
 const { getForActor } = await import("@/lib/connectors/service");
 
 const ORIGIN = "https://app.yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const member = { ...admin, userId: "usr_member", role: "member" };
+const admin2 = { ...admin, userId: "usr_admin2" };
 const otherBrand = { ...admin, tenantId: "ten_B" };
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -190,13 +191,18 @@ describe("the picker route", () => {
     }
   });
 
-  it("refuses the signed out, a member, a cross-site call and another brand's connection", async () => {
+  it("refuses the signed out, a member, a cross-site call, another admin and another brand's connection", async () => {
     const id = await connect();
     session.getAdminContext.mockResolvedValueOnce(null);
     expect((await pick(id)).status).toBe(401);
     session.getAdminContext.mockResolvedValueOnce(member);
     expect((await pick(id)).status).toBe(403);
     expect((await pick(id, { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" })).status).toBe(403);
+    // Another admin of the brand: the Picker would show the signer's whole Drive, so never.
+    session.getAdminContext.mockResolvedValueOnce(admin2);
+    const teammate = await pick(id);
+    expect(teammate.status).toBe(403);
+    expect(await teammate.json()).toEqual({ error: "not_signer", message: PICKER_NOT_YOURS });
     session.getAdminContext.mockResolvedValueOnce(otherBrand);
     const other = await pick(id);
     expect(other.status).toBe(404);

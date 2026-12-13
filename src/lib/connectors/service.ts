@@ -17,7 +17,7 @@ import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
 import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
-import { PICKER_NOT_FILES, PICKER_UNCONFIGURED, pickerSettings, type PickerAccess } from "./picker";
+import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
 import { connectorMessage, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
@@ -824,8 +824,10 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
 /**
  * Open Google's Picker on a files connection (Google Drive and Slides): a fresh access token for the
  * connection's sign in (kept fresh by the token keeper, drive.file only), the Picker's key and its
- * app id. Admins only, the brand's own connection only (a part never: a files connector is never
- * shared). The token goes to the browser for the Picker and is never logged or stored there.
+ * app id. The brand's own connection only (a part never: a files connector is never shared), and
+ * only for the admin who signed in: the Picker shows the whole Drive of the account it opens on, so
+ * a teammate never browses someone else's. The token goes to the browser for the Picker and is
+ * never logged or stored there.
  */
 export async function pickerAccess(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<ServiceResult<PickerAccess>> {
   const conn = await load(ctx, id, deps);
@@ -833,6 +835,7 @@ export async function pickerAccess(ctx: TenantContext, actor: ConnectorActor, id
   if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
   const m = knownConnector(conn.connectorId);
   if (conn.source || !m || !givesFiles(m) || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", PICKER_NOT_FILES);
+  if (actor.kind !== "human" || conn.ownerUid !== actor.uid) return refuse(403, "not_signer", PICKER_NOT_YOURS);
   const settings = pickerSettings();
   if (!settings) return refuse(503, "picker_unconfigured", PICKER_UNCONFIGURED);
   const u = await usable(ctx, actor, id, "check", deps);

@@ -953,12 +953,13 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       expect(drafted).toContain('This slide wants it for each of the last 12 months: ask "grain" "month", "months" 12.');
       expect(drafted).toContain("An amount of money taken in each whole month, as its source counts it: not a count.");
       expect(drafted).not.toContain("refunds");
-      // Vizzy's rewrite hears the same, and the slide's own number in the same words.
+      // Vizzy's rewrite hears the slide's own number in the same words, and isn't asked for the 12 it already holds.
       generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month." }] }));
       const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Say what we sold" }], baseVersion: r.value.doc.version }, d as never);
       if (!x.ok) throw new Error(JSON.stringify(x));
       const revised = generate.mock.calls.at(-1)![0] as string;
-      expect(line(revised)).toContain('ask "grain" "month", "months" 12.');
+      expect(line(revised)).toContain("An amount of money taken in each whole month, as its source counts it: not a count.");
+      expect(line(revised)).not.toContain("This slide wants it for each of the last");
       expect(revised).toMatch(/Number \{\{mb_[a-z0-9]+\}\}: £18,600 \(Revenue by month, 12 months to Oct 2026, [^)]*\)\. An amount of money taken in each whole month, as its source counts it: not a count\./);
       expect(revised).not.toContain("refunds");
       // Off, the words are as they were and no slide asks for months.
@@ -967,6 +968,54 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       expect((await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, stripe())).ok).toBe(true);
       expect(generate.mock.calls[0]![0] as string).not.toContain("This slide wants it for each of the last");
       expect(generate.mock.calls[0]![0] as string).not.toContain("as its source counts it");
+    });
+
+    it("asks a rewrite for the 12 months by month only where the slide lacks them, so a slide holding them never gets them twice", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = 'This slide wants it for each of the last 12 months: ask "grain" "month", "months" 12.';
+      // The model follows the line it is given: it asks for the 12 by month whenever the line says so.
+      const follows = (prompt: string) =>
+        JSON.stringify({
+          slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month.", blocks: line(prompt).includes(wants) ? [{ key: "b1", ref: /^(N\d+) monthlyRevenue/m.exec(prompt)![1], grain: "month", months: 12 }] : [] }],
+        });
+      /** A lender deck drafted from `answer`, then its sales slide rewritten by a model that follows its line. */
+      const rewrite = async (answer: ReturnType<typeof lenderAnswer>) => {
+        generate = answer;
+        const d = stripe();
+        const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+        if (!r.ok) throw new Error(r.error);
+        generate.mockImplementation(async (prompt: string) => follows(prompt));
+        const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: r.value.doc.version }, d as never);
+        if (!x.ok) throw new Error(JSON.stringify(x));
+        return { prompt: generate.mock.calls.at(-1)![0] as string, slide: x.value.doc.current.slides[1]! };
+      };
+      // The slide holds the 12 by month: no ask, and still one block of them.
+      const holds = await rewrite(lenderAnswer());
+      expect(line(holds.prompt)).not.toContain(wants);
+      expect(revenue(holds.slide).map((b) => [b.grain, b.months, b.display])).toEqual([["month", 12, "£18,600"]]);
+      // A total over the 12 holds them too.
+      const total = await rewrite(lenderAnswer([{ months: 3 }, { months: 12 }]));
+      expect(line(total.prompt)).not.toContain(wants);
+      // The model's asks filled the slide over fewer months: the rewrite still hears it.
+      const lacks = await rewrite(lenderAnswer([{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]));
+      expect(line(lacks.prompt)).toContain(wants);
+      // Full, the slide keeps its three, and the Need for the 12.
+      expect(revenue(lacks.slide).map((b) => [b.grain, b.months])).toEqual([["total", 3], ["total", 6], ["month", 3]]);
+      expect(salesNeeds(lacks.slide)).toEqual(["monthly_revenue"]);
+    });
+
+    it("never asks the fix pass after a draft for the 12 months the sales slide already holds", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      // Its words claim a weekly figure for a number by month, so the fix pass rewrites the slide.
+      const drafts = lenderAnswer([], "big_number", "Fernhill Plants sales growing weekly");
+      generate = vi.fn(async (prompt: string) => (prompt.includes("T1: rewrite slide 2") ? JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month." }] }) : drafts(prompt)));
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, stripe());
+      if (!r.ok) throw new Error(r.error);
+      expect(generate).toHaveBeenCalledTimes(2);
+      const fix = generate.mock.calls[1]![0] as string;
+      expect(fix).toContain("T1: rewrite slide 2");
+      expect(line(fix)).not.toContain("This slide wants it for each of the last");
+      expect(revenue(r.value.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([["month", 12]]);
     });
 
     it("keeps the Need with the switch off, where Stripe's days reach only 3 months", async () => {

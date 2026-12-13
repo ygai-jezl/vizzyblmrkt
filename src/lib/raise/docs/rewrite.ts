@@ -140,7 +140,7 @@ export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: re
     voice: fenced(pack.voice) || "(none set: plain, warm and direct)",
     pack: packText(pack),
     authors: authorsText(pack),
-    numbers: numbersText(pack, outlineFor(deck.audience, deck.stage)),
+    numbers: numbersText(pack, outlineFor(deck.audience, deck.stage), slides),
     needs_rule: pack.menu ? NEEDS_RULE.revise.menu : NEEDS_RULE.revise.s1,
     today: now.toISOString().slice(0, 10),
   });

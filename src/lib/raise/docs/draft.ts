@@ -260,8 +260,10 @@ function menuLineText(l: MenuLine, months?: number): string {
 /**
  * The menu for a prompt (RAISE_NUMBERS_ENABLED): slide by slide, who reads it and what they look
  * for, the numbers held for it by N ref, then what YouGrow adds as Needs. At most 16 numbers.
+ * `slides`, a saved deck's (a rewrite or the fix pass): a number a section's slide already holds over
+ * the months it wants isn't asked for again.
  */
-function menuText(pack: RaisePack, outline: Outline): string {
+function menuText(pack: RaisePack, outline: Outline, slides?: readonly Slide[]): string {
   const menu = pack.menu!;
   const out: string[] = [];
   outline.sections.forEach((section, i) => {
@@ -273,7 +275,11 @@ function menuText(pack: RaisePack, outline: Outline): string {
     const helps = rows.filter((r) => r.priority === "helps").map((r) => lower(r.label));
     const look = [expected.length ? `look first for ${expected.join(", ")}` : "", helps.length ? `${expected.length ? "then " : "look for "}${helps.join(", ")}` : ""].filter(Boolean).join(", ");
     out.push(`Slide ${i + 1}, ${SECTION_IN_SENTENCE[section]}. ${READERS[outline.id]} ${look}.`);
-    for (const l of lines) out.push(menuLineText(l, wantedMonths(section, pack, l.key)));
+    const shown = slides?.filter((s) => s.section === section).flatMap((s) => s.blocks) ?? [];
+    for (const l of lines) {
+      const row = wantedRow(section, pack, l.key);
+      out.push(menuLineText(l, row && !holdsMonths(row, shown) ? row.months : undefined));
+    }
     if (missing.length) out.push(`Missing, YouGrow adds a Needs (never write around it): ${missing.map((r) => r.ask).join("; ")}.`);
   });
   return out.length ? out.join("\n") : "(none has data yet: YouGrow adds the Needs for numbers)";
@@ -299,8 +305,8 @@ export function refsOf(pack: RaisePack): NumberRef[] {
  * The numbers list for a prompt, one N ref a line, each with what it counts, its grains, its size
  * and its trend: the menu with real numbers on, else S1's lines.
  */
-export function numbersText(pack: RaisePack, outline?: Outline): string {
-  if (pack.menu && outline) return menuText(pack, outline);
+export function numbersText(pack: RaisePack, outline?: Outline, slides?: readonly Slide[]): string {
+  if (pack.menu && outline) return menuText(pack, outline, slides);
   const out = numberRefs(pack.numbers).map((r) => {
     const size = r.band ? ` Size: ${BAND_TELL[r.band]}.` : "";
     if (r.meaning === "waitlistSignups") {
@@ -513,6 +519,11 @@ export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: Meas
   return wantedRow(section, pack, meaning)?.months;
 }
 
+/** Whether a number shown holds the item a slide wants over whole months, over at least those months. */
+function holdsMonths(row: EvidenceRow & { months: MeasureMonths }, shown: readonly MetricBlock[]): boolean {
+  return shown.some((x) => x.meaning !== "typed" && EVIDENCE_ITEMS[row.key].measures.includes(x.meaning) && (x.months ?? 0) >= row.months);
+}
+
 /**
  * The Needs of whole months a slide wants (a lender's 12 months of sales) whose default the model's
  * asks left no room for: the asks keep their place, and the Need stays unless a number on the slide
@@ -521,9 +532,7 @@ export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: Meas
 function crowdedOut(section: SectionKey, pack: RaisePack, left: readonly MetricBlock[], shown: readonly MetricBlock[]): Array<{ text: string; evidence: string }> {
   return left.flatMap((b) => {
     const row = b.meaning === "typed" ? undefined : wantedRow(section, pack, b.meaning);
-    if (!row) return [];
-    const holds = shown.some((x) => x.meaning !== "typed" && EVIDENCE_ITEMS[row.key].measures.includes(x.meaning) && (x.months ?? 0) >= row.months);
-    return holds ? [] : [{ text: row.ask, evidence: row.key }];
+    return !row || holdsMonths(row, shown) ? [] : [{ text: row.ask, evidence: row.key }];
   });
 }
 

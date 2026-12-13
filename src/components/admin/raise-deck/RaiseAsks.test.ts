@@ -17,7 +17,7 @@ const { WhereTiles, toolRefusal } = await import("./WhereItLives");
 const { SlideView, needWords, rowForNeed } = await import("./SlideView");
 const { TabBody } = await import("./SideTabs");
 const { InsertNumberMenu, groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
-const { typedSignError, typedValue } = await import("./InsertNumberDialog");
+const { InsertNumberDialog, typedSignError, typedValue } = await import("./InsertNumberDialog");
 const { monthOfLabel } = await import("@/lib/raise/docs/text");
 
 const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
@@ -190,6 +190,57 @@ describe("Insert a number, grouped", () => {
       { label: "Oct 2026", value: "5200" },
       { label: "Nov 2026", value: "5900" },
     ]);
+  });
+});
+
+describe("Insert a number keeps its error and buttons in view", () => {
+  /** The markup inside the dialog's own scrolling part (capped in height), found by matching its closing tag. */
+  const scrolled = (html: string): { inside: string; after: string } => {
+    const open = html.lastIndexOf("<div", html.indexOf("max-h-["));
+    expect(open).toBeGreaterThan(-1);
+    const tags = /<div\b|<\/div>/g;
+    tags.lastIndex = open;
+    let depth = 0;
+    for (let m = tags.exec(html); m; m = tags.exec(html)) {
+      depth += m[0] === "</div>" ? -1 : 1;
+      if (depth === 0) return { inside: html.slice(open, m.index), after: html.slice(m.index) };
+    }
+    throw new Error("unclosed");
+  };
+  const menu = () =>
+    renderToStaticMarkup(
+      createElement(InsertNumberMenu, {
+        open: true,
+        menu: [],
+        evidence: null,
+        section: "traction",
+        currency: null,
+        preset: { about: "mrr", unit: "money", series: false },
+        now: NOW,
+        onClose: () => {},
+        onInsert: () => {},
+      }),
+    );
+  const dialog = () =>
+    renderToStaticMarkup(
+      createElement(InsertNumberDialog, {
+        open: true,
+        options: { waitlist: { weeks: 12, hasData: false }, growth: { hasData: false }, launches: null },
+        onClose: () => {},
+        onInsert: () => {},
+      }),
+    );
+  const button = (label: string) => `>${label}</button>`;
+
+  it("scrolls only the choices, so a long form never pushes Cancel and Insert (or an error above them) out of view", () => {
+    for (const html of [menu(), dialog()]) {
+      const { inside, after } = scrolled(decode(html));
+      expect(words(inside)).toContain(NUMBER_DIALOG.typed);
+      expect(words(inside)).toContain(NUMBER_DIALOG.typedValue);
+      expect(inside).not.toContain(button(NUMBER_DIALOG.insert));
+      expect(after).toContain(button(NUMBER_DIALOG.cancel));
+      expect(after).toContain(button(NUMBER_DIALOG.insert));
+    }
   });
 });
 

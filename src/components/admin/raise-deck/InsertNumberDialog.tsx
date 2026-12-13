@@ -53,7 +53,8 @@ export function typedSignError(raw: string, currency: Currency | null): string |
  * Insert a number: one of YouGrow's own (sign-ups, sign-up growth, the people on one launch), each
  * filled by the server when the slide is saved and shown as Seen by YouGrow, or a number typed here,
  * shown as Typed by you. A choice with no data is shown and turned off. Launches show only while the
- * one People list is on.
+ * one People list is on. The choices scroll inside the dialog; an error shows just above Cancel and
+ * Insert, which stay in view.
  */
 export function InsertNumberDialog({
   open,
@@ -123,7 +124,8 @@ export function InsertNumberDialog({
   return (
     <Modal open={open} onClose={onClose} title={NUMBER_DIALOG.title}>
       <div className="space-y-4">
-        <div className="space-y-2">
+        {/* The choices scroll on their own, so the error and Cancel and Insert under them stay in view. */}
+        <div className="-mx-1 max-h-[60vh] space-y-2 overflow-y-auto px-1 py-0.5">
           {choice("waitlist", NUMBER_DIALOG.waitlist, !options.waitlist.hasData, options.waitlist.hasData ? undefined : NUMBER_DIALOG.noSignups)}
           {pick === "waitlist" ? (
             <div className="ml-6 flex flex-wrap items-center gap-3 text-sm">

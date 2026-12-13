@@ -261,122 +261,125 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
 
   return (
     <Modal open={open} onClose={onClose} title={NUMBER_DIALOG.title}>
-      <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-        {group(NUMBER_DIALOG.forSlide, groups.forSlide)}
-        {group(NUMBER_DIALOG.more, groups.more)}
-        {group(NUMBER_DIALOG.tools, groups.tools)}
-        {notConnected.length ? (
-          <div className="space-y-1">
-            <h4 className={GROUP}>{NUMBER_DIALOG.notConnected}</h4>
-            <ul className="space-y-1 text-sm">
-              {notConnected.map((r) => {
-                const href = r.actions.find((a) => a.href)?.href;
-                return (
-                  <li key={r.key}>
-                    <span className="font-medium">{r.label}</span>
-                    {r.says ? <span className="text-neutral-600 dark:text-neutral-400">: {href ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline dark:text-blue-300">{r.says}</a> : r.says}</span> : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null}
-
-        <div className="space-y-2">
-          {radio("typed", NUMBER_DIALOG.typed)}
-          {pick === "typed" ? (
-            <div className="ml-6 grid gap-2 sm:grid-cols-2">
-              <label className="text-xs sm:col-span-2">
-                {NUMBER_DIALOG.whatItShows}
-                <select value={about} onChange={(e) => chooseAbout(e.target.value as MeasureKey | "")} className={FIELD}>
-                  {choices.map((k) => (
-                    <option key={k} value={k}>
-                      {BLOCK_NAME[k] as string}
-                    </option>
-                  ))}
-                  <option value="">{NUMBER_DIALOG.somethingElse}</option>
-                </select>
-                {aboutKey && TYPED_LINES[aboutKey] ? <span className="mt-1 block text-neutral-500">{TYPED_LINES[aboutKey]}</span> : null}
-              </label>
-              <label className="text-xs sm:col-span-2">
-                {NUMBER_DIALOG.typedName}
-                <input value={name} maxLength={L.typedName} onChange={(e) => setName(e.target.value)} placeholder={NUMBER_DIALOG.typedNamePlaceholder} className={FIELD} />
-              </label>
-              {!several ? (
-                <label className="text-xs">
-                  {NUMBER_DIALOG.typedValue}
-                  <input value={value} inputMode="decimal" onChange={(e) => setValue(e.target.value)} className={FIELD} />
-                </label>
-              ) : null}
-              {fixedUnit ? null : (
-                <label className="text-xs">
-                  {NUMBER_DIALOG.unit}
-                  <select value={unit} onChange={(e) => setUnit(e.target.value as MetricBlock["unit"])} className={FIELD}>
-                    {(["count", "money", "percent"] as const).map((u) => (
-                      <option key={u} value={u}>
-                        {NUMBER_DIALOG.units[u]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {shownUnit === "money" ? (
-                <label className="text-xs">
-                  {NUMBER_DIALOG.currency}
-                  <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className={FIELD}>
-                    {currencies.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              {monthly && !several ? (
-                <label className="text-xs">
-                  {NUMBER_DIALOG.forMonth}
-                  <select value={period} onChange={(e) => setPeriod(e.target.value)} className={FIELD}>
-                    {[...lastMonths(now)].reverse().map((m) => (
-                      <option key={m} value={m}>
-                        {typedPeriodWords(m, false)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              <label className="text-xs sm:col-span-2">
-                {NUMBER_DIALOG.from}
-                <input value={from} maxLength={L.typedFrom} onChange={(e) => setFrom(e.target.value)} placeholder={NUMBER_DIALOG.fromAny} className={FIELD} />
-              </label>
-              <label className="flex items-center gap-1 text-xs sm:col-span-2">
-                <input type="checkbox" checked={several} onChange={(e) => setSeveral(e.target.checked)} />
-                {NUMBER_DIALOG.severalMonths}
-              </label>
-              {several ? (
-                <div className="space-y-1 sm:col-span-2">
-                  {rows.map((r, i) => (
-                    <div key={i} className="flex gap-2">
-                      <input aria-label={EDITOR_WORDS.rowLabel} value={r.label} maxLength={24} onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} className={FIELD} />
-                      <input aria-label={EDITOR_WORDS.rowValue} placeholder={EDITOR_WORDS.rowValue} value={r.value} inputMode="decimal" onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, value: e.target.value } : x)))} className={FIELD} />
-                    </div>
-                  ))}
-                  {pasting ? (
-                    <div className="space-y-1">
-                      <span className="block text-xs text-neutral-500">{NUMBER_DIALOG.pasteLine}</span>
-                      <textarea aria-label={NUMBER_DIALOG.paste} value={pasted} onChange={(e) => setPasted(e.target.value)} rows={4} className={FIELD} />
-                      <button type="button" onClick={usePasted} className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700">
-                        {NUMBER_DIALOG.pasteUse}
-                      </button>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setPasting(true)} className="text-xs text-blue-700 hover:underline dark:text-blue-300">
-                      {NUMBER_DIALOG.paste}
-                    </button>
-                  )}
-                </div>
-              ) : null}
+      <div className="space-y-4">
+        {/* The choices scroll on their own, so the error and Cancel and Insert under them stay in view. */}
+        <div className="-mx-1 max-h-[60vh] space-y-4 overflow-y-auto px-1 py-0.5">
+          {group(NUMBER_DIALOG.forSlide, groups.forSlide)}
+          {group(NUMBER_DIALOG.more, groups.more)}
+          {group(NUMBER_DIALOG.tools, groups.tools)}
+          {notConnected.length ? (
+            <div className="space-y-1">
+              <h4 className={GROUP}>{NUMBER_DIALOG.notConnected}</h4>
+              <ul className="space-y-1 text-sm">
+                {notConnected.map((r) => {
+                  const href = r.actions.find((a) => a.href)?.href;
+                  return (
+                    <li key={r.key}>
+                      <span className="font-medium">{r.label}</span>
+                      {r.says ? <span className="text-neutral-600 dark:text-neutral-400">: {href ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline dark:text-blue-300">{r.says}</a> : r.says}</span> : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           ) : null}
+
+          <div className="space-y-2">
+            {radio("typed", NUMBER_DIALOG.typed)}
+            {pick === "typed" ? (
+              <div className="ml-6 grid gap-2 sm:grid-cols-2">
+                <label className="text-xs sm:col-span-2">
+                  {NUMBER_DIALOG.whatItShows}
+                  <select value={about} onChange={(e) => chooseAbout(e.target.value as MeasureKey | "")} className={FIELD}>
+                    {choices.map((k) => (
+                      <option key={k} value={k}>
+                        {BLOCK_NAME[k] as string}
+                      </option>
+                    ))}
+                    <option value="">{NUMBER_DIALOG.somethingElse}</option>
+                  </select>
+                  {aboutKey && TYPED_LINES[aboutKey] ? <span className="mt-1 block text-neutral-500">{TYPED_LINES[aboutKey]}</span> : null}
+                </label>
+                <label className="text-xs sm:col-span-2">
+                  {NUMBER_DIALOG.typedName}
+                  <input value={name} maxLength={L.typedName} onChange={(e) => setName(e.target.value)} placeholder={NUMBER_DIALOG.typedNamePlaceholder} className={FIELD} />
+                </label>
+                {!several ? (
+                  <label className="text-xs">
+                    {NUMBER_DIALOG.typedValue}
+                    <input value={value} inputMode="decimal" onChange={(e) => setValue(e.target.value)} className={FIELD} />
+                  </label>
+                ) : null}
+                {fixedUnit ? null : (
+                  <label className="text-xs">
+                    {NUMBER_DIALOG.unit}
+                    <select value={unit} onChange={(e) => setUnit(e.target.value as MetricBlock["unit"])} className={FIELD}>
+                      {(["count", "money", "percent"] as const).map((u) => (
+                        <option key={u} value={u}>
+                          {NUMBER_DIALOG.units[u]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {shownUnit === "money" ? (
+                  <label className="text-xs">
+                    {NUMBER_DIALOG.currency}
+                    <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className={FIELD}>
+                      {currencies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {monthly && !several ? (
+                  <label className="text-xs">
+                    {NUMBER_DIALOG.forMonth}
+                    <select value={period} onChange={(e) => setPeriod(e.target.value)} className={FIELD}>
+                      {[...lastMonths(now)].reverse().map((m) => (
+                        <option key={m} value={m}>
+                          {typedPeriodWords(m, false)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <label className="text-xs sm:col-span-2">
+                  {NUMBER_DIALOG.from}
+                  <input value={from} maxLength={L.typedFrom} onChange={(e) => setFrom(e.target.value)} placeholder={NUMBER_DIALOG.fromAny} className={FIELD} />
+                </label>
+                <label className="flex items-center gap-1 text-xs sm:col-span-2">
+                  <input type="checkbox" checked={several} onChange={(e) => setSeveral(e.target.checked)} />
+                  {NUMBER_DIALOG.severalMonths}
+                </label>
+                {several ? (
+                  <div className="space-y-1 sm:col-span-2">
+                    {rows.map((r, i) => (
+                      <div key={i} className="flex gap-2">
+                        <input aria-label={EDITOR_WORDS.rowLabel} value={r.label} maxLength={24} onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} className={FIELD} />
+                        <input aria-label={EDITOR_WORDS.rowValue} placeholder={EDITOR_WORDS.rowValue} value={r.value} inputMode="decimal" onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, value: e.target.value } : x)))} className={FIELD} />
+                      </div>
+                    ))}
+                    {pasting ? (
+                      <div className="space-y-1">
+                        <span className="block text-xs text-neutral-500">{NUMBER_DIALOG.pasteLine}</span>
+                        <textarea aria-label={NUMBER_DIALOG.paste} value={pasted} onChange={(e) => setPasted(e.target.value)} rows={4} className={FIELD} />
+                        <button type="button" onClick={usePasted} className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700">
+                          {NUMBER_DIALOG.pasteUse}
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setPasting(true)} className="text-xs text-blue-700 hover:underline dark:text-blue-300">
+                        {NUMBER_DIALOG.paste}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
         <p className="text-xs text-neutral-500">{NUMBER_DIALOG.typedLine}</p>
         {error ? (

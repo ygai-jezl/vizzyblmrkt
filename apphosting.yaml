@@ -592,6 +592,18 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # YouGrow's tools for a person's own AI editor: the Sites server at /api/mcp/sites, the Sites
+  # tick on Work keys and the Antigravity app (needs WORK_KEYS_ENABLED).
+  - variable: SITES_MCP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # The Build in Antigravity sheet on an idea's Page & widget tab and its help page (needs
+  # SITES_MCP_ENABLED).
+  - variable: SITES_EDITOR_DOOR_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).

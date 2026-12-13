@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RateLimitConfig } from "@/lib/tenant";
+import { brandMapDocId } from "@/lib/types/brandMap";
+import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
+import { storedKey } from "@/lib/work/testing/keys";
+import { FERNHILL, makeWorld, PRIYA, T0, type World } from "@/lib/work/testing/world";
+import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
+import { NO_LOOK_YET } from "@/lib/looks/words";
+import { handleSitesMcp, type SitesMcpDeps } from "./server";
+import { SITE_SEARCH_KINDS } from "./reads";
+import { SITES_READ_WORDS, SITES_TOOL_NOTE } from "./words";
+
+const search = vi.hoisted(() => ({ fn: vi.fn() }));
+vi.mock("@/lib/search/query", async (orig) => ({ ...(await orig<typeof import("@/lib/search/query")>()), searchBrand: search.fn }));
+
+// The Sites read tools (slice 4) through the Sites server, on the made up Work world with two
+// brands that each have ideas: Lumen Notes (United States) and Fernhill Plants (Europe). Each key
+// reads its own brand only, and no answer ever holds an email address.
+
+type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let w: World;
+let deps: SitesMcpDeps;
+let lumen: string;
+let fern: string;
+
+const HOST = "app.lumen.test";
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+const req = (header: string, name: string, args: Record<string, unknown> = {}) =>
+  new Request(`https://${HOST}/api/mcp/sites`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", host: HOST, authorization: header },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+const answers: string[] = [];
+async function tool(header: string, name: string, args: Record<string, unknown> = {}): Promise<Body> {
+  const r = (await (await handleSitesMcp(req(header, name, args), deps)).json()) as Body;
+  answers.push(JSON.stringify(r));
+  if (r.error) throw new Error(`rpc error: ${r.error.message}`);
+  return r.result.isError ? { refused: r.result.content[0].text } : r.result.structuredContent;
+}
+
+const idea = (tenantId: string, id: string, over: Record<string, unknown> = {}) => ({
+  tenantId,
+  waitlistName: id,
+  productName: "Notes",
+  spotsToMoveUponReferral: 1,
+  usesFirstnameLastname: true,
+  usesLeaderboard: false,
+  usesSignupVerification: false,
+  hideCounts: false,
+  removeWidgetHeaders: false,
+  requiredContactDetail: "EMAIL",
+  questions: [{ question_value: "What do you use for notes now?", optional: true, answer_value: ["Paper", "An app"] }],
+  sendEmailCongratulationsOnReferral: false,
+  emailFromName: "Lumen launch",
+  emailFromAddress: "launch@lumen.example",
+  emailReplyTo: "hello@lumen.example",
+  leaderboardLength: 10,
+  configurationStyleJson: {},
+  idea: { hypothesis: "Writers who travel want notes that work offline.", status: "testing", statusBy: NINA },
+  strategy: { campaignGoal: "signups", targetCount: 500, targetAudience: "b2c", brandTone: "friendly", customToneInstructions: "Short sentences.", defaultLocale: "en", supportedLocales: ["en", "de"] },
+  createdAt: T0,
+  archivedAt: null,
+  ...over,
+});
+
+beforeEach(async () => {
+  __resetWorkKeyCaches();
+  vi.stubEnv("WORK_ENABLED", "true");
+  vi.stubEnv("WORK_KEYS_ENABLED", "true");
+  vi.stubEnv("SITES_MCP_ENABLED", "true");
+  w = makeWorld(new Date().toISOString());
+  w.control.seed("tenants", LUMEN_US, {
+    ...w.control.raw("tenants", LUMEN_US),
+    allowedOrigins: ["https://notes.lumen.example", `https://${HOST}`],
+    emailSenderConfig: { fromName: "Lumen", fromEmail: "team@lumen.example", privacyPolicyUrl: "https://notes.lumen.example/privacy", domains: [] },
+    brandKit: { palette: [{ name: "Ink", hex: "#1F3A5F" }] },
+    look: { key: "bold" },
+  });
+  w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { waitlistName: "Offline notes" }));
+  w.us.seed("campaigns", "updates", idea(LUMEN_US, "updates", { waitlistName: "Investor updates", linkOnly: true }));
+  w.us.seed("campaigns", "old", idea(LUMEN_US, "old", { waitlistName: "Old beta", archivedAt: T0 }));
+  w.us.seed("launch_page_keys", "spring", { tenantId: LUMEN_US, campaignId: "spring", keyId: "pk_test0000000000000000", createdBy: NINA, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
+  w.us.seed("launch_pages", "lp_spring", { tenantId: LUMEN_US, campaignId: "spring", url: "https://notes.lumen.example/offline", pageKey: "notes.lumen.example/offline", found: "connected", connected: true, lastCheck: { result: "found", at: T0 }, createdAt: T0, updatedAt: T0 });
+  w.us.seed("brand_maps", brandMapDocId(LUMEN_US), {
+    tenantId: LUMEN_US,
+    rev: 2,
+    identity: { name: "Lumen Notes", category: "Note taking app", statement: "Notes that work anywhere.", isNot: ["A to do list"], avoid: [{ term: "revolutionary", useInstead: "new" }], site: "https://notes.lumen.example" },
+    subjects: [{ id: "sub_offline1", name: "Offline notes", questions: [] }],
+    suggestions: [],
+  });
+  w.eu.seed("campaigns", "fern", idea(FERNHILL, "fern", { waitlistName: "Fern club", emailFromAddress: "club@fernhill.example" }));
+  deps = {
+    ...w.deps,
+    account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })),
+    limit: async (_s: string, _c: RateLimitConfig) => false,
+    log: () => {},
+    brandFonts: async () => [],
+  };
+  lumen = (await storedKey(w.control, NINA, LUMEN_US, { app: "antigravity", permissions: ["work", "sites"], sessions: false })).header;
+  fern = (await storedKey(w.control, PRIYA, FERNHILL, { app: "antigravity", permissions: ["sites"], sessions: false })).header;
+  search.fn.mockReset();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("get_brand", () => {
+  it("reads the key's brand: name, colours, fonts, its map and its privacy policy, with the note", async () => {
+    const b = await tool(lumen, "get_brand");
+    expect(b).toMatchObject({
+      name: "Lumen Notes",
+      voice: SITES_READ_WORDS.noVoice,
+      palette: [{ hex: "#1F3A5F", name: "Ink" }],
+      map: { category: "Note taking app", statement: "Notes that work anywhere.", isNot: ["A to do list"], avoid: [{ term: "revolutionary", useInstead: "new" }], subjects: ["Offline notes"] },
+      privacyPolicy: "https://notes.lumen.example/privacy",
+      note: SITES_TOOL_NOTE,
+    });
+    expect(b.fonts).toEqual({ heading: expect.any(String), body: expect.any(String) });
+    const f = await tool(fern, "get_brand");
+    expect(f).toMatchObject({ name: "Fernhill Plants", map: null, noMap: SITES_READ_WORDS.noMap, privacyPolicy: null });
+  });
+});
+
+describe("get_look", () => {
+  it("says looks are off while SITES_LOOKS_ENABLED is off", async () => {
+    expect(await tool(lumen, "get_look")).toMatchObject({ look: null, off: SITES_READ_WORDS.lookOff });
+  });
+
+  it("gives the picked look with this copy's links, or says none is picked", async () => {
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    const l = await tool(lumen, "get_look");
+    expect(l.look).toMatchObject({ key: "bold" });
+    expect(l.use).toBe(SITES_READ_WORDS.lookUse);
+    expect(l.links).toEqual({ css: `https://${HOST}/looks/${LUMEN_US}/look.css`, tokens: `https://${HOST}/looks/${LUMEN_US}/look.tokens.json` });
+    expect(l.looks).toHaveLength(6);
+    expect(await tool(fern, "get_look")).toMatchObject({ look: null, noLook: NO_LOOK_YET, links: null });
+  });
+});
+
+describe("list_ideas and get_idea", () => {
+  it("list the key's brand's ideas only, open ones unless asked, never a link only list", async () => {
+    expect((await tool(lumen, "list_ideas")).ideas.map((i: Body) => i.id)).toEqual(["spring"]);
+    expect((await tool(lumen, "list_ideas", { include_closed: true })).ideas.map((i: Body) => i.id).sort()).toEqual(["old", "spring"]);
+    expect((await tool(fern, "list_ideas")).ideas).toEqual([expect.objectContaining({ id: "fern", name: "Fern club", status: "Testing", closed: false })]);
+  });
+
+  it("read one idea in full with its pages, and find no idea of another brand's", async () => {
+    const i = await tool(lumen, "get_idea", { idea: "spring" });
+    expect(i).toMatchObject({
+      id: "spring",
+      name: "Offline notes",
+      hypothesis: "Writers who travel want notes that work offline.",
+      plan: { goal: "signups", target: 500, audience: "b2c", tone: "friendly", toneNotes: "Short sentences.", languages: ["en", "de"] },
+      pages: [{ url: "https://notes.lumen.example/offline", connected: true, check: "found" }],
+    });
+    expect(JSON.stringify(i)).not.toContain(NINA);
+    for (const [key, id] of [[lumen, "fern"], [fern, "spring"], [lumen, "updates"], [lumen, "nope"]] as const) {
+      expect(await tool(key, "get_idea", { idea: id }), `${id}`).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
+    }
+    expect((await tool(lumen, "get_idea", { idea: "../spring" })).refused).toContain("idea:");
+  });
+});
+
+describe("get_waitlist", () => {
+  it("says what the waitlist asks for, its page key and the verified sites, without this copy's own address", async () => {
+    const wl = await tool(lumen, "get_waitlist", { idea: "spring" });
+    expect(wl).toMatchObject({
+      idea: "spring",
+      open: true,
+      asks: "EMAIL",
+      names: true,
+      questions: [{ question: "What do you use for notes now?", options: ["Paper", "An app"], optional: true }],
+      pageKey: "pk_test0000000000000000",
+      sites: ["https://notes.lumen.example"],
+    });
+    expect(await tool(fern, "get_waitlist", { idea: "fern" })).toMatchObject({ pageKey: null, noPageKey: SITES_READ_WORDS.noPageKey, sites: [], noSites: SITES_READ_WORDS.noOrigins });
+    expect(await tool(fern, "get_waitlist", { idea: "spring" })).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
+  });
+});
+
+describe("get_page_results", () => {
+  it("says page results are off while SITES_PAGES_ENABLED is off", async () => {
+    expect(await tool(lumen, "get_page_results", { idea: "spring" })).toMatchObject({ results: null, off: SITES_READ_WORDS.pagesOff });
+  });
+
+  it("gives totals with what each number means, for the key's brand's idea only", async () => {
+    vi.stubEnv("SITES_PAGES_ENABLED", "true");
+    const r = await tool(lumen, "get_page_results", { idea: "spring", days: 30 });
+    expect(r.name).toBe("Offline notes");
+    expect(r.meanings).toBeTypeOf("object");
+    expect(await tool(fern, "get_page_results", { idea: "spring" })).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
+    expect((await tool(lumen, "get_page_results", { idea: "spring", days: 14 })).refused).toContain("days:");
+  });
+});
+
+describe("search_brand", () => {
+  it("says search is off while SEARCH_ENABLED is off, and never calls it", async () => {
+    expect(await tool(lumen, "search_brand", { query: "offline" })).toMatchObject({ hits: [], off: SITES_READ_WORDS.searchOff });
+    expect(search.fn).not.toHaveBeenCalled();
+  });
+
+  it("asks only for what the brand wrote, as an agent, and keeps no other kind it gets back", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_ENABLED", "true");
+    search.fn.mockResolvedValue({
+      ok: true,
+      result: {
+        hits: [
+          { sourceKey: "a", kind: "article", ref: "a1", title: "Notes on a plane", url: "/blog/notes-on-a-plane", snippet: "Offline first.", matched: "words", score: 1 },
+          { sourceKey: "b", kind: "voice_chat", ref: "v1", title: "A call", url: "/x", snippet: "said something", matched: "words", score: 0.9 },
+        ],
+        reranked: false,
+        meaning: false,
+      },
+    });
+    const s = await tool(lumen, "search_brand", { query: "offline" });
+    expect(s.hits).toEqual([{ kind: "article", title: "Notes on a plane", snippet: "Offline first.", url: "/blog/notes-on-a-plane" }]);
+    const [ctx, query, opts] = search.fn.mock.calls[0]!;
+    expect(ctx).toMatchObject({ tenantId: LUMEN_US });
+    expect(query).toBe("offline");
+    expect(opts).toMatchObject({ kinds: [...SITE_SEARCH_KINDS], limit: 5, viewer: { agent: "vizzy" } });
+    for (const k of ["voice_chat", "raise_doc", "raise_application", "list", "journey_email", "broadcast", "repo_map", "learned"]) expect(opts.kinds).not.toContain(k);
+    search.fn.mockResolvedValue({ ok: false, error: "not_granted" });
+    expect(await tool(lumen, "search_brand", { query: "offline" })).toMatchObject({ hits: [], off: SITES_READ_WORDS.searchNotGranted });
+  });
+});
+
+describe("every answer", () => {
+  it("holds no email address, from either brand", async () => {
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    vi.stubEnv("SITES_PAGES_ENABLED", "true");
+    answers.length = 0;
+    for (const key of [lumen, fern]) {
+      await tool(key, "get_brand");
+      await tool(key, "get_look");
+      await tool(key, "list_ideas", { include_closed: true });
+      for (const id of ["spring", "fern", "old"]) {
+        await tool(key, "get_idea", { idea: id });
+        await tool(key, "get_waitlist", { idea: id });
+        await tool(key, "get_page_results", { idea: id });
+      }
+    }
+    expect(answers.length).toBeGreaterThan(10);
+    for (const a of answers) expect(a).not.toMatch(EMAIL);
+  });
+});

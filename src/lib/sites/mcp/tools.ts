@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
+import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { KeyAccess, KeyToolDeps } from "@/lib/work/keyTools";
 import type { WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
@@ -16,7 +17,10 @@ import { SITES_TOOL_NOTE } from "./words";
  * no tool takes a brand, a tenant or a person.
  */
 
-export type SitesDeps = KeyToolDeps;
+export interface SitesDeps extends KeyToolDeps {
+  /** The brand's uploaded fonts, for the font names its look uses (tests pass their own). */
+  brandFonts?: ThemeDeps["fonts"];
+}
 
 /** One call to the Sites server, past the key gate. */
 export interface SitesCall {

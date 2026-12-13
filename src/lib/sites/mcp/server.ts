@@ -5,7 +5,7 @@ import { keyAccessOf, openKeyCall, type WorkKeyHttpDeps } from "@/lib/work/keys/
 import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { isSitesMcpEnabled } from "../flags";
-import { runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
+import { runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
 import { SITES_TOOLS } from "./catalog";
 import { SITES_INSTRUCTIONS } from "./words";
 
@@ -21,7 +21,7 @@ import { SITES_INSTRUCTIONS } from "./words";
  * sites_key_call, with the key id, the organisation, the tool, the status and the time taken.
  */
 
-export interface SitesMcpDeps extends WorkKeyHttpDeps {
+export interface SitesMcpDeps extends WorkKeyHttpDeps, SitesDeps {
   /** The tools (tests pass their own). */
   tools?: readonly SitesTool[];
 }

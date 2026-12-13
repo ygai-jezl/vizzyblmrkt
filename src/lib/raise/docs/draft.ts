@@ -13,7 +13,7 @@ import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
-import { EVIDENCE_ITEMS, reachesMonths, type MenuLine } from "./evidence";
+import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
 import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
@@ -489,13 +489,32 @@ export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n
   return out;
 }
 
+/** The item a slide wants a number over whole months for (a lender's 12 months of sales), when it is held and the number's source reaches them. */
+function wantedRow(section: SectionKey, pack: RaisePack, meaning: MeasureKey): (EvidenceRow & { months: MeasureMonths }) | undefined {
+  const row = pack.menu?.evidence.rows.find((r) => r.section === section && r.months && r.state === "held" && EVIDENCE_ITEMS[r.key].measures.includes(meaning));
+  return row?.months && reachesMonths(meaning, row.months) ? (row as EvidenceRow & { months: MeasureMonths }) : undefined;
+}
+
 /**
  * The whole months a slide wants a number over (a lender's 12 months of sales), when the item it
  * shows is held and the number's source reaches them; else undefined.
  */
 export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: MeasureKey): MeasureMonths | undefined {
-  const row = pack.menu?.evidence.rows.find((r) => r.section === section && r.months && r.state === "held" && EVIDENCE_ITEMS[r.key].measures.includes(meaning));
-  return row?.months && reachesMonths(meaning, row.months) ? row.months : undefined;
+  return wantedRow(section, pack, meaning)?.months;
+}
+
+/**
+ * The Needs of whole months a slide wants (a lender's 12 months of sales) whose default the model's
+ * asks left no room for: the asks keep their place, and the Need stays unless a number on the slide
+ * holds those months.
+ */
+function crowdedOut(section: SectionKey, pack: RaisePack, left: readonly MetricBlock[], shown: readonly MetricBlock[]): Array<{ text: string; evidence: string }> {
+  return left.flatMap((b) => {
+    const row = b.meaning === "typed" ? undefined : wantedRow(section, pack, b.meaning);
+    if (!row) return [];
+    const holds = shown.some((x) => x.meaning !== "typed" && EVIDENCE_ITEMS[row.key].measures.includes(x.meaning) && (x.months ?? 0) >= row.months);
+    return holds ? [] : [{ text: row.ask, evidence: row.key }];
+  });
 }
 
 /**
@@ -526,11 +545,12 @@ function defaultRequests(section: SectionKey, pack: RaisePack, layout: LayoutKey
 
 /**
  * A slide's Needs. With the menu, YouGrow's first: each expected number missing here (with its
- * evidence key), what the pack couldn't see for this section and the amount, then what the model
+ * evidence key), the whole months the slide wants that the model's asks left no room for
+ * (`wanted`), what the pack couldn't see for this section and the amount, then what the model
  * said; one of each evidence key and each text, at most 4. Off, as S1: the model's, then the pack's,
  * then the amount.
  */
-export function needsFor(section: SectionKey, pack: RaisePack, extra: string[]): SlideNeed[] {
+export function needsFor(section: SectionKey, pack: RaisePack, extra: string[], wanted: ReadonlyArray<{ text: string; evidence: string }> = []): SlideNeed[] {
   if (pack.menu) {
     const server: SlideNeed[] = [];
     const add = (text: string, evidence?: string) => {
@@ -539,6 +559,7 @@ export function needsFor(section: SectionKey, pack: RaisePack, extra: string[]):
       server.push({ id: newId("nd"), text: t, ...(evidence ? { evidence } : {}) });
     };
     for (const r of pack.menu.evidence.missing) if (r.section === section) add(r.ask, r.key);
+    for (const w of wanted) add(w.text, w.evidence);
     for (const k of pack.missing) if (MISSING_SECTION[k] === section) add(MISSING_WORDS[k]);
     if (AMOUNT_NEED[section]) add(AMOUNT_NEED[section]!);
     for (const t of extra) add(t);
@@ -627,8 +648,10 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
       : r.months === d.months && (r.grain === d.grain || (!LAYOUTS[layout].chart && r.grain === "total" && measureOf(d.meaning).kind === "flow"));
   const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && gives(a.req, d)));
   const more = await filled(defaults, c.reader, warnings, c.held);
-  blocks.push(...more.blocks.slice(0, Math.max(0, L.blocks - blocks.length)));
+  const room = Math.max(0, L.blocks - blocks.length);
+  blocks.push(...more.blocks.slice(0, room));
   needTexts.push(...more.needs);
+  const wanted = crowdedOut(section, c.pack, more.blocks.slice(room), blocks);
 
   const dropped: string[] = [];
   const t = (s: string, max: number) => clip(renameTokens(s, ids, dropped), max);
@@ -661,7 +684,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     ...(people ? { people } : {}),
     blocks,
     notes,
-    needs: needsFor(section, c.pack, [...m.needs, ...needTexts]),
+    needs: needsFor(section, c.pack, [...m.needs, ...needTexts], wanted),
     sources: [...new Set(m.sources.map((s) => s.trim()).filter((s) => known.has(s)))].slice(0, L.sources),
     ai: { headline: clip(headline, L.headline), points, notes, at: c.now.toISOString(), prompt: at.prompt ?? DRAFT_PROMPT_TAG },
   };

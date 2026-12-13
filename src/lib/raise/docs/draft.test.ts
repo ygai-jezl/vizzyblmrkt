@@ -624,6 +624,57 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       expect(needsSales(s)).toBe(false);
     });
 
+    it("keeps the 12 months Need when the model's asks fill the slide and leave them off, its asks first", async () => {
+      const asks = (layout: string, wanted: Array<{ key?: string; grain?: string; months?: number }>) =>
+        vi.fn(async (prompt: string) => {
+          const ref = (key = "monthlyRevenue") => new RegExp(`^(N\\d+) ${key}`, "m").exec(prompt)?.[1] ?? "N9";
+          return JSON.stringify({
+            title: "Fernhill stock loan",
+            slides: sections.map((section) => ({
+              section,
+              layout: section === "sales" ? layout : "statement",
+              headline: `Fernhill Plants ${section.replace(/_/g, " ")} plainly`,
+              points: [],
+              notes: "Fernhill sells plants.",
+              blocks: section === "sales" ? wanted.map((a, i) => ({ key: `b${i + 1}`, ref: ref(a.key), grain: a.grain ?? "total", ...(a.months ? { months: a.months } : {}) })) : [],
+              needs: [],
+              sources: [],
+            })),
+          });
+        });
+      const shape = (s: DeckSlide) => s.blocks.map((b) => [b.meaning, b.grain, b.months]);
+      const salesNeed = (s: DeckSlide) => s.needs.filter((n) => n.evidence === "monthly_revenue").map((n) => n.text);
+      // Customers by month and now, and three months of sales, on a chart: each as asked, and the Need.
+      generate = asks("chart", [{ key: "payingCustomers", grain: "month", months: 12 }, { key: "payingCustomers" }, { months: 3 }]);
+      const chart = await sales(stripe());
+      expect(shape(chart)).toEqual([
+        ["payingCustomers", "month", 12],
+        ["payingCustomers", "total", undefined],
+        ["monthlyRevenue", "total", 3],
+      ]);
+      expect(salesNeed(chart)).toEqual(["sales for each of the last 12 months"]);
+      // Three asks of sales over fewer months.
+      generate = asks("big_number", [{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]);
+      const fewer = await sales(stripe());
+      expect(shape(fewer)).toEqual([
+        ["monthlyRevenue", "total", 3],
+        ["monthlyRevenue", "total", 6],
+        ["monthlyRevenue", "month", 3],
+      ]);
+      expect(salesNeed(fewer)).toEqual(["sales for each of the last 12 months"]);
+      // A number on the slide holding the 12 needs no Need: a total over them, on a chart too.
+      for (const layout of ["big_number", "chart"]) {
+        generate = asks(layout, [{ months: 3 }, { months: 6 }, { months: 12 }]);
+        const twelve = await sales(stripe());
+        expect(shape(twelve), layout).toEqual([
+          ["monthlyRevenue", "total", 3],
+          ["monthlyRevenue", "total", 6],
+          ["monthlyRevenue", "total", 12],
+        ]);
+        expect(salesNeed(twelve), layout).toEqual([]);
+      }
+    });
+
     it("reads each of the model's asks of sales as asked, and adds the 12 months by month unless an ask shows that figure", async () => {
       const year: unknown[] = ["month", 12, 12 * 1000 + 100 * 66, 12];
       const yearTotal: unknown[] = ["total", 12, 12 * 1000 + 100 * 66, undefined];

@@ -8,7 +8,10 @@ import {
   type DeckTheme,
   type ThemeInput,
 } from "@/lib/raise/docs/theme";
+import { isPageLookKey, type PageLookKey } from "./keys";
 import { PAGE_LOOK_WORDS } from "./words";
+
+export { DECK_LOOK_KEYS, isDeckLookKey, isPageLookKey, PAGE_LOOK_KEYS, type PageLookKey } from "./keys";
 
 /**
  * The brand's look (SITES_LOOKS_ENABLED, website builder 3 of 11): six ways to draw the brand's own
@@ -20,12 +23,6 @@ import { PAGE_LOOK_WORDS } from "./words";
  * once shipped: they are stored on the brand (`look.key`) and decks store the four deck keys.
  * Page tokens, with every text colour checked at 4.5 to 1, are worked out in tokens.ts.
  */
-
-export const PAGE_LOOK_KEYS = ["clean", "bold", "dark", "paper", "showcase", "friendly"] as const;
-export type PageLookKey = (typeof PAGE_LOOK_KEYS)[number];
-
-/** The looks decks draw too: picking one of these on Brand › Look also sets where new decks start. */
-export const DECK_LOOK_KEYS: readonly PageLookKey[] = Object.freeze(["clean", "bold", "dark", "paper"]);
 
 /** Corners: fields and cards, and the button (999 is a pill). */
 export interface LookShape {
@@ -90,16 +87,6 @@ export const PAGE_LOOKS: readonly PageLook[] = Object.freeze([
   look("showcase", false, { radius: 6, buttonRadius: 6 }, showcaseThemeFor),
   look("friendly", false, { radius: 16, buttonRadius: 999 }, friendlyThemeFor),
 ]);
-
-/** Whether a value is one of the six keys. */
-export function isPageLookKey(key: unknown): key is PageLookKey {
-  return typeof key === "string" && (PAGE_LOOK_KEYS as readonly string[]).includes(key);
-}
-
-/** Whether decks draw this look too. */
-export function isDeckLookKey(key: unknown): boolean {
-  return isPageLookKey(key) && DECK_LOOK_KEYS.includes(key);
-}
 
 /** The look for a key, or null for none or one this build doesn't know. */
 export function pageLookOf(key: unknown): PageLook | null {

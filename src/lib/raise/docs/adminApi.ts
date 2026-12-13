@@ -44,7 +44,8 @@ import { loadThemeInput, type DeckTheme, type ThemeDeps, type ThemeInput } from 
 import { defaultLookOf, isLookKey, lookKeyOf, lookOf, lookPanelChoices, lookTheme, type LookChoice } from "./looks";
 import { lookResultsFor, panelLine, type LookResults } from "@/lib/raise/said/lookResults";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
-import { setTenantDeckLook } from "@/lib/tenant/control";
+import { setTenantDeckLook, setTenantLook } from "@/lib/tenant/control";
+import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import type { Tenant } from "@/lib/types/tenant";
 import { getTenantById } from "@/lib/tenant";
 import {
@@ -637,7 +638,12 @@ const LookBody = z.object({
  * to Clean.", so a sent version keeps the look it was sent in. With makeDefault, the brand's default
  * for new decks and fund copies too. The same look saves nothing (and may still set the default).
  */
-export async function lookFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps & { setDefault?: typeof setTenantDeckLook } = {}): Promise<Response> {
+export async function lookFromRequest(
+  ctx: TenantContext,
+  docId: string,
+  body: unknown,
+  deps: ApiDeps & { setDefault?: typeof setTenantDeckLook; setLook?: typeof setTenantLook } = {},
+): Promise<Response> {
   if (!isRaiseReasonsEnabled()) return json({ error: "not_found" }, 404);
   const parsed = LookBody.safeParse(body);
   if (!parsed.success) return invalid(parsed.error.issues);
@@ -649,7 +655,12 @@ export async function lookFromRequest(ctx: TenantContext, docId: string, body: u
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
   const look = parsed.data.look;
-  if (parsed.data.makeDefault) await (deps.setDefault ?? setTenantDeckLook)(ctx.tenantId, look, deps.db);
+  // With the brand's look on (SITES_LOOKS_ENABLED) a deck's default is the brand's look: one choice
+  // for pages and decks, which also sets raiseDeckLook. Off, only the deck default, as before.
+  if (parsed.data.makeDefault) {
+    if (isSitesLooksEnabled()) await (deps.setLook ?? setTenantLook)(ctx.tenantId, { key: look, by: ctx.userId ?? null }, deps.db);
+    else await (deps.setDefault ?? setTenantDeckLook)(ctx.tenantId, look, deps.db);
+  }
   // Drawn the same already (a deck with none is Clean): no new version.
   if (lookKeyOf(doc.look) === look) return json({ doc: await deckView(ctx, doc, deps), saved: false });
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: doc.version, slides: doc.current.slides, note: NOTE_WORDS.lookChanged(lookOf(look).label), by: ctx.userId ?? "unknown", keepAi: false, look }, deps);

@@ -1046,12 +1046,15 @@ on, a chart slide draws the series covering the most months among those of the n
 series shows, the first of two the same, so the 12 beside 3 draws the 12; another number never takes
 the first series' place. The browser learns the switch from the deck's view, and the studio, its
 thumbnails and versions, Present and the PDF all pass it to the slide. With the switch on, the
-prompt says the slide should read sales for 12 months by month, and get_raise_doc gives the item
-`wants` (its number and months), which Vizzy's tool follows; neither says so off, where 12 months
-can't be read. A level read by month is said to the model, and in a check's words, as where it stood
+prompt says the slide should read sales for 12 months by month, unless a slide of that section
+already holds a number of them over the 12 (so a rewrite or the fix pass never adds them twice), and
+get_raise_doc gives the item `wants` (its number and months), which Vizzy's tool follows; neither
+says so off, where 12 months can't be read. A level read by month is said to the model, and in a check's words, as where it stood
 at each month's end. Off, no stream read by month is offered, a read by month is refused as invalid
 input as before, Vizzy's client reads by day wherever the app lists no stream by month (it learns that
-from the list, as Python can't read the switch), and every deck path is as before. The words of
+from the list, as Python can't read the switch), and every deck path is as before. Turned off after
+decks hold numbers read by month, a refresh keeps those figures and says reading by month is off,
+never that the tool couldn't be read. The words of
 three meanings (recurring revenue, revenue by month, paying customers) say what a read by month
 gives, phrased to be true on and off. A later cut also judged a Need by what the slide draws and typed runs
 by their month labels, brought an older reading up to date in place, and drew one figure once; each

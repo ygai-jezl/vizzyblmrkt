@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { numberKeys } from "@/lib/metrics/meanings";
 import type { ConnectionGrant, DataConnection } from "@/lib/types/dataConnection";
-import { agentConnections, agentLiveRead, NO_AGENT_GRANT } from "./agentApi";
+import { agentConnections, agentLiveRead, FILES_NOT_NUMBERS, NO_AGENT_GRANT } from "./agentApi";
 import type { ConnectorActor } from "./grants";
 import { connect, setGrants } from "./service";
 
@@ -81,6 +81,19 @@ describe("list_connections", () => {
     await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { connectorId: "cloudflare", account: "0123456789abcdef0123456789abcdef", health });
     const r = await agentConnections(A, forAdmin, { db, now: NOW });
     expect((r.body.connections as Array<{ problem: string | null }>)[0]!.problem).toBe("Cloudflare turned the token down. Vizzy can't read it until you reconnect.");
+  });
+
+  it("lists a Google Drive and Slides connection with no streams, saying it gives files, not numbers", async () => {
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { connectorId: "google-drive", account: "alex@example.com", grants: [...VIZZY, { to: "members", can: "read" }] });
+    const r = await agentConnections(A, forAdmin, { db, now: NOW });
+    expect((r.body.connections as unknown[])[0]).toMatchObject({ connector: "Google Drive and Slides", gives: "files", canRead: false, cannotReadBecause: FILES_NOT_NUMBERS, streams: [] });
+    // With this copy's Google client set, so the connector is on: refused before its token is opened.
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
+    const transport = vi.fn();
+    expect(await agentLiveRead(A, forAdmin, { connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", stream: "picked_files", period: "last_7_days" }, { db, now: NOW, transport })).toEqual({ status: 400, body: { error: "unknown_stream" } });
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("lets Vizzy read for a member only when members may read too", async () => {

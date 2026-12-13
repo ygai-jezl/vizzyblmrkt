@@ -15,8 +15,9 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
+import { PICKER_NOT_FILES, PICKER_UNCONFIGURED, pickerSettings, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
 import { connectorMessage, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
@@ -200,7 +201,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),
-      lag: lagWords(p.lagDays),
+      lag: p.shape === "files" ? "" : lagWords(p.lagDays),
       liveBy: p.liveBy,
       collect: p.collect && isConnectorsCollectEnabled() ? p.collect.where : null,
     })),
@@ -284,11 +285,13 @@ export interface ConnectionView {
   connectorInitials?: string;
   /** False when this copy has the connector switched off: the connection stays, unread. */
   connectorOn: boolean;
+  /** What it gives: numbers to read, or files a person picks (Google Drive and Slides). */
+  gives: "numbers" | "files";
   label: string;
   status: DataConnection["status"];
   /** `since`: when the failures in a row began, or null. */
   health: { state: ReturnType<typeof shownState>; lastOkAt: string | null; lastCheckedAt: string | null; message: string | null; pausedUntil: string | null; since?: string | null };
-  /** True after a sign in until an admin picks the site or property it reads. */
+  /** True after a sign in until an admin picks the site or property it reads; never for files. */
   needsAccount: boolean;
   canReadLive: boolean;
   /** The last day collected, for anyone who may read it, while collected numbers are on; else null. */
@@ -383,6 +386,8 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
   const part = conn.source ? (opts.part ?? null) : null;
   const live = opts.partLive !== false && (!part || part.reads === "live" || part.reads === "source" || part.reads === "paused");
   const known = knownConnector(conn.connectorId);
+  // A files connection names its Google account at sign in and reads no numbers.
+  const files = !!known && givesFiles(known);
   const view: ConnectionView = {
     id: conn.id,
     connectorId: conn.connectorId,
@@ -390,6 +395,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     ...(known?.icon ? { connectorIcon: known.icon } : {}),
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
+    gives: files ? "files" : "numbers",
     label: conn.label,
     status: conn.status,
     health: {
@@ -400,8 +406,8 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
       pausedUntil: conn.health.pausedUntil,
       since: conn.health.since ?? null,
     },
-    needsAccount: conn.status === "connected" && !conn.account,
-    canReadLive: live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
+    needsAccount: !files && conn.status === "connected" && !conn.account,
+    canReadLive: !files && live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
     collectedTo: null,
   };
   if (part) {
@@ -802,6 +808,8 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
   if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected") };
   const manifest = getConnector(conn.connectorId);
   if (!manifest) return { ok: false, result: refuse(404, "connector_off") };
+  // A files connection has no stream to read live: refused before its token is opened.
+  if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };
   const now = nowOf(deps);
   if (isCallPaused(conn, now)) return { ok: false, result: providerRefusal("paused") };
   if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed") };
@@ -811,6 +819,27 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
     await changeDataConnection(ctx, conn.id, (cur) => outcomePlan(cur, { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec }, actor, now, null), deps.db);
   }
   return { ok: false, result: kept.code === "secret_unopenable" ? providerRefusal("secret_unopenable") : connectionRefusal(conn, kept.code, kept.part) };
+}
+
+/**
+ * Open Google's Picker on a files connection (Google Drive and Slides): a fresh access token for the
+ * connection's sign in (kept fresh by the token keeper, drive.file only), the Picker's key and its
+ * app id. Admins only, the brand's own connection only (a part never: a files connector is never
+ * shared). The token goes to the browser for the Picker and is never logged or stored there.
+ */
+export async function pickerAccess(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<ServiceResult<PickerAccess>> {
+  const conn = await load(ctx, id, deps);
+  if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
+  if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
+  const m = knownConnector(conn.connectorId);
+  if (conn.source || !m || !givesFiles(m) || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", PICKER_NOT_FILES);
+  const settings = pickerSettings();
+  if (!settings) return refuse(503, "picker_unconfigured", PICKER_UNCONFIGURED);
+  const u = await usable(ctx, actor, id, "check", deps);
+  if (!u.ok) return u.result;
+  // The token keeper may have just refreshed it: its expiry is on the record it wrote.
+  const fresh = await load(ctx, id, deps);
+  return { ok: true, status: 200, value: { accessToken: u.token, apiKey: settings.apiKey, appId: settings.appId, expiresAt: fresh?.tokenExpiresAt ?? null } };
 }
 
 export interface CheckOutcome {

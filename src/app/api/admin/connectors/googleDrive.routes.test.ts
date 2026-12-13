@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+
+// Google Drive and Slides through the routes: Sign in with Google names the Google account as the
+// connection's account (nothing to pick), and the picker route hands the brand's admins what
+// Google's Picker needs. Google is never called: the global fetch that src/lib/security/ssrf.ts
+// uses is a stub answering by address. Every account is made up, at example.com.
+const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => store.db,
+}));
+
+const startRoute = await import("./[connectorId]/start/route");
+const callbackRoute = await import("./callback/route");
+const pickerRoute = await import("./connections/[connectionId]/picker/route");
+const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
+const { healthyAt } = await import("@/lib/connectors/health");
+const { PICKER_UNCONFIGURED, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
+const { SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { getForActor } = await import("@/lib/connectors/service");
+
+const ORIGIN = "https://app.yougrow.test";
+const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const member = { ...admin, userId: "usr_member", role: "member" };
+const otherBrand = { ...admin, tenantId: "ten_B" };
+const SCOPE = "https://www.googleapis.com/auth/drive.file";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
+const PICKER_KEY = "made-up-picker-key-0123456789abcdef";
+const PROJECT_NUMBER = "123456789012";
+
+const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+let tokenAnswer: () => Response;
+let address: string;
+let fetchMock: ReturnType<typeof vi.fn>;
+let db: FakeFirestore;
+const logged: string[] = [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  __resetRateLimitState();
+  logged.length = 0;
+  db = new FakeFirestore();
+  store.db = db;
+  address = "alex@example.com";
+  tokenAnswer = () => answer({ access_token: "made-up-access", refresh_token: "made-up-refresh", expires_in: 3599, scope: SCOPE, token_type: "Bearer" });
+  fetchMock = vi.fn(async (url: string | URL) => {
+    if (String(url) === TOKEN_URL) return tokenAnswer();
+    if (String(url) === ABOUT_URL) return answer({ user: { emailAddress: address } });
+    return answer({}, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "drive-route-test-vault-root-0123456789ab");
+  vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
+  vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
+  vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", ORIGIN);
+  vi.stubEnv("CONNECTOR_GOOGLE_PICKER_KEY", PICKER_KEY);
+  vi.stubEnv("CONNECTOR_GOOGLE_PROJECT_NUMBER", PROJECT_NUMBER);
+  session.getAdminContext.mockResolvedValue(admin);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const p = (connectorId: string) => ({ params: Promise.resolve({ connectorId }) });
+async function start(body?: unknown) {
+  const res = await startRoute.POST(
+    new Request(`${ORIGIN}/api/admin/connectors/google-drive/start`, {
+      method: "POST",
+      headers: { "content-type": "application/json", host: "app.yougrow.test" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+    p("google-drive"),
+  );
+  expect(res.status).toBe(200);
+  const url = new URL(((await res.json()) as { url: string }).url);
+  return { url, state: url.searchParams.get("state")!, cookie: (res.headers.get("set-cookie") ?? "").split(";")[0]! };
+}
+const callback = (query: Record<string, string>, cookie: string) =>
+  callbackRoute.GET(new Request(`${ORIGIN}/api/admin/connectors/callback?${new URLSearchParams(query)}`, { headers: { host: "app.yougrow.test", "sec-fetch-site": "cross-site", cookie } }));
+const where = (res: Response) => new URL(res.headers.get("location") ?? "", ORIGIN);
+const connections = () => db.dump("data_connections");
+
+async function connect(): Promise<string> {
+  const s = await start();
+  const to = where(await callback({ state: s.state, code: "made-up-code" }, s.cookie));
+  expect(to.searchParams.get("status")).toBe("connected");
+  return to.searchParams.get("connection")!;
+}
+
+function pick(id: string, headers: Record<string, string> = {}) {
+  return pickerRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/picker`, { method: "POST", headers: { host: "app.yougrow.test", ...headers } }), {
+    params: Promise.resolve({ connectionId: id }),
+  });
+}
+
+describe("signing in to Google Drive and Slides", () => {
+  it("asks Google for drive.file alone, and saves the Google account as the account, with nothing to pick", async () => {
+    const s = await start();
+    expect(s.url.searchParams.get("scope")).toBe(SCOPE);
+    const to = where(await callback({ state: s.state, code: "made-up-code" }, s.cookie));
+    expect(to.pathname).toBe("/admin/account/connections/google-drive");
+    const id = to.searchParams.get("connection")!;
+    const conn = (await forTenant(admin as never, db).dataConnections.getById(id))!;
+    expect(conn).toMatchObject({ connectorId: "google-drive", method: "oauth_pkce", account: "alex@example.com", status: "connected", grants: [] });
+    expect(JSON.stringify(db.raw("data_connections", id))).not.toMatch(/made-up-(access|refresh)/);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([TOKEN_URL, ABOUT_URL]);
+    // So the Listing doesn't send it on to a picker of sites, and Connected offers the Picker instead.
+    const view = await getForActor(admin as never, { kind: "human", uid: "usr_admin", role: "admin" }, id, { db });
+    expect(view).toMatchObject({ ok: true, value: { gives: "files", needsAccount: false, canReadLive: false, details: { account: "alex@example.com" } } });
+  });
+
+  it("connects one Google account once per brand", async () => {
+    await connect();
+    const s = await start();
+    expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reason")).toBe("already_connected");
+    expect(connections()).toHaveLength(1);
+    address = "sam@example.com";
+    await connect();
+    expect(connections()).toHaveLength(2);
+  });
+
+  it("signs in again only as the same Google account, in its own words", async () => {
+    const id = await connect();
+    address = "sam@example.com";
+    const s = await start({ connectionId: id });
+    expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reason")).toBe("other_google_account");
+    expect(SIGNIN_REASONS.other_google_account).toContain("another Google account");
+    address = "alex@example.com";
+    const again = await start({ connectionId: id });
+    expect(Object.fromEntries(where(await callback({ state: again.state, code: "made-up-code" }, again.cookie)).searchParams)).toEqual({ status: "connected", connection: id, reconnected: "1" });
+  });
+
+  it("says the files permission was left unticked when Google didn't grant drive.file", async () => {
+    tokenAnswer = () => answer({ access_token: "a", refresh_token: "r", expires_in: 3599, scope: "openid" });
+    const s = await start();
+    expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reason")).toBe("files_scope_not_granted");
+    expect(connections()).toEqual([]);
+  });
+});
+
+describe("the picker route", () => {
+  it("gives the brand's admin a fresh token, the Picker's key and app id, never cached and never logged", async () => {
+    const id = await connect();
+    const res = await pick(id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({ accessToken: "made-up-access", apiKey: PICKER_KEY, appId: PROJECT_NUMBER, expiresAt: expect.any(String) });
+    expect(logged.join("\n")).not.toContain("made-up-access");
+  });
+
+  it("refreshes a token that has run out before handing it over", async () => {
+    const id = await connect();
+    await changeDataConnection(admin as never, id, () => ({ patch: { tokenExpiresAt: "2020-01-01T00:00:00.000Z" }, activity: [] }), db);
+    tokenAnswer = () => answer({ access_token: "made-up-access-2", expires_in: 3599, scope: SCOPE, token_type: "Bearer" });
+    const body = (await (await pick(id)).json()) as { accessToken: string; expiresAt: string };
+    expect(body.accessToken).toBe("made-up-access-2");
+    expect(Date.parse(body.expiresAt)).toBeGreaterThan(Date.now());
+  });
+
+  it("answers 503 with Google Drive and Slides off, or with no Picker key or project number", async () => {
+    const id = await connect();
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    let res = await pick(id);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "connector_off", message: DRIVE_OFF_MESSAGE });
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    for (const [key, value] of [
+      ["CONNECTOR_GOOGLE_PICKER_KEY", ""],
+      ["CONNECTOR_GOOGLE_PICKER_KEY", "not a key"],
+      ["CONNECTOR_GOOGLE_PROJECT_NUMBER", ""],
+      ["CONNECTOR_GOOGLE_PROJECT_NUMBER", "my-project"],
+    ] as const) {
+      vi.stubEnv("CONNECTOR_GOOGLE_PICKER_KEY", PICKER_KEY);
+      vi.stubEnv("CONNECTOR_GOOGLE_PROJECT_NUMBER", PROJECT_NUMBER);
+      vi.stubEnv(key, value);
+      res = await pick(id);
+      expect(res.status, `${key}=${value}`).toBe(503);
+      expect(await res.json()).toEqual({ error: "picker_unconfigured", message: PICKER_UNCONFIGURED });
+    }
+  });
+
+  it("refuses the signed out, a member, a cross-site call and another brand's connection", async () => {
+    const id = await connect();
+    session.getAdminContext.mockResolvedValueOnce(null);
+    expect((await pick(id)).status).toBe(401);
+    session.getAdminContext.mockResolvedValueOnce(member);
+    expect((await pick(id)).status).toBe(403);
+    expect((await pick(id, { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" })).status).toBe(403);
+    session.getAdminContext.mockResolvedValueOnce(otherBrand);
+    const other = await pick(id);
+    expect(other.status).toBe(404);
+    expect(JSON.stringify(await other.json())).not.toContain("made-up");
+    expect((await pick("dcn_zzzzzzzzzzzzzzzzzzzz")).status).toBe(404);
+  });
+
+  it("refuses a connection that doesn't give files, and one that is paused or disconnected", async () => {
+    const id = await connect();
+    await changeDataConnection(admin as never, id, () => ({ patch: { pausedAt: "2026-12-13T09:00:00.000Z", health: { state: "paused", lastOkAt: null, lastCheckedAt: null, lastErrorCode: null, failures: 0, pausedUntil: null } }, activity: [] }), db);
+    expect((await pick(id)).status).toBe(409);
+    await changeDataConnection(admin as never, id, () => ({ patch: { status: "disconnected", disconnectedAt: "2026-12-13T09:30:00.000Z" }, activity: [] }), db);
+    expect((await pick(id)).status).toBe(409);
+    // A numbers connection signed in with Google: no Picker for it, before its token is opened.
+    vi.stubEnv("CONNECTOR_SEARCH_CONSOLE_ENABLED", "true");
+    const at = "2026-12-13T09:00:00.000Z";
+    const sc = "dcn_bbbbbbbbbbbbbbbbbbbb";
+    await createDataConnection(
+      admin as never,
+      { id: sc, connectorId: "search-console", method: "oauth_pkce", label: "Google Search Console", account: "sc-domain:example.com", ownerUid: "usr_admin", grants: [], secrets: {}, tokenExpiresAt: null, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null },
+      [{ kind: "connected", by: "usr_admin", at }],
+      db,
+    );
+    const res = await pick(sc);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "method_not_supported" });
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]) === TOKEN_URL)).toHaveLength(1);
+  });
+
+  it("answers 404 with connected data off, before reading the session", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "false");
+    expect((await pick("dcn_aaaaaaaaaaaaaaaaaaaa")).status).toBe(404);
+    expect(session.getAdminContext).not.toHaveBeenCalled();
+  });
+});

@@ -78,6 +78,14 @@ const nextConfig: NextConfig = {
   // user agent is on its short bot list, which misses AI crawlers (GPTBot, ClaudeBot,
   // PerplexityBot) and Googlebot itself.
   htmlLimitedBots: /.*/,
+  // With SKIP_BUILD_CHECKS=true (apphosting.yaml sets it for builds only), `next build` skips its
+  // own type check and lint. On 13 Dec 2026 the type check passed the 4 GB Node heap that App
+  // Hosting's build machine (about 8 GB) can give it, and the dev build stopped with "JavaScript
+  // heap out of memory". CI runs `npm run typecheck`, `npm run lint` and a full `next build` with
+  // both checks on every pull request, so nothing reaches dev or main unchecked. Anywhere else
+  // (your own machine, CI) the checks run as before.
+  typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_CHECKS === "true" },
+  eslint: { ignoreDuringBuilds: process.env.SKIP_BUILD_CHECKS === "true" },
   // Security headers applied to every response. The public landing pages and
   // the admin portal both inherit these baseline protections.
   async headers() {

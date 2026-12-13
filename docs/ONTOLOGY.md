@@ -1543,20 +1543,22 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them).
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_APPLICATIONS_ENABLED also one kind "application" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it ("vizzy" or a user id) and when; never anything about the people who read it.
   - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
+  - `deleteApplication` in `src/lib/raise/applications/store.ts`, on removing the record (an admin deletes an application on Content › Raise kit › Applications)
   - Gap: no path deletes a whole brand and everything it holds
   - Gap: a team member's erase does not find a team slide that names them: it is free text
   - Gap: the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`
   - Gap: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
-- Search: `raise_doc`
+  - `readApplication` in `src/lib/raise/applications/store.ts`, on the team member themselves (anyone on the team copies an application's answers on its page (Copy all))
+- Search: `raise_doc`, `raise_application`
 - Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
-- Made by: `raise_write`, `deck_outline`, `canvas.raise_deck` (see Learning)
+- Made by: `raise_write`, `deck_outline`, `canvas.raise_deck`, `canvas.raise_application` (see Learning)
 
 ### Room question (`room_question`)
 
@@ -2536,11 +2538,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-137 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 62 none.
+138 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 63 none.
 
-182 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 85 none.
+183 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 86 none.
 
-Not learning: 140 of 182 call sites, under gap and none lines.
+Not learning: 141 of 183 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2847,6 +2849,8 @@ No line says this yet.
   - `src/lib/canvas/kinds/raiseDeck.ts`
 - `canvas.raise_update` (canvas). An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from.
   - `src/lib/canvas/kinds/raiseUpdate.ts`
+- `canvas.raise_application` (canvas). The answers are copied out of YouGrow into another organisation's form and never sent through it, so nothing shows which answer a person used.
+  - `src/lib/canvas/kinds/raiseApplication.ts`
 - `canvas.list_entries` (canvas). Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste.
   - `src/lib/canvas/kinds/listEntries.ts`
 - `canvas.list_entry` (canvas). A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste.

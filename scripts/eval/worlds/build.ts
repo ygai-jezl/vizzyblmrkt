@@ -4,6 +4,7 @@ import { BRANDS, type BrandSeed } from "./seeds";
 import { familiesFor, type Call } from "./families";
 import { ROUTES, pathOf, type RouteModule } from "./routes";
 import { seedBrand, type Clock } from "./seed";
+import { WORLD_ORIGIN } from "./harness";
 
 /**
  * The world builder: each made-up brand written into the fake database through each feature's
@@ -37,8 +38,6 @@ export interface WorldFile {
 /** The world files of every brand, by path under agents/evals/vizzy/worlds. */
 export type Worlds = Map<string, WorldFile>;
 
-const ORIGIN = "http://localhost:3002";
-
 /** Code unit order, the same on every machine (localeCompare follows the machine's locale). */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -69,7 +68,7 @@ async function call(b: BrandSeed, c: Call): Promise<{ status: number; body: unkn
   const handler = mod[c.method];
   if (!handler) throw new Error(`${c.route} has no ${c.method}`);
   const q = Object.entries(c.query ?? {});
-  const url = `${ORIGIN}${pathOf(c.route, c.params)}${q.length ? `?${new URLSearchParams(q).toString()}` : ""}`;
+  const url = `${WORLD_ORIGIN}${pathOf(c.route, c.params)}${q.length ? `?${new URLSearchParams(q).toString()}` : ""}`;
   const req = new Request(url, {
     method: c.method,
     headers: { "x-canvas-context": tokenOf(b), "content-type": "application/json" },

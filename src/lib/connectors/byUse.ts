@@ -143,8 +143,10 @@ function numbersOf(stream: ProducedStream, from: Record<string, unknown>): UseRo
 /** The kept rolled doc for the period, as rows, or null when the stream doesn't keep it. */
 async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: ProducedStream, ask: UseAsk, deps: UseDeps): Promise<Omit<UseRead, "connectionId" | "connectorId" | "connector" | "stream" | "meanings"> | null> {
   const span = typeof ask.period === "string" ? ROLLED[ask.period] : undefined;
-  if (!span || !stream.collect || !stream.collect.by.includes(ask.by) || !conn.collect || !isConnectorsCollectEnabled()) return null;
-  const doc = await readSnapshot(ctx, rolledId(conn.id, conn.collect.gen, stream.stream, ask.by, span), deps);
+  // A month is never collected: a kept day is one day's totals.
+  const by = ask.by === "month" ? null : ask.by;
+  if (!span || !by || !stream.collect || !stream.collect.by.includes(by) || !conn.collect || !isConnectorsCollectEnabled()) return null;
+  const doc = await readSnapshot(ctx, rolledId(conn.id, conn.collect.gen, stream.stream, by, span), deps);
   if (!doc || !doc.window) return null;
   const joined = LIVE_BY_JOINS[ask.by];
   const limit = Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows);

@@ -6,10 +6,12 @@ vi.mock("@/lib/auth/session", () => session);
 
 const { byLabel, deckView, newDeckEvidence, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
 const { WHERE_WORDS } = await import("./words");
-const { saveBody } = await import("./edit");
-const { metricReader, typedBlock } = await import("./metrics");
+const { pendingServerBlock, saveBody } = await import("./edit");
+const { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
+const { fillBlock, metricReader, typedBlock } = await import("./metrics");
+const { chartSource } = await import("@/components/admin/raise-deck/DeckChart");
 const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("./store");
-const { ACME, ACME_MEMBER, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
+const { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 type RaiseDoc = import("./types").RaiseDoc;
 
 const req = (headers: Record<string, string> = {}) => new Request("http://localhost/api/admin/raise/docs", { headers });
@@ -110,6 +112,50 @@ describe("a person's slides", () => {
     (changed[5]!.blocks[1] as unknown as { value: number }).value = 210000;
     const restamped = await slidesFromInput({ ...ACME, userId: "usr_other" }, stored, changed as never, reader);
     expect(restamped[5]!.blocks[1]).toMatchObject({ value: 210000, source: { typedBy: "usr_other" } });
+  });
+});
+
+describe("a chart by month from Stripe's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+  });
+
+  it("saves recurring revenue and paying customers inserted by month as a series, the figure the last month's", async () => {
+    await seedStripe(ACME, db);
+    const doc = await deck();
+    const reader = metricReader(ACME, { db, now: () => NOW, catalog: stripeCatalog, live: stripeLive({ now: NOW }) });
+    const slides = doc.current.slides.map((s, i) =>
+      i === 3 ? { ...s, layout: "chart" as const, headline: "Recurring revenue", blocks: [pendingServerBlock({ meaning: "mrr", grain: "month", months: 12 }, true), pendingServerBlock({ meaning: "payingCustomers", grain: "month", months: 6 }, true)] } : s,
+    );
+    const saved = await slidesFromInput(ACME, doc, saveBody(doc.version, doc.title, slides).slides as never, reader);
+    const [mrr, customers] = saved[3]!.blocks;
+    // The figure is where it stood in the last month, named for that month; the chart spans the 12.
+    expect(mrr).toMatchObject({ meaning: "mrr", grain: "month", months: 12, value: 610, currency: "GBP", connectionId: STRIPE_CONNECTION, periodWords: "Oct 2026", source: { kind: "connected", connector: "Stripe" } });
+    expect(chartSource(mrr!)).toBe("Monthly recurring revenue, 12 months to Oct 2026. Seen by YouGrow.");
+    expect(mrr!.series!.map((p) => p.value)).toEqual(Array.from({ length: 12 }, (_, i) => 500 + i * 10));
+    expect(customers).toMatchObject({ meaning: "payingCustomers", grain: "month", months: 6, value: 15, periodWords: "Oct 2026" });
+    expect(chartSource(customers!)).toBe("Paying customers, 6 months to Oct 2026. Seen by YouGrow.");
+    expect(customers!.series!.map((p) => p.label)).toEqual(["May", "Jun", "Jul", "Aug", "Sep", "Oct"]);
+  });
+
+  it("keeps a stored 12 months figure as it was on save when month reads are turned off", async () => {
+    await seedStripe(FERNHILL, db);
+    const reader = metricReader(FERNHILL, { db, now: () => NOW, catalog: stripeCatalog, live: stripeLive({ now: NOW }) });
+    // Filled while on, and stored with the Need still there, as a deck saved before the Need rule.
+    const year = (await fillBlock(reader, { meaning: "monthlyRevenue", grain: "month", months: 12 })).block;
+    expect(year).toMatchObject({ months: 12, value: 12 * 1000 + 100 * 66 });
+    const want = { id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" };
+    const slides = preSeedSlides().slice(0, 5);
+    slides[1] = { ...slides[1]!, section: "sales", layout: "chart", headline: "Sales", blocks: [year], needs: [want] };
+    const r = await createRaiseDoc(FERNHILL, { audience: "lender", stage: "pre_seed", title: "Fernhill loan", slides, sources: [], outline: "lender_loan", by: "vizzy", note: "First draft by Vizzy." }, { db, now: () => NOW });
+    if (!r.ok) throw new Error(r.error);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const saved = (await slidesFromInput(FERNHILL, r.value, saveBody(r.value.version, r.value.title, r.value.current.slides).slides as never, reader))[1]!;
+    // The stored figure stays frozen, and a save settles no Need, as before.
+    expect(saved.blocks[0]).toMatchObject({ id: year.id, months: 12, value: 12 * 1000 + 100 * 66 });
+    expect(saved.needs.map((n) => n.evidence)).toEqual(["monthly_revenue"]);
   });
 });
 

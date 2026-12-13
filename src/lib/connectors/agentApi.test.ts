@@ -101,6 +101,13 @@ describe("read_connected_live", () => {
     expect(await agentLiveRead(A, forAdmin, { connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", ...q }, { db, now: NOW })).toMatchObject({ status: 404, body: { error: "connector_off" } });
   });
 
+  it("refuses a read by month with the switch off as dev did, before looking up the connection", async () => {
+    const q = { stream: "search_performance", from: "2026-11-01", to: "2026-11-10", by: "month" };
+    expect(await agentLiveRead(A, forAdmin, { connectionId: "dcn_cccccccccccccccccccc", ...q }, { db, now: NOW })).toEqual({ status: 400, body: { error: "invalid_input" } });
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    expect(await agentLiveRead(A, forAdmin, { connectionId: "dcn_cccccccccccccccccccc", ...q }, { db, now: NOW })).toMatchObject({ status: 404, body: { error: "not_found" } });
+  });
+
   it("says a token Cloudflare turns down during a read in its tool's words, naming Vizzy", async () => {
     vi.stubEnv("CONNECTOR_CLOUDFLARE_ENABLED", "true");
     vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");

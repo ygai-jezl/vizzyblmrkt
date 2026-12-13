@@ -45,6 +45,7 @@ from .tools.view_counts import get_view_counts
 from .tools.lists import draft_list, get_lists, propose_list_entries
 from .tools.email_style import get_email_style, suggest_email_style
 from .tools.image_style import get_image_style, suggest_image_style
+from .tools.look import get_look
 from .tools.journey_style import get_journey_email_style, set_journey_email_style
 from .tools.brand_map import get_brand_map, suggest_brand_map
 from .tools.brand_notes import get_brand_notes, suggest_brand_notes
@@ -101,6 +102,7 @@ root_agent = LlmAgent(
     # style and save a suggestion an admin applies; get/set_journey_email_style read
     # and set one journey's own look, in its draft (Lifecycle Ops has them too);
     # get/suggest_image_style read the brand's image style and save a suggestion an admin applies;
+    # get_look reads the brand's look for pages and decks, the six looks and its links (read only);
     # get_brand_map/suggest_brand_map read the brand map and file suggestions an admin
     # accepts; get_brand_notes/suggest_brand_notes read What we've seen and file suggested
     # notes in the person's own words; get_competitors reads Brand › Competitors (read only);
@@ -148,6 +150,7 @@ root_agent = LlmAgent(
         suggest_email_style,
         get_image_style,
         suggest_image_style,
+        get_look,
         get_journey_email_style,
         set_journey_email_style,
         get_brand_map,

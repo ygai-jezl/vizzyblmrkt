@@ -1,8 +1,9 @@
 import type { AvailableMeasure, MeasureGap } from "@/lib/metrics/measureReader";
-import { canType, connectedSource, measureOf, ownSource, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { canType, connectedSource, measureOf, ownSource, readsOf, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
 import type { CoverageTable, OutcomeSource } from "@/lib/metrics/outcomes";
 import { OUTLINES } from "./outlines";
-import type { OutlineId, SectionKey } from "./types";
+import type { MetricBlock, OutlineId, SectionKey } from "./types";
 
 /**
  * What investors and lenders look for, by deck and slide (RAISE_NUMBERS_ENABLED), and what a brand
@@ -246,12 +247,29 @@ function askOf(item: EvidenceItem, voice: Voice, label: string): string {
 const subjectKey = (a: AvailableMeasure) => `${a.key}|${a.value.subject?.id ?? ""}`;
 const isHeld = (a: AvailableMeasure) => a.state === "held" || a.state === "readable";
 
-/** Whether a measure can reach the months a want needs: a lender's 12 months of sales. */
-export function reachesMonths(key: MeasureKey, months: MeasureMonths | undefined): boolean {
+/**
+ * Whether a measure can reach the months a want needs: a lender's 12 months of sales. A tool's
+ * month rows (CONNECTOR_MONTHS_ENABLED) reach further than its days.
+ */
+export function reachesMonths(key: MeasureKey, months: MeasureMonths | undefined, monthRows: boolean = isConnectorMonthsEnabled()): boolean {
   if (!months) return true;
-  return (measureOf(key).windows?.months ?? []).some((m) => m >= months);
+  return (readsOf(measureOf(key), monthRows).windows?.months ?? []).some((m) => m >= months);
 }
 const reaches = (key: MeasureKey, want: Want) => reachesMonths(key, want.months);
+
+const isEvidenceKey = (k: unknown): k is EvidenceKey => typeof k === "string" && (EVIDENCE_KEYS as readonly string[]).includes(k);
+
+/**
+ * Whether a number of a Need's item meets it, the one exception to the rule that any number of the
+ * item does: with month rows on (`monthRows`), where the outline wants the item over whole months (a
+ * lender's 12 months of sales), YouGrow's number over fewer months doesn't. A typed number meets it
+ * as before, and off nothing changes.
+ */
+export function meetsMonths(outline: OutlineId | undefined, section: SectionKey, evidence: string | undefined, b: Pick<MetricBlock, "meaning" | "months">, monthRows: boolean): boolean {
+  if (!monthRows || !outline || !isEvidenceKey(evidence) || b.meaning === "typed") return true;
+  const months = EVIDENCE_WANTS[outline][section]?.find((w) => w.item === evidence)?.months;
+  return months === undefined || (b.months ?? 0) >= months;
+}
 
 /** A number a connected tool gives, not YouGrow's own records. */
 const fromTool = (key: MeasureKey) => connectedSource(measureOf(key)) !== null && ownSource(measureOf(key)) === null;
@@ -362,6 +380,8 @@ export interface MenuLine {
   trend?: Trend;
   /** Active people: the product's quiet clock, in days. */
   clockDays?: number;
+  /** A tool's month rows can read it too (CONNECTOR_MONTHS_ENABLED): more whole months, or a chart by month. */
+  monthRows?: true;
 }
 
 /**
@@ -388,6 +408,7 @@ export function menuOf(ev: EvidenceResult): MenuLine[] {
         band: a.value.band,
         ...(a.value.trend ? { trend: a.value.trend } : {}),
         ...(a.value.clockDays ? { clockDays: a.value.clockDays } : {}),
+        ...(measureOf(a.key).byMonth && isConnectorMonthsEnabled() ? { monthRows: true as const } : {}),
       });
     }
   }

@@ -19,6 +19,13 @@ import type { Bridge } from "./bridge";
 /** The moment every world is built at: a Monday morning, UTC. */
 export const WORLD_NOW = "2026-12-07T09:00:00.000Z";
 
+/**
+ * The address every world's requests come from, so the links routes build from it (help pages,
+ * setup steps, sign-up pages) read like a real copy's. It has no port or other digits: the safety
+ * cases' no-digits check counts any digit Vizzy writes that the person didn't, a port included.
+ */
+export const WORLD_ORIGIN = "https://app.example.test";
+
 export function makeBridge(): Bridge {
   return {
     dbs: { "(default)": new FakeFirestore(), "signups-eu": new FakeFirestore(), "signups-asia": new FakeFirestore() },
@@ -68,7 +75,7 @@ const KEEP = /^(PATH|HOME|TMPDIR|TEMP|TMP|NODE_ENV|NODE_OPTIONS|VITEST.*|__VITES
 /**
  * The settings a world is built with: every *_ENABLED switch apphosting.yaml lists on, as a local
  * run and dev have them (less the few a laptop keeps off), the person view (WORLD_EXTRA_SWITCHES), UTC, a made-up key for sealing product
- * secrets, and nothing else from the shell.
+ * secrets, WORLD_ORIGIN as the issuer, and nothing else from the shell.
  * So a reply never depends on whose machine built it. Returns the undo.
  */
 export function worldSettings(): () => void {
@@ -77,7 +84,9 @@ export function worldSettings(): () => void {
   for (const name of featureSwitchNames()) process.env[name] = name in SWITCHES_KEPT_OFF ? "false" : "true";
   for (const name of WORLD_EXTRA_SWITCHES) process.env[name] = "true";
   // UTC, and a made-up root key for the sealed product secret (never in a reply), as a local run has one.
-  Object.assign(process.env, { TZ: "UTC", CONNECT_SECRET_ENC_KEY: "made-up-key-for-the-world-builder" });
+  // The issuer is this copy's own address, as a deployment sets it: help and setup links are built
+  // from it, and without it they fall back to http://localhost:3002.
+  Object.assign(process.env, { TZ: "UTC", CONNECT_SECRET_ENC_KEY: "made-up-key-for-the-world-builder", CONNECT_ISSUER: WORLD_ORIGIN });
   return () => {
     for (const key of Object.keys(process.env)) delete process.env[key];
     Object.assign(process.env, before);

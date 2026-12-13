@@ -43,6 +43,16 @@ def _no_call(monkeypatch):
     monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
 
 
+def test_the_routing_covers_every_application_from_any_page():
+    # Asked from Home about all of them, on the Applications tab, or on one application's page (its crumbs
+    # say Content › Raise kit › Application): each goes to Raise Ops while the brand has applications.
+    text = " ".join(RAISE_APPLICATIONS_BLOCK.split())
+    assert "When the operator asks to answer an application's questions (an accelerator, a grant, a programme)" in text
+    assert "about their applications from any page (\"which of my applications still have questions without answers?\")" in text
+    assert "or about one application (the Applications tab on Content › Raise kit, or one application's page, Content › Raise kit › Application)" in text
+    assert "delegate to the Raise Ops specialist (`raise_ops_agent`)" in text
+
+
 def test_the_section_and_the_routing_are_there_only_while_the_brand_has_it():
     on = build_raise_ops_instruction(_ctx({"raiseApplications": "1"}))
     assert "# Application drafts" in on and on.startswith(RAISE_OPS_INSTRUCTION)

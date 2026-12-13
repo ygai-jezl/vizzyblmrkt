@@ -8,8 +8,8 @@ import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
 import { keyCheckRefusedMessage } from "../messages";
 import { mcpVerify, noCurrencyNote, noRowsNote } from "../mcp/hooks";
-import { cappedNote, nothingYetNote } from "../period";
-import { getConnector, listConnectors, readyMethods } from "../registry";
+import { cappedNote, nothingYetNote, wholeMonthsNote } from "../period";
+import { getConnector, listConnectors, readyMethods, withOfferedStreams } from "../registry";
 import { check, connect, setGrants } from "../service";
 import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "../testing/mcpServer";
 import { PLANNING } from "../testing/signals";
@@ -81,15 +81,30 @@ const VALUES: Record<string, string[]> = {
 /** The currency each metric's rows name: MRR the account's, the others none. */
 const CURRENCIES: Record<string, string | null> = { "revenue.mrr": "gbp", "active_subscribers.count": null, "payments.payment_volume": null };
 
-/** stripe_analytics: execute_metric only, a value a day for the days asked, oldest first unless told otherwise. */
+/** Every month's first day from an instant's month to another's, both included, as Stripe buckets a month grain. */
+function monthsOf(startsAt: string, endsAt: string): string[] {
+  const out: string[] = [];
+  for (let d = new Date(`${startsAt.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= endsAt.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
+
+/** Each metric's values a month, oldest first, in minor units for money: a made-up year of growth. */
+const MONTH_VALUES: Record<string, (i: number) => string> = {
+  "revenue.mrr": (i) => String(600000 + i * 100000),
+  "active_subscribers.count": (i) => String(20 + i * 10),
+  "payments.payment_volume": (i) => String(800000 + i * 120050),
+};
+
+/** stripe_analytics: execute_metric only, a value a day (or a month, for the month grain) for the days asked, oldest first unless told otherwise. */
 const analytics =
   (opts: { currencies?: Record<string, string | null>; newestFirst?: boolean } = {}) =>
   (args: Args): FakeToolAnswer => {
     if (args.intent !== "execute_metric") return refused();
     const params = args.params as Args;
     const name = String(params.name);
-    const days = daysOf(String(params.starts_at), String(params.ends_at));
-    const rows = days.map((day, i): [string, string] => [day, VALUES[name]?.[i] ?? "0"]);
+    const monthly = params.granularity === "month";
+    const days = monthly ? monthsOf(String(params.starts_at), String(params.ends_at)) : daysOf(String(params.starts_at), String(params.ends_at));
+    const rows = days.map((day, i): [string, string] => [day, monthly ? (MONTH_VALUES[name]?.(i) ?? "0") : (VALUES[name]?.[i] ?? "0")]);
     return metricResult(name, opts.newestFirst ? rows.reverse() : rows, (opts.currencies ?? CURRENCIES)[name] ?? null);
   };
 
@@ -122,10 +137,13 @@ describe("the Stripe manifest", () => {
 
   it("gives every number a meaning, money with its currency in minor units and a count with none", () => {
     for (const p of manifest.produces) for (const k of p.measures) expect(Object.keys(MEANINGS), `${p.stream}: ${k}`).toContain(k);
-    expect(manifest.produces.map((p) => [p.stream, p.mcp!.tool, p.mcp!.args!["params.name"], p.measures])).toEqual([
-      ["mrr_daily", "stripe_analytics", "revenue.mrr", ["mrr"]],
-      ["subscribers_daily", "stripe_analytics", "active_subscribers.count", ["payingCustomers"]],
-      ["payments_daily", "stripe_analytics", "payments.payment_volume", ["monthlyRevenue"]],
+    expect(manifest.produces.map((p) => [p.stream, p.mcp!.tool, p.mcp!.args!["params.name"], p.mcp!.args!["params.granularity"], p.liveBy, p.measures])).toEqual([
+      ["mrr_daily", "stripe_analytics", "revenue.mrr", "day", ["day"], ["mrr"]],
+      ["subscribers_daily", "stripe_analytics", "active_subscribers.count", "day", ["day"], ["payingCustomers"]],
+      ["payments_daily", "stripe_analytics", "payments.payment_volume", "day", ["day"], ["monthlyRevenue"]],
+      ["mrr_monthly", "stripe_analytics", "revenue.mrr", "month", ["month"], ["mrr"]],
+      ["subscribers_monthly", "stripe_analytics", "active_subscribers.count", "month", ["month"], ["payingCustomers"]],
+      ["payments_monthly", "stripe_analytics", "payments.payment_volume", "month", ["month"], ["monthlyRevenue"]],
     ]);
     for (const p of manifest.produces) {
       const money = p.measures.some((k) => MEANINGS[k as keyof typeof MEANINGS].unit === "money");
@@ -275,7 +293,7 @@ describe("the engine against answers shaped like Stripe's", () => {
 
   it("never asks Stripe for more than 92 days a read, its own cap for a daily grain", () => {
     const now = new Date("2026-12-03T10:00:00.000Z");
-    for (const s of manifest.produces) {
+    for (const s of manifest.produces.filter((p) => p.liveBy.includes("day"))) {
       expect(checkLiveRequest(manifest, { stream: s.stream, from: "2026-09-02", to: "2026-12-02", by: "day" }, now), s.stream).toMatchObject({ ok: true });
       expect(checkLiveRequest(manifest, { stream: s.stream, from: "2026-09-01", to: "2026-12-02", by: "day" }, now), s.stream).toEqual({ ok: false, error: "too_many_days" });
     }
@@ -310,7 +328,7 @@ describe("the engine against answers shaped like Stripe's", () => {
   it("calls no other tool and no other intent across a check and a read of every stream", async () => {
     const server = fakeMcpServer({ tools: tools(), sse: true });
     expect((await mcpVerify({ ...input, account: "" }, deps(server))).ok).toBe(true);
-    for (const p of manifest.produces) expect((await live(server, p.stream)).ok, p.stream).toBe(true);
+    for (const p of manifest.produces.filter((x) => x.liveBy.includes("day"))) expect((await live(server, p.stream)).ok, p.stream).toBe(true);
     const calls = toolCalls(server.requests);
     // A check, three metrics and the account's currency for payments.
     expect(calls.map((c) => c.name)).toEqual(["stripe_api_read", "stripe_analytics", "stripe_analytics", "stripe_analytics", "stripe_api_read"]);
@@ -390,5 +408,136 @@ describe("connecting Stripe, and what reads it", () => {
     expect(payments.reads[0]).toMatchObject({ stream: "payments_daily", rows: expect.arrayContaining([{ keys: { day: "2026-11-28", currency: "GBP" }, m: { monthlyRevenue: 129.99 } }]) });
     const subscribers = await readByUse(A, "signals.revenue", { measures: ["payingCustomers"], by: "day", period: "last_7_days" }, { ...deps(), job: "raise_deck" });
     expect(subscribers.reads[0]).toMatchObject({ stream: "subscribers_daily", rows: expect.arrayContaining([{ keys: { day: "2026-12-02" }, m: { payingCustomers: 46 } }]) });
+  });
+});
+
+describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
+  const deps = (server: ReturnType<typeof fakeMcpServer>) => ({ transport: server.transport, limit: async () => false, log: () => {}, now: NOW });
+  /** Today is 3 Dec, so November is the last whole month: 12 months run from Dec 2025 to Nov 2026. */
+  const YEAR = ["2025-12-01", "2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"];
+  const months = (server: ReturnType<typeof fakeMcpServer>, stream: string, q: Record<string, unknown>) => readLive({ ...input, query: { stream, by: "month", limit: 100, ...q } }, deps(server));
+  const DAILY = ["mrr_daily", "subscribers_daily", "payments_daily"];
+  const MONTHLY = ["mrr_monthly", "subscribers_monthly", "payments_monthly"];
+
+  afterEach(() => vi.unstubAllEnvs());
+  /** Month reads on: the connectors core and the month switch. */
+  const monthsOn = () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+  };
+
+  it("offers the month streams only with the switch on, exactly true, and keeps the daily ones and the shares line either way", () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MCP_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_STRIPE_ENABLED", "true");
+    expect(getConnector("stripe")!.produces.map((p) => p.stream)).toEqual(DAILY);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "yes");
+    expect(getConnector("stripe")!.produces.map((p) => p.stream)).toEqual(DAILY);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    expect(getConnector("stripe")!.produces.map((p) => p.stream)).toEqual([...DAILY, ...MONTHLY]);
+    expect(getConnector("stripe")!.shares).toEqual(manifest.shares);
+    // The month switch needs the connectors core; a connector turned off still lists only what is offered (Vizzy's list).
+    vi.stubEnv("CONNECTORS_ENABLED", "false");
+    expect(getConnector("stripe")).toBeNull();
+    expect(withOfferedStreams(manifest).produces.map((p) => p.stream)).toEqual(DAILY);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    expect(withOfferedStreams(manifest)).toBe(manifest);
+  });
+
+  it("refuses a read by month with the switch off as dev did, before any other check: invalid input", () => {
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    for (const off of ["", "false", "yes"]) {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", off);
+      for (const stream of [...MONTHLY, ...DAILY, "no_such_stream"]) expect(checkLiveRequest(manifest, { stream, from: "2025-12-01", to: "2026-11-30", by: "month" }, now), `${off} ${stream}`).toEqual({ ok: false, error: "invalid_input" });
+      expect(checkLiveRequest(manifest, { stream: "payments_daily", from: "2026-11-01", to: "2026-11-30", by: "day" }, now), off).toMatchObject({ ok: true });
+    }
+    monthsOn();
+    expect(checkLiveRequest(manifest, { stream: "payments_monthly", from: "2025-12-01", to: "2026-11-30", by: "month" }, now)).toMatchObject({ ok: true });
+  });
+
+  it("caps a read by month at 13 whole months, and groups a month stream only by month", () => {
+    monthsOn();
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    for (const stream of MONTHLY) {
+      expect(checkLiveRequest(manifest, { stream, from: "2025-11-01", to: "2026-11-30", by: "month" }, now), stream).toMatchObject({ ok: true, query: { by: "month" } });
+      expect(checkLiveRequest(manifest, { stream, from: "2025-10-01", to: "2026-11-30", by: "month" }, now), stream).toEqual({ ok: false, error: "too_many_months" });
+      expect(checkLiveRequest(manifest, { stream, period: "last_90_days", by: "month" }, now), stream).toMatchObject({ ok: true });
+      expect(checkLiveRequest(manifest, { stream, from: "2026-11-01", to: "2026-11-30", by: "day" }, now), stream).toEqual({ ok: false, error: "by_not_allowed" });
+    }
+    for (const stream of DAILY) expect(checkLiveRequest(manifest, { stream, from: "2026-11-01", to: "2026-11-30", by: "month" }, now), stream).toEqual({ ok: false, error: "by_not_allowed" });
+  });
+
+  it("moves a read by month's last day back to the last finished month, so this year's months read in December", () => {
+    monthsOn();
+    const now = new Date("2026-12-13T10:00:00.000Z");
+    for (const stream of MONTHLY) {
+      expect(checkLiveRequest(manifest, { stream, from: "2026-01-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: true, query: { stream, from: "2026-01-01", to: "2026-11-30", by: "month", limit: 100 } });
+      // 13 whole months once moved: November 2025 to November 2026; 14 are still too many.
+      expect(checkLiveRequest(manifest, { stream, from: "2025-11-01", to: "2026-12-31", by: "month" }, now), stream).toMatchObject({ ok: true, query: { to: "2026-11-30" } });
+      expect(checkLiveRequest(manifest, { stream, from: "2025-10-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: false, error: "too_many_months" });
+      // Nothing finished in the months asked: refused as before.
+      expect(checkLiveRequest(manifest, { stream, from: "2026-12-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: false, error: "bad_dates" });
+    }
+    // On 1 December, with Stripe's day of lag, November has just finished; with two days it hasn't.
+    expect(checkLiveRequest(manifest, { stream: "payments_monthly", from: "2026-01-01", to: "2026-12-31", by: "month" }, new Date("2026-12-01T10:00:00.000Z"))).toMatchObject({ ok: true, query: { to: "2026-11-30" } });
+    const slow = { ...manifest, produces: manifest.produces.map((p) => ({ ...p, lagDays: 2 })) };
+    expect(checkLiveRequest(slow, { stream: "payments_monthly", from: "2026-01-01", to: "2026-12-31", by: "month" }, new Date("2026-12-01T10:00:00.000Z"))).toMatchObject({ ok: true, query: { to: "2026-10-31" } });
+    // Days are never moved: a day still to come is refused.
+    for (const stream of DAILY) expect(checkLiveRequest(manifest, { stream, from: "2026-12-01", to: "2026-12-31" }, now), stream).toEqual({ ok: false, error: "bad_dates" });
+  });
+
+  it("holds a stream's own month cap for a named period too, counted as its days fall today", () => {
+    monthsOn();
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    const two = { ...manifest, produces: manifest.produces.map((p) => (p.stream === "payments_monthly" ? { ...p, maxMonths: 2 } : p)) };
+    // The last 90 days to 2 Dec run from 4 Sep: September to December, four months.
+    expect(checkLiveRequest(two, { stream: "payments_monthly", period: "last_90_days", by: "month" }, now)).toEqual({ ok: false, error: "too_many_months" });
+    expect(checkLiveRequest(two, { stream: "payments_monthly", from: "2026-09-01", to: "2026-11-30", by: "month" }, now)).toEqual({ ok: false, error: "too_many_months" });
+    // The last 28 days, 5 Nov to 2 Dec, touch two months.
+    expect(checkLiveRequest(two, { stream: "payments_monthly", period: "last_28_days", by: "month" }, now)).toMatchObject({ ok: true, query: { period: "last_28_days", by: "month" } });
+    expect(checkLiveRequest(two, { stream: "payments_monthly", from: "2026-10-01", to: "2026-11-30", by: "month" }, now)).toMatchObject({ ok: true });
+  });
+
+  it("reads payments a month for a lender's 12 months, in the account's currency, asking Stripe for exactly those months", async () => {
+    const server = fakeMcpServer({ tools: tools(), sessionId: "made-up-session" });
+    const r = await months(server, "payments_monthly", { from: "2025-12-01", to: "2026-11-30" });
+    expect(toolCalls(server.requests)).toEqual([
+      { name: "stripe_analytics", args: { intent: "execute_metric", params: { name: "payments.payment_volume", granularity: "month", timezone: "UTC", starts_at: "2025-12-01T00:00:00Z", ends_at: "2026-11-30T23:59:59Z" } } },
+      { name: "stripe_api_read", args: { stripe_api_operation_id: "GetAccount" } },
+    ]);
+    expect(r).toMatchObject({ ok: true, answer: { by: "month", notes: [], period: { from: "2025-12-01", to: "2026-11-30", timeZone: "UTC" } } });
+    expect(r.ok && r.answer.rows).toEqual(YEAR.map((day, i) => ({ day, currency: "GBP", monthlyRevenue: 8000 + i * 1200.5 })));
+  });
+
+  it("reads recurring revenue a month in its own currency, and paying subscribers a month as counts", async () => {
+    const mrr = await months(fakeMcpServer({ tools: tools() }), "mrr_monthly", { from: "2025-12-01", to: "2026-11-30" });
+    expect(mrr.ok && mrr.answer.rows.at(-1)).toEqual({ day: "2026-11-01", currency: "GBP", mrr: 17000 });
+    const server = fakeMcpServer({ tools: tools() });
+    const subs = await months(server, "subscribers_monthly", { from: "2025-12-01", to: "2026-11-30" });
+    expect(subs.ok && subs.answer.rows.map((x) => x.payingCustomers)).toEqual(YEAR.map((_, i) => 20 + i * 10));
+    expect(toolCalls(server.requests).map((c) => c.name)).toEqual(["stripe_analytics"]);
+  });
+
+  it("moves other days to whole months, ending with the last finished month, and says so", async () => {
+    const server = fakeMcpServer({ tools: tools() });
+    // The last 90 days end on 2 Dec and start on 4 Sep: September to November, whole.
+    const r = await months(server, "payments_monthly", { period: "last_90_days" });
+    expect(toolCalls(server.requests)[0]!.args).toMatchObject({ params: { starts_at: "2026-09-01T00:00:00Z", ends_at: "2026-11-30T23:59:59Z" } });
+    expect(r).toMatchObject({ ok: true, answer: { period: { from: "2026-09-01", to: "2026-11-30" }, notes: [wholeMonthsNote("Stripe", "2026-09-01", "2026-11-30")] } });
+    expect(r.ok && r.answer.rows.map((x) => x.day)).toEqual(["2026-09-01", "2026-10-01", "2026-11-01"]);
+  });
+
+  it("reads nothing for a month not finished yet, and never calls Stripe for it", async () => {
+    const server = fakeMcpServer({ tools: tools() });
+    const r = await months(server, "payments_monthly", { from: "2026-12-01", to: "2026-12-02" });
+    expect(toolCalls(server.requests)).toEqual([]);
+    expect(r).toMatchObject({ ok: true, answer: { rows: [], notes: [nothingYetNote("Stripe", "2026-12-01", "2026-12-31", "2026-12-02")] } });
+  });
+
+  it("keeps the daily reads exactly as before: the same call, the same days and no month note", async () => {
+    const server = fakeMcpServer({ tools: tools() });
+    const r = await readLive({ ...input, query: { stream: "payments_daily", period: "last_7_days", by: "day", limit: 100 } }, deps(server));
+    expect(toolCalls(server.requests)[0]!.args).toMatchObject({ params: { granularity: "day", starts_at: "2026-11-26T00:00:00Z", ends_at: "2026-12-02T23:59:59Z" } });
+    expect(r.ok && r.answer.notes).toEqual([]);
   });
 });

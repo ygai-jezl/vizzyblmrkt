@@ -9,6 +9,7 @@ import { getMessage, getWidgetMessages } from "@/lib/i18n/messages";
 import { localeInfo, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
 import { recaptchaEnabled } from "@/lib/security/recaptcha";
 import { isSitesVisitsEnabled } from "./flags";
+import { partsLook } from "@/lib/looks/parts";
 
 /**
  * What the waitlist parts on a brand's own page need to draw the launch's form
@@ -46,6 +47,15 @@ export const FormSettingsSchema = z.object({
   recaptchaSiteKey: z.string().nullable().describe("The public reCAPTCHA site key, while reCAPTCHA is on and the page isn't a test on localhost."),
   test: z.boolean().describe("The page is a test: nothing it sends is counted."),
   countVisits: z.boolean().describe("The parts send one visit per page load to POST /api/sites/visit. Never for a test page."),
+  look: z
+    .object({
+      accent: z.string().describe("The button's fill, six digit hex."),
+      accentText: z.string().describe("The button's text, six digit hex, at least 4.5 to 1 on the fill."),
+      radius: z.number().int().describe("Corners of fields, in px."),
+      buttonRadius: z.number().int().describe("Corners of the button, in px (999 is a pill)."),
+    })
+    .nullable()
+    .describe("The brand's look for the parts' button and corners, once the brand has picked one on Brand › Look. The parts use it under any --yg- variable the page sets."),
 });
 export type FormSettings = z.infer<typeof FormSettingsSchema>;
 
@@ -79,5 +89,6 @@ export async function formSettings(
     recaptchaSiteKey: recaptchaEnabled() && !opts.localTest ? siteKey : null,
     test: opts.test,
     countVisits: isSitesVisitsEnabled() && !opts.test,
+    look: partsLook(tenant),
   };
 }

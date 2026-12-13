@@ -157,7 +157,15 @@ export default function ConnectedDataHelp({
         unlocks={
           <>
             <li>Your traffic, search and AI answers numbers, each with what it means</li>
-            {stripe ? <li>Your recurring revenue, paying subscribers and payments, for the Raise kit&apos;s decks</li> : null}
+            {stripe ? (
+              <li>
+                Your recurring revenue, paying subscribers and payments, for the Raise kit&apos;s decks. Where your copy reads Stripe by
+                month, a deck reads 3, 6 or 12 whole months from it and Vizzy up to 13, so a lender pack&apos;s 12 months of sales come
+                from Stripe.
+                Each month gives its payments taken over the whole month, and its recurring revenue and paying subscribers as they
+                stood at the month&apos;s end.
+              </li>
+            ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
           </>
         }

@@ -45,6 +45,7 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
+import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
 import {
   BusinessProfileSchema,
   OnboardingVoiceDaySchema,
@@ -734,6 +735,29 @@ export async function setTenantDeckLook(
 ): Promise<string> {
   if (!/^[a-z][a-z0-9_]{0,23}$/.test(look)) throw new Error("invalid_look");
   await db.collection("tenants").doc(id).update({ raiseDeckLook: look, updatedAt: new Date().toISOString() });
+  return look;
+}
+
+/**
+ * The brand's look (Brand › Look, SITES_LOOKS_ENABLED): top-level `look` with its key, who set it
+ * and when. A deck look (Clean, Bold, Dark or Paper) also becomes where new decks start
+ * (`raiseDeckLook`) in the same write, so decks read what they always read; Showcase and Friendly
+ * leave the deck default as it was.
+ */
+export async function setTenantLook(
+  id: string,
+  input: { key: string; by?: string | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<{ key: PageLookKey; by?: string; at: string }> {
+  if (!isPageLookKey(input.key)) throw new Error("invalid_look");
+  const at = now.toISOString();
+  const by = input.by?.trim().slice(0, 128) || undefined;
+  const look = { key: input.key, ...(by ? { by } : {}), at };
+  await db
+    .collection("tenants")
+    .doc(id)
+    .update({ look, ...(isDeckLookKey(input.key) ? { raiseDeckLook: input.key } : {}), updatedAt: at });
   return look;
 }
 

@@ -372,6 +372,8 @@ export const CLAIM_WORDS = {
     level: "a count as of now",
     total: (weeks: number | string) => `a total over ${weeks} weeks`,
     totalMonths: (months: number | string) => `a total over ${months} months`,
+    /** A level read by month (CONNECTOR_MONTHS_ENABLED): a chart of where it stood at each month's end. */
+    levelMonths: (months: number | string) => `each month's figure at that month's end, over ${months} months`,
     totalDays: (days: number | string) => `a total over ${days} days`,
     change: "a change between two halves of the weeks",
     typed: "one figure, not one a week or a month",
@@ -600,6 +602,8 @@ export const CHANGE_WARNINGS = {
   claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
   /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
   keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
+  /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
+  keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
   emptyNotes: (n: number) => `I couldn't write new notes for slide ${n} just now, so they are as they were.`,
 } as const;
@@ -638,6 +642,8 @@ export const OP_ISSUES = {
   /** A run of months typed from chat: every figure must be in what the person said. */
   seriesNotInQuote: (digits: string) => `the number ${digits} in the months isn't in what the person said`,
   numbersOff: "that change isn't on here",
+  /** A level (recurring revenue, customers) over months: only a chart month by month, never one figure. */
+  levelMonths: "that number stands as of a day, so its months come only as a chart month by month: add it to a chart slide with no chart yet, or leave months out for today's figure",
   unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 

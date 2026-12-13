@@ -21,6 +21,13 @@ describe("the served waitlist parts", () => {
     expect(Object.keys(globalThis).length).toBe(before);
   });
 
+  it("put the page's own variables above the brand's look", () => {
+    expect(SITES_KIT_JS).toContain("var(--yg-accent, var(--yg-look-accent, #111827))");
+    expect(SITES_KIT_JS).toContain("var(--yg-accent-text, var(--yg-look-accent-text, #fff))");
+    expect(SITES_KIT_JS).toContain("var(--yg-button-radius, var(--yg-radius, var(--yg-look-button-radius, 8px)))");
+    expect(SITES_KIT_JS).toContain("var(--yg-radius, var(--yg-look-radius, 8px))");
+  });
+
   it("never set server text as markup", () => {
     expect(SITES_KIT_JS).not.toContain("innerHTML");
     expect(SITES_KIT_JS).not.toContain("insertAdjacentHTML");

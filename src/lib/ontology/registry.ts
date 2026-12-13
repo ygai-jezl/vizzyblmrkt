@@ -1299,7 +1299,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "brand_kit",
     name: "Brand kit",
     description:
-      "How the brand looks and sounds: voice, colours, email style and image style on the brand record, plus its logos, fonts, icons, graphics and guideline files. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.",
+      "How the brand looks and sounds: voice, colours, email style, image style and its look for pages and decks on the brand record, plus its logos, fonts, icons, graphics and guideline files. The look is one of six, picked on Brand › Look, and is served as CSS variables and a design tokens file. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.",
     place: "content",
     status: "built",
     madeBy: ["brand_voice", "brand_kit", "images", "canvas.email_style", "canvas.image_style"],
@@ -1320,7 +1320,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         BRAND_RECORD_GAP,
       ),
     ],
-    links: [{ to: "brand", via: "brandKit, brandVoice, imageStyle (with its learned looks) and imageStyleSuggestion on the brand record", many: false }],
+    links: [{ to: "brand", via: "brandKit, brandVoice, imageStyle (with its learned looks), imageStyleSuggestion and look on the brand record", many: false }],
     events: [],
     erase: {
       paths: [

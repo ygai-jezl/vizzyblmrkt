@@ -102,6 +102,7 @@ vi.hoisted(() => {
   process.env.SITES_COMPONENTS_ENABLED = "true";
   process.env.SITES_PAGE_KEYS_ENABLED = "true";
   process.env.SITES_PAGES_ENABLED = "true";
+  process.env.SITES_LOOKS_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -337,7 +338,7 @@ function isAppMessage(message: string): boolean {
   if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
-  if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov")) return true;
+  if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov") || message === CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov")) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
   );

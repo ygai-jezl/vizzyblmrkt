@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
 import { docsOrigin } from "@/lib/developers/flags";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesLooksEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { PAGE_REFUSALS } from "@/lib/sites/words";
 
 /** Served (and listed) only while SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED are on. */
@@ -22,6 +22,12 @@ document.addEventListener("yg:error", (e) => {
   --yg-radius: 999px;
 }
 yg-waitlist::part(button) { text-transform: uppercase; }`;
+  const looks = isSitesLooksEnabled();
+  const lookLink = `<link rel="stylesheet" href="${origin}/looks/{brand id}/look.css">`;
+  const lookUse = `body { background: var(--yg-ground); color: var(--yg-ink); font-family: var(--yg-body-font); }
+h1, h2 { font-family: var(--yg-heading-font); font-weight: var(--yg-heading-weight); text-transform: var(--yg-heading-case); }
+a { color: var(--yg-link); }
+.button { background: var(--yg-accent); color: var(--yg-accent-text); border-radius: var(--yg-button-radius); }`;
   return (
     <article>
       <H1>Page components</H1>
@@ -74,6 +80,9 @@ yg-waitlist::part(button) { text-transform: uppercase; }`;
           <C>--yg-radius</C>, <C>--yg-border</C>, <C>--yg-field-bg</C>: fields and button
         </li>
         <li>
+          <C>--yg-button-radius</C>: the button&apos;s corners alone, over <C>--yg-radius</C>
+        </li>
+        <li>
           <C>--yg-gap</C> and <C>--yg-muted</C>: spacing and quieter text
         </li>
       </UL>
@@ -82,6 +91,56 @@ yg-waitlist::part(button) { text-transform: uppercase; }`;
         and <C>note</C>:
       </P>
       <Code title="CSS">{style}</Code>
+      {looks ? (
+        <P>
+          Once the brand picks a look, the parts take its button colours and corners. Any of these variables your page sets wins.
+        </P>
+      ) : null}
+
+      {looks ? (
+        <>
+          <H2 id="look">Use the brand&apos;s look</H2>
+          <P>
+            A brand picks one look on Brand › Look. It is served as CSS variables and as a design tokens file, and both answer only once a
+            look is picked. Copy the links from Brand › Look. A change shows within 5 minutes, and any origin may read them.
+          </P>
+          <Code title="HTML">{lookLink}</Code>
+          <Code title="CSS">{lookUse}</Code>
+          <UL>
+            <li>
+              <C>--yg-ground</C> and <C>--yg-surface</C>: the page and its panels
+            </li>
+            <li>
+              <C>--yg-ink</C>, <C>--yg-muted</C> and <C>--yg-link</C>: text, quieter text and links, each at 4.5 to 1 or more on the ground
+            </li>
+            <li>
+              <C>--yg-accent</C> and <C>--yg-accent-text</C>: a button and the text on it
+            </li>
+            <li>
+              <C>--yg-band</C>, <C>--yg-band-ink</C> and <C>--yg-band-muted</C>: a band across the page and its text
+            </li>
+            <li>
+              <C>--yg-border</C> and <C>--yg-hairline</C>: a field&apos;s border, at 3 to 1 or more, and a thin rule
+            </li>
+            <li>
+              <C>--yg-radius</C> and <C>--yg-button-radius</C>: corners of fields and panels, and of buttons
+            </li>
+            <li>
+              <C>--yg-heading-font</C>, <C>--yg-body-font</C>, <C>--yg-heading-weight</C> and <C>--yg-heading-case</C>: the brand&apos;s fonts, how heavy headings are, and capitals
+            </li>
+          </UL>
+          <P>
+            The font variables name the brand&apos;s fonts first, then system fonts. The links never carry the font files a brand
+            uploaded, so a page that uses those fonts loads them itself.
+          </P>
+          <P>
+            <C>/looks/&#123;brand id&#125;/look.tokens.json</C> is the same look in the Design Tokens Community Group format, served as{" "}
+            <C>application/design-tokens+json</C>. Its groups are <C>color</C>, <C>radius</C> and <C>font</C>, and each token has a{" "}
+            <C>$description</C>.
+          </P>
+          <P>A brand with no look, or none at all, answers 404 with error not_found. Too many reads from one address answer 429.</P>
+        </>
+      ) : null}
 
       <H2 id="calls">The calls the parts make</H2>
       <P>

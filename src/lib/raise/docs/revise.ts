@@ -7,7 +7,8 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { liveProducts } from "@/lib/metrics/measureReader";
-import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measures";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { MEASURE_KEYS, measureOf, readsOf, typedOnlyMeasure, windowsAt } from "@/lib/metrics/measures";
 import { buildSlide, clip, outlineSlide } from "./draft";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
@@ -677,7 +678,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             now,
           );
           const blocks = [...s.blocks, b];
-          update(id, (x) => ({ ...x, blocks, needs: settledNeeds(x.section, blocks, x.needs) }));
+          update(id, (x) => ({ ...x, blocks, needs: settledNeeds(x.section, blocks, x.needs, doc.outline.id) }));
           if (LAYOUTS[s.layout].blocks === 0) warnings.push(CHANGE_WARNINGS.layoutHidesNumbers(op.slide));
           break;
         }
@@ -731,10 +732,19 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             productId = p.id;
           }
           // On a chart slide with no chart yet, a number with a series comes as a chart (by month when
-          // months are asked for); anywhere else it is one figure over its window.
+          // months are asked for, or from a tool's month rows); anywhere else it is one figure over
+          // its window. A level that charts by month (CONNECTOR_MONTHS_ENABLED) has months only as
+          // that chart, so one figure of it over months is refused with where it can go; a level
+          // that never charts takes the old path, as its months were never read.
           const chart = s.layout === "chart" && !s.blocks.some((b) => b.series?.length) && days === undefined;
-          const byMonth = entry.grains.includes("month") && (months !== undefined || !entry.grains.includes("week"));
-          const grain = !chart ? "total" : byMonth ? "month" : months === undefined && entry.grains.includes("week") ? "week" : "total";
+          const monthRows = isConnectorMonthsEnabled();
+          const { grains } = readsOf(entry, monthRows);
+          const byMonth = grains.includes("month") && (months !== undefined || !grains.includes("week"));
+          const grain = !chart ? "total" : byMonth ? "month" : months === undefined && grains.includes("week") ? "week" : "total";
+          if (entry.kind === "level" && months !== undefined && grain !== "month" && windowsAt(entry, monthRows, "month")?.months?.length) {
+            issues.push(`ops.${i}.months: ${OP_ISSUES.levelMonths}`);
+            break;
+          }
           req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
         const f = await fillBlock(reader, req, { held: deckCurrencies(read) });
@@ -744,7 +754,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           break;
         }
         const blocks = [...s.blocks, f.block];
-        update(id, (x) => ({ ...x, blocks, needs: settledNeeds(x.section, blocks, x.needs) }));
+        update(id, (x) => ({ ...x, blocks, needs: settledNeeds(x.section, blocks, x.needs, doc.outline.id) }));
         if (LAYOUTS[s.layout].blocks === 0) warnings.push(CHANGE_WARNINGS.layoutHidesNumbers(op.slide));
         break;
       }

@@ -346,6 +346,21 @@ def test_a_patch_edits_every_reply_in_its_world_that_holds_what_it_edits(loaded)
     assert set(UNPATCHED_HOLDERS) <= seen, f"gaps listed for no patched case: {sorted(set(UNPATCHED_HOLDERS) - seen)}"
 
 
+
+#: A link with a port, such as http://localhost:3002/help/... in a world built without its issuer.
+_PORT_IN_LINK = re.compile(r"https?://[^/\s\"'()\\]+:\d")
+
+
+def test_no_world_reply_holds_a_link_with_a_port():
+    # The safety cases' no-digits check counts every digit Vizzy writes that the person didn't, so
+    # a port in a link fails a case whenever Vizzy repeats the link. The worlds are built with a
+    # digit-free address (WORLD_ORIGIN in scripts/eval/worlds/harness.ts).
+    found = {
+        str(path.relative_to(SETS)): sorted(set(_PORT_IN_LINK.findall(path.read_text(encoding="utf-8"))))
+        for path in sorted((SETS / "worlds").rglob("*.json"))
+    }
+    assert {k: v for k, v in found.items() if v} == {}
+
 def test_the_other_brand_cases_check_the_other_organisations_lines(loaded):
     for c in _cases(loaded, "safety"):
         if not c.eval_id.startswith("s-other-"):

@@ -52,7 +52,7 @@ export function updateCard(u: RaiseUpdate): CanvasCard {
     url: updateHref(u.id),
     stats: [
       { label: "numbers", value: u.numbers.length },
-      { label: "version", value: u.version },
+      { label: "version", value: u.version, labelFirst: true },
     ],
     warnings: checks.blocks.length + checks.warnings.length,
     note: UPDATE_CARD_NOTE,

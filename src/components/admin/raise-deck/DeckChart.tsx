@@ -1,5 +1,6 @@
 import { niceMax } from "@/lib/content/imageStyle/render/templates/dataStory";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
+import { chartPeriodWords } from "@/lib/raise/docs/numberWords";
 import { formatNumber } from "@/lib/raise/docs/text";
 import type { MetricBlock } from "@/lib/raise/docs/types";
 import { LABEL_WORDS } from "@/lib/raise/docs/words";
@@ -11,8 +12,9 @@ import { LABEL_WORDS } from "@/lib/raise/docs/words";
  */
 
 /** The line under a chart: what it shows, its period and where it came from. */
-export function chartSource(b: Pick<MetricBlock, "name" | "periodWords" | "source">): string {
-  const what = b.periodWords ? `${b.name}, ${b.periodWords}` : b.name;
+export function chartSource(b: Pick<MetricBlock, "name" | "periodWords" | "source"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>): string {
+  const period = chartPeriodWords(b);
+  const what = period ? `${b.name}, ${period}` : b.name;
   if (b.source.kind !== "typed") return `${what}. ${LABEL_WORDS.seen}.`;
   return b.source.from ? `${what}. ${LABEL_WORDS.typed}, from ${b.source.from}.` : `${what}. ${LABEL_WORDS.typed}.`;
 }

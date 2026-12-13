@@ -46,6 +46,24 @@ describe("numbers inserted in the studio", () => {
     expect(blockBody(block())).toEqual({ id: "mb_aaaaaaaa", meaning: "waitlistSignups", grain: "total", weeks: 12 });
   });
 
+  it("keep a level's chart month by month where a tool's month rows read it, and never ask for one figure of it over months", () => {
+    const mrr = pendingServerBlock({ meaning: "mrr", grain: "month", months: 12 }, true);
+    expect(mrr).toMatchObject({ meaning: "mrr", grain: "month", months: 12, unit: "money", source: { kind: "connected" } });
+    expect(blockBody(mrr)).toEqual({ id: mrr.id, meaning: "mrr", grain: "month", months: 12 });
+    expect(pendingServerBlock({ meaning: "payingCustomers", grain: "month", months: 6 }, true)).toMatchObject({ grain: "month", months: 6, noun: "customers" });
+    // One figure of a level is as of now, months or not.
+    const flat = pendingServerBlock({ meaning: "mrr", grain: "total", months: 12 }, true);
+    expect(flat.grain).toBe("total");
+    expect(flat.months).toBeUndefined();
+    // Without month rows a level is one figure as of now.
+    const off = pendingServerBlock({ meaning: "mrr", grain: "month", months: 12 });
+    expect(off.grain).toBe("total");
+    expect(off.months).toBeUndefined();
+    // A flow's months stay a total or a chart, as before.
+    expect(pendingServerBlock({ meaning: "monthlyRevenue", grain: "total", months: 12 }, true)).toMatchObject({ grain: "total", months: 12 });
+    expect(pendingServerBlock({ meaning: "monthlyRevenue", grain: "month", months: 3 })).toMatchObject({ grain: "month", months: 3 });
+  });
+
   it("type what a number is, its month and none, and send them back on save", () => {
     const mrr = typedLocalBlock({ name: "MRR", value: 6200, unit: "money", currency: "GBP", about: "mrr", period: "2026-10", from: "Stripe" });
     expect(mrr).toMatchObject({ about: "mrr", period: "2026-10", periodWords: "Oct 2026", display: "£6,200" });

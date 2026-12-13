@@ -586,6 +586,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # The brand's look: Brand › Look with six looks, the public /looks/<brand id>/look.css and
+  # look.tokens.json links, the waitlist parts' button colours, and Vizzy's get_look.
+  - variable: SITES_LOOKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).
@@ -1910,6 +1916,13 @@ env:
   # paying subscribers and payments taken, for the Raise kit's decks and Vizzy (needs
   # CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED).
   - variable: CONNECTOR_STRIPE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Month by month reads: a live read grouped by whole months, up to 13, for Stripe's revenue,
+  # recurring revenue and paying subscribers, so a lender pack's 12 months come from Stripe
+  # (needs CONNECTORS_ENABLED; Stripe needs CONNECTOR_STRIPE_ENABLED).
+  - variable: CONNECTOR_MONTHS_ENABLED
     value: "false"
     availability:
       - RUNTIME

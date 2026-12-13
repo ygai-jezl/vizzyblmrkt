@@ -1,8 +1,8 @@
-import { measureOf, ownSource, type MeasureKey } from "@/lib/metrics/measures";
-import { EVIDENCE_ITEMS, EVIDENCE_KEYS, type EvidenceKey } from "./evidence";
+import { measureOf, ownSource, readsOf, type MeasureKey } from "@/lib/metrics/measures";
+import { EVIDENCE_ITEMS, EVIDENCE_KEYS, meetsMonths, type EvidenceKey } from "./evidence";
 import { DEFAULT_LAYOUT } from "./outlines";
 import { formatValue, keepTokens, segmentsOf, textOf, typedPeriodWords, type Segment } from "./text";
-import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type DeckAudience, type MetricBlock, type SectionKey, type Slide } from "./types";
+import { RAISE_DOC_LIMITS as L, isServerMeaning, newId, type DeckAudience, type MetricBlock, type OutlineId, type SectionKey, type Slide, type SlideNeed } from "./types";
 import { BLOCK_NAME, OUTLINE_NEED, SECTION_LABEL } from "./words";
 
 /**
@@ -42,9 +42,11 @@ function pendingName(req: PendingRequest): string {
 
 /**
  * One of YouGrow's numbers, asked for here and filled by the server on save: S1's three as S1
- * shaped them, any other number in the registry from its entry (RAISE_NUMBERS_ENABLED).
+ * shaped them, any other number in the registry from its entry (RAISE_NUMBERS_ENABLED). `monthRows`:
+ * the menu line says a tool's month rows read it (CONNECTOR_MONTHS_ENABLED), so a level such as
+ * recurring revenue can be a chart month by month; one figure of a level is always as of now.
  */
-export function pendingServerBlock(req: PendingRequest): MetricBlock {
+export function pendingServerBlock(req: PendingRequest, monthRows = false): MetricBlock {
   const name = pendingName(req).slice(0, 80);
   if (isServerMeaning(req.meaning) && req.grain !== "month" && req.months === undefined) {
     return {
@@ -62,12 +64,15 @@ export function pendingServerBlock(req: PendingRequest): MetricBlock {
   }
   const e = measureOf(req.meaning);
   const own = ownSource(e)?.kind;
+  const grain = readsOf(e, monthRows).grains.includes(req.grain) ? req.grain : "total";
+  // A level's months are only a chart by month: one figure of it is as of now.
+  const months = e.kind === "level" && grain !== "month" ? undefined : req.months;
   return {
     id: newId("mb"),
     meaning: req.meaning,
-    grain: e.grains.includes(req.grain) ? req.grain : "total",
+    grain,
     ...(req.weeks ? { weeks: req.weeks } : {}),
-    ...(req.months ? { months: req.months } : {}),
+    ...(months ? { months } : {}),
     ...(req.days ? { days: req.days } : {}),
     ...(e.scope === "launch" && req.launchId ? { launchId: req.launchId } : {}),
     ...(e.scope === "product" && req.productId ? { productId: req.productId } : {}),
@@ -334,11 +339,17 @@ const isEvidence = (k: unknown): k is EvidenceKey => typeof k === "string" && (E
 /**
  * The slide without the Needs its numbers now answer (RAISE_NUMBERS_ENABLED): a Need asking for an
  * item goes once a number of that item is on the slide, from YouGrow or typed as it. As the server
- * settles them after Vizzy's changes.
+ * settles them after Vizzy's changes, with the same one exception (meetsMonths): with month rows on
+ * (`monthRows`, from the deck's view), a lender's Need for 12 months isn't met by YouGrow's number
+ * over fewer months.
  */
-export function withoutAnsweredNeeds(slide: Slide): Slide {
-  const shows = new Set<MeasureKey>(slide.blocks.flatMap((b) => (b.meaning === "typed" ? (b.about ? [b.about] : []) : [b.meaning])));
-  const needs = slide.needs.filter((n) => !(isEvidence(n.evidence) && EVIDENCE_ITEMS[n.evidence].measures.some((m) => shows.has(m))));
+export function withoutAnsweredNeeds(slide: Slide, outline?: OutlineId, monthRows = false): Slide {
+  const shows = (n: SlideNeed) => new Set<MeasureKey>(slide.blocks.flatMap((b) => (!meetsMonths(outline, slide.section, n.evidence, b, monthRows) ? [] : b.meaning === "typed" ? (b.about ? [b.about] : []) : [b.meaning])));
+  const needs = slide.needs.filter((n) => {
+    if (!isEvidence(n.evidence)) return true;
+    const held = shows(n);
+    return !EVIDENCE_ITEMS[n.evidence].measures.some((m) => held.has(m));
+  });
   return needs.length === slide.needs.length ? slide : { ...slide, needs };
 }
 

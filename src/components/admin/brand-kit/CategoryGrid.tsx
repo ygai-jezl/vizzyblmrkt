@@ -19,6 +19,7 @@ import {
   MonitorSmartphone,
   Plus,
   Binoculars,
+  SwatchBook,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -33,6 +34,7 @@ import {
   BRAND_KIT_EMAIL_STYLE_ROUTE,
   BRAND_KIT_IMAGE_STYLE_ROUTE,
   BRAND_KIT_SCREENSHOTS_ROUTE,
+  BRAND_KIT_LOOK_ROUTE,
   BRAND_KIT_MAP_ROUTE,
   BRAND_KIT_NOTES_ROUTE,
   BRAND_KIT_COMPETITORS_ROUTE,
@@ -48,6 +50,7 @@ import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isBrandImageStyleUiEnabled } from "@/lib/content/imageStyle/flags";
+import { isSitesLooksEnabled } from "@/lib/sites/flags";
 
 export interface Category {
   key: string;
@@ -99,6 +102,8 @@ export const CATEGORIES: Category[] = [
         { key: "screenshots", label: "Screenshots", icon: MonitorSmartphone, href: BRAND_KIT_SCREENSHOTS_ROUTE },
       ]
     : []),
+  // Hidden (not "Soon") while the brand's look is off (SITES_LOOKS_ENABLED, a server switch).
+  ...(isSitesLooksEnabled() ? [{ key: "look", label: "Look", icon: SwatchBook, href: BRAND_KIT_LOOK_ROUTE }] : []),
   // Hidden (not "Soon") while the Brand map flag is off.
   ...(isBrandMapUiEnabled() ? [{ key: "brand-map", label: "Brand map", icon: MapIcon, href: BRAND_KIT_MAP_ROUTE }] : []),
   ...(isBrandNotesUiEnabled() ? [{ key: "notes", label: "What we've seen", icon: NotebookPen, href: BRAND_KIT_NOTES_ROUTE }] : []),

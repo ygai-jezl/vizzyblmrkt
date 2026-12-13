@@ -174,6 +174,17 @@ describe("breadcrumbsFor", () => {
     }
   });
 
+  it("calls an application an Application and an update an Update, never a Deck, and never names them", () => {
+    for (const phase3 of [false, true]) {
+      const app = breadcrumbsFor("/admin/raise/applications/rap_ycebfdmdilhi", names, { phase3 });
+      expect(app.map((c) => c.label)).toEqual(["Content", "Raise kit", "Application"]);
+      expect(app.map((c) => c.href)).toEqual(["/admin/workspace", "/admin/raise?tab=applications", undefined]);
+      const update = breadcrumbsFor("/admin/raise/updates/ru_abcdefghij12", names, { phase3 });
+      expect(update.map((c) => c.label)).toEqual(["Content", "Raise kit", "Update"]);
+      expect(update.map((c) => c.href)).toEqual(["/admin/workspace", "/admin/raise?tab=updates", undefined]);
+    }
+  });
+
   it("ignores paths outside the admin", () => {
     expect(breadcrumbsFor("/waitlist/x", names)).toEqual([]);
   });

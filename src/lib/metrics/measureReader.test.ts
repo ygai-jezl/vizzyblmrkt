@@ -514,6 +514,168 @@ describe("a tool's numbers", () => {
     expect(rows[1]!.coverage).toMatchObject({ state: "not_connected", could: [{ connectorId: "acme-pay", name: "Acme Pay" }] });
     expect(live).not.toHaveBeenCalled();
   });
+
+  describe("by month, with month rows on (CONNECTOR_MONTHS_ENABLED)", () => {
+    /** The payments tool with month streams too, as Stripe's manifest has them. */
+    const payMonths: ConnectorManifest = { ...pay, produces: [...pay.produces, { ...pay.produces[0]!, stream: "revenue_monthly", liveBy: ["month"], maxMonths: 13, collect: undefined }] };
+    const catalogMonths = () => [payMonths, traffic];
+    /** A month read gives one row a whole month, keyed by its first day: payments rise by 100 a month. */
+    /**
+     * `skip`: a month the tool leaves out. `first`: the first month with anything, the months before
+     * it rows of zeros, as Stripe gives an account's empty months. `zero`: a month of zeros after it.
+     */
+    const monthRead = (o: { skip?: string; first?: string; zero?: string } = {}) =>
+      vi.fn(async (c: TenantContext, a: unknown, id: string, query: unknown) => {
+        const q = query as { stream: string; by: string; from: string; to: string };
+        if (q.by !== "month") return live(c, a, id, query);
+        const list: LiveAnswer["rows"] = [];
+        for (let m = q.from, i = 0; m <= q.to; m = addMonth(m)) {
+          if (m === o.skip) {
+            i++;
+            continue;
+          }
+          const empty = (o.first !== undefined && m < o.first) || m === o.zero;
+          list.push(empty ? { day: m, monthlyRevenue: 0, mrr: 0, payingCustomers: 0, currency: "GBP" } : { day: m, monthlyRevenue: 1000 + i * 100, mrr: 500 + i * 10, payingCustomers: 10 + i, currency: "GBP" });
+          if (o.first === undefined || m >= o.first) i++;
+        }
+        return { ok: true as const, status: 200 as const, value: { ...answer("revenue_monthly", q.from, q.to, list), by: "month" as const } };
+      });
+    const addMonth = (first: string) => {
+      const d = new Date(`${first}T00:00:00Z`);
+      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+    };
+
+    it("never reaches past 3 months while the switch is off, whatever a manifest offers", async () => {
+      const r = reader({ catalog: catalogMonths, live: monthRead() });
+      expect(await readMeasure(r, { key: "monthlyRevenue", months: 12 })).toMatchObject({ value: null, why: "window" });
+      expect(await readMeasure(r, { key: "mrr", grain: "month" })).toMatchObject({ value: null, why: "window" });
+      expect((await readMeasure(r, { key: "monthlyRevenue", grain: "month" })).months).toBe(3);
+    });
+
+    it("reads 12 whole months of payments by month, one read, ending with last month", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const read = monthRead();
+      const r = reader({ catalog: catalogMonths, live: read });
+      const year = await readMeasure(r, { key: "monthlyRevenue", grain: "month", months: 12 });
+      // 26 Nov: November 2025 to October 2026, 1,000 rising by 100 a month.
+      expect(year).toMatchObject({ months: 12, period: { from: "2025-11-01", to: "2026-10-31" }, currency: "GBP", trend: "rising", source: { kind: "connected", connectionId: "dcn_cccccccccccccccccccc" } });
+      expect(year.value).toBe(12 * 1000 + 100 * 66);
+      expect(year.series).toHaveLength(12);
+      expect(year.series![0]).toEqual({ start: "2025-11-01", value: 1000 });
+      expect(year.series![11]).toEqual({ start: "2026-10-01", value: 2100 });
+      const monthCalls = read.mock.calls.filter((c) => (c[3] as { by: string }).by === "month");
+      expect(monthCalls).toHaveLength(1);
+      expect(monthCalls[0]![3]).toMatchObject({ stream: "revenue_monthly", by: "month", from: "2025-11-01", to: "2026-10-31" });
+      expect(monthCalls[0]![1]).toEqual({ kind: "job", job: "raise_deck" });
+      // Six months is the last six of a month read, one figure.
+      expect(await readMeasure(r, { key: "monthlyRevenue", months: 6 })).toMatchObject({ months: 6, period: { from: "2026-05-01", to: "2026-10-31" } });
+    });
+
+    it("keeps 3 months and every default on the daily read, as before", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const read = monthRead();
+      const r = reader({ catalog: catalogMonths, live: read });
+      expect(await readMeasure(r, { key: "monthlyRevenue", grain: "month" })).toMatchObject({ value: 9200, months: 3, period: { from: "2026-08-01", to: "2026-10-31" } });
+      expect(await readMeasure(r, { key: "monthlyRevenue" })).toMatchObject({ months: 3 });
+      expect(await readMeasure(r, { key: "mrr" })).toMatchObject({ value: 6200, period: { from: "2026-11-24", to: "2026-11-24" } });
+      expect(await readMeasure(r, { key: "payingCustomers" })).toMatchObject({ value: 41 });
+      expect(read.mock.calls.every((c) => (c[3] as { by: string }).by === "day")).toBe(true);
+    });
+
+    it("charts a level as of each month's end, its figure the last month's", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const r = reader({ catalog: catalogMonths, live: monthRead() });
+      const mrr = await readMeasure(r, { key: "mrr", grain: "month" });
+      expect(mrr).toMatchObject({ value: 610, months: 12, currency: "GBP", period: { from: "2025-11-01", to: "2026-10-31" } });
+      expect(mrr.series!.map((p) => p.value)).toEqual(Array.from({ length: 12 }, (_, i) => 500 + i * 10));
+      // Six months is its own read, May to October, as a chart: the figure is October's.
+      const six = await readMeasure(r, { key: "payingCustomers", grain: "month", months: 6 });
+      expect(six).toMatchObject({ value: 15, months: 6, period: { from: "2026-05-01", to: "2026-10-31" } });
+      expect(six.series!.map((p) => p.value)).toEqual([10, 11, 12, 13, 14, 15]);
+    });
+
+    it("gives a level's chart by month no figure when the months it draws come in two currencies, as payments by month", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const months = monthRead();
+      // The first 6 months in dollars, the rest in pounds.
+      const mixed = vi.fn(async (c: TenantContext, a: unknown, id: string, query: unknown) => {
+        const out = await months(c, a, id, query);
+        if (out.ok && (query as { by: string }).by === "month") out.value.rows = out.value.rows.map((row, i) => ({ ...row, currency: i < 6 ? "USD" : "GBP" }));
+        return out;
+      });
+      const r = reader({ catalog: catalogMonths, live: mixed });
+      expect(await readMeasure(r, { key: "mrr", grain: "month" })).toMatchObject({ value: null, why: "currency" });
+      expect(await readMeasure(r, { key: "monthlyRevenue", grain: "month", months: 12 })).toMatchObject({ value: null, why: "currency" });
+      // A read of 6 months is its own, all in dollars: that chart stands.
+      expect(await readMeasure(r, { key: "mrr", grain: "month", months: 6 })).toMatchObject({ value: 550, months: 6, currency: "USD" });
+    });
+
+    it("never gives a level over months as one total: its months come only month by month", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const read = monthRead();
+      const r = reader({ catalog: catalogMonths, live: read });
+      for (const key of ["mrr", "payingCustomers"] as const) {
+        for (const months of [3, 6, 12] as const) expect(await readMeasure(r, { key, months }), `${key} ${months}`).toMatchObject({ value: null, why: "window" });
+        expect(await readMeasure(r, { key, grain: "total", months: 12 })).toMatchObject({ value: null, why: "window" });
+      }
+      expect(read.mock.calls.some((c) => (c[3] as { by: string }).by === "month")).toBe(false);
+      // A flow's months still add up to one total.
+      expect(await readMeasure(r, { key: "monthlyRevenue", months: 12 })).toMatchObject({ value: 12 * 1000 + 100 * 66, months: 12 });
+    });
+
+    it("keeps zero months as real zeros, whether before an account had sales or in a quiet month", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      // Stripe gives months with nothing as zeros, before an account existed and when a shop sold
+      // nothing alike: November to June here, then 1,000, 1,100, 1,200 and 1,300.
+      const r = reader({ catalog: catalogMonths, live: monthRead({ first: "2026-07-01" }) });
+      const year = await readMeasure(r, { key: "monthlyRevenue", grain: "month", months: 12 });
+      expect(year).toMatchObject({ value: 4600, months: 12, period: { from: "2025-11-01", to: "2026-10-31" } });
+      expect(year).not.toHaveProperty("since");
+      expect(year.series!.map((p) => p.value)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1000, 1100, 1200, 1300]);
+      expect(await readMeasure(r, { key: "monthlyRevenue", months: 6 })).toMatchObject({ value: 4600, period: { from: "2026-05-01", to: "2026-10-31" } });
+      const mrr = await readMeasure(r, { key: "mrr", grain: "month" });
+      expect(mrr).toMatchObject({ value: 530, period: { from: "2025-11-01", to: "2026-10-31" } });
+      expect(mrr.series!.map((p) => p.value).slice(-5)).toEqual([0, 500, 510, 520, 530]);
+      // A quiet month after the first is a zero too, and every month zero is no figure.
+      const quiet = await readMeasure(reader({ catalog: catalogMonths, live: monthRead({ first: "2026-07-01", zero: "2026-09-01" }) }), { key: "monthlyRevenue", grain: "month", months: 12 });
+      expect(quiet.series!.map((p) => p.value).slice(-4)).toEqual([1000, 1100, 0, 1300]);
+      expect(quiet).toMatchObject({ value: 3400, period: { from: "2025-11-01", to: "2026-10-31" } });
+      const none = await readMeasure(reader({ catalog: catalogMonths, live: monthRead({ first: "2027-01-01" }) }), { key: "monthlyRevenue", grain: "month", months: 12 });
+      expect(none).toMatchObject({ value: null, why: "nothing" });
+    });
+
+    it("keeps 3 months on the daily read whole, zero months and all, switch on or off", async () => {
+      // Days before October are zeros.
+      const newer = vi.fn(async (c: TenantContext, a: unknown, id: string, query: unknown) => {
+        const q = query as { from?: string; to?: string };
+        if (!q.from || !q.to) return live(c, a, id, query);
+        return { ok: true as const, status: 200 as const, value: answer("revenue", q.from, q.to, inPounds(rows(q.from, q.to, (_i, day) => ({ monthlyRevenue: day < "2026-10-01" ? 0 : 100 })))) };
+      });
+      for (const on of ["true", "false"]) {
+        vi.stubEnv("CONNECTOR_MONTHS_ENABLED", on);
+        const three = await readMeasure(reader({ catalog: catalogMonths, live: newer }), { key: "monthlyRevenue", grain: "month", months: 3 });
+        expect(three, on).toMatchObject({ value: 3100, months: 3, period: { from: "2026-08-01", to: "2026-10-31" } });
+        expect(three, on).not.toHaveProperty("since");
+        expect(three.series!.map((p) => p.value), on).toEqual([0, 0, 3100]);
+      }
+      expect(newer.mock.calls.some((c) => (c[3] as { by: string }).by === "month")).toBe(false);
+    });
+
+    it("gives no figure, never a zero, when a month is missing from the read", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      const r = reader({ catalog: catalogMonths, live: monthRead({ skip: "2026-03-01" }) });
+      expect(await readMeasure(r, { key: "monthlyRevenue", months: 12 })).toMatchObject({ value: null, why: "short" });
+    });
+
+    it("can't reach 12 months from a tool with no month rows, and never reads another brand's connection", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      expect(await readMeasure(reader({ catalog, live: monthRead() }), { key: "monthlyRevenue", months: 12 })).toMatchObject({ value: null, why: "window" });
+      const read = monthRead();
+      const other = await readMeasure(measureReader(OTHER, { db, now: () => NOW, catalog: catalogMonths, live: read }), { key: "monthlyRevenue", months: 12 });
+      expect(other).toMatchObject({ value: null, why: "not_connected" });
+      expect(read).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("what the brand holds", () => {

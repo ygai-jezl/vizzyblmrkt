@@ -68,6 +68,37 @@ export function isoWeekOf(day: string): string {
   return `${year}-W${String(week).padStart(2, "0")}`;
 }
 
+/** How many calendar months from `from`'s month to `to`'s, both included. */
+export function monthsIn(from: string, to: string): number {
+  return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + (Number(to.slice(5, 7)) - Number(from.slice(5, 7))) + 1;
+}
+
+/** The first day of a day's month. */
+export const monthStart = (day: string): string => `${day.slice(0, 7)}-01`;
+
+/** The last day of a day's month. */
+export function monthEnd(day: string): string {
+  const d = new Date(`${monthStart(day)}T00:00:00Z`);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+}
+
+/**
+ * The whole calendar months a read by month covers, since a provider counts a month as a whole
+ * (Stripe snaps a month read to its months): from the first day of `from`'s month to the last day
+ * of `to`'s month when that month is over by `lastComplete`, else to the end of the month before.
+ * `changed` when the days differ from those given; `empty` when no whole month is left.
+ */
+export function wholeMonths(from: string, to: string, lastComplete: string): { from: string; to: string; changed: boolean; empty: boolean } {
+  const start = monthStart(from);
+  const end = monthEnd(to) <= lastComplete ? monthEnd(to) : addDays(monthStart(to), -1);
+  return { from: start, to: end, changed: start !== from || end !== to, empty: start > end };
+}
+
+/** A read by month moved to whole months, as a note: "Stripe counts whole months, so this read covers 1 Dec 2025 to 30 Nov 2026." */
+export function wholeMonthsNote(provider: string, from: string, to: string): string {
+  return `${provider} counts whole months, so this read covers ${rangeWords(from, to)}.`;
+}
+
 /** The later of two days. */
 export const laterDay = (a: string, b: string) => (a > b ? a : b);
 /** The earlier of two days. */

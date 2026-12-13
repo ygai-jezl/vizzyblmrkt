@@ -69,8 +69,12 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const key = mcpMethod(m);
   const signIn = oauthMethod(m);
   const share = shareMethod(m);
-  const measures = [...new Set(m.produces.flatMap((p) => p.measures))];
-  const lag = Math.max(...m.produces.map((p) => p.lagDays));
+  // A stream read by month waits on its own switch (CONNECTOR_MONTHS_ENABLED), so the page describes
+  // the streams every copy offers; the page says in words what reading by month adds.
+  const daily = m.produces.filter((p) => !p.liveBy.includes("month"));
+  const streams = daily.length ? daily : m.produces;
+  const measures = [...new Set(streams.flatMap((p) => p.measures))];
+  const lag = Math.max(...streams.map((p) => p.lagDays));
   return {
     id: m.id,
     name: m.name,
@@ -79,7 +83,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
     shares: m.shares.map((s) => ({ what: s.what, detail: s.detail ?? null, direction: s.direction === "read" ? "Read only" : "Never", where: s.where })),
     numbers: Object.values(meaningsOf(measures)).map((mm) => ({ name: mm!.name, definition: mm!.definition, caveat: mm!.caveat ?? null })),
     lag: lagWords(lag),
-    days: [...new Set(m.produces.flatMap((p) => (p.days ? [p.days] : [])))],
+    days: [...new Set(streams.flatMap((p) => (p.days ? [p.days] : [])))],
     token:
       token && token.method === "token_fields"
         ? {

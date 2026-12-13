@@ -35,6 +35,7 @@ from root_agent_pkg.tools.articles_due import list_articles_due  # noqa: E402
 from root_agent_pkg.tools.article_review import review_article  # noqa: E402
 from root_agent_pkg.tools.email_style import get_email_style, suggest_email_style  # noqa: E402
 from root_agent_pkg.tools.image_style import get_image_style, suggest_image_style  # noqa: E402
+from root_agent_pkg.tools.look import get_look  # noqa: E402
 from root_agent_pkg.tools.insights_summary import get_insights_summary  # noqa: E402
 from root_agent_pkg.tools.audience_counts import get_audience_counts  # noqa: E402
 from root_agent_pkg.tools.view_counts import get_view_counts  # noqa: E402
@@ -60,6 +61,7 @@ TOOLS = [
     suggest_email_style,
     get_image_style,
     suggest_image_style,
+    get_look,
     get_journey_email_style,
     set_journey_email_style,
     get_brand_map,

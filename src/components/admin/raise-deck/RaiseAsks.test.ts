@@ -194,10 +194,8 @@ describe("Insert a number, grouped", () => {
 });
 
 describe("Insert a number keeps its error and buttons in view", () => {
-  /** The markup inside the dialog's own scrolling part (capped in height), found by matching its closing tag. */
-  const scrolled = (html: string): { inside: string; after: string } => {
-    const open = html.lastIndexOf("<div", html.indexOf("max-h-["));
-    expect(open).toBeGreaterThan(-1);
+  /** The markup inside the element that opens at `open`, found by matching its closing tag. */
+  const inside = (html: string, open: number): { inside: string; after: string } => {
     const tags = /<div\b|<\/div>/g;
     tags.lastIndex = open;
     let depth = 0;
@@ -206,6 +204,13 @@ describe("Insert a number keeps its error and buttons in view", () => {
       if (depth === 0) return { inside: html.slice(open, m.index), after: html.slice(m.index) };
     }
     throw new Error("unclosed");
+  };
+  /** The dialog's panel (role="dialog") and its own scroll areas (the overlay behind it scrolls too, outside it). */
+  const parts = (html: string) => {
+    const panelAt = html.lastIndexOf("<div", html.indexOf('role="dialog"'));
+    const panel = inside(html, panelAt).inside;
+    const scrollers = [...panel.matchAll(/<div class="([^"]*overflow-y-auto[^"]*)"/g)];
+    return { panelClass: /^<div class="([^"]*)"/.exec(panel)![1]!, panel, scrollers };
   };
   const menu = () =>
     renderToStaticMarkup(
@@ -232,14 +237,24 @@ describe("Insert a number keeps its error and buttons in view", () => {
     );
   const button = (label: string) => `>${label}</button>`;
 
-  it("scrolls only the choices, so a long form never pushes Cancel and Insert (or an error above them) out of view", () => {
-    for (const html of [menu(), dialog()]) {
-      const { inside, after } = scrolled(decode(html));
-      expect(words(inside)).toContain(NUMBER_DIALOG.typed);
-      expect(words(inside)).toContain(NUMBER_DIALOG.typedValue);
-      expect(inside).not.toContain(button(NUMBER_DIALOG.insert));
-      expect(after).toContain(button(NUMBER_DIALOG.cancel));
-      expect(after).toContain(button(NUMBER_DIALOG.insert));
+  it("keeps the panel within the window and scrolls only the choices, so Cancel and Insert (and an error above them) stay in view", () => {
+    for (const html of [menu(), dialog()].map(decode)) {
+      const { panelClass, panel, scrollers } = parts(html);
+      // The panel is a column no taller than the window less the overlay's padding and its top margin.
+      expect(panelClass).toContain("max-h-[calc(100dvh-4.5rem)]");
+      expect(panelClass).toContain("flex-col");
+      // One scroll area, which shrinks to fit: the choices.
+      expect(scrollers).toHaveLength(1);
+      expect(scrollers[0]![1]).toContain("min-h-0");
+      expect(scrollers[0]![1]).toContain("flex-1");
+      const choices = inside(panel, scrollers[0]!.index!);
+      expect(words(choices.inside)).toContain(NUMBER_DIALOG.typed);
+      expect(words(choices.inside)).toContain(NUMBER_DIALOG.typedValue);
+      expect(choices.inside).not.toContain(button(NUMBER_DIALOG.insert));
+      expect(choices.after).toContain(button(NUMBER_DIALOG.cancel));
+      expect(choices.after).toContain(button(NUMBER_DIALOG.insert));
+      // Tab order as before: the choices, then Cancel, then Insert.
+      expect(choices.after.indexOf(button(NUMBER_DIALOG.cancel))).toBeLessThan(choices.after.indexOf(button(NUMBER_DIALOG.insert)));
     }
   });
 });

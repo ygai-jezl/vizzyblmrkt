@@ -260,10 +260,10 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
     ) : null;
 
   return (
-    <Modal open={open} onClose={onClose} title={NUMBER_DIALOG.title}>
-      <div className="space-y-4">
-        {/* The choices scroll on their own, so the error and Cancel and Insert under them stay in view. */}
-        <div className="-mx-1 max-h-[60vh] space-y-4 overflow-y-auto px-1 py-0.5">
+    <Modal open={open} onClose={onClose} title={NUMBER_DIALOG.title} bounded>
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        {/* The one scroll area: the choices shrink to fit the window, so the error and Cancel and Insert under them stay in view. */}
+        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 py-0.5">
           {group(NUMBER_DIALOG.forSlide, groups.forSlide)}
           {group(NUMBER_DIALOG.more, groups.more)}
           {group(NUMBER_DIALOG.tools, groups.tools)}

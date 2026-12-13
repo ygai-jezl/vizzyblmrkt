@@ -91,6 +91,13 @@ describe("the real numbers help switch", () => {
     expect(kit).toContain(WHERE_WORDS.key);
     expect(kit).toContain(NUMBER_DIALOG.pasteLine);
     expect(kit).toContain(CHECKS_TAB.fixWithVizzy);
+    expect(kit).toContain("a month with no sales counts as nothing sold, including the months before your account opened.");
+    expect(kit).toContain("The sales slide gets the 12 months month by month, unless you or Vizzy ask for that same figure, and other months that you or Vizzy ask for show as asked, beside them.");
+    expect(kit).toContain("Sales from a tool over fewer months leave the Need for 12 months on the slide; a number holding all 12, or sales you type, meet it.");
+    expect(kit).toContain("If Stripe leaves a month out, the 12 months give no figure, and the slide shows a Needs instead.");
+    expect(kit).toContain("A chart slide draws the run that covers the most months, of the number its first run shows; another number never takes its place.");
+    expect(kit).toContain("A figure read in an earlier month stays as it was until you choose **More**, then **Refresh numbers**.");
+    expect(kit).toContain("on a slide with no chart they show the last month's figure, named for that month, never one figure over the months.");
     expect(kit).toContain(`[who can read it](${ORIGIN}/help/connected-data.md)`);
     expect(md("connected-data")).toContain(`A deck in the [Raise kit](${ORIGIN}/help/raise-kit.md) uses a tool's numbers only when your team and Vizzy can both read it.`);
     for (const line of kit.split("\n")) {

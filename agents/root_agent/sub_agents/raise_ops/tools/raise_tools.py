@@ -57,8 +57,9 @@ def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
 
     With real numbers on, `numbers` lists every number a slide can ask for, never its figure: each
     with `ref`, `key` (pass it as `meaning`), `name`, `noun`, `scope`, `grains`, `windows` (the
-    weeks, months or days it can be read over), a `launch` or `product` it is about, and `band`
-    (its size). `evidence` lists what this deck's readers look for, slide by slide: `key`,
+    weeks, months or days one figure of it can be read over), `chartMonths` (for a number that
+    stands as of a day, such as monthly recurring revenue: the months it comes over only as a chart
+    month by month, never as one figure), a `launch` or `product` it is about, and `band` (its size). `evidence` lists what this deck's readers look for, slide by slide: `key`,
     `label`, `section`, `priority` (expected or helps), `state`, `says` (the words to use), `link`
     or `tools` (each with its link, to paste exactly), `typeAs` (the `about` for typed_number) with
     `byMonth` when it is typed month by month, and `member` (who to ask, for someone who isn't an
@@ -150,7 +151,12 @@ def revise_raise_doc(
         meaning: "number" only: a key from get_raise_doc's numbers (waitlistSignups,
             signupGrowth or launchSignups when it lists no numbers).
         weeks: "number" only: 4, 8 or 12 weeks, where the number's windows allow.
-        months: "number" only: 3, 6 or 12 months, where the number's windows allow.
+        months: "number" only: 3, 6 or 12 months, where the number's windows allow, or its
+            `chartMonths` on a chart slide with no chart yet. A lender pack's sales slide should
+            read sales for each of the last 12 months, month by month, which a new deck gives it.
+            Where it lacks them, ask monthlyRevenue with months 12 (month by month on a chart slide
+            with no chart yet, else one total). Fewer months show as asked, beside the 12. A
+            figure read in an earlier month comes up to date with "refresh_numbers".
         days: "number" only: 28 or 90 days, where the number's windows allow.
         launch: "number" for a launch's number: the launch's name as get_raise_doc lists it.
         product: "number" for a product's number: the product's name as get_raise_doc lists it.

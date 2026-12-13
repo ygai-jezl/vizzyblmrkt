@@ -3,6 +3,7 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import { meaningsOf } from "@/lib/metrics/meanings";
 import { DATA_CONNECTION_ID_RE, type DataConnection } from "@/lib/types/dataConnection";
 import type { AgentApiResult } from "./agentGate";
+import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
@@ -123,7 +124,8 @@ export const AgentLiveSchema = z
  */
 export async function agentLiveRead(ctx: TenantContext, actor: ConnectorActor, body: unknown, deps: ServiceDeps = {}): Promise<AgentApiResult> {
   const parsed = AgentLiveSchema.safeParse(body);
-  if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
+  // A read by month exists only with CONNECTOR_MONTHS_ENABLED: off, it is an unknown grouping, as before.
+  if (!parsed.success || (parsed.data.by === "month" && !isConnectorMonthsEnabled())) return { status: 400, body: { error: "invalid_input" } };
   const { connectionId, ...query } = parsed.data;
   const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
   if (!conn) return { status: 404, body: { error: "not_found" } };

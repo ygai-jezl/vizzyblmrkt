@@ -402,35 +402,79 @@ def test_a_suggestions_title_and_lines_are_named_as_outside_text():
 
 
 
+def _capture_listed(monkeypatch, streams, body=None, list_status=200):
+    """The app's list (GET) naming CONN's `streams` as {name: by}, and `body` for every read (POST)."""
+    calls = []
+    listed = {"connections": [{"id": CONN, "streams": [{"stream": name, "by": by} for name, by in streams.items()]}]}
+
+    def fake(method, url, token, payload=None, timeout=cc._TIMEOUT_SECONDS):
+        calls.append({"method": method, "url": url, "token": token, "payload": payload})
+        if method == "GET":
+            return list_status, json.dumps(listed if list_status == 200 else {"error": "unavailable"})
+        return 200, json.dumps(body if body is not None else {"rows": []})
+
+    monkeypatch.setattr(cc, "_request", fake)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+    return calls
+
+
+def _reads(calls):
+    return [c["payload"] for c in calls if c["method"] == "POST"]
+
+
 def test_reads_a_stream_by_month_for_up_to_13_whole_months(monkeypatch):
-    calls = _capture(monkeypatch, 200, {"rows": [{"day": "2025-12-01", "monthlyRevenue": 8000}]})
+    calls = _capture_listed(monkeypatch, {"payments_monthly": ["month"], "payments_daily": ["day"]}, {"rows": [{"day": "2025-12-01", "monthlyRevenue": 8000}]})
     out = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-12-01", to_date="2026-11-30")
     assert out["status"] == "success"
-    assert calls[0]["payload"] == {"connectionId": CONN, "stream": "payments_monthly", "by": "month", "limit": 50, "from": "2025-12-01", "to": "2026-11-30"}
+    # The app's list says the stream is read by month, so it is.
+    assert calls[0] == {"method": "GET", "url": "https://app.example.com/api/agent/connectors", "token": "tok", "payload": None}
+    assert _reads(calls)[0] == {"connectionId": CONN, "stream": "payments_monthly", "by": "month", "limit": 50, "from": "2025-12-01", "to": "2026-11-30"}
     # Thirteen months is the most; the day cap doesn't apply to a read by month.
     cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-11-01", to_date="2026-11-30")
-    assert calls[1]["payload"]["from"] == "2025-11-01"
+    assert _reads(calls)[1]["from"] == "2025-11-01"
     over = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-10-01", to_date="2026-11-30")
     assert over["code"] == "too_many_months" and "13 whole months" in over["message"]
-    assert len(calls) == 2
+    assert len(_reads(calls)) == 2
     # By day the 93 day cap still holds.
     assert cc.read_connected_live(STATE, CONN, "payments_daily", by="day", from_date="2025-12-01", to_date="2026-11-30")["code"] == "too_many_days"
     # Collected numbers are never grouped by month: their own list doesn't have it.
     assert "month" not in cc.BY and "month" in cc.LIVE_BY
 
 
+def test_reads_by_day_as_before_where_the_app_offers_no_month(monkeypatch):
+    # Without month reads the app lists no stream by month: the read goes by day, as it did before.
+    calls = _capture_listed(monkeypatch, {"payments_daily": ["day"]})
+    out = cc.read_connected_live(STATE, CONN, "payments_daily", by="month", from_date="2026-11-01", to_date="2026-11-30")
+    assert out["status"] == "success"
+    assert _reads(calls) == [{"connectionId": CONN, "stream": "payments_daily", "by": "day", "limit": 50, "from": "2026-11-01", "to": "2026-11-30"}]
+    # The day cap then holds, as before, and nothing is read.
+    assert cc.read_connected_live(STATE, CONN, "payments_daily", by="month", from_date="2025-12-01", to_date="2026-11-30")["code"] == "too_many_days"
+    # A stream the list doesn't name (a month stream with month reads off) goes by day too, and the app refuses it.
+    cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", period="last_90_days")
+    assert _reads(calls)[-1] == {"connectionId": CONN, "stream": "payments_monthly", "by": "day", "limit": 50, "period": "last_90_days"}
+    assert len(_reads(calls)) == 2
+    # When the list can't be read, by day as well.
+    failing = _capture_listed(monkeypatch, {"payments_monthly": ["month"]}, list_status=503)
+    cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2026-11-01", to_date="2026-11-30")
+    assert _reads(failing)[0]["by"] == "day"
+    # Other groupings never ask the list.
+    plain = _capture_listed(monkeypatch, {"payments_daily": ["day"]})
+    cc.read_connected_live(STATE, CONN, "payments_daily", by="day", from_date="2026-11-01", to_date="2026-11-30")
+    assert [c["method"] for c in plain] == ["POST"]
+
+
 def test_counts_a_read_by_month_to_the_last_finished_month_as_the_app_does(monkeypatch):
-    calls = _capture(monkeypatch, 200, {"rows": []})
+    calls = _capture_listed(monkeypatch, {"payments_monthly": ["month"]})
     monkeypatch.setattr(cc, "_utc_today", lambda: __import__("datetime").date(2026, 12, 13))
     # "Each month since Nov 2025" on 13 Dec: the app reads November 2025 to November 2026, 13 months.
     out = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-11-01", to_date="2026-12-31")
     assert out["status"] == "success"
     # The dates go as asked: the app moves the end itself, and its period says which months it read.
-    assert calls[0]["payload"]["to"] == "2026-12-31"
+    assert _reads(calls)[0]["to"] == "2026-12-31"
     # Fourteen finished months are still too many.
     over = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-10-01", to_date="2026-12-31")
     assert over["code"] == "too_many_months"
-    assert len(calls) == 1
+    assert len(_reads(calls)) == 1
 
 
 def test_tells_vizzy_how_to_read_by_month_and_names_stripe():
@@ -447,3 +491,5 @@ def test_tells_vizzy_how_to_read_by_month_and_names_stripe():
     # The last month named may still be running ("each month this year"): the app reads to the last finished one.
     assert "even when the last is still running" in flat
     assert "`period.words` says which months were read" in flat
+    # Where a stream isn't read by month, a read by month goes by day.
+    assert "a stream whose `by` doesn't list month is read by day" in flat

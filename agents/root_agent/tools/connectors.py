@@ -75,7 +75,8 @@ def read_connected_live(
         period: "yesterday", "last_7_days", "last_28_days" or "last_90_days". Use it for any
             "last N days" question with one of those spans.
         by: "day", "page", "topic" (searches), "landing" (landing pages) or "month" (whole months,
-            for a stream read by month); only what the stream allows.
+            for a stream read by month); only what the stream allows. Asked for by "month", a
+            stream whose `by` doesn't list month is read by day.
         limit: How many rows, 1 to 100 (default 50).
         page: One page's path, such as /pricing, to read that page only; only where the stream
             says `pageFilter`.

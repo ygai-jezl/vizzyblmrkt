@@ -420,6 +420,11 @@ describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
   const MONTHLY = ["mrr_monthly", "subscribers_monthly", "payments_monthly"];
 
   afterEach(() => vi.unstubAllEnvs());
+  /** Month reads on: the connectors core and the month switch. */
+  const monthsOn = () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+  };
 
   it("offers the month streams only with the switch on, exactly true, and keeps the daily ones and the shares line either way", () => {
     vi.stubEnv("CONNECTORS_ENABLED", "true");
@@ -439,7 +444,19 @@ describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
     expect(withOfferedStreams(manifest)).toBe(manifest);
   });
 
+  it("refuses a read by month with the switch off as dev did, before any other check: invalid input", () => {
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    for (const off of ["", "false", "yes"]) {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", off);
+      for (const stream of [...MONTHLY, ...DAILY, "no_such_stream"]) expect(checkLiveRequest(manifest, { stream, from: "2025-12-01", to: "2026-11-30", by: "month" }, now), `${off} ${stream}`).toEqual({ ok: false, error: "invalid_input" });
+      expect(checkLiveRequest(manifest, { stream: "payments_daily", from: "2026-11-01", to: "2026-11-30", by: "day" }, now), off).toMatchObject({ ok: true });
+    }
+    monthsOn();
+    expect(checkLiveRequest(manifest, { stream: "payments_monthly", from: "2025-12-01", to: "2026-11-30", by: "month" }, now)).toMatchObject({ ok: true });
+  });
+
   it("caps a read by month at 13 whole months, and groups a month stream only by month", () => {
+    monthsOn();
     const now = new Date("2026-12-03T10:00:00.000Z");
     for (const stream of MONTHLY) {
       expect(checkLiveRequest(manifest, { stream, from: "2025-11-01", to: "2026-11-30", by: "month" }, now), stream).toMatchObject({ ok: true, query: { by: "month" } });
@@ -451,6 +468,7 @@ describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
   });
 
   it("moves a read by month's last day back to the last finished month, so this year's months read in December", () => {
+    monthsOn();
     const now = new Date("2026-12-13T10:00:00.000Z");
     for (const stream of MONTHLY) {
       expect(checkLiveRequest(manifest, { stream, from: "2026-01-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: true, query: { stream, from: "2026-01-01", to: "2026-11-30", by: "month", limit: 100 } });
@@ -469,6 +487,7 @@ describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
   });
 
   it("holds a stream's own month cap for a named period too, counted as its days fall today", () => {
+    monthsOn();
     const now = new Date("2026-12-03T10:00:00.000Z");
     const two = { ...manifest, produces: manifest.produces.map((p) => (p.stream === "payments_monthly" ? { ...p, maxMonths: 2 } : p)) };
     // The last 90 days to 2 Dec run from 4 Sep: September to December, four months.

@@ -163,6 +163,21 @@ def _page(value: str) -> "str | None":
     return path if _PAGE.match(path) else None
 
 
+def _offers_month(state: "dict | None", connection_id: str, stream: str) -> bool:
+    """Whether the app lists this stream as read by month. It lists a month only while it reads one
+    (CONNECTOR_MONTHS_ENABLED, and only on a stream read by month), so without that, or when the list
+    can't be read, a read by month goes by day, as it did before month reads."""
+    listed = _call(state, "GET", LIST_PATH)
+    if listed.get("status") != "success":
+        return False
+    for conn in listed.get("connections") or []:
+        if isinstance(conn, dict) and conn.get("id") == connection_id:
+            for s in conn.get("streams") or []:
+                if isinstance(s, dict) and s.get("stream") == stream:
+                    return "month" in (s.get("by") or [])
+    return False
+
+
 def _utc_today() -> _dt.date:
     return _dt.datetime.now(_dt.timezone.utc).date()
 
@@ -202,7 +217,8 @@ def read_connected_live(
         rows = max(1, min(int(limit), MAX_ROWS))
     except (TypeError, ValueError):
         rows = 50
-    group = by if by in LIVE_BY else "day"
+    # Month only where the app offers it for this stream; any other grouping not known reads by day.
+    group = "month" if by == "month" and _offers_month(state, cid, name) else by if by in BY else "day"
     payload: dict = {"connectionId": cid, "stream": name, "by": group, "limit": rows}
     named = (period or "").strip().lower()
     if named:

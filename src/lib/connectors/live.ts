@@ -2,6 +2,7 @@ import { z } from "zod";
 import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meanings";
 import { LIVE_BY, LIVE_LIMITS, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
 import { LIVE_HOOKS } from "./handlers";
+import { isConnectorMonthsEnabled } from "./flags";
 import { needsPage } from "./mcp/result";
 import type { HookFailure, HookInput, LiveQuery, LiveRow } from "./handlers/types";
 import type { ConnectorFetchDeps } from "./safeFetch";
@@ -55,7 +56,8 @@ export type LiveRequestError = "invalid_input" | "unknown_stream" | "bad_dates" 
 /** Check a request against the manifest and the hard caps. A period, or both from and to: never both. */
 export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now: Date): { ok: true; query: LiveQuery } | { ok: false; error: LiveRequestError } {
   const parsed = LiveRequestSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: "invalid_input" };
+  // A read by month exists only with CONNECTOR_MONTHS_ENABLED: off, it is an unknown grouping, as before.
+  if (!parsed.success || (parsed.data.by === "month" && !isConnectorMonthsEnabled())) return { ok: false, error: "invalid_input" };
   const q = parsed.data;
   const dated = q.from !== undefined || q.to !== undefined;
   if (q.period ? dated : q.from === undefined || q.to === undefined) return { ok: false, error: "invalid_input" };

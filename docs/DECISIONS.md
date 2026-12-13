@@ -3818,6 +3818,18 @@ which loops step 5 covers with its tokens.
 
 The switch. Records stay (ids and labels, kept until erased); there is no store or index to undo.
 
+Update (2026-12-12, deck versions): a 13th line, `raise_deck.draft`, behind its own switch
+(AGENT_RECORD_DECKS_ENABLED, with this one and RAISE_KIT_ENABLED). A deck has no approve step, so
+what a person does next decides each version Vizzy saves from the chat or a three alike fix: kept
+when they save a version over it (edited by the fingerprint of the title and each slide's words),
+mark it or a later version sent, or copy the deck for a fund; dismissed when they put an older
+version back or delete the deck, both caught at their routes. New deck on the page is the person's
+and isn't recorded. Saving a PDF and Present happen only in the browser and count nothing. The
+line counts at its own path (`own_path`): a deck's words count under raise_write, which counts no
+answer yet, so closing a deck's record counts nothing and the learning registry doesn't change.
+Review lists no decks; Work's Log does, under Drafts from Vizzy. The record keeps the deck's id,
+title, the version and a fingerprint, never a slide's words.
+
 ---
 
 ## ADR-0025 · Brand search catches up: the brand map family moves off brand_map_vectors (piece Q) (2026-11-26)

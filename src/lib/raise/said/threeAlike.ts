@@ -18,6 +18,7 @@ import { reasonOf } from "@/lib/raise/reasons";
 import { raiseFieldsOf, type ReasonOption } from "@/lib/raise/pipeline/fields";
 import { parseDeckSent } from "./deckSent";
 import { THREE_ALIKE_WORDS as W } from "./words";
+import { recordDeckChange } from "@/lib/agentRecord/deckDrafts";
 
 /**
  * Three alike (RAISE_REASONS_ENABLED, decision 7; RULE_DECISIONS.three_alike): when three funds pass
@@ -298,6 +299,8 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   if (!r.ok) return { status: r.status, body: { error: r.error } };
   // An answer that named none of the changes saves nothing: the card stays open to try again.
   if (!r.value.saved) return { status: 502, body: { error: "revise_failed" } };
+  // Agent record (AGENT_RECORD_DECKS_ENABLED): the fix is Vizzy's version, waiting for a person.
+  await recordDeckChange(ctx, doc.current, r.value.doc, { db: deps.db });
   // AI credits: the fix counts like a deck draft (decision 7).
   await (deps.count ?? ((c, action) => countAction(c, action, 1, { db: deps.db, now: deps.now }).then(() => undefined)))(ctx, "deck_draft").catch(() => undefined);
   const t = await transitionAgentAction(ctx, a.id, { to: "acted", by, at, expectRev: body.data.rev, result: { docId: doc.id, version: r.value.doc.version } }, { db: deps.db });

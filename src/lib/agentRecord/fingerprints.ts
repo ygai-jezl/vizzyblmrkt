@@ -141,6 +141,30 @@ export function imageStylePrint(s: { defaultStyleId: string | null; channels?: R
   return fingerprintOf({ default: s.defaultStyleId ?? null, channels });
 }
 
+interface DeckLike {
+  title: string;
+  slides: ReadonlyArray<{
+    section: string;
+    headline: string;
+    points: readonly string[];
+    compare?: { leftTitle: string; rightTitle: string; rows: ReadonlyArray<{ left: string; right: string }> };
+    people?: ReadonlyArray<{ name?: string; role?: string; line?: string }>;
+    notes: string;
+  }>;
+}
+
+/**
+ * A deck version: its title and each slide's words in order (section, headline, points, comparison,
+ * people and notes). Never its numbers, which a refresh fills again, its Needs, sources, look or
+ * Vizzy's own copy of each slide, so a refresh or a new look is no edit.
+ */
+export function deckPrint(v: DeckLike): string {
+  return fingerprintOf([
+    text(v.title),
+    v.slides.map((s) => [s.section, text(s.headline), s.points.map(text), s.compare ? [text(s.compare.leftTitle), text(s.compare.rightTitle), s.compare.rows.map((r) => [text(r.left), text(r.right)])] : null, (s.people ?? []).map((p) => [text(p.name), text(p.role), text(p.line)]), text(s.notes)]),
+  ]);
+}
+
 /** A note: its text. */
 export function notePrint(note: { text: string }): string {
   return fingerprintOf(text(note.text));

@@ -142,6 +142,8 @@ export interface HelpBodyProps {
   imageVersions?: boolean;
   /** Review lists the email and image style and the notes Vizzy suggested (isAgentRecordEnabled(), a server switch: the drawer gets it from the admin shell). */
   agentRecord?: boolean;
+  /** Deck versions Vizzy saves are in the agent record (isAgentRecordDecksEnabled(), a server switch: the drawer gets it from the admin shell). */
+  agentRecordDecks?: boolean;
   /** Readers per language and one language list (isLanguageReadersEnabled(), a server switch: the drawer gets it from the admin shell). */
   languageReaders?: boolean;
   /** Follow-ups from the investor and funding board in Review (isRaiseFollowupsEnabled(), a server switch: the drawer gets it from the admin shell). */

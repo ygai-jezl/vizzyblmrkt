@@ -14,6 +14,7 @@ import { clearFollowUpsAfterWrite, personValues } from "@/lib/raise/pipeline/fol
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { deckSentValue } from "./deckSent";
 import { isRaiseLookResultsEnabled } from "./flags";
+import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
@@ -69,6 +70,8 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   if (!version) return { status: 404, body: { error: "version_not_kept" } };
   const marked = await markVersionSent(ctx, docId, n, deps);
   if (!marked.ok) return { status: marked.status, body: { error: marked.error } };
+  // Agent record: sending Vizzy's version, or a later one, keeps it (never throws).
+  await closeDeckDraft(ctx, docId, { kind: "sent", n, version }, { db: deps.db });
 
   const now = deps.now?.() ?? new Date();
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);

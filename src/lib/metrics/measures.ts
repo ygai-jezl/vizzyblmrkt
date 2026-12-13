@@ -104,6 +104,11 @@ export interface MeasureEntry {
   from: readonly MeasureFrom[];
   /** Switches YouGrow's own and connected reads need. Typing a number never needs one. */
   needs: readonly MeasureGate[];
+  /**
+   * A tool's month rows (CONNECTOR_MONTHS_ENABLED): the whole months and grains it can also be read
+   * over, by month, past a daily read's 93 days. Read through readsOf with the switch, never alone.
+   */
+  byMonth?: { months: readonly MeasureMonths[]; grains: readonly MeasureGrain[] };
 }
 
 const SIGNUP_NOUNS = ["sign-up", "signups", "signup"] as const;
@@ -116,6 +121,8 @@ const TYPED: MeasureFrom = { typed: true };
 const NOW_ONLY = { grains: ["total"], windows: null } as const;
 /** A tool's daily rows: 28 or 90 days, or 12 weeks from the 90 day rows. */
 const TOOL_DAYS = { grains: ["total", "week"], windows: { days: [28, 90], weeks: [12] } } as const;
+/** A tool's month rows for a level: as of the end of each of the last 3, 6 or 12 whole months, one figure or a chart. */
+const TOOL_MONTHS = { months: [3, 6, 12], grains: ["total", "month"] } as const;
 /** Typed only: nothing here reads it, and YouGrow never works it out. */
 const typedOnly = (key: MeasureKey, over: Pick<MeasureEntry, "kind" | "unit" | "noun"> & Partial<MeasureEntry>): MeasureEntry => ({
   key,
@@ -176,10 +183,33 @@ export const MEASURES: readonly MeasureEntry[] = [
   { key: "cfVisits", scope: "site", kind: "flow", grains: ["total"], windows: { days: [28] }, unit: "count", noun: "visits", nouns: ["visit"], from: [byDay("signals.bots", "cfVisits", true)], needs: ["connectors"] },
   { key: "searchClicks", scope: "site", kind: "flow", ...TOOL_DAYS, unit: "count", noun: "clicks", nouns: ["click"], from: [byDay("signals.search", "searchClicks")], needs: ["connectors"] },
   { key: "ga4KeyEvents", scope: "site", kind: "flow", ...TOOL_DAYS, unit: "count", noun: "key actions", nouns: ["key action", "actions", "action"], from: [byDay("signals.traffic", "ga4KeyEvents")], needs: ["connectors"] },
-  { key: "mrr", scope: "brand", kind: "level", ...NOW_ONLY, unit: "money", noun: null, from: [byDay("signals.revenue", "mrr"), TYPED], needs: ["connectors"] },
-  // A tool reads at most 93 days, so 3 whole months; older months are typed.
-  { key: "monthlyRevenue", scope: "brand", kind: "flow", grains: ["total", "month"], windows: { months: [3] }, unit: "money", noun: null, from: [byDay("signals.revenue", "monthlyRevenue"), TYPED], needs: ["connectors"] },
-  { key: "payingCustomers", scope: "brand", kind: "level", ...NOW_ONLY, unit: "count", noun: "customers", nouns: ["customer"], from: [byDay("signals.revenue", "payingCustomers"), TYPED], needs: ["connectors"] },
+  // As of now from a tool's days; with month rows on, as of each whole month's end too (a chart by month).
+  { key: "mrr", scope: "brand", kind: "level", ...NOW_ONLY, unit: "money", noun: null, from: [byDay("signals.revenue", "mrr"), TYPED], needs: ["connectors"], byMonth: TOOL_MONTHS },
+  // A daily read reaches 93 days, so 3 whole months; with month rows on, 6 and 12 too. Older months are typed.
+  {
+    key: "monthlyRevenue",
+    scope: "brand",
+    kind: "flow",
+    grains: ["total", "month"],
+    windows: { months: [3] },
+    unit: "money",
+    noun: null,
+    from: [byDay("signals.revenue", "monthlyRevenue"), TYPED],
+    needs: ["connectors"],
+    byMonth: { months: [6, 12], grains: ["total", "month"] },
+  },
+  {
+    key: "payingCustomers",
+    scope: "brand",
+    kind: "level",
+    ...NOW_ONLY,
+    unit: "count",
+    noun: "customers",
+    nouns: ["customer"],
+    from: [byDay("signals.revenue", "payingCustomers"), TYPED],
+    needs: ["connectors"],
+    byMonth: TOOL_MONTHS,
+  },
   typedOnly("arr", { kind: "level", unit: "money", noun: null }),
   typedOnly("retainedShare", { kind: "level", unit: "share", noun: "people", nouns: ["person", "customers", "customer"] }),
   typedOnly("grossMargin", { kind: "level", unit: "share", noun: null }),
@@ -200,6 +230,30 @@ export function isMeasureKey(key: unknown): key is MeasureKey {
 /** A measure's entry. */
 export function measureOf(key: MeasureKey): MeasureEntry {
   return BY_KEY.get(key)!;
+}
+
+/**
+ * The grains and windows a number can be read over on this copy: with a tool's month rows on
+ * (CONNECTOR_MONTHS_ENABLED, which the caller passes, as this file is pure), its byMonth months and
+ * grains are added to its own. Its own windows still give every default.
+ */
+export function readsOf(e: MeasureEntry, monthRows: boolean): Pick<MeasureEntry, "grains" | "windows"> {
+  if (!monthRows || !e.byMonth) return { grains: e.grains, windows: e.windows };
+  const extra = e.byMonth;
+  const months = [...new Set([...(e.windows?.months ?? []), ...extra.months])].sort((a, b) => a - b);
+  return { grains: MEASURE_GRAINS.filter((g) => e.grains.includes(g) || extra.grains.includes(g)), windows: { ...(e.windows ?? {}), months } };
+}
+
+/**
+ * The windows a read at one grain may name on this copy: readsOf's, except that a level stands as
+ * of a day, so its months come only as a chart month by month. One figure over months would be one
+ * month's end called a total, so at any other grain a level keeps no months.
+ */
+export function windowsAt(e: MeasureEntry, monthRows: boolean, grain: MeasureGrain): MeasureEntry["windows"] {
+  const { windows } = readsOf(e, monthRows);
+  if (e.kind !== "level" || grain === "month" || !windows?.months) return windows;
+  const { months: _months, ...rest } = windows;
+  return Object.keys(rest).length ? rest : null;
 }
 
 /** Its connected way in, when it has one. */

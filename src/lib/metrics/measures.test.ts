@@ -4,7 +4,7 @@ import { USES } from "@/lib/connectors/manifest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as claims from "@/lib/raise/docs/claims";
 import { MEANINGS, type Meaning } from "./meanings";
-import { MEASURE_KEYS, MEASURE_WINDOWS, MEASURES, bandOf, canType, connectedSource, isMeasureKey, measureOf, ownSource, trendOf, typedOnlyMeasure } from "./measures";
+import { MEASURE_KEYS, MEASURE_WINDOWS, MEASURES, bandOf, canType, connectedSource, isMeasureKey, measureOf, ownSource, readsOf, trendOf, typedOnlyMeasure, windowsAt } from "./measures";
 import { givesSource } from "./outcomes";
 
 // The measure registry: every number a Raise kit deck can show. Pure, so no data is read.
@@ -92,6 +92,39 @@ describe("the measure registry", () => {
     expect(ownSource(measureOf("reachablePeople"))).toEqual({ kind: "tag", tag: "launch:any", canEmail: true });
     expect(measureOf("activeProductUsers").needs).toEqual(["oneView"]);
     expect(measureOf("inviteSignupRate").needs).toEqual(["invites"]);
+  });
+});
+
+describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
+  it("add months and a chart by month only to the payments numbers, and only with the switch the caller passes", () => {
+    for (const m of MEASURES) expect(readsOf(m, false), m.key).toEqual({ grains: m.grains, windows: m.windows });
+    expect(MEASURES.filter((m) => m.byMonth).map((m) => m.key)).toEqual(["mrr", "monthlyRevenue", "payingCustomers"]);
+    expect(readsOf(measureOf("monthlyRevenue"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
+    expect(readsOf(measureOf("mrr"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
+    expect(readsOf(measureOf("payingCustomers"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
+    // Its own windows are unchanged, so every default stays the same.
+    expect(measureOf("monthlyRevenue").windows).toEqual({ months: [3] });
+    expect(measureOf("mrr").windows).toBeNull();
+    for (const m of MEASURES.filter((x) => x.byMonth)) {
+      expect(connectedSource(m)?.use, m.key).toBe("signals.revenue");
+      for (const v of m.byMonth!.months) expect(MEASURE_WINDOWS.months, m.key).toContain(v);
+    }
+    for (const m of MEASURES.filter((x) => !x.byMonth)) expect(readsOf(m, true), m.key).toEqual({ grains: m.grains, windows: m.windows });
+  });
+
+  it("gives a level its months only month by month, never as one figure over months", () => {
+    for (const key of ["mrr", "payingCustomers"] as const) {
+      const e = measureOf(key);
+      expect(windowsAt(e, true, "month"), key).toEqual({ months: [3, 6, 12] });
+      expect(windowsAt(e, true, "total"), key).toBeNull();
+      expect(windowsAt(e, false, "total"), key).toBeNull();
+    }
+    // A flow's months are a total or a chart alike.
+    expect(windowsAt(measureOf("monthlyRevenue"), true, "total")).toEqual({ months: [3, 6, 12] });
+    expect(windowsAt(measureOf("monthlyRevenue"), false, "total")).toEqual({ months: [3] });
+    expect(windowsAt(measureOf("waitlistSignups"), true, "week")).toEqual({ weeks: [4, 8, 12], months: [3, 6, 12] });
+    // Every other number reads as readsOf says, at every grain.
+    for (const m of MEASURES.filter((x) => !x.byMonth)) for (const g of m.grains) expect(windowsAt(m, true, g), `${m.key} ${g}`).toEqual(m.windows);
   });
 });
 

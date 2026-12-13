@@ -86,6 +86,14 @@ def test_all_drafts_get_the_drafts_count_wherever_they_are_asked():
     assert "for a question about all the drafts you made, not one deck's (\"what drafts did you make this month?\", \"what happened to your drafts?\"), transfer back to the root agent: it counts every kind with get_drafts. one deck's versions stay yours." in text
 
 
+def test_a_saved_draft_is_linked_by_its_card_never_by_a_path_in_the_words():
+    text = _flat(RAISE_OPS_INSTRUCTION)
+    assert "the chat shows each draft you save as a card with its button under your reply, so never write a page's address or path (a `url` such as /admin/raise/...): say \"on the deck's page\", \"on the update's page\" or \"on the application's page\"." in text
+    assert "relay its `message` and link" not in text
+    # Where a slide's numbers could come from still gives each item's link exactly: there is no card for those.
+    assert "paste its `link` or each tool's link exactly" in text
+
+
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
     bpc.cache_clear()
     state = {"tenantId": "ten_A", "userId": "usr_1", "profileRev": "3"}

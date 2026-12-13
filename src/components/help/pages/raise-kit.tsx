@@ -349,9 +349,10 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
       </P>
       {agentRecordDecks ? (
         <P>
-          Ask Vizzy &quot;what happened to the decks you drafted?&quot; and it says which of its versions your team kept and which
-          they dismissed. Saving a version over Vizzy&apos;s, marking it sent or copying the deck for a fund keeps it. Putting an
-          older version back or deleting the deck dismisses it (
+          Ask Vizzy &quot;what happened to the decks you drafted?&quot; and it says which of the versions it saved from the chat,
+          or with a three alike fix, your team kept and which they dismissed. A deck made with New deck isn&apos;t counted until
+          Vizzy changes its words. Saving a version over Vizzy&apos;s, marking it sent or copying the deck for a fund keeps it.
+          Putting an older version back or deleting the deck dismisses it (
           <Open href="/help/review-and-approvals">Review and approvals</Open>).
         </P>
       ) : null}

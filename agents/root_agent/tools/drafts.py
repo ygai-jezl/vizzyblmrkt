@@ -20,8 +20,9 @@ def get_drafts(tool_context: ToolContext, kind: str = "", days: int = 30) -> dic
     It returns, over the last `days` (30 by default, 90 at most), how many drafts were `made`,
     how many are `waiting` for a person, `kept` (and `keptAfterEdits`, kept after a person changed
     them) and `dismissed`, in all and per kind in `kinds` (each with `keptAs`, the word for kept:
-    published, turned on, sent, approved, applied, kept or accepted). A deck version you saved
-    (`raise_deck`, only where this copy records decks) is kept when a person saves a version over
+    published, turned on, sent, approved, applied, kept or accepted). A deck version you saved from
+    the chat or a three alike fix (`raise_deck`, only where this copy records decks; a deck made
+    with New deck isn't counted until you change its words) is kept when a person saves a version over
     it, marks it or a later one sent, or copies the deck for a fund, and dismissed when they put an
     older version back or delete the deck. `atLeast` true means say
     "at least". `aiLinesWaiting` is how many AI lines wait for approval. Drafts saved again, gone

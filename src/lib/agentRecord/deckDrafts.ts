@@ -3,7 +3,7 @@ import { raiseDocHref } from "@/lib/raise/docs/paths";
 import type { DeckVersion, RaiseDoc } from "@/lib/raise/docs/types";
 import { isAgentRecordDecksEnabled } from "./flags";
 import { deckPrint } from "./fingerprints";
-import { closeDraft, memberOf, openRecordsFor, recordDraft, type DraftRef, type RecordDeps, type RecordOutcome } from "./record";
+import { closeAsSystem, closeDraft, memberOf, openRecordsFor, recordDraft, type DraftRef, type RecordDeps, type RecordOutcome } from "./record";
 
 /**
  * Agent record (ADR-0026), deck versions (AGENT_RECORD_DECKS_ENABLED): each version of an investor
@@ -14,7 +14,10 @@ import { closeDraft, memberOf, openRecordsFor, recordDraft, type DraftRef, type 
  *   one sent, or copy the deck for a fund;
  * - dismissed: they put an older version back, or delete the deck.
  * New deck on the page is the person's own and isn't recorded, though it stores version 1 as
- * "vizzy". A refresh of the numbers or a new look decides nothing. Save as PDF and Present happen
+ * "vizzy", until Vizzy changes its words. A version of Vizzy's that leaves the words as they were
+ * (a refresh, a look, a layout, a number) records nothing and leaves a waiting record as it is, so
+ * a later send or put back still compares with the version whose words were Vizzy's. A refresh of
+ * the numbers or a new look in the studio decides nothing either. Save as PDF and Present happen
  * only in the browser, so they can't count. One open record per deck: Vizzy's next version
  * replaces the one waiting. The record keeps the deck's id, its title, the version and a
  * fingerprint, never a slide's words. Closing runs whatever the switch says and never throws.
@@ -25,9 +28,20 @@ type DeckWords = Pick<DeckVersion, "title" | "slides">;
 /** The record's draft for a deck: its id. */
 export const deckDraft = (docId: string): DraftRef => ({ kind: "raise_deck", ref: docId });
 
-/** A version Vizzy saved: recorded beside the save. Off, nothing is recorded. */
-export function recordDeckDraft(ctx: TenantContext, doc: Pick<RaiseDoc, "id" | "title" | "version" | "current">, deps: RecordDeps = {}): Promise<RecordOutcome> {
-  if (!isAgentRecordDecksEnabled()) return Promise.resolve("off");
+/**
+ * A version Vizzy saved: recorded beside the save. Off, nothing new is recorded, but a record still
+ * open for the deck is declined as superseded, as recordDraft does for every draft, so a person's
+ * later save never keeps a version of Vizzy's that is no longer the one it saved.
+ */
+export async function recordDeckDraft(ctx: TenantContext, doc: Pick<RaiseDoc, "id" | "title" | "version" | "current">, deps: RecordDeps = {}): Promise<RecordOutcome> {
+  if (!isAgentRecordDecksEnabled()) {
+    try {
+      for (const a of await openRecordsFor(ctx, deckDraft(doc.id), deps.db)) await closeAsSystem(ctx, a, "superseded", deps);
+    } catch (err) {
+      console.warn("[agent-record] write_failed record raise_deck:", err instanceof Error ? err.message.slice(0, 200) : "error");
+    }
+    return "off";
+  }
   return recordDraft(
     ctx,
     {
@@ -40,6 +54,15 @@ export function recordDeckDraft(ctx: TenantContext, doc: Pick<RaiseDoc, "id" | "
     },
     deps,
   );
+}
+
+/**
+ * A version Vizzy saved over `before` (a revise or a three alike fix): recorded only when its words
+ * changed, by the fingerprint. Otherwise nothing is recorded and a waiting record is left as it is.
+ */
+export function recordDeckChange(ctx: TenantContext, before: DeckWords, doc: Pick<RaiseDoc, "id" | "title" | "version" | "current">, deps: RecordDeps = {}): Promise<RecordOutcome> {
+  if (deckPrint(before) === deckPrint(doc.current)) return Promise.resolve("same");
+  return recordDeckDraft(ctx, doc, deps);
 }
 
 /** What a person did to a deck whose version Vizzy saved. */

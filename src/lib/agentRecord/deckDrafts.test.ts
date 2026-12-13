@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { authorRaiseDeck, type RaiseDeckDeps } from "@/lib/canvas/kinds/raiseDeck";
-import { copyFromRequest, createFromRequest, deleteFromRequest, restoreFromRequest, saveFromRequest } from "@/lib/raise/docs/adminApi";
+import { copyFromRequest, createFromRequest, deleteFromRequest, lookFromRequest, refreshFromRequest, restoreFromRequest, saveFromRequest } from "@/lib/raise/docs/adminApi";
 import { saveBody } from "@/lib/raise/docs/edit";
 import { createRaiseDoc, deleteRaiseDoc, markVersionSent, readRaiseDoc } from "@/lib/raise/docs/store";
-import { ACME, FERNHILL, NOW, preSeedSlides, weeksOf } from "@/lib/raise/docs/testing/fixtures";
+import { ACME, FERNHILL, NOW, block, preSeedSlides, weeksOf } from "@/lib/raise/docs/testing/fixtures";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
@@ -15,6 +15,9 @@ import { closeDeckDraft, recordDeckDraft } from "./deckDrafts";
 import { deckPrint } from "./fingerprints";
 
 // Made-up brands (ACME, FERNHILL) and their made-up admins.
+
+// The first test to run loads the deck studio, the canvas and the record: slow on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 let db: FakeFirestore;
 let generate: ReturnType<typeof vi.fn>;
@@ -89,7 +92,7 @@ describe("deck versions in the agent record", () => {
     expect(JSON.stringify(a)).not.toContain("stock day");
   });
 
-  it("leaves New deck on the page out: the person made it, not Vizzy", { timeout: 20_000 }, async () => {
+  it("leaves New deck on the page out: the person made it, not Vizzy", async () => {
     const res = await createFromRequest(ACME, { audience: "investor", stage: "pre_seed" }, apiDeps());
     expect(res.status).toBe(201);
     expect(await records()).toEqual([]);
@@ -104,6 +107,55 @@ describe("deck versions in the agent record", () => {
       ["proposed", null, 2],
       ["declined", "superseded", null],
     ]);
+  });
+
+  it("opens no record for a chat change that leaves the words as they were, and leaves the one waiting alone", async () => {
+    // New deck, the person's own words as version 2, then Vizzy changes only a layout: nothing to record.
+    const res = await createFromRequest(ACME, { audience: "investor", stage: "pre_seed" }, apiDeps());
+    const made = (await res.json()) as { doc: { id: string } };
+    const own = (await readRaiseDoc(ACME, made.doc.id, { db }))!;
+    const slides = own.current.slides.map((s, i) => (i === 1 ? { ...s, notes: "Our own talk track for slide two." } : s));
+    expect((await saveFromRequest(ACME, own.id, { ...saveBody(1, "Our pre-seed deck", slides), note: "Ours." }, apiDeps())).status).toBe(200);
+    const layout = await author({ mode: "revise", scope: { docId: own.id }, baseVersion: 2, ops: [{ change: "layout", slide: 2, layout: "three_points" }] });
+    expect(layout.ok).toBe(true);
+    expect((await readRaiseDoc(ACME, own.id, { db }))!.version).toBe(3);
+    expect(await records()).toEqual([]);
+
+    // Vizzy's version 1 waits; its layout change (version 2) leaves that record as it is, and sending
+    // version 2 keeps it, as a later version than Vizzy's.
+    const doc = await vizzyDeck();
+    expect((await author({ mode: "revise", scope: { docId: doc.id }, baseVersion: 1, ops: [{ change: "layout", slide: 2, layout: "three_points" }] })).ok).toBe(true);
+    const waiting = await open();
+    expect(waiting.map((a) => [a.draft?.ref, a.proposal?.version])).toEqual([[doc.id, 1]]);
+    const v2 = (await readRaiseDoc(ACME, doc.id, { db }))!.versions.find((v) => v.n === 2)!;
+    expect(await closeDeckDraft(ACME, doc.id, { kind: "sent", n: 2, version: v2 }, { db })).toBe(1);
+    expect((await records()).find((a) => a.draft?.ref === doc.id)).toMatchObject({ state: "acted", result: { edited: false } });
+  });
+
+  it("with the switch off, declines the record waiting on a deck as superseded when Vizzy saves new words", async () => {
+    const doc = await vizzyDeck();
+    vi.stubEnv("AGENT_RECORD_DECKS_ENABLED", "false");
+    expect((await author({ mode: "revise", scope: { docId: doc.id }, baseVersion: 1, ops: [{ change: "move", slide: 5, to: 2 }] })).ok).toBe(true);
+    expect((await records()).map((a) => [a.state, a.declined?.reason])).toEqual([["declined", "superseded"]]);
+    // So a person's later save keeps nothing.
+    const now = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(await closeDeckDraft(ACME, doc.id, { kind: "saved", version: now.current }, { db })).toBe(0);
+  });
+
+  it("leaves the record waiting when a person refreshes the numbers or changes the look in the studio", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    const slides = preSeedSlides();
+    slides[3] = { ...slides[3]!, layout: "chart", headline: "{{mb_aaaaaaaa}} sign-ups", blocks: [block()] };
+    const made = await createRaiseDoc(ACME, { audience: "investor", stage: "pre_seed", title: "Acme pre-seed", slides, sources: [], outline: "investor_pre_seed", by: "vizzy", note: "First draft by Vizzy." }, { db, now: () => NOW });
+    if (!made.ok) throw new Error(made.error);
+    await recordDeckDraft(ACME, made.value, { db });
+    const refreshed = await refreshFromRequest(ACME, made.value.id, { baseVersion: 1 }, apiDeps());
+    expect([refreshed.status, refreshed.status === 200 ? null : await refreshed.json()]).toEqual([200, null]);
+    expect((await readRaiseDoc(ACME, made.value.id, { db }))!.version).toBe(2);
+    const looked = await lookFromRequest(ACME, made.value.id, { look: "bold", baseVersion: 2 }, { ...apiDeps(), setDefault: async () => undefined });
+    expect([looked.status, looked.status === 200 ? null : await looked.json()]).toEqual([200, null]);
+    expect((await readRaiseDoc(ACME, made.value.id, { db }))!.version).toBe(3);
+    expect((await open()).map((a) => a.proposal?.version)).toEqual([1]);
   });
 
   it("records nothing with the switch off, or with the agent record off", async () => {
@@ -207,6 +259,7 @@ describe("Vizzy's get_drafts and decks", () => {
     const kinds = (on.body as { kinds: Array<{ kind: string; made: number; kept: number; keptAfterEdits: number; waiting: number }> }).kinds;
     expect(kinds.find((k) => k.kind === "raise_deck")).toMatchObject({ made: 2, kept: 1, keptAfterEdits: 1, waiting: 1 });
 
+    expect((on.body as { note: string }).note).toContain("A deck made with New deck isn't counted until Vizzy changes its words");
     vi.stubEnv("AGENT_RECORD_DECKS_ENABLED", "false");
     const off = await agentDrafts({ ...ACME, source: "agent" }, {}, { db });
     expect((off.body as { kinds: Array<{ kind: string }> }).kinds.map((k) => k.kind)).not.toContain("raise_deck");

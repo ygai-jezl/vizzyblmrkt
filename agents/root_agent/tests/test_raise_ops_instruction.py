@@ -70,7 +70,8 @@ def test_root_routes_raising_money_to_raise_ops():
     assert "make a lender pack for a stock loan" in ROOT_SYSTEM_INSTRUCTION
     assert "It never sends or shares a deck." in ROOT_SYSTEM_INSTRUCTION
     # Deck versions are in the agent record where this copy records them; one deck's history goes to Raise Ops.
-    assert "Deck versions you saved are in it as `raise_deck` where this copy records them" in ROOT_SYSTEM_INSTRUCTION
+    assert "Deck versions you saved from the chat or with a three alike fix are in it as `raise_deck` where this copy records them" in ROOT_SYSTEM_INSTRUCTION
+    assert "A deck made with New deck isn't counted until you change its words." in ROOT_SYSTEM_INSTRUCTION
     assert "With no `raise_deck` in `kinds`, decks aren't recorded here." in ROOT_SYSTEM_INSTRUCTION
     assert "For one deck's versions and changes, delegate to the Raise Ops specialist" in ROOT_SYSTEM_INSTRUCTION
 

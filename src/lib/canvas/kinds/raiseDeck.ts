@@ -13,7 +13,7 @@ import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDe
 import { defaultLookOf } from "@/lib/raise/docs/looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { getTenantById } from "@/lib/tenant";
-import { closeDeckDraft, recordDeckDraft } from "@/lib/agentRecord/deckDrafts";
+import { closeDeckDraft, recordDeckChange, recordDeckDraft } from "@/lib/agentRecord/deckDrafts";
 import { DECK_AUDIENCES, INVESTOR_STAGES, RAISE_DOC_ID, RAISE_DOC_LIMITS as L, type RaiseDoc } from "@/lib/raise/docs/types";
 import { CARD_NOTE, CHAT_WORDS } from "@/lib/raise/docs/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasSaved } from "../types";
@@ -168,7 +168,8 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   if (!r.ok) return refused(r.status, r.error, r.issues);
   const next = r.value.doc;
   if (!r.value.saved) return saved(next, onlyRefresh(ops.ops) ? CHAT_WORDS.upToDate : CHAT_WORDS.unchanged, r.value.warnings, "none");
-  await recordDeckDraft(ctx, next, { db: deps.db });
+  // Agent record (AGENT_RECORD_DECKS_ENABLED): only a version whose words changed is Vizzy's draft.
+  await recordDeckChange(ctx, doc.current, next, { db: deps.db });
   const note = next.changes[0]?.note ?? "";
   return saved(next, [CHAT_WORDS.saved(next.version, note), statusLine(next)].join(" "), r.value.warnings, "rewritten");
 }

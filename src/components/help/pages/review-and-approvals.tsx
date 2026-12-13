@@ -301,10 +301,11 @@ export default function ReviewAndApprovalsHelp({
             {raiseKit && agentRecordDecks ? (
               <>
                 {" "}
-                Deck versions Vizzy saves in the <Open href="/help/raise-kit">Raise kit</Open> are in it too. One counts as kept
-                when someone saves a version over it, marks it or a later version sent, or copies the deck for a fund, and as
-                dismissed when they put an older version back or delete the deck. Saving a PDF or presenting doesn&apos;t count.
-                Decks never wait here: each keeps its versions on its page.
+                Deck versions Vizzy saves in the <Open href="/help/raise-kit">Raise kit</Open> from the chat, or with a three
+                alike fix, are in it too. A deck made with New deck isn&apos;t counted until Vizzy changes its words. One counts as
+                kept when someone saves a version over it, marks it or a later version sent, or copies the deck for a fund, and
+                as dismissed when they put an older version back or delete the deck. Saving a PDF or presenting doesn&apos;t
+                count. Decks never wait here: each keeps its versions on its page.
               </>
             ) : raiseKit ? (
               <>

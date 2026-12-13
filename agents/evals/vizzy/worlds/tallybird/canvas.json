@@ -189,7 +189,8 @@
             },
             {
               "label": "version",
-              "value": 1
+              "value": 1,
+              "labelFirst": true
             },
             {
               "label": "needs",

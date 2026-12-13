@@ -147,7 +147,7 @@ export async function readLive(
 ): Promise<{ ok: true; answer: LiveAnswer } | HookFailure> {
   const { manifest, query } = input;
   const stream = streamOf(manifest, query.stream);
-  const hook = LIVE_HOOKS[manifest.hooks.live];
+  const hook = manifest.hooks.live ? LIVE_HOOKS[manifest.hooks.live] : undefined;
   if (!stream || !hook) return { ok: false, code: "query_refused", retryAfterSec: null };
   const now = deps.now ?? new Date();
   const r = await hook({ ...input, today: todayIn(now, stream.timeZone ?? "UTC") }, deps);

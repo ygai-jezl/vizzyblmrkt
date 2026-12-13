@@ -1034,7 +1034,8 @@ lender's sales over the 12 months whatever was asked, which put figures nobody a
 and named the wrong block in the words. The lender sales slide gets its default, the 12 months by
 month where the source reaches them, else the default it had before; it is left out only when an ask
 has the same number, grain and months, or, on a layout that draws no chart, is a flow's total over
-those months. Vizzy's number change and a rewrite keep their own rule for a number already on the
+those months. The asks keep their place: where they fill the slide and leave the 12 no room, the
+slide keeps the Need for them unless a number on it holds 12 months. Vizzy's number change and a rewrite keep their own rule for a number already on the
 slide, with no matching of reading windows: a figure read in an earlier month comes up to date by a
 refresh, and Vizzy's tool says so. Needs settle as before, with one exception: with the switch on, a
 lender's Need for 12 months isn't settled by a number from a tool over fewer months (`meetsMonths`),
@@ -1044,9 +1045,15 @@ its chart caption the months it spans, and it comes over months only as a chart.
 on, a chart slide draws the series covering the most months among those of the number its first
 series shows, the first of two the same, so the 12 beside 3 draws the 12; another number never takes
 the first series' place. The browser learns the switch from the deck's view, and the studio, its
-thumbnails and versions, Present and the PDF all pass it to the slide. The prompt and Vizzy's tool
-say the slide should read sales for 12 months by month. Off, no stream read by month is offered and
-every deck path is as before. A later cut also judged a Need by what the slide draws and typed runs
+thumbnails and versions, Present and the PDF all pass it to the slide. With the switch on, the
+prompt says the slide should read sales for 12 months by month, and get_raise_doc gives the item
+`wants` (its number and months), which Vizzy's tool follows; neither says so off, where 12 months
+can't be read. A level read by month is said to the model, and in a check's words, as where it stood
+at each month's end. Off, no stream read by month is offered, a read by month is refused as invalid
+input as before, Vizzy's client reads by day wherever the app lists no stream by month (it learns that
+from the list, as Python can't read the switch), and every deck path is as before. The words of
+three meanings (recurring revenue, revenue by month, paying customers) say what a read by month
+gives, phrased to be true on and off. A later cut also judged a Need by what the slide draws and typed runs
 by their month labels, brought an older reading up to date in place, and drew one figure once; each
 fixed a case and opened others, so they are left for pieces of their own. Stripe's metrics have no
 net volume outside Connect, so payments stay before refunds, and the model hears a month's money as

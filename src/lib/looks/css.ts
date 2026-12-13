@@ -20,17 +20,6 @@ export const safeHex = (v: string): string | null => (HEX.test(v) ? v.toUpperCas
 export const safePx = (v: number): number | null => (Number.isInteger(v) && v >= 0 && v <= 999 ? v : null);
 export const safeStack = (v: string): string | null => (STACK.test(v) ? v : null);
 
-/** An uploaded font's absolute address on the YouGrow that serves the look, or null. */
-export function fontUrl(path: string, origin: string): string | null {
-  if (!FONT_PATH.test(path)) return null;
-  try {
-    const u = new URL(path, origin);
-    return u.protocol === "https:" || u.hostname === "localhost" || u.hostname === "127.0.0.1" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The variables, name to value, in the order the file lists them. */
 export function lookVariables(t: PageTokens): Array<[string, string]> {
   const out: Array<[string, string]> = [];
@@ -66,20 +55,20 @@ export function lookVariables(t: PageTokens): Array<[string, string]> {
 }
 
 /**
- * `@font-face` rules for the brand's uploaded fonts. With an origin the addresses are absolute
- * (look.css on someone else's page); without one they stay relative (Brand › Look's previews).
+ * `@font-face` rules for the brand's uploaded fonts, at their relative /api/brand-font/ addresses:
+ * in look.css they resolve against the file's own address, on Brand › Look against the app's.
  */
-export function fontFacesCss(faces: ReadonlyArray<{ family: string; url: string }>, origin?: string): string {
+export function fontFacesCss(faces: ReadonlyArray<{ family: string; url: string }>): string {
   return faces
-    .map((f) => ({ family: FAMILY.test(f.family) ? f.family : null, url: origin ? fontUrl(f.url, origin) : FONT_PATH.test(f.url) ? f.url : null }))
+    .map((f) => ({ family: FAMILY.test(f.family) ? f.family : null, url: FONT_PATH.test(f.url) ? f.url : null }))
     .filter((f): f is { family: string; url: string } => f.family !== null && f.url !== null)
     .map((f) => `@font-face {\n  font-family: "${f.family}";\n  src: url("${f.url}");\n  font-display: swap;\n}\n`)
     .join("");
 }
 
-/** The whole file. `origin` is the YouGrow serving it, for absolute font addresses. */
-export function lookCss(t: PageTokens, label: string, origin: string): string {
-  const faces = fontFacesCss(t.fontFaces, origin);
+/** The whole file. Font addresses stay relative, so they resolve against the file's own address. */
+export function lookCss(t: PageTokens, label: string): string {
+  const faces = fontFacesCss(t.fontFaces);
   const vars = lookVariables(t)
     .map(([k, v]) => `  ${k}: ${v};`)
     .join("\n");

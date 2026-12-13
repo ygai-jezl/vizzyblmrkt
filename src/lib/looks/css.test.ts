@@ -8,7 +8,6 @@ import { FERNHILL, KITS, TALLYLINE } from "./testing/kits";
 // The look as CSS and as a design tokens file: only these names go out, every value checked, and
 // nothing about the brand beyond colours, fonts and its own font files.
 
-const ORIGIN = "https://grow.example.com";
 
 /** Every name either file may hold. Adding one is a choice made here, in review. */
 const CSS_VARIABLES = [
@@ -37,12 +36,12 @@ describe("look.css", () => {
     }
   });
 
-  it("names the look, never the brand, and points fonts at our own brand font address", () => {
-    const css = lookCss(pageTokens(FERNHILL, "friendly")!, "Friendly", ORIGIN);
+  it("names the look, never the brand, and points fonts at the brand font address beside the file", () => {
+    const css = lookCss(pageTokens(FERNHILL, "friendly")!, "Friendly");
     expect(css).toContain("/* Friendly, your brand's look from YouGrow.");
     expect(css).not.toContain("Fernhill");
     expect(css).not.toContain("logo");
-    expect(css).toContain('@font-face {\n  font-family: "Fraunces";\n  src: url("https://grow.example.com/api/brand-font/ten_fernhill/fraunces.woff2");');
+    expect(css).toContain('@font-face {\n  font-family: "Fraunces";\n  src: url("/api/brand-font/ten_fernhill/fraunces.woff2");');
     expect(css).toContain("  --yg-button-radius: 999px;");
     expect(css).toContain("  --yg-heading-font: 'Fraunces', system-ui");
     expect(css).toMatch(/:root \{\n[\s\S]*\n\}\n$/);
@@ -60,7 +59,7 @@ describe("look.css", () => {
         { family: "Fine", url: "/api/brand-font/ten_x/a.woff2) } * {" },
       ],
     };
-    const css = lookCss(bad, "Clean } body {", ORIGIN);
+    const css = lookCss(bad, "Clean } body {");
     expect(css).not.toContain("evil");
     expect(css).not.toContain("display: none");
     expect(css).not.toContain("--yg-ground");

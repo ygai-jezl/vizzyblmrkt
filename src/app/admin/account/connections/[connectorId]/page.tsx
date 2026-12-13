@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { ListingView } from "@/components/admin/connectors/ListingView";
 import { ScreenUnavailable } from "@/components/admin/connectors/Notices";
 import { listingBanner } from "@/components/admin/connectors/listingBanner";
-import { pickPath, replaceableOf } from "@/components/admin/connectors/words";
+import { listingGivesFiles, pickPath, replaceableOf } from "@/components/admin/connectors/words";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import { organisationListing } from "@/lib/connectors/organisationConnect";
 import { loadOrganisationOwner } from "@/lib/connectors/organisationPage";
@@ -44,7 +44,7 @@ export default async function ConnectorListingPage({ params, searchParams }: Par
       connections={connections}
       isAdmin={screen.isAdmin}
       chat={screen.chat}
-      banner={listingBanner({ status, reason: one(sp.reason), reconnected: one(sp.reconnected) === "1" })}
+      banner={listingBanner({ status, reason: one(sp.reason), reconnected: one(sp.reconnected) === "1", files: listingGivesFiles(listing) })}
       replace={screen.isAdmin ? replaceableOf(connections, connectorId, one(sp.reconnect)) : null}
       organisation={organisation?.shareable ? organisation : null}
     />

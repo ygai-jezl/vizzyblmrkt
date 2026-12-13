@@ -44,6 +44,7 @@ export const CATEGORY_GROUPS: ReadonlyArray<{ id: string; label: string; categor
   { id: "crm", label: "Customers", categories: ["crm"] },
   { id: "shop", label: "Shop", categories: ["shop"] },
   { id: "payments", label: "Payments and sales", categories: ["payments"] },
+  { id: "files", label: "Files and documents", categories: ["files"] },
 ];
 
 /** The display group a manifest's category falls in; one this build doesn't know shows as itself. */
@@ -195,8 +196,13 @@ export const LISTING_COPY = {
   choose: "Choose a property",
   connectedBanner: "Connected. Choose who can read it on Connected.",
   reconnectedBanner: "Signed in again. The property it reads, who can read it and its history all stay.",
+  filesConnectedBanner: "Connected. Pick a file on Connected to check YouGrow can open it.",
+  filesReconnectedBanner: "Signed in again with the same Google account. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
+  filesYouNeed: "A Google account with the files you want YouGrow to use.",
+  filesLimit: "YouGrow opens only the files you pick in Google's Picker, and the files it makes for you.",
+  filesWhoCanSee: "Admins connect, pick files and disconnect.",
 } as const;
 
 /**
@@ -240,10 +246,10 @@ export function typedWhyWords(name: string, field: string, pick: { cantList: str
   return listed ? `${name} listed more than fit here, so type the ${field} of the one you want.` : pick.cantList;
 }
 
-/** "What it reads": the manifest's read lines, then what it never does. */
+/** "What it reads": the manifest's read lines (and a files connector's write lines), then what it never does. */
 export function readsOf(listing: Pick<ConnectorListing, "shares">): { rows: Array<{ what: string; detail: string; where: string }>; never: string[] } {
   return {
-    rows: listing.shares.filter((s) => s.direction === "read").map((s) => ({ what: s.what, detail: s.detail ?? "", where: s.where })),
+    rows: listing.shares.filter((s) => s.direction !== "never").map((s) => ({ what: s.what, detail: s.detail ?? "", where: s.where })),
     never: listing.shares.filter((s) => s.direction === "never").map((s) => s.where),
   };
 }
@@ -260,8 +266,12 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
     }
   }
   // Each stream's lag, and what is kept of it while collected numbers are on.
-  return { numbers, lag: [...new Set(listing.produces.flatMap((p) => [p.lag, ...(p.collect ? [p.collect] : [])]))] };
+  return { numbers, lag: [...new Set(listing.produces.flatMap((p) => [p.lag, ...(p.collect ? [p.collect] : [])]))].filter(Boolean) };
 }
+
+/** Whether a connector gives files a person picks (Google Drive and Slides) rather than numbers. */
+export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
+  !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
 
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
@@ -285,7 +295,8 @@ export const shareMethodOf = (listing: Pick<ConnectorListing, "connect">) => lis
 const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /** The "You need" line: the token's permissions, or access to the property for Google. */
-export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready">): string {
+export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
+  if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
   if (token) {
     const which = token.permissions.length === 1 ? "this permission" : "these permissions";
@@ -299,15 +310,20 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 }
 
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
-export function limitsOf(listing: Pick<ConnectorListing, "ready">, chat: boolean): string[] {
+export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces">>, chat: boolean): string[] {
+  if (listingGivesFiles(listing)) return [LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   const reads = chat
     ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
     : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
-export const whoCanSeeOf = (chat: boolean) =>
-  chat ? "Admins connect and disconnect. You choose whether members and Vizzy can read it." : "Admins connect and disconnect. You choose whether members can read it.";
+export const whoCanSeeOf = (chat: boolean, files = false) =>
+  files
+    ? LISTING_COPY.filesWhoCanSee
+    : chat
+      ? "Admins connect and disconnect. You choose whether members and Vizzy can read it."
+      : "Admins connect and disconnect. You choose whether members can read it.";
 
 /** The brand's shared connection to this connector still waiting for its property, if any (admins only see its address). */
 export function waitingShareOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
@@ -412,6 +428,15 @@ export function listedNoteOf(listing: Pick<ConnectorListing, "shares">): string 
 }
 
 // --- Connected -----------------------------------------------------------------------------------
+
+/** Google Drive and Slides on its connection's card: pick a file to check, nothing kept. */
+export const DRIVE_COPY = {
+  lead: "Pick a file in Google's Picker to check YouGrow can open it. Nothing is kept.",
+  pick: "Pick a file to check",
+  opening: "Opening Google's Picker…",
+  didntLoad: "Google's Picker didn't load. Check your connection and try again.",
+  picked: (names: readonly string[]) => `Picked ${names.join(", ")}. YouGrow can open ${names.length > 1 ? "them" : "it"} now.`,
+} as const;
 
 export const CONNECTED_COPY = {
   none: "Nothing is connected yet. Browse to connect your first one.",
@@ -714,7 +739,9 @@ export function selectedOf(connections: readonly ConnectionView[], id: string | 
 }
 
 /** Who may read it beyond admins, from its grants (Vizzy only while Vizzy reads connected data). */
-export function whoCanReadOf(c: Pick<ConnectionView, "details">, chat: boolean): string {
+export function whoCanReadOf(c: Pick<ConnectionView, "details"> & Partial<Pick<ConnectionView, "gives">>, chat: boolean): string {
+  // A files connection's picks are its admins' only, whatever its grants say.
+  if (c.gives === "files") return "Admins";
   const grants = c.details?.grants ?? [];
   const who = ["Admins"];
   if (grants.some((g) => g.to === "members")) who.push("members");

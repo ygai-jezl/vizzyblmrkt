@@ -7,6 +7,7 @@ import type { ConnectionView } from "@/lib/connectors/service";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
 import { ConnectorTile } from "./ConnectorTile";
 import { DialogFrame } from "./GivePartDialog";
+import { DrivePickCheck } from "./DrivePicker";
 import {
   BUTTON,
   BUTTON_PRIMARY,
@@ -470,7 +471,10 @@ function ManageCard({
   const state = stateOf(c);
   const line = healthLine(c, now);
   const sa = !part && c.details?.method === "share_access" && c.details.serviceAccount && !c.details.serviceAccount.deletedAt ? c.details.serviceAccount.email : null;
-  const picks = !part && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
+  // A files connection names its Google account at sign in: no property to pick, no readers to
+  // choose, and a Picker to check it instead.
+  const files = c.gives === "files";
+  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
   const any = busy !== null;
   const lines = collect && acts ? collectedLines(c, { planning, chat }) : [];
   const region = part ? partRegionWords(c) : null;
@@ -496,7 +500,7 @@ function ManageCard({
           {region ? <p className={HINT}>{region}</p> : null}
         </div>
       ) : null}
-      {c.connectorOn && acts ? (
+      {c.connectorOn && acts && !files ? (
         <fieldset className="space-y-2" disabled={any}>
           <legend className={HINT}>{CONNECTED_COPY.grantsLead}</legend>
           <label className="flex items-center gap-2 text-sm">
@@ -525,6 +529,7 @@ function ManageCard({
           ))}
         </div>
       ) : null}
+      {files && c.connectorOn && c.status === "connected" ? <DrivePickCheck connectionId={c.id} disabled={any || paused} /> : null}
       {sa ? (
         <div className="space-y-1">
           <p className={HINT}>{CONNECTED_COPY.address}</p>

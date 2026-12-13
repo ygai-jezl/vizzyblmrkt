@@ -1,10 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LAYOUT_KEYS, type Slide } from "@/lib/raise/docs/types";
-import { NOW } from "@/lib/raise/docs/testing/fixtures";
+import { LAYOUT_KEYS, type MetricBlock, type Slide } from "@/lib/raise/docs/types";
+import { NOW, block } from "@/lib/raise/docs/testing/fixtures";
 import { THEME, acmeSlides, fernhillView } from "@/lib/raise/docs/testing/view";
-import { chartSource } from "./DeckChart";
+import { DeckChart, chartSource } from "./DeckChart";
 import { deckFontCss } from "./DeckFonts";
 import { initialsOf } from "./layouts/parts";
 import { SlideView, type SlideMode } from "./SlideView";
@@ -113,6 +113,21 @@ describe("the pieces of a slide", () => {
     expect(chartSource({ name: "Sign-ups a week", periodWords: "12 weeks to 23 Nov", source: { kind: "insights" } })).toBe("Sign-ups a week, 12 weeks to 23 Nov. Seen by YouGrow.");
     expect(chartSource({ name: "Monthly sales", source: { kind: "typed", from: "your till" } })).toBe("Monthly sales. Typed by you, from your till.");
     expect(chartSource({ name: "Monthly sales", source: { kind: "typed" } })).toBe("Monthly sales. Typed by you.");
+  });
+
+  it("groups a rupee chart's axis as its figures are, in lakhs and crores, and every other as before", () => {
+    const series = [
+      { label: "Sep", value: 900000 },
+      { label: "Oct", value: 1234567 },
+    ];
+    const axis = (over: Partial<MetricBlock>) => [...renderToStaticMarkup(createElement(DeckChart, { block: block({ series, ...over }), theme: THEME, width: 600, height: 300 })).matchAll(/text-anchor="end"[^>]*>([^<]+)</g)]
+        .map((m) => m[1])
+        // The three ticks come first: 0, half and the top.
+        .slice(0, 3);
+    const inr = axis({ unit: "money", currency: "INR" });
+    expect(inr.at(-1)).toMatch(/^\d{1,2},\d{2},\d{3}$/);
+    expect(axis({ unit: "money", currency: "GBP" }).at(-1)).toMatch(/^\d{1,3},\d{3},\d{3}$/);
+    expect(axis({})).toEqual(axis({ unit: "money", currency: "USD" }));
   });
 
   it("makes initials from a name", () => {

@@ -1371,6 +1371,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # More currencies on decks and investor updates: Canadian, Australian, New Zealand and Singapore
+  # dollars and Indian rupees beside pounds, dollars and euros, each with its own sign (C$, A$, NZ$,
+  # S$, ₹), never converted. Off, only GBP, USD and EUR are offered; a deck already in another keeps
+  # it. Needs RAISE_KIT_ENABLED.
+  - variable: RAISE_MORE_CURRENCIES_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

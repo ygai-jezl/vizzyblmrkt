@@ -157,7 +157,8 @@ def revise_raise_doc(
         name: "typed_number" only: what the number is, such as "Monthly sales".
         value: "typed_number" only: the number exactly as the person said it.
         unit: "typed_number" only: "count", "money", "percent" or "share".
-        currency: "typed_number" money only: GBP, USD or EUR.
+        currency: "typed_number" money only: GBP, USD or EUR, or a code in get_raise_doc's
+            currencies when it lists them (such as CAD or INR).
         per: "typed_number" only: "month" or "year", when it's per month or year.
         source_note: "typed_number" only: where the number is from, such as "our till".
         quote: "typed_number" only: the person's exact words that hold the number.

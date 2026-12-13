@@ -24,6 +24,7 @@ import {
 } from "./draft";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS, type EvidenceKey } from "./evidence";
 import { pointsCap } from "./layouts";
+import { currenciesIn } from "./currencies";
 import { fillBlock } from "./metrics";
 import { AMOUNT_NEED, MISSING_SECTION, SECTION_BRIEF, guidanceFor, outlineFor } from "./outlines";
 import type { RaisePack } from "./pack";
@@ -191,7 +192,7 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
   const blocks = [...s.blocks];
   const needTexts: string[] = [];
   for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req);
+    const f = await fillBlock(c.reader, req, { held: c.held ?? currenciesIn(s.blocks) });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needTexts.push(f.need);

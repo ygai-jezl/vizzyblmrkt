@@ -98,7 +98,8 @@ _ERRORS = {
     "quote_mismatch": "That number isn't in what the person said. Ask them for it and pass their own words.",
     "canvas_auth_unconfigured": "Decks from chat aren't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
-    "currency_needed": "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it",
+    "currency_needed": "Which currency is that amount in? Ask the person, then pass it",
+    "currency_not_offered": "This deck can't show that currency. Ask the person for the amount in one it can, then pass it",
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
 }
 

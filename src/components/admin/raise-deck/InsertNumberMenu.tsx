@@ -7,14 +7,13 @@ import { pendingServerBlock, typedLocalBlock, type PendingRequest } from "@/lib/
 import type { MenuLine } from "@/lib/raise/docs/evidence";
 import { uniqueRows, type EvidenceView, type TypeAs } from "@/lib/raise/docs/evidenceView";
 import { lastFullMonth, lastMonths, monthOfLabel, typedPeriodWords } from "@/lib/raise/docs/text";
-import { CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, TYPED_ABOUT, type MetricBlock, type SectionKey } from "@/lib/raise/docs/types";
+import { FIRST_CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, TYPED_ABOUT, type Currency, type MetricBlock, type SectionKey } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, EDITOR_WORDS, NUMBER_DIALOG, TYPED_LINES } from "@/lib/raise/docs/words";
-import { typedValue } from "./InsertNumberDialog";
+import { typedSignError, typedValue } from "./InsertNumberDialog";
 
 const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900";
 const GROUP = "text-xs font-medium uppercase tracking-wide text-neutral-500";
 
-type Currency = (typeof CURRENCIES)[number];
 type Row = { label: string; value: string };
 
 /** One way to read a number: one figure over a window, or a chart by week or month. */
@@ -89,7 +88,7 @@ export function splitLine(line: string): { label: string; value: number | null }
     const label = line.slice(0, i).trim().replace(/,$/, "");
     const rest = line.slice(i + 1).trim();
     const value = typedValue(rest);
-    if (/[A-Za-z]/.test(label) && value !== null && !/\s/.test(rest.replace(/^["£$€]\s*/, ""))) return { label: label.slice(0, 24), value };
+    if (/[A-Za-z]/.test(label) && value !== null && !/\s/.test(rest.replace(/^["£$€₹]\s*/, "").replace(/^(?:US|CA|AU|NZ|[CAS])\$\s*/i, ""))) return { label: label.slice(0, 24), value };
   }
   return { label: line.trim().slice(0, 24), value: null };
 }
@@ -118,6 +117,8 @@ export interface InsertNumberMenuProps {
   section: SectionKey;
   /** The deck's currency: its last amount's. */
   currency: Currency | null;
+  /** The currencies an amount can be in here (DeckView.currencies). */
+  currencies?: readonly Currency[];
   /** Opened from a Need's Type it: what it shows, and whether by month. */
   preset?: TypeAs | null;
   now: Date;
@@ -131,7 +132,7 @@ export interface InsertNumberMenuProps {
  * numbers a tool could give with where to connect or share it; and a typed number that says what it
  * shows, its month and currency, typed month by month or pasted from a sheet.
  */
-export function InsertNumberMenu({ open, menu, evidence, section, currency: deckCurrency, preset, now, onClose, onInsert }: InsertNumberMenuProps) {
+export function InsertNumberMenu({ open, menu, evidence, section, currency: deckCurrency, currencies = FIRST_CURRENCIES, preset, now, onClose, onInsert }: InsertNumberMenuProps) {
   const groups = groupsOf(menu, section);
   const firstLine = groups.forSlide[0] ?? groups.more[0] ?? groups.tools[0] ?? null;
   const [pick, setPick] = useState<string>(preset || !firstLine ? "typed" : firstLine.ref);
@@ -187,6 +188,8 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
     const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value) })).filter((r) => r.label && r.value !== null) : [];
     const figure = several ? (series.at(-1)?.value ?? null) : typedValue(value);
     if (!name.trim() || figure === null) return setError(EDITOR_WORDS.typedMissing);
+    const signError = typedSignError(several ? rows.filter((r) => r.label.trim()).map((r) => r.value).join("\n") : value, shownUnit === "money" ? currency : null);
+    if (signError) return setError(signError);
     // A run of months is for its last label's month, as typed or pasted ("Jun 2026"); one amount for the month chosen.
     const lastMonth = several ? (monthOfLabel(series.at(-1)?.label ?? "") ?? undefined) : monthly ? period : undefined;
     onInsert(
@@ -207,6 +210,9 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
   function usePasted() {
     const got = pasteRows(pasted, monthsFor(aboutKey, now));
     if (!got.length) return setError(NUMBER_DIALOG.pasteNone);
+    // Rows keep only their figures, so a sign that doesn't fit is caught here, before it's dropped.
+    const signError = typedSignError(pasted, shownUnit === "money" ? currency : null);
+    if (signError) return setError(signError);
     setError(null);
     setRows(got);
     setPasting(false);
@@ -310,7 +316,7 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
                 <label className="text-xs">
                   {NUMBER_DIALOG.currency}
                   <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className={FIELD}>
-                    {CURRENCIES.map((c) => (
+                    {currencies.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

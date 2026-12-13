@@ -11,6 +11,7 @@ import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } fr
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
+import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
 import { readRaiseDoc } from "@/lib/raise/docs/store";
 import { renderText } from "@/lib/raise/docs/text";
 import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
@@ -129,6 +130,34 @@ const YEAR_MONTH_AFTER = new RegExp(`^\\s+(?:${MONTH_NAMES})\\b`, "i");
 const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9 };
 const CURRENCY = /^[£$€]/;
 
+/**
+ * With more currencies on (RAISE_MORE_CURRENCIES_ENABLED), a figure carries its currency: £, $, €,
+ * ₹, C$, A$, NZ$, S$ (or US$, CA$, AU$) or a code before it, and lakh and crore scale it. Each key
+ * names the currency by its code ("CAD:14200"), so "C$14,200" and "CAD 14,200" are one figure and
+ * never the same as "£14,200". Off, the patterns above, as before.
+ */
+const MORE_SIGN = "(?:(?:US|CA|AU|NZ|[CAS])\\$|[£$€₹]|(?:USD|GBP|EUR|CAD|AUD|NZD|INR|SGD)\\s?)";
+const MORE_SCALED = new RegExp(`(?<![\\p{L}\\p{N}_])${MORE_SIGN}?\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?\\s+(?:thousand|million|billion|lakhs?|crores?)\\b`, "giu");
+const MORE_PERCENT_WORD = new RegExp(`(?<![\\p{L}\\p{N}_])${MORE_SIGN}?\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?\\s+per\\s?cent\\b`, "giu");
+const MORE_SUFFIXED = new RegExp(`(?<![\\p{L}\\p{N}_])${MORE_SIGN}?\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?(?:bn|[kKmMbBxX])(?![\\p{L}\\p{N}_])`, "giu");
+const MORE_NUMBER = new RegExp(`(?<![\\p{L}\\p{N}_])${MORE_SIGN}?\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?%?(?![\\p{L}\\p{N}_])`, "giu");
+const MORE_SCALE: Record<string, number> = { ...SCALE, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
+const MORE_CODE: Record<string, string> = { "£": "GBP", $: "USD", "us$": "USD", "€": "EUR", "₹": "INR", "c$": "CAD", "ca$": "CAD", "a$": "AUD", "au$": "AUD", "nz$": "NZD", "s$": "SGD" };
+const MORE_CURRENCY = /^[A-Z]{3}:/;
+
+/** A figure as a key by its value and currency code: "C$14.2k" and "CAD 14,200" are both "CAD:14200". */
+function moreKey(raw: string): string {
+  const s = raw.toLowerCase().replace(/[\s,]/g, "");
+  const m = /^(us\$|ca\$|au\$|nz\$|[cas]\$|[£$€₹]|usd|gbp|eur|cad|aud|nzd|inr|sgd)?(\d+(?:\.\d+)?)(%|percent|x|k|thousand|m|million|bn|b|billion|lakhs?|crores?)?$/.exec(s);
+  if (!m) return s;
+  const [, sign, digits, unit] = m;
+  const cur = sign ? `${MORE_CODE[sign] ?? sign.toUpperCase()}:` : "";
+  const value = Number(digits);
+  if (unit === "%" || unit === "percent") return `${cur}${value}%`;
+  if (unit === "x") return `${value}x`;
+  return `${cur}${unit ? Math.round(value * MORE_SCALE[unit]! * 100) / 100 : value}`;
+}
+
 /** A figure as a key by its value: "£14.2k", "£14,200" and "£14.2 thousand" are all "£14200"; "92 percent" is "92%"; "3X" is "3x". */
 function figureKey(raw: string): string {
   const s = raw.toLowerCase().replace(/[\s,]/g, "");
@@ -149,37 +178,43 @@ function isYear(raw: string, before: string, after: string): boolean {
 
 /**
  * The figures in some words, each as a key by its value ("4310", "£14200", "£1500000", "92%",
- * "3x"). Dates, a year where it reads as one and the length of a call are left out; a suffixed or
- * scaled figure is one figure, never the digits inside it. Pure.
+ * "3x"; with more currencies on, "GBP:14200"). Dates, a year where it reads as one and the length
+ * of a call are left out; a suffixed or scaled figure is one figure, never the digits inside it. Pure.
  */
-export function figuresOf(text: string): string[] {
+export function figuresOf(text: string, more = false): string[] {
   let t = text.replace(DATES, (m) => " ".repeat(m.length)).replace(MAY_DATES, (m) => " ".repeat(m.length)).replace(CALL_LENGTH, (m) => " ".repeat(m.length));
+  const keyOf = more ? moreKey : figureKey;
   const keys: string[] = [];
-  for (const re of [SCALED, PERCENT_WORD, SUFFIXED]) {
+  for (const re of more ? [MORE_SCALED, MORE_PERCENT_WORD, MORE_SUFFIXED] : [SCALED, PERCENT_WORD, SUFFIXED]) {
     t = t.replace(re, (m) => {
-      keys.push(figureKey(m));
+      keys.push(keyOf(m));
       return " ".repeat(m.length);
     });
   }
-  for (const m of t.matchAll(NUMBER)) {
+  for (const m of t.matchAll(more ? MORE_NUMBER : NUMBER)) {
     const at = m.index ?? 0;
     if (isYear(m[0], t.slice(Math.max(0, at - 20), at), t.slice(at + m[0].length, at + m[0].length + 12))) continue;
-    keys.push(figureKey(m[0]));
+    keys.push(keyOf(m[0]));
   }
   return [...new Set(keys)];
 }
 
-/** The figures in `text` that aren't exactly one of the facts' figures (one with no currency sign may match one with). Pure. */
-export function madeUpFigures(text: string, facts: readonly string[]): string[] {
+/**
+ * The figures in `text` that aren't exactly one of the facts' figures (one with no currency may
+ * match one with). With more currencies on, a figure with a currency matches only the same
+ * currency, so "C$14,200" never passes for "£14,200". Pure.
+ */
+export function madeUpFigures(text: string, facts: readonly string[], more = isRaiseMoreCurrenciesEnabled()): string[] {
+  const hasCurrency = more ? MORE_CURRENCY : CURRENCY;
   const allowed = new Set<string>();
   const bare = new Set<string>();
   for (const line of facts) {
-    for (const k of figuresOf(line)) {
+    for (const k of figuresOf(line, more)) {
       allowed.add(k);
-      bare.add(k.replace(CURRENCY, ""));
+      bare.add(k.replace(hasCurrency, ""));
     }
   }
-  return figuresOf(text).filter((k) => !allowed.has(k) && (CURRENCY.test(k) || !bare.has(k)));
+  return figuresOf(text, more).filter((k) => !allowed.has(k) && (hasCurrency.test(k) || !bare.has(k)));
 }
 
 /**

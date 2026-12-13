@@ -16,9 +16,10 @@ import {
 import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
-import { isRaiseNumbersEnabled } from "./flags";
+import { allowedCurrencies, deckCurrencies, isCurrency } from "./currencies";
+import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
-import { CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type MetricBlock, type OutlineId, type Slide } from "./types";
+import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type Currency, type MetricBlock, type OutlineId, type Slide } from "./types";
 import { blockName, measurePeriodWords } from "./numberWords";
 import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, MONEY_WORDS } from "./words";
 
@@ -92,9 +93,14 @@ export interface Filled {
   warning?: string;
 }
 
+/** How a fill may show money: `held`, the currencies the deck or update already holds, which it keeps with RAISE_MORE_CURRENCIES_ENABLED off. */
+export interface FillOptions {
+  held?: Iterable<Currency>;
+}
+
 /** Fill one server block from the brand's own data or a tool it shares, as of the reader's moment. */
-export async function fillBlock(reader: MetricReader, req: BlockRequest): Promise<Filled> {
-  return isS1(req) ? fillS1(reader, req) : fillMeasure(reader, req);
+export async function fillBlock(reader: MetricReader, req: BlockRequest, opts: FillOptions = {}): Promise<Filled> {
+  return isS1(req) ? fillS1(reader, req) : fillMeasure(reader, req, opts);
 }
 
 async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> {
@@ -169,7 +175,7 @@ function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
 }
 
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
-async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Filled> {
+async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOptions): Promise<Filled> {
   const now = reader.now;
   const e = measureOf(req.meaning);
   const v = await readMeasure(reader.measures, {
@@ -183,8 +189,10 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Fil
     connectionId: req.connectionId,
   });
   const unit = e.unit === "change" ? ("percent" as const) : e.unit;
-  // Money keeps the currency its tool gave it in; a deck shows only its own currencies, so another is no figure.
-  const currency = unit === "money" && v.currency && (CURRENCIES as readonly string[]).includes(v.currency) ? (v.currency as (typeof CURRENCIES)[number]) : undefined;
+  // Money keeps the currency its tool gave it in, never converted; a deck shows only the currencies
+  // offered (or already held), so another is no figure.
+  const shown = allowedCurrencies(opts.held);
+  const currency = unit === "money" && isCurrency(v.currency) && shown.includes(v.currency) ? v.currency : undefined;
   const otherCurrency = unit === "money" && v.value !== null && !currency;
   const value = otherCurrency ? null : v.value;
   const series =
@@ -220,7 +228,9 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest): Promise<Fil
       : v.why === "not_found" && e.scope === "product"
         ? "That product wasn't found."
         : otherCurrency && tool
-          ? MONEY_WORDS.otherCurrency(tool, BLOCK_SHORT[req.meaning], v.currency ?? "")
+          ? isRaiseMoreCurrenciesEnabled()
+            ? MONEY_WORDS.otherCurrencyOf(tool, BLOCK_SHORT[req.meaning], v.currency ?? "", shown)
+            : MONEY_WORDS.otherCurrency(tool, BLOCK_SHORT[req.meaning], v.currency ?? "")
           : v.why === "currency" && tool
             ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
             : undefined;
@@ -444,6 +454,8 @@ export interface NumberChange {
  * own connection again; when that can't be read it keeps its figure, with a warning.
  */
 export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[]): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
+  // A deck already in a currency keeps showing it, whatever is offered now.
+  const held = deckCurrencies(slides);
   const changed: NumberChange[] = [];
   const warnings: string[] = [];
   const out: Slide[] = [];
@@ -455,7 +467,7 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         blocks.push(b);
         continue;
       }
-      const { block } = await fillBlock(reader, req);
+      const { block } = await fillBlock(reader, req, { held });
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
         warnings.push(CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, dayWords(b.asOf, reader.now)));

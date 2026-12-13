@@ -7,7 +7,7 @@ import { acme, evidenceOf, FERNHILL } from "@/lib/raise/docs/testing/evidence";
 import { NOW, block } from "@/lib/raise/docs/testing/fixtures";
 import { THEME, acmeSlides } from "@/lib/raise/docs/testing/view";
 import type { Slide } from "@/lib/raise/docs/types";
-import { CHECKS_TAB, EVIDENCE_WORDS, NEW_DECK_WORDS, NUMBER_DIALOG, WHERE_WORDS } from "@/lib/raise/docs/words";
+import { CHECKS_TAB, EDITOR_WORDS, EVIDENCE_WORDS, NEW_DECK_WORDS, NUMBER_DIALOG, WHERE_WORDS } from "@/lib/raise/docs/words";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
@@ -16,7 +16,8 @@ const { WhatWeCanShow } = await import("./WhatWeCanShow");
 const { WhereTiles, toolRefusal } = await import("./WhereItLives");
 const { SlideView, needWords, rowForNeed } = await import("./SlideView");
 const { TabBody } = await import("./SideTabs");
-const { groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { InsertNumberMenu, groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { typedSignError, typedValue } = await import("./InsertNumberDialog");
 const { monthOfLabel } = await import("@/lib/raise/docs/text");
 
 const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
@@ -173,6 +174,81 @@ describe("Insert a number, grouped", () => {
       { label: "Oct 2026", value: "5200" },
       { label: "Nov 2026", value: "5900" },
     ]);
+  });
+});
+
+describe("currencies in Insert a number", () => {
+  const options = (html: string) => [...decode(html).matchAll(/<option value="([A-Z]{3})"/g)].map((m) => m[1]);
+  const menu = (currencies?: readonly string[], currency: string | null = null) =>
+    renderToStaticMarkup(
+      createElement(InsertNumberMenu, {
+        open: true,
+        menu: [],
+        evidence: null,
+        section: "traction",
+        currency: currency as never,
+        ...(currencies ? { currencies: currencies as never } : {}),
+        preset: { about: "mrr", unit: "money", series: false },
+        now: NOW,
+        onClose: () => {},
+        onInsert: () => {},
+      }),
+    );
+
+  it("offers the deck view's currencies, and pounds, dollars and euros when it names none", () => {
+    expect(options(menu())).toEqual(["GBP", "USD", "EUR"]);
+    expect(options(menu(["GBP", "USD", "EUR"]))).toEqual(["GBP", "USD", "EUR"]);
+    expect(options(menu(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]))).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+    // A deck in CAD starts on CAD.
+    expect(decode(menu(["GBP", "USD", "EUR", "CAD"], "CAD"))).toMatch(/<option value="CAD" selected="">/);
+  });
+
+  it("reads a figure typed with any of their signs", () => {
+    expect(typedValue("£14,200")).toBe(14200);
+    expect(typedValue("C$14,200")).toBe(14200);
+    expect(typedValue("NZ$ 900")).toBe(900);
+    expect(typedValue("a$5")).toBe(5);
+    expect(typedValue("S$1,000.50")).toBe(1000.5);
+    expect(typedValue("₹12,34,567")).toBe(1234567);
+    expect(typedValue("US$14,200")).toBe(14200);
+    expect(typedValue("CA$14,200")).toBe(14200);
+    expect(typedValue("CAD 5")).toBeNull();
+    expect(splitLine("Oct 2026 C$4,100")).toEqual({ label: "Oct 2026", value: 4100 });
+    expect(splitLine("Q1 ₹4,100")).toEqual({ label: "Q1", value: 4100 });
+  });
+
+  it("refuses a sign that doesn't fit the currency chosen, so dollars are never saved as pounds", () => {
+    // The old gap: "$" typed with GBP chosen was saved as pounds.
+    expect(typedSignError("$14,200", "GBP")).toBe(EDITOR_WORDS.typedSign("$", "GBP"));
+    expect(typedSignError("C$14,200", "GBP")).toBe(EDITOR_WORDS.typedSign("C$", "GBP"));
+    expect(typedSignError("₹14,200", "USD")).toBe(EDITOR_WORDS.typedSign("₹", "USD"));
+    expect(typedSignError("£14,200", "EUR")).toBe(EDITOR_WORDS.typedSign("£", "EUR"));
+    expect(typedSignError("A$900", "CAD")).toBe(EDITOR_WORDS.typedSign("A$", "CAD"));
+    expect(typedSignError("US$900", "CAD")).toBe(EDITOR_WORDS.typedSign("US$", "CAD"));
+    // A count or a per cent takes no currency sign at all.
+    expect(typedSignError("£500", null)).toBe(EDITOR_WORDS.typedSign("£", null));
+  });
+
+  it("takes a sign that fits, a plain $ for any dollar, and a number with no sign", () => {
+    expect(typedSignError("£14,200", "GBP")).toBeNull();
+    expect(typedSignError("€14,200", "EUR")).toBeNull();
+    expect(typedSignError("$14,200", "USD")).toBeNull();
+    expect(typedSignError("$14,200", "CAD")).toBeNull();
+    expect(typedSignError("$14,200", "SGD")).toBeNull();
+    expect(typedSignError("C$14,200", "CAD")).toBeNull();
+    expect(typedSignError("nz$900", "NZD")).toBeNull();
+    expect(typedSignError("₹12,34,567", "INR")).toBeNull();
+    expect(typedSignError("14,200", "GBP")).toBeNull();
+    expect(typedSignError("4,310", null)).toBeNull();
+    expect(typedSignError("12%", null)).toBeNull();
+    // Pasted rows: every line's sign counts, and a line's label is no sign.
+    expect(typedSignError("Oct 2026\t$4,100\nNov 2026\t$4,300", "GBP")).toBe(EDITOR_WORDS.typedSign("$", "GBP"));
+    expect(typedSignError("Oct 2026\t£4,100\nNov 2026\t£4,300", "GBP")).toBeNull();
+  });
+
+  it("says what to do in the dialog's own words", () => {
+    expect(EDITOR_WORDS.typedSign("$", "GBP")).toBe("That number has $ but the amount is in GBP. Type it without the sign, or choose the currency it's in.");
+    expect(EDITOR_WORDS.typedSign("£", null)).toBe("That number has £. Choose Money for an amount, or type it without the sign.");
   });
 });
 

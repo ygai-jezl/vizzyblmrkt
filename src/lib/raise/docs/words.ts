@@ -126,6 +126,8 @@ export type MissingKey = keyof typeof MISSING_WORDS;
 /** Money a tool gave that a deck can't show: in another currency, or in no one currency. */
 export const MONEY_WORDS = {
   otherCurrency: (tool: string, what: string, code: string) => `${tool} gives ${what} in ${code}. Decks show pounds, dollars and euros for now, so type it in one of those.`,
+  /** RAISE_MORE_CURRENCIES_ENABLED: the same, naming every currency decks show. */
+  otherCurrencyOf: (tool: string, what: string, code: string, shown: readonly string[]) => `${tool} gives ${what} in ${code}. Decks show ${orList(shown)} for now, so type it in one of those.`,
   noCurrency: (tool: string, what: string) => `${tool} gave ${what} without one currency, so type it.`,
 } as const;
 
@@ -542,6 +544,8 @@ export const EDITOR_WORDS = {
   full: "A slide holds 3 numbers at most.",
   noRoom: "No room for a number here. Shorten the text first.",
   typedMissing: "Say what it is and type the number.",
+  typedSign: (sign: string, code: string | null) =>
+    code ? `That number has ${sign} but the amount is in ${code}. Type it without the sign, or choose the currency it's in.` : `That number has ${sign}. Choose Money for an amount, or type it without the sign.`,
   rowLabel: "Label",
   rowValue: "Number",
   launchPick: "Choose one",
@@ -614,6 +618,10 @@ export const OP_ISSUES = {
   notInQuote: (digits: string) => `the number ${digits} isn't in what the person said`,
   /** RAISE_NUMBERS_ENABLED: an amount with no currency, on a deck with no amount to take one from. */
   currencyNeeded: "say which currency: GBP, USD or EUR",
+  /** RAISE_MORE_CURRENCIES_ENABLED: the same, naming every currency this deck takes. */
+  currencyNeededOf: (codes: readonly string[]) => `say which currency: ${orList(codes)}`,
+  /** A currency this deck or update doesn't offer (RAISE_MORE_CURRENCIES_ENABLED is off, or it is none of them). */
+  currencyNotOffered: (code: string, codes: readonly string[]) => `amounts here can't be in ${code}: use ${orList(codes)}`,
   aboutUnit: (unit: string | number) => `that number takes the unit ${unit}`,
   aboutNotTyped: "that number can't be typed: choose one from the list",
   noneOnlyDebts: "only loan repayments can be none",

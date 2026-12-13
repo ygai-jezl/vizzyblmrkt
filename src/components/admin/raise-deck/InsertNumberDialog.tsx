@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Modal } from "@/components/admin/email/Modal";
 import type { NumberOptions } from "@/lib/raise/docs/metrics";
 import { pendingServerBlock, typedLocalBlock } from "@/lib/raise/docs/edit";
-import { RAISE_DOC_LIMITS as L, type MetricBlock } from "@/lib/raise/docs/types";
+import { FIRST_CURRENCIES, RAISE_DOC_LIMITS as L, type Currency, type MetricBlock } from "@/lib/raise/docs/types";
 import { EDITOR_WORDS, NUMBER_DIALOG } from "@/lib/raise/docs/words";
 
 type Choice = "waitlist" | "growth" | "launch" | "typed";
@@ -14,10 +14,39 @@ const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm d
 
 /** A typed figure: digits with commas, spaces, quotes or a currency sign left out. Null when it isn't a number in range. */
 export function typedValue(raw: string): number | null {
-  const s = raw.replace(/[,\s£$€%"']/g, "");
+  // A dollar sign that says whose dollars ("C$", "A$", "NZ$", "S$", "US$") is a currency sign too.
+  const s = raw.replace(/(?:US|CA|AU|NZ|[CAS])\$/gi, "").replace(/[,\s£$€₹%"']/g, "");
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
   const v = Number(s);
   return Number.isFinite(v) && Math.abs(v) <= L.maxValue ? v : null;
+}
+
+/** The currency signs a typed figure can carry, each with the currencies it can mean: a plain $ is anyone's dollars. */
+const SIGN_FITS: Record<string, readonly Currency[]> = {
+  "£": ["GBP"],
+  "€": ["EUR"],
+  "₹": ["INR"],
+  $: ["USD", "CAD", "AUD", "NZD", "SGD"],
+  "us$": ["USD"],
+  "c$": ["CAD"],
+  "ca$": ["CAD"],
+  "a$": ["AUD"],
+  "au$": ["AUD"],
+  "nz$": ["NZD"],
+  "s$": ["SGD"],
+};
+const SIGNS = /(?<![A-Za-z])(?:US|CA|AU|NZ|[CAS])\$|\$|[£€₹]/gi;
+
+/**
+ * Why a typed figure (or pasted rows) can't be saved in `currency`, or null: it carries a sign that
+ * doesn't fit, such as $ with GBP chosen, or any sign when the number isn't money (`currency` null).
+ * typedValue drops the sign, so without this the figure would be saved in the wrong currency. Pure.
+ */
+export function typedSignError(raw: string, currency: Currency | null): string | null {
+  for (const m of raw.matchAll(SIGNS)) {
+    if (!currency || !(SIGN_FITS[m[0].toLowerCase()] ?? []).includes(currency)) return EDITOR_WORDS.typedSign(m[0], currency);
+  }
+  return null;
 }
 
 /**
@@ -26,7 +55,20 @@ export function typedValue(raw: string): number | null {
  * shown as Typed by you. A choice with no data is shown and turned off. Launches show only while the
  * one People list is on.
  */
-export function InsertNumberDialog({ open, options, onClose, onInsert }: { open: boolean; options: NumberOptions; onClose: () => void; onInsert: (b: MetricBlock) => void }) {
+export function InsertNumberDialog({
+  open,
+  options,
+  currencies = FIRST_CURRENCIES,
+  onClose,
+  onInsert,
+}: {
+  open: boolean;
+  options: NumberOptions;
+  /** The currencies an amount can be in here (DeckView.currencies). */
+  currencies?: readonly Currency[];
+  onClose: () => void;
+  onInsert: (b: MetricBlock) => void;
+}) {
   const [pick, setPick] = useState<Choice>(options.waitlist.hasData ? "waitlist" : "typed");
   const [weeks, setWeeks] = useState<4 | 8 | 12>(12);
   const [weekly, setWeekly] = useState(false);
@@ -34,7 +76,7 @@ export function InsertNumberDialog({ open, options, onClose, onInsert }: { open:
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<MetricBlock["unit"]>("count");
-  const [currency, setCurrency] = useState<"GBP" | "USD" | "EUR">("GBP");
+  const [currency, setCurrency] = useState<Currency>("GBP");
   const [per, setPer] = useState<"none" | "month" | "year">("none");
   const [from, setFrom] = useState("");
   const [several, setSeveral] = useState(false);
@@ -53,6 +95,8 @@ export function InsertNumberDialog({ open, options, onClose, onInsert }: { open:
     const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value) })).filter((r) => r.label && r.value !== null) : [];
     const figure = several ? (series.at(-1)?.value ?? null) : typedValue(value);
     if (!name.trim() || figure === null) return setError(EDITOR_WORDS.typedMissing);
+    const signError = typedSignError(several ? rows.filter((r) => r.label.trim()).map((r) => r.value).join("\n") : value, unit === "money" ? currency : null);
+    if (signError) return setError(signError);
     onInsert(
       typedLocalBlock({
         name,
@@ -137,8 +181,8 @@ export function InsertNumberDialog({ open, options, onClose, onInsert }: { open:
               {unit === "money" ? (
                 <label className="text-xs">
                   {NUMBER_DIALOG.currency}
-                  <select value={currency} onChange={(e) => setCurrency(e.target.value as "GBP" | "USD" | "EUR")} className={FIELD}>
-                    {(["GBP", "USD", "EUR"] as const).map((c) => (
+                  <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className={FIELD}>
+                    {currencies.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

@@ -2,7 +2,7 @@ import { meaningsOf } from "@/lib/metrics/meanings";
 import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
-import { collectedStream, keepsWords, mcpMethod, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "./messages";
 
 /**
@@ -18,8 +18,10 @@ export interface ConnectorHelp {
   /** Its marks beside its heading on the page (never in the Markdown), when it has them. */
   icon: ConnectorIcon | null;
   summary: string;
+  /** Numbers to read, or files a person picks (Google Drive and Slides). */
+  gives: "numbers" | "files";
   /** The shared data table: what, which way, where it goes. */
-  shares: Array<{ what: string; detail: string | null; direction: "Read only" | "Never"; where: string }>;
+  shares: Array<{ what: string; detail: string | null; direction: "Read only" | "Writes" | "Never"; where: string }>;
   /** Every number it gives, with its meaning. */
   numbers: Array<{ name: string; definition: string; caveat: string | null }>;
   lag: string;
@@ -48,12 +50,13 @@ export interface ConnectorHelp {
 }
 
 
-/** The steps of a sign in, from the manifest: its name, and whether a site is picked after. */
+/** The steps of a sign in, from the manifest: its name, what Google's screen asks, and whether a site is picked after. */
 function signInSteps(m: ConnectorManifest): string[] {
+  const asks = oauthMethod(m)?.asks;
   const steps = [
     `Open ${m.name} under Settings › Connections › Browse, then press Sign in with Google.`,
-    `Pick the Google account that can see your ${m.name} data.`,
-    "On Google's screen, allow YouGrow to read it. It asks to read only, never to change anything.",
+    givesFiles(m) ? "Pick the Google account whose files you want to use." : `Pick the Google account that can see your ${m.name} data.`,
+    asks ?? "On Google's screen, allow YouGrow to read it. It asks to read only, never to change anything.",
   ];
   if (m.hooks.accounts) steps.push("Back in YouGrow, pick which site or property this connection reads. Nothing is read until you do.");
   return steps;
@@ -75,14 +78,17 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const streams = daily.length ? daily : m.produces;
   const measures = [...new Set(streams.flatMap((p) => p.measures))];
   const lag = Math.max(...streams.map((p) => p.lagDays));
+  // A files connector gives no numbers, so it has no lag to describe.
+  const files = givesFiles(m);
   return {
     id: m.id,
     name: m.name,
     icon: m.icon ?? null,
     summary: m.summary,
-    shares: m.shares.map((s) => ({ what: s.what, detail: s.detail ?? null, direction: s.direction === "read" ? "Read only" : "Never", where: s.where })),
+    gives: files ? "files" : "numbers",
+    shares: m.shares.map((s) => ({ what: s.what, detail: s.detail ?? null, direction: s.direction === "read" ? "Read only" : s.direction === "write" ? "Writes" : "Never", where: s.where })),
     numbers: Object.values(meaningsOf(measures)).map((mm) => ({ name: mm!.name, definition: mm!.definition, caveat: mm!.caveat ?? null })),
-    lag: lagWords(lag),
+    lag: files ? "" : lagWords(lag),
     days: [...new Set(streams.flatMap((p) => (p.days ? [p.days] : [])))],
     token:
       token && token.method === "token_fields"
@@ -145,7 +151,7 @@ export const SIGN_IN_HELP = {
   account:
     "Sign in with a Google account that can already see the data, such as an owner, full user or restricted user of the site in Search Console. Sites that account hasn't verified aren't listed.",
   unverified:
-    "When a permission is one Google treats as sensitive and Google hasn't checked this copy of YouGrow yet, its sign in screen warns that the app isn't verified. Whoever runs the copy can go on past the warning; everyone else should wait for Google's check, or use share access. Reading Search Console isn't sensitive; reading Google Analytics is.",
+    "When a permission is one Google treats as sensitive and Google hasn't checked this copy of YouGrow yet, its sign in screen warns that the app isn't verified. Whoever runs the copy can go on past the warning; everyone else should wait for Google's check, or use share access. Reading Search Console isn't sensitive, and neither is using the files you pick in Google Drive; reading Google Analytics is.",
   testing: "While this copy's Google app is still in testing, Google ends each sign in after 7 days, so the connection asks you to reconnect every week.",
   limit:
     "Google keeps at most 100 sign ins for one Google account with one app. A 101st quietly ends the oldest, and the connection that used it asks you to reconnect. This only matters if one Google account signs in very often, for example for many brands.",

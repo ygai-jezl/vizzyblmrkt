@@ -1,11 +1,12 @@
 import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
-import { CONNECTED_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } from "@/components/admin/connectors/words";
+import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { DRIVE_OFF_MESSAGE, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /** "A and B", or "A, B and C". */
@@ -81,22 +82,40 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
           </UL>
         </>
       ) : null}
-      <H3>What it reads</H3>
+      <H3>{c.gives === "files" ? "What it uses" : "What it reads"}</H3>
       <Pairs head={["From " + c.name, "In YouGrow"]} rows={c.shares.map((s) => [s.detail ? `${s.what} (${s.detail})` : s.what, `${s.direction}. ${s.where}`])} />
-      <UL>
-        {c.numbers.map((n) => (
-          <li key={n.name}>
-            <strong>{n.name}</strong>: {n.definition}
-            {n.caveat ? ` ${n.caveat}` : null}
-          </li>
-        ))}
-      </UL>
+      {c.numbers.length ? (
+        <UL>
+          {c.numbers.map((n) => (
+            <li key={n.name}>
+              <strong>{n.name}</strong>: {n.definition}
+              {n.caveat ? ` ${n.caveat}` : null}
+            </li>
+          ))}
+        </UL>
+      ) : null}
       {c.days.map((d) => (
         <P key={d}>{d}</P>
       ))}
-      <P>
-        {c.lag} {c.disconnect}
-      </P>
+      {c.gives === "files" ? (
+        <>
+          <H3>Pick a file to check</H3>
+          <Steps>
+            <li>
+              On <Open href="/admin/account/connections/connected">Connected</Open>, press the connection.
+            </li>
+            <li>
+              Press <strong>{DRIVE_COPY.pick}</strong>. Google&apos;s Picker opens on your Google account&apos;s files.
+            </li>
+            <li>Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.</li>
+          </Steps>
+          <P>
+            Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
+            of your Drive. The check keeps nothing.
+          </P>
+        </>
+      ) : null}
+      <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
       {collect && c.collect ? (
         <P>
           {c.collect.where} {c.collect.lag} {c.collect.keeps}
@@ -130,14 +149,18 @@ export default function ConnectedDataHelp({
 }: HelpBodyProps = {}) {
   const help = connectedDataHelp();
   const google = help.connectors.filter((c) => c.signIn || c.share);
+  // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
+  const numbers = help.connectors.filter((c) => c.gives === "numbers");
+  const files = help.connectors.filter((c) => c.gives === "files");
   const stripe = help.connectors.some((c) => c.id === "stripe");
   const health = help.health;
   return (
     <article>
       <H1>Connected data</H1>
       <Lead>
-        Bring numbers from {names(help.connectors)} into YouGrow, read live when you
+        Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
+        {files.length ? ` With ${names(files)}, YouGrow uses only the files you pick.` : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>
@@ -152,6 +175,7 @@ export default function ConnectedDataHelp({
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
+            {files.length ? <li>For Google Drive and Slides: a Google account with the files you want to use</li> : null}
           </>
         }
         unlocks={
@@ -167,6 +191,7 @@ export default function ConnectedDataHelp({
               </li>
             ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
+            {files.length ? <li>Google Docs, Slides and Sheets you pick, for YouGrow to open</li> : null}
           </>
         }
       />
@@ -473,6 +498,16 @@ export default function ConnectedDataHelp({
           [help.signInReasons.state_expired, "Start again and finish within 10 minutes."],
           [help.signInReasons.no_refresh_token, "Remove YouGrow in your Google account, then sign in again."],
           [help.signInReasons.site_not_visible, "Sign in with the Google account that can see the site this connection reads."],
+          ...(files.length
+            ? ([
+                [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
+                [help.signInReasons.other_google_account, "Press Reconnect and sign in with the Google account the connection shows. To use another account, connect it on its own."],
+                [help.signInReasons.already_connected, "That Google account is on Connected already. Use that connection, or sign in with another account."],
+                [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
+                [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
+                [DRIVE_COPY.didntLoad, "Something stopped Google's script from loading, such as a blocker in your browser. Allow apis.google.com, then press the button again."],
+              ] satisfies Array<[string, string]>)
+            : []),
           [CONNECTED_COPY.askAdmin, "You're a member, so you see the connection but can't reconnect it. An admin presses Reconnect on Connected."],
           ...(sharing
             ? ([

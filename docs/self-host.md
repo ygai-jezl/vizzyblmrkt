@@ -376,6 +376,28 @@ needs the identities project above, and `npm run selfhost` keeps the switch off.
 - Without `CONNECTORS_IDENTITIES_PROJECT`, share access isn't offered and Sign in with Google still
   works.
 
+**Google Drive and Slides.** `CONNECTOR_GOOGLE_DRIVE_ENABLED` lets an admin sign in with Google so
+people can pick their own files in Google's Picker, and YouGrow can save a deck there as Google
+Slides. It uses the same Google sign in client and project as Search Console above, and asks for one
+permission, `https://www.googleapis.com/auth/drive.file`: YouGrow sees only the files someone picks
+in the Picker and the files it makes, never the rest of anyone's Drive. Google classes it as non
+sensitive, so publishing needs only Google's brand check. `npm run selfhost` keeps the switch off.
+
+1. Turn on the three APIs it calls (these change only the project named): `gcloud services enable
+   drive.googleapis.com slides.googleapis.com picker.googleapis.com --project <identities-project-id>`.
+2. In **Google Auth Platform**, **Data Access**, add `https://www.googleapis.com/auth/drive.file`.
+3. In **APIs and services**, **Credentials**, create an API key for the Picker. Limit it to the
+   Google Picker API, and to websites: your app's addresses (`https://<your app address>/*`) and
+   `https://docs.google.com/*`, where the Picker runs. Google's Picker guide lists both.
+4. In `apphosting.live.yaml`, set `CONNECTOR_GOOGLE_PICKER_KEY` to that key and
+   `CONNECTOR_GOOGLE_PROJECT_NUMBER` to the project's number (IAM and admin, Settings), which the
+   Picker uses as its app id. Neither is a secret: the browser uses both. The key and the sign in
+   client must be in the same project, or the Picker can't open the files it lists. Then set
+   `CONNECTOR_GOOGLE_DRIVE_ENABLED` to `"true"` and roll out.
+
+- Without the key or the project number, the connection still signs in, and picking a file says
+  the Picker isn't set up on this copy.
+
 **Vizzy reading connected data.** `CONNECTORS_CHAT_ENABLED` lets Vizzy list a brand's connections and
 read them live (addon `vizzy`, and a Vizzy redeploy with its connector tools). Vizzy reads only the
 connections an admin lets it read, never changes one, and every number it gives has its meaning.

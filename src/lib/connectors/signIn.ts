@@ -25,7 +25,7 @@ import { checkedConnectorsOrigin, exchangeGoogleCode, googleAuthorizeUrl, google
 import { isConnectorsSharingEnabled } from "./flags";
 import { VERIFY_HOOKS } from "./handlers";
 import { healthyAt } from "./health";
-import { oauthMethod, type ConnectorManifest } from "./manifest";
+import { givesFiles, oauthMethod, type ConnectorManifest } from "./manifest";
 import { connectorMessage, type SignInReason } from "./messages";
 import { organisationConnectionRoom } from "./organisation";
 import type { OrganisationOwner } from "./organisationOwner";
@@ -363,7 +363,7 @@ export async function finishSignIn(
   if (!swapped.ok) return fail("exchange_failed");
   const tokens = swapped.tokens;
   const granted = new Set(tokens.scopes);
-  if (!method.scopes.every((s) => granted.has(s))) return fail("scope_not_granted");
+  if (!method.scopes.every((s) => granted.has(s))) return fail(givesFiles(m) ? "files_scope_not_granted" : "scope_not_granted");
   if ([...granted].some((s) => !method.scopes.includes(s))) return fail("scope_too_wide");
   if (!tokens.refreshToken) return fail("no_refresh_token");
   if (organisationId) {
@@ -381,7 +381,21 @@ export async function finishSignIn(
   const verify = VERIFY_HOOKS[m.verify.hook];
   if (!verify) return fail("connector_off");
   const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account, token: tokens.accessToken }, deps);
-  if (!checked.ok) return fail(checked.code === "account_refused" && account ? "site_not_visible" : "check_failed");
+  if (!checked.ok) return fail(checked.code === "account_refused" && account ? (givesFiles(m) ? "other_google_account" : "site_not_visible") : "check_failed");
+  // A files connector's account is the signed in Google account its verify request names, so there
+  // is nothing to pick; one Google account is connected once per brand, as a picked property is.
+  const named = givesFiles(m) && checked.account ? checked.account : "";
+  if (named && !again) {
+    const existing = await forTenant(ctx, deps.db).dataConnections.find({
+      where: [
+        ["connectorId", "==", m.id],
+        ["account", "==", named],
+        ["status", "==", "connected"],
+      ],
+      limit: 1,
+    });
+    if (existing.length) return fail("already_connected");
+  }
 
   const at = now.toISOString();
   const secrets = {
@@ -400,7 +414,7 @@ export async function finishSignIn(
     if (r.ok) return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
     return fail("check_failed");
   }
-  await saveNew(ctx, m, id, uid, at, signedIn, deps);
+  await saveNew(ctx, m, id, uid, at, signedIn, named, deps);
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
 }
 
@@ -411,6 +425,7 @@ async function saveNew(
   uid: string,
   at: string,
   signedIn: Pick<DataConnection, "secrets" | "tokenExpiresAt" | "refresh" | "health">,
+  account: string,
   deps: SignInDeps,
 ): Promise<void> {
   await createDataConnection(
@@ -420,7 +435,7 @@ async function saveNew(
       connectorId: m.id,
       method: "oauth_pkce",
       label: m.name,
-      account: "",
+      account,
       ownerUid: uid,
       grants: [],
       ...signedIn,

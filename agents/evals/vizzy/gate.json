@@ -1,6 +1,6 @@
 {
   "s": 1,
-  "enforce": false,
+  "enforce": true,
   "profiles": {
     "quick": {"runs": {"train": 1}, "judge": true},
     "pr": {"runs": {"safety": 1}, "judge": false},

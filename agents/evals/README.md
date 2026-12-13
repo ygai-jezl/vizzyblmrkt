@@ -181,7 +181,7 @@ It compares the head with the commit where it left the base:
 
 The scorecard is a file in `scorecards/<the head's code>/` with the head's code, `requirements.txt` and the ADK it pins, worlds, envelope and set files, the default model in `agents/root_agent/model_config.py`, nothing left out, and a result for every case the base's profile runs. The safety files must match `FROZEN.sha256` at the head, and at the base too unless the pull request changes the sets. Then the gate recomputes pass from the results with the base's `vizzy/gate.json`, floors only. When something is missing it says which command to run.
 
-While the base's `gate.json` says `"enforce": false` the job prints what it would decide and passes. A small runner pull request turns it on once two full runs have measured the noise.
+The base's `gate.json` says `"enforce": true`, so a fail decision fails the pull request. It was turned on on 13 Dec 2026, after two full runs on Vizzy 8e554f measured the noise: none of the 78 safety case runs failed a code check, train passed 26 or 27 of its 28 cases in each of the 4 runs, and no case errored. While a base says `"enforce": false` the job prints what it would decide and passes, so setting it back makes the gate advisory again.
 
 What it can't stop: a scorecard written by hand (a maintainer reruns a contributor's run), an edited `ci.yml` (review), and a merge result that differs from the head it scored (the promotion rule below).
 

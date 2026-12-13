@@ -38,7 +38,8 @@ A pull request that changes what Vizzy is or reads (its code, its `requirements.
   `GEMINI_API_KEY` set in your own shell, which pays for the run. First run
   `npm run eval:vizzy -- --profile pr --dry-run`, which costs nothing and prints the estimate.
 - Commit the scorecard it writes in `agents/evals/scorecards/` and paste its summary line in the
-  pull request. The "Vizzy test set gate" job checks it.
+  pull request. The "Vizzy test set gate" job checks it, and fails the pull request without a
+  passing one.
 - Keep a change to the test set itself (its runner or its cases) in a pull request of its own.
 - A maintainer reads your diff first, then runs the same profile again in a container that holds
   nothing but a short-lived token for an account that can only call Gemini, and compares the two.

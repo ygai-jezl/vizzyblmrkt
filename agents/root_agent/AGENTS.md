@@ -31,7 +31,8 @@ secrets shown. It sits beside this package, never in it. `agents/evals/README.md
 - A pull request that changes what Vizzy is or reads (a shipped `.py` file here, `requirements.txt`,
   a world in `agents/evals/vizzy/worlds` or the envelope) commits a `pr` scorecard. Rebase onto
   `dev`, then run `npm run eval:vizzy -- --profile pr --project <dev project id>`. It calls Gemini
-  and bills that project, so ask first. The "Vizzy test set gate" job checks the scorecard.
+  and bills that project, so ask first. The "Vizzy test set gate" job checks the scorecard and
+  fails the pull request without a passing one.
 - Keep changes to the runner (`agents/evals/run.py`, `agents/evals/gate.py`, `agents/evals/yg_eval`,
   `agents/evals/vizzy/gate.json`, `agents/evals/vizzy/test_config.json`, the npm wrapper) or to the
   sets in a pull request of their own: one that changes Vizzy too fails with "split this into a

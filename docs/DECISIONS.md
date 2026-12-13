@@ -242,7 +242,9 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
     rebase rather than blamed for `dev`'s changes.
 11. **The gate starts advisory** (`"enforce": false`): it prints what it would decide and passes.
     A small runner pull request turns it on after two full runs have measured the noise, and then
-    the owner requires it. "Vizzy tests" can be required now.
+    the owner requires it. "Vizzy tests" can be required now. Turned on 13 Dec 2026, after two full
+    runs on Vizzy 8e554f: no safety code check failed in 78 safety case runs, and train passed 26 or
+    27 of 28 cases in each of the 4 runs, so the thresholds stay as they were.
 12. **Promotions:** a `dev` to `main` pull request that changes Vizzy's code needs a passing `gate`
     score for its code, written by the private workflow. It is a checklist step, not a CI check:
     public CI can't read the private repo, and a status from private CI would need a write token here.

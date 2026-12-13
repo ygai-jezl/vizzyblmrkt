@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Modal } from "@/components/admin/email/Modal";
 import type { NumberOptions } from "@/lib/raise/docs/metrics";
 import { pendingServerBlock, typedLocalBlock } from "@/lib/raise/docs/edit";
-import { RAISE_DOC_LIMITS as L, type MetricBlock } from "@/lib/raise/docs/types";
+import { FIRST_CURRENCIES, RAISE_DOC_LIMITS as L, type Currency, type MetricBlock } from "@/lib/raise/docs/types";
 import { EDITOR_WORDS, NUMBER_DIALOG } from "@/lib/raise/docs/words";
 
 type Choice = "waitlist" | "growth" | "launch" | "typed";
@@ -14,7 +14,8 @@ const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm d
 
 /** A typed figure: digits with commas, spaces, quotes or a currency sign left out. Null when it isn't a number in range. */
 export function typedValue(raw: string): number | null {
-  const s = raw.replace(/[,\s£$€%"']/g, "");
+  // A dollar sign that says whose dollars ("C$", "A$", "NZ$", "S$") is a currency sign too.
+  const s = raw.replace(/(?:NZ|[CAS])\$/gi, "").replace(/[,\s£$€₹%"']/g, "");
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
   const v = Number(s);
   return Number.isFinite(v) && Math.abs(v) <= L.maxValue ? v : null;
@@ -26,7 +27,20 @@ export function typedValue(raw: string): number | null {
  * shown as Typed by you. A choice with no data is shown and turned off. Launches show only while the
  * one People list is on.
  */
-export function InsertNumberDialog({ open, options, onClose, onInsert }: { open: boolean; options: NumberOptions; onClose: () => void; onInsert: (b: MetricBlock) => void }) {
+export function InsertNumberDialog({
+  open,
+  options,
+  currencies = FIRST_CURRENCIES,
+  onClose,
+  onInsert,
+}: {
+  open: boolean;
+  options: NumberOptions;
+  /** The currencies an amount can be in here (DeckView.currencies). */
+  currencies?: readonly Currency[];
+  onClose: () => void;
+  onInsert: (b: MetricBlock) => void;
+}) {
   const [pick, setPick] = useState<Choice>(options.waitlist.hasData ? "waitlist" : "typed");
   const [weeks, setWeeks] = useState<4 | 8 | 12>(12);
   const [weekly, setWeekly] = useState(false);
@@ -34,7 +48,7 @@ export function InsertNumberDialog({ open, options, onClose, onInsert }: { open:
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState<MetricBlock["unit"]>("count");
-  const [currency, setCurrency] = useState<"GBP" | "USD" | "EUR">("GBP");
+  const [currency, setCurrency] = useState<Currency>("GBP");
   const [per, setPer] = useState<"none" | "month" | "year">("none");
   const [from, setFrom] = useState("");
   const [several, setSeveral] = useState(false);
@@ -137,8 +151,8 @@ export function InsertNumberDialog({ open, options, onClose, onInsert }: { open:
               {unit === "money" ? (
                 <label className="text-xs">
                   {NUMBER_DIALOG.currency}
-                  <select value={currency} onChange={(e) => setCurrency(e.target.value as "GBP" | "USD" | "EUR")} className={FIELD}>
-                    {(["GBP", "USD", "EUR"] as const).map((c) => (
+                  <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className={FIELD}>
+                    {currencies.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

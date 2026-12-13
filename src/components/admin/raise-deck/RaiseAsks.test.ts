@@ -16,7 +16,8 @@ const { WhatWeCanShow } = await import("./WhatWeCanShow");
 const { WhereTiles, toolRefusal } = await import("./WhereItLives");
 const { SlideView, needWords, rowForNeed } = await import("./SlideView");
 const { TabBody } = await import("./SideTabs");
-const { groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { InsertNumberMenu, groupsOf, monthsFor, pasteRows, splitLine, typedChoices, windowOptions } = await import("./InsertNumberMenu");
+const { typedValue } = await import("./InsertNumberDialog");
 const { monthOfLabel } = await import("@/lib/raise/docs/text");
 
 const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
@@ -173,6 +174,45 @@ describe("Insert a number, grouped", () => {
       { label: "Oct 2026", value: "5200" },
       { label: "Nov 2026", value: "5900" },
     ]);
+  });
+});
+
+describe("currencies in Insert a number", () => {
+  const options = (html: string) => [...decode(html).matchAll(/<option value="([A-Z]{3})"/g)].map((m) => m[1]);
+  const menu = (currencies?: readonly string[], currency: string | null = null) =>
+    renderToStaticMarkup(
+      createElement(InsertNumberMenu, {
+        open: true,
+        menu: [],
+        evidence: null,
+        section: "traction",
+        currency: currency as never,
+        ...(currencies ? { currencies: currencies as never } : {}),
+        preset: { about: "mrr", unit: "money", series: false },
+        now: NOW,
+        onClose: () => {},
+        onInsert: () => {},
+      }),
+    );
+
+  it("offers the deck view's currencies, and pounds, dollars and euros when it names none", () => {
+    expect(options(menu())).toEqual(["GBP", "USD", "EUR"]);
+    expect(options(menu(["GBP", "USD", "EUR"]))).toEqual(["GBP", "USD", "EUR"]);
+    expect(options(menu(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]))).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+    // A deck in CAD starts on CAD.
+    expect(decode(menu(["GBP", "USD", "EUR", "CAD"], "CAD"))).toMatch(/<option value="CAD" selected="">/);
+  });
+
+  it("reads a figure typed with any of their signs", () => {
+    expect(typedValue("£14,200")).toBe(14200);
+    expect(typedValue("C$14,200")).toBe(14200);
+    expect(typedValue("NZ$ 900")).toBe(900);
+    expect(typedValue("a$5")).toBe(5);
+    expect(typedValue("S$1,000.50")).toBe(1000.5);
+    expect(typedValue("₹12,34,567")).toBe(1234567);
+    expect(typedValue("CAD 5")).toBeNull();
+    expect(splitLine("Oct 2026 C$4,100")).toEqual({ label: "Oct 2026", value: 4100 });
+    expect(splitLine("Q1 ₹4,100")).toEqual({ label: "Q1", value: 4100 });
   });
 });
 

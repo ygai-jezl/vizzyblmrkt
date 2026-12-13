@@ -26,6 +26,12 @@ type Edit =
 
 const SECTION_LABEL: Record<UpdateSection, string> = { wins: UPDATE_WORDS.wins, hard: UPDATE_WORDS.hard, help: UPDATE_WORDS.help };
 
+/** A typed amount's currencies: USD, GBP and EUR in the order they always were, then any more offered. */
+export function typedCurrencies(offered: readonly string[] | undefined): string[] {
+  const first = ["USD", "GBP", "EUR"];
+  return [...first, ...(offered ?? []).filter((c) => !first.includes(c))];
+}
+
 export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateView; now?: Date }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -238,9 +244,11 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
                 </select>
                 {typed.unit === "money" ? (
                   <select id="typed-currency" aria-label="Currency" className={field} value={typed.currency} onChange={(e) => setTyped({ ...typed, currency: e.target.value })}>
-                    <option value="USD">USD</option>
-                    <option value="GBP">GBP</option>
-                    <option value="EUR">EUR</option>
+                    {typedCurrencies(view.currencies).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 ) : null}
                 <input id="typed-from" aria-label={UPDATE_WORDS.typedFrom} placeholder={UPDATE_WORDS.typedFrom} className={field} maxLength={60} value={typed.from} onChange={(e) => setTyped({ ...typed, from: e.target.value })} />

@@ -11,6 +11,16 @@ const { mergeLines, numbersIn, parseOps, quoteHas, readQuote, reviseDeck, revise
 const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
+const { typedBlock } = await import("./metrics");
+const { createDataConnection } = await import("@/lib/tenant");
+const { healthyAt } = await import("@/lib/connectors/health");
+const { parseManifest } = await import("@/lib/connectors/manifest");
+const { testMcpManifest } = await import("@/lib/connectors/testing/mcpServer");
+const { PLANNING } = await import("@/lib/connectors/testing/signals");
+const { resetMeasureCache } = await import("@/lib/metrics/measureReader");
+const { freshCollect } = await import("@/lib/types/dataConnection");
+type ConnectorManifest = import("@/lib/connectors/manifest").ConnectorManifest;
+type LiveAnswer = import("@/lib/connectors/live").LiveAnswer;
 type Deps = import("./revise").ReviseDeps;
 type Op = import("./revise").ReviseOp;
 type RaiseDoc = import("./types").RaiseDoc;
@@ -717,6 +727,41 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     if (!burn.ok) throw new Error(burn.error);
     expect(burn.value.doc.current.slides[9]!.blocks[0]).toMatchObject({ currency: "CAD", display: "C$18,000" });
     expect(await revise(burn.value.doc, [{ ...mrr, slide: 5, currency: "AUD" } as Op], {}, on())).toMatchObject({ ok: false, error: "currency_not_offered", issues: ["ops.0.currency: amounts here can't be in AUD: use GBP, USD, EUR or CAD"] });
+  });
+
+  it("off, Add slide in a deck already in CAD shows a tool's CAD, as the deck's own numbers do", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    const made = parseManifest(testMcpManifest);
+    const daily = made.produces.find((p) => p.stream === "daily")!;
+    const pay: ConnectorManifest = { ...made, id: "acme-pay", name: "Acme Pay", uses: ["vizzy.read", "signals.revenue"], produces: [{ ...daily, stream: "revenue", keys: ["day", "currency"], measures: ["mrr"] }] };
+    const at = "2026-11-01T10:00:00.000Z";
+    await createDataConnection(
+      ACME,
+      { id: "dcn_paypaypaypaypaypaypa", connectorId: pay.id, method: "token_fields", label: "Acme", account: "acct_made_up", ownerUid: "usr_admin", grants: PLANNING, secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) },
+      [{ kind: "connected", by: "usr_admin", at }],
+      db,
+    );
+    const live = vi.fn(async () => ({
+      ok: true as const,
+      status: 200 as const,
+      value: { connectorId: "acme-pay", connector: "Acme Pay", stream: "revenue", by: "day", period: { from: "2026-11-24", to: "2026-11-25", timeZone: "UTC", finalThrough: "2026-11-25", words: "made up" }, rows: [{ day: "2026-11-24", mrr: 6000, currency: "CAD" }, { day: "2026-11-25", mrr: 6200, currency: "CAD" }], totals: null, more: false, meanings: {}, notes: [], asOf: NOW.toISOString() } satisfies LiveAnswer,
+    }));
+    // An app, so the traction slide leads with recurring revenue.
+    const app = { id: "ten_acme", name: "Acme", businessProfile: { answers: { run: "app" } } } as never;
+    const withPay = () => deps({ loadTenant: async () => app, metrics: { ...deps().metrics, monthly: months, db, catalog: () => [pay], live } });
+    const burn = typedBlock({ name: "Net burn", value: 18000, unit: "money", currency: "CAD" }, { typedBy: "usr_admin" }, NOW);
+    const add: Op = { change: "add", after: 4, section: "traction", layout: "big_number" };
+    try {
+      const inCad = await revise(await deck((s) => ((s[9] = { ...s[9]!, blocks: [burn] }), s)), [add], {}, withPay());
+      if (!inCad.ok) throw new Error(inCad.error);
+      expect(inCad.value.doc.current.slides[4]!.blocks.map((b) => b.display)).toEqual(["C$6,200"]);
+      // A deck with no CAD still gets none.
+      const plain = await revise(await deck(), [add], {}, withPay());
+      if (!plain.ok) throw new Error(plain.error);
+      expect(plain.value.doc.current.slides[4]!.blocks).toEqual([]);
+    } finally {
+      resetMeasureCache();
+    }
   });
 
   it("on, asks which currency naming all eight when the deck has none", async () => {

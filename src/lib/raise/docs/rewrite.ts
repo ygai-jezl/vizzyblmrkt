@@ -192,7 +192,7 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
   const blocks = [...s.blocks];
   const needTexts: string[] = [];
   for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req, { held: currenciesIn(s.blocks) });
+    const f = await fillBlock(c.reader, req, { held: c.held ?? currenciesIn(s.blocks) });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needTexts.push(f.need);

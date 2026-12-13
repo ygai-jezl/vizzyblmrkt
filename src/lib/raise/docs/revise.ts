@@ -792,7 +792,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage, typed: typedAbouts(work) }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
     const merged = mergeLines(doc.sources, fresh.lines);
     if (merged.sources.length > doc.sources.length) sources = merged.sources;
-    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage };
+    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage, held: deckCurrencies(read) };
 
     const generate = deps.generate ?? generateJsonWithSchema;
     const raw = await generate(revisePrompt(doc, work, tasks, c.pack, now), {

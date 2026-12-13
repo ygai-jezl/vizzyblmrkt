@@ -26,6 +26,7 @@ import {
   SECTION_KEYS,
   newId,
   stageFor,
+  type Currency,
   type DeckAudience,
   type DeckStage,
   type LayoutKey,
@@ -404,6 +405,8 @@ export interface BuildCtx {
   pack: RaisePack;
   reader: MetricReader;
   now: Date;
+  /** The currencies the deck already holds, which its new numbers may show whatever the switch says (deckCurrencies). */
+  held?: ReadonlySet<Currency>;
 }
 
 const WEEKS = new Set([4, 8, 12]);
@@ -510,11 +513,11 @@ export function needsFor(section: SectionKey, pack: RaisePack, extra: string[]):
 }
 
 /** Server blocks filled now; one with no data becomes the words of a Needs instead, never a 0. */
-export async function filled(reqs: BlockRequest[], reader: MetricReader, warnings: string[]): Promise<{ blocks: MetricBlock[]; needs: string[] }> {
+export async function filled(reqs: BlockRequest[], reader: MetricReader, warnings: string[], held?: ReadonlySet<Currency>): Promise<{ blocks: MetricBlock[]; needs: string[] }> {
   const blocks: MetricBlock[] = [];
   const needs: string[] = [];
   for (const req of reqs) {
-    const f = await fillBlock(reader, req);
+    const f = await fillBlock(reader, req, { held });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needs.push(f.need);
@@ -564,7 +567,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
   const blocks: MetricBlock[] = [];
   const needTexts: string[] = [];
   for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req);
+    const f = await fillBlock(c.reader, req, { held: c.held });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needTexts.push(f.need);
@@ -574,7 +577,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     blocks.push(f.block);
   }
   const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && a.req.grain === d.grain));
-  const more = await filled(defaults, c.reader, warnings);
+  const more = await filled(defaults, c.reader, warnings, c.held);
   blocks.push(...more.blocks.slice(0, Math.max(0, L.blocks - blocks.length)));
   needTexts.push(...more.needs);
 
@@ -624,7 +627,7 @@ async function slideFrom(m: ModelSlide | undefined, i: number, c: BuildCtx, warn
 
 /** A slide of the outline alone: its section, its layout, the server's numbers and what it needs. No model words. */
 export async function outlineSlide(section: SectionKey, c: BuildCtx, title: string, warnings: string[], layout: LayoutKey = DEFAULT_LAYOUT[section]): Promise<Slide> {
-  const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings);
+  const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings, c.held);
   const slideNeeds = needsFor(section, c.pack, needs);
   const people = section === "team" && c.pack.authors.length ? c.pack.authors.map((a) => ({ name: a.name, role: a.role, line: clip(a.bio, L.personLine), authorId: a.id })) : undefined;
   return {

@@ -88,10 +88,15 @@ def test_all_drafts_get_the_drafts_count_wherever_they_are_asked():
 
 def test_a_saved_draft_is_linked_by_its_card_never_by_a_path_in_the_words():
     text = _flat(RAISE_OPS_INSTRUCTION)
-    assert "the chat shows each draft you save as a card with its button under your reply, so never write a page's address or path (a `url` such as /admin/raise/...): say \"on the deck's page\", \"on the update's page\" or \"on the application's page\"." in text
+    # A saved draft's url: the card links to it, so the words never carry it.
+    assert "a save's result gives the draft's page as `url`, and the chat shows that draft as a card with its button under your reply. so never write a saved draft's `url`: say \"on the deck's page\", \"on the update's page\" or \"on the application's page\"." in text
     assert "relay its `message` and link" not in text
-    # Where a slide's numbers could come from still gives each item's link exactly: there is no card for those.
+    # Every other link has no card, so it is still pasted as given: evidence and tool links, and the Room tab.
+    assert "other links are still pasted exactly as given: each item's and each tool's link from get_raise_evidence, and the room tab's `roomhref`." in text
     assert "paste its `link` or each tool's link exactly" in text
+    assert "with its link exactly as given" in text
+    # The rule names only a saved draft's url, never every page's address or path.
+    assert "never write a page's address or path" not in text
 
 
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():

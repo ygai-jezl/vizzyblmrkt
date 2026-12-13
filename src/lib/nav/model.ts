@@ -397,12 +397,16 @@ export function breadcrumbsFor(
       }
       return [root, ws, tabCrumb, { label: tab === "create" ? "Workflow" : titleCase(sub) }];
     }
-    case "raise":
-      // Content › Raise kit › Deck: never the deck's title (these labels are also what Vizzy is told
-      // about the page in view; the chat carries the deck's id instead).
-      return id
-        ? [{ label: "Content", href: "/admin/workspace" }, { label: "Raise kit", href: "/admin/raise" }, { label: "Deck" }]
-        : [{ label: "Content", href: "/admin/workspace" }, { label: "Raise kit" }];
+    case "raise": {
+      // Content › Raise kit › Deck, Application or Update: never the title (these labels are also
+      // what Vizzy is told about the page in view; the chat carries a deck's id instead). An
+      // application or an update links back to its own tab.
+      const content: Crumb = { label: "Content", href: "/admin/workspace" };
+      if (!id) return [content, { label: "Raise kit" }];
+      if (id === "applications" && rest[0]) return [content, { label: "Raise kit", href: "/admin/raise?tab=applications" }, { label: "Application" }];
+      if (id === "updates" && rest[0]) return [content, { label: "Raise kit", href: "/admin/raise?tab=updates" }, { label: "Update" }];
+      return [content, { label: "Raise kit", href: "/admin/raise" }, { label: "Deck" }];
+    }
     case "brand-kit":
       if (p3 && id === "images") return [{ label: "Content", href: "/admin/workspace" }, { label: "Library" }];
       if (p3 && id === "steering") return [{ label: "Insights", href: "/admin/analytics" }, { label: "What's working" }];

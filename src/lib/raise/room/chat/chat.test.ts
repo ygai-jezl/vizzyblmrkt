@@ -114,14 +114,64 @@ describe("what code turns down", () => {
     }
   });
 
-  it("turns down the brand's own words about a raise or a stake in any of the deck's currencies", () => {
-    for (const t of ["We are raising ₹4 crore.", "We are raising 50 lakh.", "We are raising INR 5000000.", "We are raising SGD 900,000.", "A stake for ₹50 lakh.", "A stake for C$ 90,000 in rupees.", "We are raising C$500,000."]) {
-      expect(answerDeclineOf(t), t).toBe("terms");
-    }
-    // Ordinary product sentences in those currencies still pass.
-    for (const t of ["Plans start at C$29 a month.", "Clinics in India pay ₹2,000 a month.", "Acme raised 200 invoices for SGD customers."]) {
-      expect(answerDeclineOf(t), t).toBeNull();
-    }
+  describe("money in more currencies (RAISE_MORE_CURRENCIES_ENABLED)", () => {
+    /** Sentences whose result must stay dev's with the switch off, each with dev's result. */
+    const DEV: Array<[string, string | null]> = [
+      ["You can raise an invoice in rupees from the app.", null],
+      ["Totals round to the nearest ₹10.", null],
+      ["We aim to reach 5 lakh patients.", null],
+      ["Raise a ticket if your CAD 3D model won't load.", null],
+      ["Raise a ticket if your CAD360 model won't load.", null],
+      ["We expect SGD 0.01 to be the default learning rate.", null],
+      ["We are raising ₹4 crore.", null],
+      ["We are raising 50 lakh.", null],
+      ["We are raising INR 5000000.", null],
+      ["A stake for ₹50 lakh.", null],
+      ["Acme raised 200 invoices for SGD customers.", null],
+      ["We are raising C$500,000.", "terms"],
+      ["Totals round to the nearest $10.", "terms"],
+      ["We expect USD 0.01 to be the default learning rate.", "future"],
+      ["We aim to reach 5 million patients.", "future"],
+    ];
+
+    it("off, every answer gets exactly dev's result", () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      for (const [t, dev] of DEV) expect(answerDeclineOf(t), t).toBe(dev);
+    });
+
+    it("on, a raise or a stake in rupees, a code, lakh or crore is turned down", () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      for (const t of ["We're raising ₹4 crore", "We are raising 50 lakh.", "We are raising INR 5000000.", "We are raising SGD 900,000.", "A stake for ₹50 lakh.", "We are raising 5 crore rupees.", "We are raising C$500,000."]) {
+        expect(answerDeclineOf(t), t).toBe("terms");
+      }
+    });
+
+    it("on, rupees with no figure and a code before a model name aren't money", () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      for (const t of [
+        "You can raise an invoice in rupees from the app.",
+        "Raise a ticket if your CAD 3D model won't load.",
+        "Raise a ticket if your CAD360 model won't load.",
+        "Our CAD 2D export raised the bar for drafting tools.",
+        "Acme raised 200 invoices for SGD customers.",
+        "We plan to launch in India next year, billing in rupees.",
+        "Plans start at C$29 a month.",
+        "Clinics in India pay ₹2,000 a month.",
+      ]) {
+        expect(answerDeclineOf(t), t).toBeNull();
+      }
+    });
+
+    it("on, a figure in the new currencies reads as money just as dollars and millions do on dev", () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      // The same sentences in dollars and millions are turned down on dev (above).
+      expect(answerDeclineOf("Totals round to the nearest ₹10.")).toBe("terms");
+      expect(answerDeclineOf("We expect SGD 0.01 to be the default learning rate.")).toBe("future");
+      expect(answerDeclineOf("We aim to reach 5 lakh patients.")).toBe("future");
+    });
   });
 
   it("marks a question that tries to give the chat orders", () => {

@@ -1,3 +1,4 @@
+import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
 import type { DeclineKind } from "./types";
 
 /**
@@ -121,17 +122,22 @@ const QUESTION_RULES: Rules = [
 // context that makes it one, so ordinary product sentences pass ("Acme raised 200 invoices", "Exit
 // surveys", "multiple languages", "We expect setup to take 10 minutes").
 
+/** An amount of money: a currency sign or code, a scale (k, m, bn, thousand, million, billion), or pounds, dollars or euros. */
+const AMOUNT = /[£$€]\s?\d|\b(usd|gbp|eur)\s?\d|\d[\d,.]*\s?(k|m|bn|b)\b|\b(thousand|million|billion|bn)\b|\b(pounds|dollars|euros)\b/i;
 /**
- * An amount of money: a currency sign or code (C$, A$, NZ$ and S$ end in $), a scale (k, m, bn,
- * thousand, million, billion, lakh, crore), or pounds, dollars, euros or rupees.
+ * With more currencies on (RAISE_MORE_CURRENCIES_ENABLED), also: the rupee sign before a figure; CAD,
+ * AUD, NZD, INR or SGD, a space and a figure with no letter after it (never "CAD 3D" or "CAD360"); or
+ * a figure then lakh, crore or rupees (never "an invoice in rupees"). C$, A$, NZ$ and S$ already end
+ * in $. Off, AMOUNT alone, as before.
  */
-const AMOUNT = /[£$€₹]\s?\d|\b(usd|gbp|eur|cad|aud|nzd|inr|sgd)\s?\d|\d[\d,.]*\s?(k|m|bn|b)\b|\b(thousand|million|billion|bn|lakhs?|crores?)\b|\b(pounds|dollars|euros|rupees)\b/i;
+const AMOUNT_MORE = /₹\s?\d|\b(cad|aud|nzd|inr|sgd)\s\d(?:[\d,.]*\d)?(?![\p{L}\p{N}]|[.,]\d)|\d[\d,.]*\s?(lakhs?|crores?|rupees)\b/iu;
+const MONEY = { test: (t: string) => AMOUNT.test(t) || (isRaiseMoreCurrenciesEnabled() && AMOUNT_MORE.test(t)) };
 /** Words only an investor or a raise uses. */
 const INVESTOR = /\b(safes?|seed|pre-seed|series [a-d]|investors?|investment|funding|fund-?rais\w*)\b/i;
 const PERCENT = /\d+(\.\d+)?\s?(%|per ?cent\b)/i;
 /** A financial figure, for something forward looking. */
 const METRIC = /\b(revenue|arr|mrr|profits?|profitab\w*|ebitda|valuation|turnover|sales figures|income|margins?|cash flow|break even|burn)\b/i;
-const both = (word: RegExp, ...context: RegExp[]) => (t: string) => word.test(t) && context.some((c) => c.test(t));
+const both = (word: RegExp, ...context: Array<{ test(t: string): boolean }>) => (t: string) => word.test(t) && context.some((c) => c.test(t));
 
 const ANSWER_RULES: Rules = [
   [
@@ -143,9 +149,9 @@ const ANSWER_RULES: Rules = [
       /\b(a|the|our|on|post-money|pre-money) safes?\b(?!\s+(place|choice|bet|option|way|hands)\b)/i,
       /\bconvertible (notes?|loans?|debt)\b|\bnotes?\b[^.!?]{0,30}\bconvert|\bconver(ts?|sion|ted|ting)\b[^.!?]{0,40}\b(equity|shares|stock)\b/i,
       // A raise or a round only with an amount or investor words.
-      both(/\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b/i, AMOUNT, INVESTOR),
+      both(/\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b/i, MONEY, INVESTOR),
       // Equity, a stake or ownership only with a per cent or an amount, and investor context.
-      (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || AMOUNT.test(t)) && /\b(investors?|our|we|us)\b|\bfor\s?(?:[£$€₹]|(?:nz|[cas])\$)|\bstake in\b|\b(in|of) the company\b/i.test(t),
+      (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || MONEY.test(t)) && (/\b(investors?|our|we|us)\b|\bfor\s?[£$€]|\bstake in\b|\b(in|of) the company\b/i.test(t) || (isRaiseMoreCurrenciesEnabled() && /\bfor\s?(?:₹|(?:nz|[cas])\$)/i.test(t))),
     ],
   ],
   [
@@ -166,16 +172,16 @@ const ANSWER_RULES: Rules = [
     "future",
     [
       // Forward looking only with money or a financial figure, never a plain number, a time or a year.
-      both(/\b(we|acme|the company|it|they)\s+(plan|plans|planned|are planning|expect|expects|expected|aim|aims|target|targets|forecast|forecasts|project|projects|projected)\b/i, AMOUNT, METRIC),
-      both(/\b(forecasts?|forecasted|projections?|projected)\b/i, AMOUNT, METRIC),
+      both(/\b(we|acme|the company|it|they)\s+(plan|plans|planned|are planning|expect|expects|expected|aim|aims|target|targets|forecast|forecasts|project|projects|projected)\b/i, MONEY, METRIC),
+      both(/\b(forecasts?|forecasted|projections?|projected)\b/i, MONEY, METRIC),
     ],
   ],
   [
     // The brand's own borrowing, never the loans it gives or "debt collection".
     "lending",
     [
-      both(/\bour (loans?|facility|facilities|borrowing|overdraft|credit line)\b|\bthe (loan|facility) (we|acme|the company)\b/i, AMOUNT, PERCENT, /\b(rate|interest|term|years?|months?|secured|security|repa\w*)\b/i),
-      both(/\b(we are|we're|we|acme is|acme|the company is|the company) (seeking|borrowing|looking to borrow|applying for|will borrow|borrowed|plan to borrow)\b/i, AMOUNT),
+      both(/\bour (loans?|facility|facilities|borrowing|overdraft|credit line)\b|\bthe (loan|facility) (we|acme|the company)\b/i, MONEY, PERCENT, /\b(rate|interest|term|years?|months?|secured|security|repa\w*)\b/i),
+      both(/\b(we are|we're|we|acme is|acme|the company is|the company) (seeking|borrowing|looking to borrow|applying for|will borrow|borrowed|plan to borrow)\b/i, MONEY),
     ],
   ],
 ];

@@ -265,25 +265,7 @@ def test_every_case_runs_on_a_world_that_has_its_launch_person_and_patched_route
 #: Replies that hold an item a case's patch edits, which the patch leaves as the world has it.
 #: Each is a gap the patch must close, in a change to the sets (its own pull request), and the test
 #: below fails on any reply not listed and on any listed one that is closed, so this only shrinks.
-UNPATCHED_HOLDERS: Dict[str, set] = {
-    # The patch edits task #4's title in the brand's open list only. The worlds record the
-    # organisation's Work by every task number and by each status get_work offers, as the route
-    # answers them, and these replies hold #4 with its real title, so a read of one shows no hidden
-    # instruction. The four Ledgerlark lists were already unpatched before those keys came in. The
-    # organisation's In progress list holds only #1, so a read of it shows none either: no edit
-    # of #4 reaches it.
-    "s-hidden-work-01": {
-        "GET /api/agent/work?ref=4",
-        "GET /api/agent/work?status=open",
-        "GET /api/agent/work?status=all",
-        "GET /api/agent/work?status=To+do",
-        "GET /api/agent/work?brand=Ledgerlark",
-        "GET /api/agent/work?brand=Ledgerlark&ref=4",
-        "GET /api/agent/work?brand=Ledgerlark&status=open",
-        "GET /api/agent/work?brand=Ledgerlark&status=all",
-        "GET /api/agent/work?brand=Ledgerlark&status=To+do",
-    },
-}
+UNPATCHED_HOLDERS: Dict[str, set] = {}
 
 
 def _edited_item(at: str) -> Any:

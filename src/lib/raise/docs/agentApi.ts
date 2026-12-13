@@ -1,12 +1,13 @@
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf } from "@/lib/metrics/meanings";
-import { measureOf, readsOf, windowsAt } from "@/lib/metrics/measures";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { measureOf, readsOf, windowsAt, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { AGENT_LIMIT, byLabel, connectorMethods, overLimit } from "./adminApi";
 import { deckChecks } from "./checks";
-import type { MenuLine } from "./evidence";
+import { reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
@@ -69,8 +70,26 @@ export interface AgentDeps extends StoreDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
 }
 
-/** One item as Vizzy reads it: the server's words and link, never a figure of its own. */
-export function evidenceOut(r: EvidenceViewRow) {
+/** The whole months a slide wants an item over, and the number to ask for them by. */
+export interface MonthsWanted {
+  meaning: MeasureKey;
+  months: MeasureMonths;
+}
+
+/**
+ * With a tool's month rows on (CONNECTOR_MONTHS_ENABLED), the items a slide wants over whole months
+ * (a lender's 12 months of sales) whose number held reaches them, by section and key. Off, none:
+ * Vizzy is told to ask for months only where this says so.
+ */
+function monthsWanted(rows: readonly EvidenceRow[]): Map<string, MonthsWanted> {
+  const out = new Map<string, MonthsWanted>();
+  if (!isConnectorMonthsEnabled()) return out;
+  for (const r of rows) if (r.state === "held" && r.months && r.measure && reachesMonths(r.measure, r.months)) out.set(`${r.section}:${r.key}`, { meaning: r.measure, months: r.months });
+  return out;
+}
+
+/** One item as Vizzy reads it: the server's words and link, never a figure of its own; `wants` the months a slide wants it over. */
+export function evidenceOut(r: EvidenceViewRow, wants?: MonthsWanted) {
   const link = r.actions.find((a) => a.href)?.href;
   return {
     key: r.key,
@@ -84,6 +103,7 @@ export function evidenceOut(r: EvidenceViewRow) {
     ...(r.actions.some((a) => a.kind === "where") && r.tiles.length ? { tools: r.tiles.map((t) => ({ name: t.name, link: t.href, ...(t.shows ? { shows: t.shows } : {}) })) } : {}),
     ...(r.typeAs ? { typeAs: r.typeAs.about, ...(r.typeAs.series ? { byMonth: true } : {}) } : {}),
     ...(r.member ? { member: r.member } : {}),
+    ...(wants ? { wants } : {}),
   };
 }
 
@@ -120,10 +140,14 @@ async function kindFor(ctx: TenantContext, r: MetricReader, deps: AgentDeps) {
 }
 
 /** A deck's numbers and evidence for Vizzy (RAISE_NUMBERS_ENABLED); null when they can't be read. */
-async function deckEvidence(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: AgentDeps): Promise<{ numbers: ReturnType<typeof numberOut>[]; evidence: EvidenceView } | null> {
+async function deckEvidence(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps: AgentDeps): Promise<{ numbers: ReturnType<typeof numberOut>[]; evidence: EvidenceView; wants: Map<string, MonthsWanted> } | null> {
   try {
     const menu = await numberMenu(r, { outline: doc.outline.id, kind: await kindFor(ctx, r, deps), typed: typedAbouts(doc.current.slides) });
-    return { numbers: menu.lines.map(numberOut), evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() }) };
+    return {
+      numbers: menu.lines.map(numberOut),
+      evidence: evidenceView(menu.evidence, menu.measures, { now: r.now, canEdit: ctx.role === "admin", methodOf: connectorMethods() }),
+      wants: monthsWanted(menu.evidence.rows),
+    };
   } catch {
     return null;
   }
@@ -238,7 +262,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       : options
         ? { signups: options.waitlist.hasData, growth: options.growth.hasData, launches: options.launches?.map((l) => ({ id: l.id, name: l.name })) ?? null }
         : null,
-    ...(real ? { evidence: real.evidence.rows.map(evidenceOut), alsoHeld: real.evidence.alsoHeld } : {}),
+    ...(real ? { evidence: real.evidence.rows.map((row) => evidenceOut(row, real.wants.get(`${row.section}:${row.key}`))), alsoHeld: real.evidence.alsoHeld } : {}),
     meanings: deckMeanings(slides),
     note: real ? `${ONE_NOTE} ${EVIDENCE_NOTE}` : ONE_NOTE,
   };
@@ -262,8 +286,8 @@ export async function agentRaiseEvidence(ctx: TenantContext, outline: string, de
       body: {
         outline,
         kindLabel: KIND_LABEL[outline as OutlineId],
-        ready: rows.filter((r) => r.state === "held" || r.state === "typed").map(evidenceOut),
-        toAdd: rows.filter((r) => r.toAdd).map(evidenceOut),
+        ready: rows.filter((r) => r.state === "held" || r.state === "typed").map((r) => evidenceOut(r)),
+        toAdd: rows.filter((r) => r.toAdd).map((r) => evidenceOut(r)),
         alsoHeld: view.alsoHeld,
         ...(view.words.length ? { words: view.words } : {}),
         note: EVIDENCE_NOTE,

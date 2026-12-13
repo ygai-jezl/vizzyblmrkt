@@ -59,11 +59,13 @@ def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
     with `ref`, `key` (pass it as `meaning`), `name`, `noun`, `scope`, `grains`, `windows` (the
     weeks, months or days one figure of it can be read over), `chartMonths` (for a number that
     stands as of a day, such as monthly recurring revenue: the months it comes over only as a chart
-    month by month, never as one figure), a `launch` or `product` it is about, and `band` (its size). `evidence` lists what this deck's readers look for, slide by slide: `key`,
-    `label`, `section`, `priority` (expected or helps), `state`, `says` (the words to use), `link`
-    or `tools` (each with its link, to paste exactly), `typeAs` (the `about` for typed_number) with
-    `byMonth` when it is typed month by month, and `member` (who to ask, for someone who isn't an
-    admin). `alsoHeld` names numbers held that no slide leads with. Each slide's Needs are then
+    month by month, never as one figure), a `launch` or `product` it is about, and `band` (its
+    size). `evidence` lists what this deck's readers look for, slide by slide: `key`, `label`,
+    `section`, `priority` (expected or helps), `state`, `says` (the words to use), `link` or
+    `tools` (each with its link, to paste exactly), `typeAs` (the `about` for typed_number) with
+    `byMonth` when it is typed month by month, `member` (who to ask, for someone who isn't an
+    admin), and `wants` (`meaning` and `months`) where a slide wants it over whole months and a
+    connected number reaches them, such as a lender pack's sales for each of the last 12 months. `alsoHeld` names numbers held that no slide leads with. Each slide's Needs are then
     `{text, evidence, wanted}`: the item it asks for and the tool the person named. Otherwise
     `numbers` says only whether sign-ups and growth can be shown, and the launches by name.
 
@@ -152,11 +154,11 @@ def revise_raise_doc(
             signupGrowth or launchSignups when it lists no numbers).
         weeks: "number" only: 4, 8 or 12 weeks, where the number's windows allow.
         months: "number" only: 3, 6 or 12 months, where the number's windows allow, or its
-            `chartMonths` on a chart slide with no chart yet. A lender pack's sales slide should
-            read sales for each of the last 12 months, month by month, which a new deck gives it.
-            Where it lacks them, ask monthlyRevenue with months 12 (month by month on a chart slide
-            with no chart yet, else one total). Fewer months show as asked, beside the 12. A
-            figure read in an earlier month comes up to date with "refresh_numbers".
+            `chartMonths` on a chart slide with no chart yet. Where an evidence item has `wants`
+            and its slide lacks a number over those months, ask that `meaning` with those `months`
+            (month by month on a chart slide with no chart yet, else one total). Fewer months show
+            as asked, beside them. A figure read in an earlier month comes up to date with
+            "refresh_numbers".
         days: "number" only: 28 or 90 days, where the number's windows allow.
         launch: "number" for a launch's number: the launch's name as get_raise_doc lists it.
         product: "number" for a product's number: the product's name as get_raise_doc lists it.

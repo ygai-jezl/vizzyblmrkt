@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { EVIDENCE_NOTE, agentRaiseDocs, agentRaiseEvidence, numberOut, raiseAgentGate } from "./agentApi";
 import { createRaiseDoc } from "./store";
+import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { typedBlock } from "./metrics";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides, weeksOf } from "./testing/fixtures";
 import type { RaiseDoc, Slide } from "./types";
@@ -156,6 +157,25 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     const plain = (await agentRaiseDocs(ACME, (await make()).id, on())).body as Record<string, unknown>;
     expect(plain.numbers).toEqual({ signups: true, growth: true, launches: null });
     expect(plain.evidence).toBeUndefined();
+  });
+
+  it("tells Vizzy the months a lender's sales slide wants, and what to ask for, only with month rows on", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    await seedStripe(FERNHILL, db);
+    const r = await createRaiseDoc(FERNHILL, { audience: "lender", stage: "pre_seed", title: "Fernhill loan", slides: preSeedSlides().slice(0, 5), sources: [], outline: "lender_loan", by: "vizzy", note: "First draft by Vizzy." }, { db, now: () => NOW });
+    if (!r.ok) throw new Error(r.error);
+    const stripe = { ...on(), metrics: { ...metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW }) } };
+    const rows = async () => ((await agentRaiseDocs(FERNHILL, r.value.id, stripe)).body as { evidence: Array<Record<string, unknown>> }).evidence;
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    const on12 = await rows();
+    expect(on12.find((e) => e.key === "monthly_revenue")).toMatchObject({ section: "sales", state: "held", wants: { meaning: "monthlyRevenue", months: 12 } });
+    // Only the item that wants whole months says so.
+    expect(on12.filter((e) => e.wants).map((e) => e.key)).toEqual(["monthly_revenue"]);
+    // Off, Stripe's days reach 3 months: nothing says to ask for 12.
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const off = await rows();
+    expect(off.find((e) => e.key === "monthly_revenue")).toMatchObject({ state: "type_only" });
+    expect(off.some((e) => "wants" in e)).toBe(false);
   });
 
   it("gives a member who to ask, never a link to connect", async () => {

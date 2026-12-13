@@ -170,13 +170,16 @@ def test_get_raise_doc_says_a_levels_months_are_only_a_chart():
     assert "or its `chartmonths` on a chart slide" in change
 
 
-def test_revise_raise_doc_says_a_lender_packs_sales_slide_reads_12_months():
-    from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import revise_raise_doc
+def test_raise_tools_ask_for_whole_months_only_where_get_raise_doc_says_a_slide_wants_them():
+    from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import get_raise_doc, revise_raise_doc
 
+    doc = _flat(get_raise_doc.__doc__ or "")
+    assert "`wants` (`meaning` and `months`) where a slide wants it over whole months" in doc
     change = _flat(revise_raise_doc.__doc__ or "")
-    assert "a lender pack's sales slide should read sales for each of the last 12 months, month by month" in change
-    assert "ask monthlyrevenue with months 12" in change
-    assert "fewer months show as asked, beside the 12." in change
+    # Never told without condition: a copy without month reads would fill nothing and add a Need.
+    assert "a lender pack's sales slide should read sales for each of the last 12 months" not in change
+    assert "where an evidence item has `wants` and its slide lacks a number over those months, ask that `meaning` with those `months`" in change
+    assert "fewer months show as asked, beside them." in change
     assert 'a figure read in an earlier month comes up to date with "refresh_numbers".' in change
     assert "warnings say so" not in change
 

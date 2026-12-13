@@ -1,4 +1,5 @@
-import { isRateLimited, organisationIdFor, type RateLimitConfig } from "@/lib/tenant";
+import { isRateLimited, organisationIdFor, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import type { Tenant } from "@/lib/types/tenant";
 import type { LiveAccountLookup } from "@/lib/auth/liveAccount";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { readRequestTextCapped } from "@/lib/http/readBody";
@@ -15,7 +16,7 @@ import { HookEventSchema, WORK_SESSION_LIMITS } from "../sessions/types";
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
-import { recordsSessions, WORK_KEY_CALL_LIMITS } from "./types";
+import { keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
 /**
@@ -31,6 +32,10 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
  *    and hash, its state only after the hash matched, then its person and brand read live.
  * 8. The rate limits, by key then by organisation, after auth, so a bad secret never uses up a
  *    real key's allowance: 30 a minute and 600 an hour a key, 2,000 an hour an organisation.
+ *    Then what the key opens: Work's doors need Work ticked (403 no_work). A key made before
+ *    slice 4 opens Work only. Steps 2 to 8 are `openKeyCall`, which the Sites server
+ *    (src/lib/sites/mcp/server.ts) shares with Sites as the need, so a key's limits count calls
+ *    to both servers together.
  * 9. Then Work's scope with the coding agent as its actor, and the tool, which checks the plan
  *    feature on writes and its own limits (src/lib/work/keyTools.ts).
  *
@@ -68,13 +73,33 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 
 const said = (error: KeyCallRefusal, status: number, headers: Record<string, string> = {}) => json(status, { error, message: KEY_CALL_MESSAGES[error] }, headers);
 
+type Refused = { ok: false; response: Response; keyId: string | null; organisationId: string | null };
 type Opened = { ok: true; call: KeyToolCall; body: string; organisationId: string };
-type Gate = Opened | { ok: false; response: Response; keyId: string | null; organisationId: string | null };
+type Gate = Opened | Refused;
 
-const refusedAt = (response: Response, keyId: string | null = null, organisationId: string | null = null): Gate => ({ ok: false, response, keyId, organisationId });
+/** A key's call past steps 2 to 8: the key, its brand, the tenant it acts in, and the body read. */
+export type OpenedKeyCall = { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext; body: string; organisationId: string };
 
-/** The gate, steps 1 to 9 (the switch and the method are the caller's first check). */
-async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; session: string | null }): Promise<Gate> {
+const refusedAt = (response: Response, keyId: string | null = null, organisationId: string | null = null): Refused => ({ ok: false, response, keyId, organisationId });
+
+/**
+ * Whether a key's call may write: read live, once a call, and only when a write or tools/list
+ * needs it. A Read only key and a script never write; a key that writes back needs its brand's plan.
+ */
+export function keyAccessOf(key: WorkKey, brand: Tenant, deps: WorkKeyHttpDeps): () => Promise<KeyAccess> {
+  let access: Promise<KeyAccess> | null = null;
+  return () =>
+    (access ??= (async (): Promise<KeyAccess> => {
+      if (key.access !== "read_write" || key.app === "script") return "read_only";
+      return (await brandMayWriteBack(brand.id, deps)) ? "write" : "plan_read_only";
+    })());
+}
+
+/**
+ * Steps 2 to 8 of the gate, then what the key opens (the switch and the method are the caller's
+ * first check). Shared by Work's doors and the Sites server.
+ */
+export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; need: WorkKeyPermission }): Promise<OpenedKeyCall | Refused> {
   const blocked = sameOriginGuard(req);
   if (blocked) return refusedAt(said("bad_origin", 403));
   let body = "";
@@ -96,6 +121,15 @@ async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean;
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`key:${key.id}`, KEY_CALL_LIMIT)) return refusedAt(said("rate_limited", 429, { "retry-after": "60" }), key.id, organisationId);
   if (await limit(`org:${organisationId}`, KEY_CALL_ORG_LIMIT)) return refusedAt(said("organisation_limited", 429, { "retry-after": "600" }), key.id, organisationId);
+  if (!keyOpens(key, o.need)) return refusedAt(said(o.need === "work" ? "no_work" : "no_sites", 403), key.id, organisationId);
+  return { ok: true, key, brand, ctx, body, organisationId };
+}
+
+/** The gate, steps 1 to 9, for Work's doors: the key must open Work. */
+async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; session: string | null }): Promise<Gate> {
+  const opened = await openKeyCall(req, deps, { readBody: o.readBody, need: "work" });
+  if (!opened.ok) return opened;
+  const { key, brand, ctx, body, organisationId } = opened;
   let scoped: Awaited<ReturnType<typeof workScopeFor>>;
   try {
     scoped = await workScopeFor(ctx, deps, { actor: { kind: "coding_agent", keyId: key.id, app: key.app, session: o.session } });
@@ -107,19 +141,7 @@ async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean;
     if (scoped.why === "no_organisation") return refusedAt(said("no_organisation", 409), key.id, organisationId);
     return refusedAt(json(403, { error: "brand_unavailable", message: "The brand this Work key was made in isn't available now, so the key has stopped." }), key.id, organisationId);
   }
-  let access: Promise<KeyAccess> | null = null;
-  const call: KeyToolCall = {
-    scope: scoped.scope,
-    key,
-    brand,
-    deps,
-    // Read live, once a call, and only when a write or tools/list needs it.
-    access: () =>
-      (access ??= (async (): Promise<KeyAccess> => {
-        if (key.access !== "read_write" || key.app === "script") return "read_only";
-        return (await brandMayWriteBack(brand.id, deps)) ? "write" : "plan_read_only";
-      })()),
-  };
+  const call: KeyToolCall = { scope: scoped.scope, key, brand, deps, access: keyAccessOf(key, brand, deps) };
   return { ok: true, call, body, organisationId: scoped.scope.organisationId };
 }
 

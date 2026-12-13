@@ -5,6 +5,7 @@ import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkDeliveryEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
 import { quotedFrom } from "./agentGuide";
 import type { Tenant } from "@/lib/types/tenant";
@@ -16,9 +17,9 @@ import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
 import { draftWorkDecision } from "./drafts";
 import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
-import { isExpiringWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
+import { isExpiringWorkKey, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
-import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
+import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
 import { addLogEntry, logDay } from "./log";
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
@@ -229,6 +230,8 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
   const tz = scope.session.timeZone;
   return done({
     key: { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz) },
+    // What the key opens, only while keys may open Sites; until then every key opens Work alone.
+    ...(isSitesMcpEnabled() ? { opens: keyOpensLine(keyPermissions(key)) } : {}),
     person: n.names[key.userId] ?? "A former team member",
     organisation: workNameOf(scope),
     brand: brand.tenantName,

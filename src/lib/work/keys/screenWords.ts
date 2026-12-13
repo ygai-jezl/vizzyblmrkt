@@ -32,6 +32,11 @@ export const KEYS_PAGE_COPY = {
   expires: "Expires in",
   scriptApp: "A script (reads only)",
   scriptReadOnly: "A script reads only: Work's API for scripts takes reads.",
+  // What a key opens, shown while YouGrow's tools for your editor are on.
+  opens: "What the key opens",
+  opensWork: "Work: tasks, plans, the Log and coding sessions",
+  opensSites: "Sites: this brand's ideas, look and waitlist, connecting pages and their results, for building a page in your own AI editor",
+  opensNone: "Tick at least one.",
   makeIt: "Make the key",
   making: "Making…",
   signInTitle: "Sign in again",
@@ -192,15 +197,35 @@ export function copyOrigin(raw: string): string {
 }
 
 /** Work's MCP server and its REST reads on this copy. */
-export function workKeyUrls(origin: string): { mcp: string; rest: string } {
+export function workKeyUrls(origin: string): { mcp: string; rest: string; sites: string } {
   const base = copyOrigin(origin);
-  return { mcp: `${base}/api/mcp/work`, rest: `${base}/api/v2/work` };
+  return { mcp: `${base}/api/mcp/work`, rest: `${base}/api/v2/work`, sites: `${base}/api/mcp/sites` };
 }
+
+/**
+ * The line that installs the YouGrow plugin in Antigravity, from where this copy's plugin lives
+ * (src/lib/sites/mcp/plugin.ts reads it on the server and hands it to the page).
+ */
+export function pluginInstallLine(source: string): string {
+  return `agy plugin install ${source}`;
+}
+
+/** What the Antigravity lines say about the two values Antigravity asks for, and the key. */
+export const ANTIGRAVITY_NOTE =
+  "Antigravity keeps the address and the key on your computer and sends the key only to YouGrow. Never paste the key into a chat or a file in a project.";
 
 /** The environment variable every app's lines read the key from, so it never sits in shell history. */
 export const KEY_VARIABLE = "YOUGROW_WORK_KEY";
 /** Where a person pastes their key in a file the lines show: never the key itself. */
 export const KEY_PLACEHOLDER = "<your key>";
+
+/** This copy's addresses for the lines, and where its YouGrow plugin installs from (Antigravity's lines). */
+export interface ConnectUrls {
+  mcp: string;
+  rest: string;
+  /** Where `agy plugin install` takes the YouGrow plugin from; missing while the Sites tools are off. */
+  plugin?: string;
+}
 
 /** The one way to connect an app with a key: a line to read, what to run or paste, and a note. */
 export interface ConnectLines {
@@ -254,7 +279,7 @@ export function keyBlock(inner: string[]): string[] {
  * reads the key from the environment once, so the block exports it for that line.
  * `records` is on unless the key records none.
  */
-export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string }, o: { records?: boolean } = {}): ConnectLines {
+export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: boolean } = {}): ConnectLines {
   const label = WORK_KEY_APP_LABEL[app];
   switch (app) {
     case "claude_code": {
@@ -320,6 +345,20 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
         file: null,
         note: "A script reads only. Keep the key in your computer's keychain or an environment variable, never in a file inside a repo.",
       };
+    // Antigravity asks for the plugin's two values in its own setup dialog when the plugin is
+    // turned on (its mcp_config.json variables), so no line here holds the key.
+    case "antigravity": {
+      const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
+      return {
+        app,
+        label,
+        intro: `Run this in a terminal on the computer where Antigravity is installed. Then turn the YouGrow plugin on in Antigravity: it asks for your YouGrow address, ${origin}, and this key.`,
+        lines: urls.plugin ? [pluginInstallLine(urls.plugin)] : [],
+        hookLine: null,
+        file: null,
+        note: ANTIGRAVITY_NOTE,
+      };
+    }
   }
 }
 

@@ -84,6 +84,12 @@ describe("words that say more than the number", () => {
     ]);
   });
 
+  it("never call a level over months a total", () => {
+    const mrr = block({ id: "mb_mrrmrr01", meaning: "mrr", grain: "total", weeks: undefined, months: 12, value: 610, unit: "money", currency: "GBP", display: "£610", name: "Monthly recurring revenue" });
+    const said = claimsIn(slide({ headline: "{{mb_mrrmrr01}} of recurring revenue, growing weekly", blocks: [mrr] })).find((c) => c.rule === "grain");
+    expect(said?.message).toBe("This slide says weekly, but its number is a count as of now.");
+  });
+
   it("fire nothing on honest copy", () => {
     expect(rules({ headline: "{{mb_launch01}} people have joined the Acme beta list", points: ["{{mb_launch01:period}}, from one launch"], blocks: [launch()] })).toEqual([]);
     const weekly = block({ id: "mb_weekly01", grain: "week", value: 492, display: "492", series: weekSeries([30, 35, 38, 40, 41, 41, 42, 44, 44, 45, 46, 46]) });

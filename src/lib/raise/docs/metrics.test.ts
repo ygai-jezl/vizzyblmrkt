@@ -11,7 +11,8 @@ import { freshCollect } from "@/lib/types/dataConnection";
 import { BLOCK_SHORT, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
 import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
-import { ACME, NOW, block, slide, weeksOf } from "./testing/fixtures";
+import { ACME, FERNHILL, NOW, block, slide, weeksOf } from "./testing/fixtures";
+import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { buildSlide, outlineSlide, type ModelSlide } from "./draft";
 import { outlineFor } from "./outlines";
 import type { RaisePack } from "./pack";
@@ -184,6 +185,22 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(r.slides[0]!.blocks[0]).toEqual(visits());
     expect(r.changed).toEqual([]);
     expect(r.warnings).toEqual(["Google Analytics couldn't be read, so slide 1 keeps its 26 Nov figure."]);
+  });
+
+  it("name a level read by month for its last month, the figure it shows away from a chart, and a flow for its months", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    const db = new FakeFirestore();
+    await seedStripe(FERNHILL, db);
+    const reader = metricReader(FERNHILL, { db, now: () => NOW, catalog: stripeCatalog, live: stripeLive({ now: NOW }) });
+    const mrr = (await fillBlock(reader, { meaning: "mrr", grain: "month", months: 12 })).block;
+    expect(mrr).toMatchObject({ value: 610, display: "£610", periodWords: "Oct 2026" });
+    const customers = (await fillBlock(reader, { meaning: "payingCustomers", grain: "month", months: 12 })).block;
+    expect(customers).toMatchObject({ value: 21, periodWords: "Oct 2026" });
+    const sales = (await fillBlock(reader, { meaning: "monthlyRevenue", grain: "month", months: 12 })).block;
+    expect(sales).toMatchObject({ value: 12 * 1000 + 100 * 66, periodWords: "12 months to Oct 2026" });
   });
 
   it("type what a number is, its month and none, and say so in its words", () => {

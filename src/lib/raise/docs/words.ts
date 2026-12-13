@@ -638,6 +638,8 @@ export const OP_ISSUES = {
   /** A run of months typed from chat: every figure must be in what the person said. */
   seriesNotInQuote: (digits: string) => `the number ${digits} in the months isn't in what the person said`,
   numbersOff: "that change isn't on here",
+  /** A level (recurring revenue, customers) over months: only a chart month by month, never one figure. */
+  levelMonths: "that number stands as of a day, so its months come only as a chart month by month: add it to a chart slide with no chart yet, or leave months out for today's figure",
   unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 

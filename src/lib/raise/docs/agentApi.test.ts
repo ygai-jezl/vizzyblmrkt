@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { signCanvasContext } from "@/lib/canvas/auth";
-import { EVIDENCE_NOTE, agentRaiseDocs, agentRaiseEvidence, raiseAgentGate } from "./agentApi";
+import { EVIDENCE_NOTE, agentRaiseDocs, agentRaiseEvidence, numberOut, raiseAgentGate } from "./agentApi";
 import { createRaiseDoc } from "./store";
 import { typedBlock } from "./metrics";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides, weeksOf } from "./testing/fixtures";
@@ -163,5 +163,25 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     const burn = body.toAdd.find((r) => r.key === "burn_runway")!;
     expect(burn.member).toBe("Ask an admin to add it.");
     expect(body.toAdd.every((r) => r.link === undefined && r.tools === undefined)).toBe(true);
+  });
+});
+
+describe("a number's windows for Vizzy, with a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
+  const line = (key: "mrr" | "payingCustomers" | "monthlyRevenue", monthRows: boolean) => ({ ref: "N1", key, section: "traction" as const, item: "recurring_revenue" as const, connectionId: "dcn_stripe", band: "thousands" as const, ...(monthRows ? { monthRows: true as const } : {}) });
+
+  it("gives a level its months only as a chart, never as one figure's window", () => {
+    const mrr = numberOut(line("mrr", true));
+    expect(mrr).toMatchObject({ key: "mrr", grains: ["total", "month"], chartMonths: [3, 6, 12] });
+    expect(mrr).not.toHaveProperty("windows");
+    expect(numberOut(line("payingCustomers", true))).toMatchObject({ grains: ["total", "month"], chartMonths: [3, 6, 12] });
+    // A flow's months are one total or a chart alike.
+    const revenue = numberOut(line("monthlyRevenue", true));
+    expect(revenue).toMatchObject({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
+    expect(revenue).not.toHaveProperty("chartMonths");
+    // Without month rows, as before.
+    const off = numberOut(line("mrr", false));
+    expect(off).toMatchObject({ grains: ["total"] });
+    expect(off).not.toHaveProperty("windows");
+    expect(off).not.toHaveProperty("chartMonths");
   });
 });

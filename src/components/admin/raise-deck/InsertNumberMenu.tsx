@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Modal } from "@/components/admin/email/Modal";
-import { measureOf, type MeasureKey } from "@/lib/metrics/measures";
+import { measureOf, readsOf, windowsAt, type MeasureKey } from "@/lib/metrics/measures";
 import { pendingServerBlock, typedLocalBlock, type PendingRequest } from "@/lib/raise/docs/edit";
 import type { MenuLine } from "@/lib/raise/docs/evidence";
 import { uniqueRows, type EvidenceView, type TypeAs } from "@/lib/raise/docs/evidenceView";
@@ -25,17 +25,25 @@ export interface WindowOption {
   days?: 28 | 90;
 }
 
-/** The windows and charts the registry offers for a number, one figure first. */
-export function windowOptions(key: MeasureKey): WindowOption[] {
+/**
+ * The windows and charts the registry offers for a number, one figure first. With a tool's month
+ * rows (CONNECTOR_MONTHS_ENABLED), more months, and a chart by month over the most months the reader
+ * fills at that grain (12 for revenue), and a level's months only as that chart. Off, as before.
+ */
+export function windowOptions(key: MeasureKey, monthRows = false): WindowOption[] {
   const e = measureOf(key);
-  const w = e.windows;
+  const { grains, windows: w } = readsOf(e, monthRows);
+  const chartMonths = windowsAt(e, monthRows, "month")?.months ?? [];
   const out: WindowOption[] = [];
   for (const weeks of w?.weeks ?? []) out.push({ label: NUMBER_DIALOG.weeks[weeks as 4 | 8 | 12] ?? `${weeks}`, grain: "total", weeks: weeks as 4 | 8 | 12 });
-  for (const months of w?.months ?? []) out.push({ label: NUMBER_DIALOG.months[months as 3 | 6 | 12], grain: "total", months: months as 3 | 6 | 12 });
+  // A level (recurring revenue, customers) is one figure as of a day: its months are only a chart.
+  if (!monthRows || e.kind !== "level") for (const months of w?.months ?? []) out.push({ label: NUMBER_DIALOG.months[months as 3 | 6 | 12], grain: "total", months: months as 3 | 6 | 12 });
   for (const days of w?.days ?? []) out.push({ label: NUMBER_DIALOG.days[days as 28 | 90], grain: "total", days: days as 28 | 90 });
   if (!out.length) out.push({ label: NUMBER_DIALOG.asOne, grain: "total" });
-  if (e.grains.includes("week")) out.push({ label: NUMBER_DIALOG.byWeek, grain: "week", weeks: 12 });
-  if (e.grains.includes("month") && w?.months?.length) out.push({ label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 });
+  if (grains.includes("week")) out.push({ label: NUMBER_DIALOG.byWeek, grain: "week", weeks: 12 });
+  if (!monthRows) {
+    if (e.grains.includes("month") && w?.months?.length) out.push({ label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 });
+  } else if (grains.includes("month") && chartMonths.length) out.push({ label: NUMBER_DIALOG.byMonth, grain: "month", months: Math.max(...chartMonths) as 3 | 6 | 12 });
   return out;
 }
 
@@ -153,7 +161,7 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
   const [error, setError] = useState<string | null>(null);
 
   const line = menu.find((l) => l.ref === pick) ?? null;
-  const windows = line ? windowOptions(line.key) : [];
+  const windows = line ? windowOptions(line.key, line.monthRows === true) : [];
   const notConnected = evidence ? uniqueRows(evidence).filter((r) => r.state === "not_connected" || r.state === "not_shared" || r.state === "failed") : [];
   const aboutKey = about === "" ? null : about;
   const aboutUnit = aboutKey ? measureOf(aboutKey).unit : null;
@@ -183,7 +191,7 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
         ...(line.launchId ? { launchId: line.launchId, launchName: line.subject } : {}),
         ...(line.productId ? { productId: line.productId, productName: line.subject } : {}),
       };
-      return onInsert(pendingServerBlock(req));
+      return onInsert(pendingServerBlock(req, line.monthRows === true));
     }
     const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value) })).filter((r) => r.label && r.value !== null) : [];
     const figure = several ? (series.at(-1)?.value ?? null) : typedValue(value);

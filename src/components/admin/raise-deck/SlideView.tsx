@@ -43,6 +43,8 @@ export interface SlideViewProps {
   /** The version shown, for the last slide's footer ("Version 4, 26 Nov"). */
   version?: { n: number; at: string } | null;
   now?: Date;
+  /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
+  monthRows?: boolean;
   /** The studio only: Dismiss on a Needs callout. */
   onDismissNeed?: (needId: string) => void;
   /** The studio only: Vizzy can change this deck here, so a Needs callout offers it. */
@@ -75,7 +77,7 @@ export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience
  * studio only, never in Present, the PDF or a thumbnail. No hooks, so it renders anywhere (the
  * print root, tests).
  */
-export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
+export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), monthRows = false, onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
   const Layout = LAYOUT[slide.layout] ?? Statement;
   // A look may fill some layouts with the accent (Bold); Clean draws every slide in its own theme.
   const theme = slideTheme(deckTheme, slide.layout);
@@ -99,7 +101,7 @@ export function SlideView({ slide, theme: deckTheme, n, total, title, audience, 
       }}
     >
       {slide.layout !== "cover" ? <Corner theme={theme} /> : null}
-      <Layout slide={slide} theme={theme} title={title} audience={audience} stage={stage} mode={mode} now={now} />
+      <Layout slide={slide} theme={theme} title={title} audience={audience} stage={stage} mode={mode} now={now} monthRows={monthRows} />
       {last && version ? (
         <span style={{ ...bodyStyle(theme, 14, true), position: "absolute", left: 88, bottom: 26 }}>{STUDIO_WORDS.footer(version.n, dayWords(version.at, now))}</span>
       ) : null}

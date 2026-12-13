@@ -1,10 +1,13 @@
 import { DeckChart } from "../DeckChart";
-import { BigBlock, bodyStyle, Body, Headline, isSeriesBlock, said, shownBlocks, type LayoutProps } from "./parts";
+import { BigBlock, bodyStyle, Body, Headline, chartSeries, isSeriesBlock, said, shownBlocks, type LayoutProps } from "./parts";
 
-/** A headline, one series drawn as a line chart with its source line, and up to one big number. */
-export function Chart({ slide, theme, mode, now }: LayoutProps) {
+/**
+ * A headline, one series drawn as a line chart with its source line (with month rows on, the run
+ * of its number covering the most time, so 12 months beside 3 draws the 12), and up to one big number.
+ */
+export function Chart({ slide, theme, mode, now, monthRows }: LayoutProps) {
   const blocks = shownBlocks(slide, mode);
-  const series = blocks.find(isSeriesBlock) ?? null;
+  const series = chartSeries(blocks, monthRows);
   const big = blocks.find((b) => b !== series && !isSeriesBlock(b)) ?? null;
   const point = slide.points.map((p) => said(slide, p)).find(Boolean);
   return (

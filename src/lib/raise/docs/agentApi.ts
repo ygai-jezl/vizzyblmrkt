@@ -1,6 +1,6 @@
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf } from "@/lib/metrics/meanings";
-import { measureOf } from "@/lib/metrics/measures";
+import { measureOf, readsOf, windowsAt } from "@/lib/metrics/measures";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -87,17 +87,27 @@ export function evidenceOut(r: EvidenceViewRow) {
   };
 }
 
-/** A menu line as Vizzy reads it: what it counts, its scope and windows, and its size, never its figure. */
-function numberOut(l: MenuLine) {
+/**
+ * A menu line as Vizzy reads it: what it counts, its scope and windows, and its size, never its
+ * figure. `windows` are one figure's; a level read by a tool's month rows (recurring revenue) has
+ * its months only as a chart month by month, in `chartMonths`.
+ */
+export function numberOut(l: MenuLine) {
   const e = measureOf(l.key);
+  // With a tool's month rows on, more months and a chart by month.
+  const monthRows = l.monthRows === true;
+  const reads = readsOf(e, monthRows);
+  const windows = windowsAt(e, monthRows, "total");
+  const chartMonths = reads.grains.includes("month") && !windows?.months ? windowsAt(e, monthRows, "month")?.months : undefined;
   return {
     ref: l.ref,
     key: l.key,
     name: blockName(l.key, "total", l.subject),
     ...(e.noun ? { noun: e.noun } : {}),
     scope: e.scope,
-    grains: e.grains,
-    ...(e.windows ? { windows: e.windows } : {}),
+    grains: reads.grains,
+    ...(windows ? { windows } : {}),
+    ...(chartMonths?.length ? { chartMonths } : {}),
     ...(l.launchId ? { launch: l.subject ?? l.launchId } : {}),
     ...(l.productId ? { product: l.subject ?? l.productId } : {}),
     band: l.band,

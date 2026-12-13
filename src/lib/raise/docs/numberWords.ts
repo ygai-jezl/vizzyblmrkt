@@ -1,6 +1,7 @@
 import type { AvailableMeasure, MeasureValue } from "@/lib/metrics/measureReader";
 import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
-import { asOfWords, daysWordsFor, formatNumber, formatValue, monthsWordsFor, periodWordsFor } from "./text";
+import { asOfWords, daysWordsFor, formatNumber, formatValue, monthWords, monthsWordsFor, periodWordsFor } from "./text";
+import type { MetricBlock } from "./types";
 import { BASE_WHO, BLOCK_NAME, EVIDENCE_WORDS, PERIOD_WORDS } from "./words";
 
 /**
@@ -20,6 +21,9 @@ export function blockName(key: MeasureKey, grain: "total" | "week" | "month", su
 /**
  * "12 weeks to 26 Nov", "3 months to Oct 2026", "28 days to 24 Nov, Cloudflare estimate", "in the
  * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
+ * A level read by month (recurring revenue, paying customers) stands where it was at its last
+ * month, so its words are that month's ("Oct 2026"), as a typed level's are; its chart says the
+ * months it spans (chartPeriodWords).
  */
 export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
   const words = periodOnly(e, v, now);
@@ -30,13 +34,23 @@ export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date):
 function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
   const to = v.period?.to;
   if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
-  if (v.months !== undefined && to) return monthsWordsFor(v.months, to);
+  if (v.months !== undefined && to) return e.kind === "level" ? monthWords(to) : monthsWordsFor(v.months, to);
   if (v.days !== undefined && to) return e.key === "cfVisits" ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now);
   if (e.key === "activeProductUsers" && v.clockDays) return PERIOD_WORDS.lastDays(v.clockDays);
   if (e.key === "productUsers") return PERIOD_WORDS.allTime;
   return asOfWords(to ?? v.asOf, now);
 }
 
+
+/**
+ * A chart's period, for the line under it: for a level read by month, the months its series spans
+ * ("12 months to Oct 2026"), as its own words name only its last month; any other block's own words.
+ */
+export function chartPeriodWords(b: Pick<MetricBlock, "periodWords"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>): string | undefined {
+  const last = b.series?.at(-1)?.start;
+  if (b.meaning === undefined || b.meaning === "typed" || b.grain !== "month" || b.months === undefined || !last || measureOf(b.meaning).kind !== "level") return b.periodWords;
+  return monthsWordsFor(b.months, last);
+}
 
 /**
  * A number the brand holds, in words, for New deck and the Needs: "Active people on Acme app: 188,

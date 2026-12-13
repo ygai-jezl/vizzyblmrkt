@@ -109,8 +109,9 @@
             "label": "Sales by month",
             "section": "sales",
             "priority": "expected",
-            "state": "type_only",
-            "says": "Lenders want 12 months of sales. Type them or paste them from your till or accounts.",
+            "state": "not_connected",
+            "says": "Connect Stripe to show sales for each of the last 12 months.",
+            "link": "/admin/account/connections/stripe",
             "typeAs": "monthlyRevenue",
             "byMonth": true
           },

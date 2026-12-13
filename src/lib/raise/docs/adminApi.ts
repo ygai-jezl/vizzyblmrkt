@@ -13,6 +13,7 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { deckChecks, type Check } from "./checks";
 import { draftDeck, type DraftDeps } from "./draft";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import type { MenuLine } from "./evidence";
 import { evidenceView, type EvidenceView } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
@@ -182,6 +183,11 @@ export interface DeckView {
   /** Ask Vizzy to change a slide: an admin, Vizzy's switch, and the brand's plan. */
   canDraft: boolean;
   meanings: ReturnType<typeof meaningsOf>;
+  /**
+   * CONNECTOR_MONTHS_ENABLED, which a browser can't read: Insert a number offers a tool's month rows,
+   * a chart draws the longest run of its number, and a lender's 12 months Need isn't met by fewer.
+   */
+  monthRows?: true;
 }
 
 export interface LookView {
@@ -303,6 +309,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     canEdit,
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
+    ...(isConnectorMonthsEnabled() ? { monthRows: true as const } : {}),
   };
 }
 

@@ -9,10 +9,11 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { readMeasure } from "@/lib/metrics/measureReader";
-import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
-import type { MenuLine } from "./evidence";
+import { EVIDENCE_ITEMS, reachesMonths, type MenuLine } from "./evidence";
 import { isRaiseNumbersEnabled } from "./flags";
 import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
@@ -179,18 +180,35 @@ export const NUMBER_TELL: Record<MeasureKey, string> = {
   salesForecast: "Amounts of money expected in sales each month ahead: a forecast, not what happened.",
 };
 
+/**
+ * Words true for a number read by month from a tool (CONNECTOR_MONTHS_ENABLED): a payments tool
+ * counts a month's money before refunds, and a typed figure as its source does.
+ */
+const MONTHS_NUMBER_TELL: Partial<Record<MeasureKey, string>> = {
+  monthlyRevenue: "An amount of money taken in each whole month, as its source counts it: not a count.",
+};
+
+/** What a number counts, said to the model (NUMBER_TELL); with month rows on, MONTHS_NUMBER_TELL's words where it has them. */
+export function numberTell(key: MeasureKey): string {
+  return (isConnectorMonthsEnabled() ? MONTHS_NUMBER_TELL[key] : undefined) ?? NUMBER_TELL[key];
+}
+
 /** A size for the model in words, never the figure. */
 const BAND_TELL: Record<Band, string> = { under_10: "under 10", tens: "tens", hundreds: "hundreds", thousands: "thousands or more" };
 const TREND_TELL: Record<Trend, string> = { rising: "rising", falling: "falling", flat: "flat", too_few: "too few to tell" };
 
-/** The grains and windows a number can be asked for, from the registry, for its menu line. */
-function grainsTell(e: MeasureEntry): string {
-  const w = e.windows;
+/**
+ * The grains and windows a number can be asked for, from the registry (with a tool's month rows when
+ * on), for its menu line. A level's months are only a chart month by month: its one number is today's.
+ */
+function grainsTell(e: MeasureEntry, monthRows = false): string {
+  const { grains, windows: w } = readsOf(e, monthRows);
   if (!w) return "One number as of today, no chart.";
-  const parts = ['"total" for one number'];
-  if (e.grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);
+  const levelMonths = !!w.months?.length && !windowsAt(e, monthRows, "total")?.months;
+  const parts = [levelMonths ? '"total" for one number as of today, with no months' : '"total" for one number'];
+  if (grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);
   else if (w.weeks?.length) parts.push(`"weeks" ${w.weeks.join(", ")}`);
-  if (e.grains.includes("month") && w.months?.length) parts.push(`"month" for a chart month by month, "months" ${w.months.join(", ")}`);
+  if (grains.includes("month") && w.months?.length) parts.push(`"month" for a chart month by month, "months" ${w.months.join(", ")}`);
   else if (w.months?.length) parts.push(`"months" ${w.months.join(", ")}`);
   if (w.days?.length) parts.push(`"days" ${w.days.join(" or ")}`);
   return `Grains: ${parts.join("; ")}.`;
@@ -215,13 +233,18 @@ export function nounTell(unit: string, noun: string | null | undefined): string 
 /** How big a number is for the model: a share's or a change's size is its base's, so it says "Out of". */
 const sizeTell = (unit: string, band: Band | null | undefined) => (band ? ` ${unit === "share" || unit === "change" ? "Out of" : "Size"}: ${BAND_TELL[band]}.` : "");
 
-/** One menu line: what it counts, its scope, period, grains, size and trend, never its figure or the tool. */
-function menuLineText(l: MenuLine): string {
+/**
+ * One menu line: what it counts, its scope, period, grains, size and trend, never its figure or the
+ * tool. A number the slide wants over whole months (`months`: a lender's 12 months of sales, with
+ * month rows on) says how to ask for it.
+ */
+function menuLineText(l: MenuLine, months?: number): string {
   const e = measureOf(l.key);
   const scope = l.subject ? (e.scope === "launch" ? `, launch "${fenced(l.subject).replace(/"/g, "'")}"` : `, product "${fenced(l.subject).replace(/"/g, "'")}"`) : "";
   const clock = l.key === "activeProductUsers" && l.clockDays ? ` Active means used in the last ${l.clockDays} days.` : "";
   const trend = e.kind === "flow" && l.trend ? ` Trend: ${TREND_TELL[l.trend]}.` : "";
-  return `${l.ref} ${l.key}${scope}: ${NUMBER_TELL[l.key]}${clock}${nounTell(e.unit, e.noun)} ${grainsTell(e)}${sizeTell(e.unit, l.band)}${trend}`;
+  const wants = months ? ` This slide wants it for each of the last ${months} months: ask "grain" "month", "months" ${months}.` : "";
+  return `${l.ref} ${l.key}${scope}: ${numberTell(l.key)}${clock}${nounTell(e.unit, e.noun)} ${grainsTell(e, l.monthRows === true)}${wants}${sizeTell(e.unit, l.band)}${trend}`;
 }
 
 /**
@@ -240,7 +263,7 @@ function menuText(pack: RaisePack, outline: Outline): string {
     const helps = rows.filter((r) => r.priority === "helps").map((r) => lower(r.label));
     const look = [expected.length ? `look first for ${expected.join(", ")}` : "", helps.length ? `${expected.length ? "then " : "look for "}${helps.join(", ")}` : ""].filter(Boolean).join(", ");
     out.push(`Slide ${i + 1}, ${SECTION_IN_SENTENCE[section]}. ${READERS[outline.id]} ${look}.`);
-    for (const l of lines) out.push(menuLineText(l));
+    for (const l of lines) out.push(menuLineText(l, wantedMonths(section, pack, l.key)));
     if (missing.length) out.push(`Missing, YouGrow adds a Needs (never write around it): ${missing.map((r) => r.ask).join("; ")}.`);
   });
   return out.length ? out.join("\n") : "(none has data yet: YouGrow adds the Needs for numbers)";
@@ -417,11 +440,16 @@ const WEEKS = new Set([4, 8, 12]);
  */
 export function requestFor(r: NumberRef, ask: { grain?: string; weeks?: number | null; months?: number | null; days?: number | null }): BlockRequest {
   const e = measureOf(r.meaning);
-  const grain = (ask.grain === "week" || ask.grain === "month") && e.grains.includes(ask.grain) ? ask.grain : "total";
+  // A tool's month rows, when on, offer more months and a chart by month (the reader checks again);
+  // a level's months only as a chart, so one figure of it over months is never asked.
+  const monthRows = isConnectorMonthsEnabled();
+  const reads = readsOf(e, monthRows);
+  const grain = (ask.grain === "week" || ask.grain === "month") && reads.grains.includes(ask.grain) ? ask.grain : "total";
+  const w = windowsAt(e, monthRows, grain);
   const pick = <T extends number>(list: readonly T[] | undefined, v: number | null | undefined) => (v != null && list?.includes(v as T) ? (v as T) : undefined);
-  const weeks = pick(e.windows?.weeks, ask.weeks);
-  const months = pick(e.windows?.months, ask.months);
-  const days = pick(e.windows?.days, ask.days);
+  const weeks = pick(w?.weeks, ask.weeks);
+  const months = pick(w?.months, ask.months);
+  const days = pick(w?.days, ask.days);
   const win = grain === "month" ? { months } : grain === "week" ? { weeks } : months ? { months } : days ? { days } : weeks ? { weeks } : {};
   const req: BlockRequest = { meaning: r.meaning, grain, ...win };
   for (const k of ["weeks", "months", "days"] as const) if (req[k] === undefined) delete req[k];
@@ -462,16 +490,30 @@ export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n
 }
 
 /**
- * A slide's default numbers. With the menu: its first held number, as a chart when the registry
- * has a series and the layout draws one, else as one figure; none on a layout that shows no numbers,
- * and never people signed up to a product. Off: the traction slide's weekly sign-ups chart and
- * its total, when there are sign-ups.
+ * The whole months a slide wants a number over (a lender's 12 months of sales), when the item it
+ * shows is held and the number's source reaches them; else undefined.
+ */
+export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: MeasureKey): MeasureMonths | undefined {
+  const row = pack.menu?.evidence.rows.find((r) => r.section === section && r.months && r.state === "held" && EVIDENCE_ITEMS[r.key].measures.includes(meaning));
+  return row?.months && reachesMonths(meaning, row.months) ? row.months : undefined;
+}
+
+/**
+ * A slide's default numbers. With the menu: its first held number, over the whole months the slide
+ * wants it when its source reaches them (a lender's 12 months of sales, by month), else as a chart
+ * when the registry's own grains have a series and the layout draws one, else as one figure; none
+ * on a layout that shows no numbers, and never people signed up to a product. A tool's month rows
+ * (CONNECTOR_MONTHS_ENABLED) change only the wanted months: every other default is as before, so a
+ * read by month happens only when asked for or wanted. Off: the traction slide's weekly sign-ups
+ * chart and its total, when there are sign-ups.
  */
 function defaultRequests(section: SectionKey, pack: RaisePack, layout: LayoutKey = DEFAULT_LAYOUT[section]): BlockRequest[] {
   if (pack.menu) {
     const line = pack.menu.lines.find((l) => l.section === section && l.key !== "productUsers");
     if (!line || LAYOUTS[layout].blocks === 0) return [];
     const e = measureOf(line.key);
+    const months = wantedMonths(section, pack, line.key);
+    if (months) return [requestFor(refOfLine(line), { grain: readsOf(e, isConnectorMonthsEnabled()).grains.includes("month") ? "month" : "total", months })];
     const chart = LAYOUTS[layout].chart ? (e.grains.includes("week") ? "week" : e.grains.includes("month") ? "month" : null) : null;
     return [requestFor(refOfLine(line), { grain: chart ?? "total" })];
   }
@@ -576,7 +618,14 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     ids.set(key, f.block.id);
     blocks.push(f.block);
   }
-  const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && a.req.grain === d.grain));
+  // A default the model's asks already give is left out: the same number and grain. For the 12
+  // months a slide wants (a lender's sales, with month rows on), the same grain and months, or on a
+  // layout that draws no chart a flow's total over those months, so 3 months asked keep the 12.
+  const gives = (r: BlockRequest, d: BlockRequest) =>
+    wantedMonths(section, c.pack, d.meaning) === undefined
+      ? r.grain === d.grain
+      : r.months === d.months && (r.grain === d.grain || (!LAYOUTS[layout].chart && r.grain === "total" && measureOf(d.meaning).kind === "flow"));
+  const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && gives(a.req, d)));
   const more = await filled(defaults, c.reader, warnings, c.held);
   blocks.push(...more.blocks.slice(0, Math.max(0, L.blocks - blocks.length)));
   needTexts.push(...more.needs);

@@ -22,6 +22,8 @@ export interface SlideRailProps {
   stage: DeckStage;
   canEdit: boolean;
   now: Date;
+  /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
+  monthRows?: boolean;
   onSelect: (i: number) => void;
   onAdd: (section: SectionKey) => void;
   onMove: (by: -1 | 1) => void;
@@ -29,7 +31,7 @@ export interface SlideRailProps {
 }
 
 /** The slides as thumbnails, a dot on each slide with checks, and for admins Add slide, Move up, Move down and Remove slide. */
-export function SlideRail({ slides, index, checks, theme, title, audience, stage, canEdit, now, onSelect, onAdd, onMove, onRemove }: SlideRailProps) {
+export function SlideRail({ slides, index, checks, theme, title, audience, stage, canEdit, now, monthRows = false, onSelect, onAdd, onMove, onRemove }: SlideRailProps) {
   const [adding, setAdding] = useState(false);
   return (
     <nav aria-label="Slides" className="flex flex-col gap-3">
@@ -46,7 +48,7 @@ export function SlideRail({ slides, index, checks, theme, title, audience, stage
               >
                 <span className="block px-1 pt-1 text-xs text-neutral-500">{STUDIO_WORDS.slideN(i + 1)}</span>
                 <SlideFrame scale={THUMB} className="m-1 rounded-sm border border-neutral-200 dark:border-neutral-800">
-                  <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="thumb" now={now} />
+                  <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="thumb" now={now} monthRows={monthRows} />
                 </SlideFrame>
                 {n ? <span title={STUDIO_WORDS.checksDot(n)} aria-label={STUDIO_WORDS.checksDot(n)} className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-amber-500" /> : null}
               </button>

@@ -9,6 +9,7 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, typedLocalBlock, withWanted, withoutAnsweredNeeds, type TextField } from "@/lib/raise/docs/edit";
 import type { EvidenceAction, EvidenceView, EvidenceViewRow, TypeAs } from "@/lib/raise/docs/evidenceView";
+import { outlineIdFor } from "@/lib/raise/docs/outlines";
 import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
 import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
@@ -66,6 +67,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const shell = useShell();
   const [now] = useState(() => new Date());
   const [view, setView] = useState<DeckView>(initial);
+  // CONNECTOR_MONTHS_ENABLED, from the server: month rows in Needs, the insert menu and the chart drawn.
+  const monthRows = view.monthRows === true;
   const [title, setTitle] = useState(initial.title);
   const [slides, setSlides] = useState<Slide[]>(initial.slides);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initial.slides.length - 1, initialSlide)));
@@ -260,7 +263,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     setPreset(null);
     if (next) {
       // A number of an item a Need asks for answers it.
-      changeSlide(withoutAnsweredNeeds(next));
+      changeSlide(withoutAnsweredNeeds(next, outlineIdFor(view.audience, view.stage), monthRows));
       return;
     }
     setMessage({ tone: "error", text: insertRefusal(slide, block, at) === "no_room" ? EDITOR_WORDS.noRoom : EDITOR_WORDS.full });
@@ -429,6 +432,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             stage={view.stage}
             canEdit={canEdit}
             now={now}
+            monthRows={monthRows}
             onSelect={(i) => {
               setIndex(i);
               setField(null);
@@ -452,6 +456,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
               mode="edit"
               version={shownVersion}
               now={now}
+              monthRows={monthRows}
               askVizzy={askHere}
               onDismissNeed={canEdit ? (id) => changeSlide(dismissNeed(slide, id)) : undefined}
               evidence={evidence?.rows}
@@ -576,6 +581,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         audience={view.audience}
         stage={view.stage}
         now={now}
+        monthRows={monthRows}
         dirty={dirty}
         onRestored={(doc) => {
           setPanel(null);
@@ -593,7 +599,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           setPrinting(true);
         }}
       />
-      {printing ? <PrintDeck slides={slides} theme={view.theme} title={title} audience={view.audience} stage={view.stage} version={shownVersion} now={now} onDone={endPrint} /> : null}
+      {printing ? <PrintDeck slides={slides} theme={view.theme} title={title} audience={view.audience} stage={view.stage} version={shownVersion} now={now} monthRows={monthRows} onDone={endPrint} /> : null}
       {present ? (
         <PresentView
           slides={slides}
@@ -605,6 +611,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           perSlideSeconds={talk.per.map((w) => talkSeconds(w))}
           start={present.start}
           rehearse={present.rehearse}
+          monthRows={monthRows}
           onClose={closePresent}
         />
       ) : null}

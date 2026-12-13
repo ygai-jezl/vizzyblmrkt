@@ -10,9 +10,9 @@ import type { KindCoverage } from "@/lib/metrics/outcomes";
 import { createDataConnection } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { DECK_SOURCES, EVIDENCE_ITEMS, EVIDENCE_KEYS, EVIDENCE_VERSION, EVIDENCE_WANTS, MENU_MAX, evidenceLabel, kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceRow } from "./evidence";
+import { DECK_SOURCES, EVIDENCE_ITEMS, EVIDENCE_KEYS, EVIDENCE_VERSION, EVIDENCE_WANTS, MENU_MAX, evidenceLabel, kindOf, meetsMonths, menuOf, reachesMonths, resolveEvidence, type BusinessKind, type EvidenceRow } from "./evidence";
 import { AMOUNT_NEED, MISSING_SECTION, OUTLINES } from "./outlines";
-import { ACME, NOW } from "./testing/fixtures";
+import { ACME, NOW, block } from "./testing/fixtures";
 import { OUTLINE_IDS, RAISE_DOC_LIMITS, type OutlineId } from "./types";
 import { MISSING_WORDS } from "./words";
 
@@ -338,5 +338,52 @@ describe("a new connector", () => {
     expect(ready).toMatchObject({ state: "held", measure: "mrr" });
     // No figure until a fill reads it: the tool is never called to open a deck.
     expect(ready.offered[0]).toMatchObject({ state: "readable", coverage: { state: "measured", connectionId: "dcn_ffffffffffffffffffff" } });
+  });
+});
+
+describe("a lender's 12 months from a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("counts Stripe for 12 months of sales only with month rows on, and marks the menu line so", () => {
+    expect(reachesMonths("monthlyRevenue", 12, false)).toBe(false);
+    expect(reachesMonths("monthlyRevenue", 12, true)).toBe(true);
+    expect(reachesMonths("monthlyRevenue", 3, false)).toBe(true);
+    // A typed only number never reaches more months by a tool's rows.
+    expect(reachesMonths("netProfit12m", 12, true)).toBe(false);
+    // Off (the default), Fernhill types its 12 months, as before.
+    expect(states(resolveEvidence({ outline: "lender_loan", kind: "shop", measures: FERNHILL_LENDER }).rows, "sales")[0]).toEqual(["monthly_revenue", "type_only", "expected"]);
+    expect(menuOf(resolveEvidence({ outline: "lender_loan", kind: "shop", measures: FERNHILL_LENDER })).some((l) => l.monthRows)).toBe(false);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    const ev = resolveEvidence({ outline: "lender_loan", kind: "shop", measures: FERNHILL_LENDER });
+    expect(states(ev.rows, "sales")[0]).toEqual(["monthly_revenue", "held", "expected"]);
+    expect(ev.rows.find((r) => r.key === "monthly_revenue")!.offered.map((a) => a.key)).toEqual(["monthlyRevenue"]);
+    const line = menuOf(ev).find((l) => l.key === "monthlyRevenue")!;
+    expect(line).toMatchObject({ monthRows: true, connectionId: "dcn_stripe" });
+    // Own records never get month rows.
+    expect(menuOf(ev).find((l) => l.key === "waitlistSignups")?.monthRows).toBeUndefined();
+  });
+});
+
+describe("a lender's 12 months Need, settled only by a number holding them (CONNECTOR_MONTHS_ENABLED)", () => {
+  const sales = (over: Parameters<typeof block>[0] = {}) => block({ id: "mb_sales001", meaning: "monthlyRevenue", grain: "month", weeks: undefined, months: 12, unit: "money", currency: "GBP", ...over });
+
+  it("waits for a number over all 12 months with month rows on, and off settles as it always has", () => {
+    const meets = (over: Parameters<typeof block>[0], monthRows = true, evidence = "monthly_revenue") => meetsMonths("lender_loan", "sales", evidence, sales(over), monthRows);
+    expect(meets({})).toBe(true);
+    expect(meets({ grain: "total" })).toBe(true);
+    expect(meets({ months: 3, grain: "total" })).toBe(false);
+    expect(meets({ months: 6 })).toBe(false);
+    // Inserted and not filled yet: no months known, so not yet.
+    expect(meets({ months: undefined, asOf: "", value: null })).toBe(false);
+    // Off, any number of the item settles it, as before.
+    expect(meets({ months: 3, grain: "total" }, false)).toBe(true);
+    // A typed number settles it as before: the person typed what they have.
+    expect(meets({ meaning: "typed", about: "monthlyRevenue", months: undefined, source: { kind: "typed" } })).toBe(true);
+    // Items and slides with no months wanted, as before.
+    expect(meets({ months: 3 }, true, "paying_customers")).toBe(true);
+    expect(meets({ months: 3 }, true, "not_an_item")).toBe(true);
+    expect(meetsMonths("investor_seed", "traction", "monthly_revenue", sales({ months: 3 }), true)).toBe(true);
+    expect(meetsMonths(undefined, "sales", "monthly_revenue", sales({ months: 3 }), true)).toBe(true);
   });
 });

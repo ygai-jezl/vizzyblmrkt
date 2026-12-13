@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { isPending } from "@/lib/raise/docs/edit";
+import { chartSeries, isSeriesBlock } from "@/lib/raise/docs/layouts";
 import { labelWords, renderText } from "@/lib/raise/docs/text";
 import type { DeckAudience, DeckStage, MetricBlock, Slide } from "@/lib/raise/docs/types";
 import { LABEL_WORDS } from "@/lib/raise/docs/words";
@@ -22,6 +23,8 @@ export interface LayoutProps {
   stage: DeckStage;
   mode: SlideMode;
   now: Date;
+  /** CONNECTOR_MONTHS_ENABLED: a chart draws the longest run of its number. */
+  monthRows: boolean;
 }
 
 /** The slide's text with its numbers in. */
@@ -32,7 +35,7 @@ export function shownBlocks(slide: Slide, mode: SlideMode): MetricBlock[] {
   return slide.blocks.filter((b) => b.value !== null || (mode === "edit" && isPending(b)));
 }
 
-export const isSeriesBlock = (b: MetricBlock) => (b.grain === "week" || b.grain === "month") && (b.series?.length ?? 0) > 1;
+export { chartSeries, isSeriesBlock };
 
 export function headingStyle(theme: DeckTheme, size: number): CSSProperties {
   return { fontFamily: theme.headingFont, fontSize: size, lineHeight: 1.12, fontWeight: theme.headingWeight, color: theme.ink, margin: 0, letterSpacing: -0.5 };

@@ -116,6 +116,8 @@ interface Shell {
   imageVersions: boolean;
   /** Agent record: Review lists Vizzy's styles and notes (isAgentRecordEnabled(), from the server), for the How to drawer. */
   agentRecord: boolean;
+  /** Deck versions in the agent record (isAgentRecordDecksEnabled(), from the server), for the How to drawer. */
+  agentRecordDecks: boolean;
   /** Readers per language and one language list (isLanguageReadersEnabled(), from the server), for the How to drawer. */
   languageReaders: boolean;
   /** Follow-ups from the investor and funding board in Review (isRaiseFollowupsEnabled(), from the server), for the How to drawer. */
@@ -230,6 +232,7 @@ export function ShellProvider({
   loops = false,
   imageVersions = false,
   agentRecord = false,
+  agentRecordDecks = false,
   languageReaders = false,
   raiseFollowUps = false,
   raiseKit = false,
@@ -348,6 +351,8 @@ export function ShellProvider({
   imageVersions?: boolean;
   /** Agent record: Review lists Vizzy's styles and notes (isAgentRecordEnabled(), from the server): the How to drawer says so. */
   agentRecord?: boolean;
+  /** Deck versions in the agent record (isAgentRecordDecksEnabled(), from the server): the How to drawer says so. */
+  agentRecordDecks?: boolean;
   /** Readers per language and one language list (isLanguageReadersEnabled(), from the server): the How to drawer says so. */
   languageReaders?: boolean;
   /** Follow-ups from the investor and funding board in Review (isRaiseFollowupsEnabled(), from the server): the How to drawer says so. */
@@ -496,6 +501,7 @@ export function ShellProvider({
       loops,
       imageVersions,
       agentRecord,
+      agentRecordDecks,
       languageReaders,
       raiseFollowUps,
       raiseKit,
@@ -515,7 +521,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

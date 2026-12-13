@@ -889,6 +889,7 @@ export const DRAFT_KIND_WORD: Record<RecordKey | "work_task", string> = {
   brand_map_research: "Brand map research",
   product_map: "Learning from your repo",
   autopilot: "Content plan",
+  raise_deck: "Deck version",
   work_task: "Task",
 };
 

@@ -47,7 +47,7 @@ import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
+import { isAgentRecordDecksEnabled, isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
@@ -283,6 +283,7 @@ export default async function AdminLayout({
               loops={isLoopsEnabled()}
               imageVersions={isImageStyleVersionsOn()}
               agentRecord={isAgentRecordEnabled()}
+              agentRecordDecks={isAgentRecordDecksEnabled()}
               languageReaders={isLanguageReadersEnabled()}
               raiseFollowUps={isRaiseFollowupsEnabled()}
               raiseKit={isRaiseKitEnabled()}

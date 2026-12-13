@@ -28,6 +28,7 @@ export const DRAFT_KINDS = [
   "brand_map",
   "brand_note",
   "repo_map",
+  "raise_deck",
 ] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 
@@ -42,16 +43,19 @@ export const DRAFT_TYPE: Readonly<Record<DraftKind, string>> = {
   brand_map: "brand_map",
   brand_note: "brand_note",
   repo_map: "repo_map",
+  raise_deck: "raise_doc",
 };
 
 /**
  * Where loops step 5 counts a line's outcome: in transitionAgentAction (`transition`), or at the
- * draft's own path (`own_path`), where it already counts approvals, sends and dismissals.
+ * draft's own path (`own_path`), where it already counts approvals, sends and dismissals. A deck
+ * is `own_path` too: its words count under raise_write, which counts no answer yet, so closing its
+ * record counts nothing.
  */
 export type CountsAt = "own_path" | "transition";
 
 /** How the catch-up reads a line's draft to see whether it moved on another way. */
-export type CatchUpReader = "launch_journey" | "lifecycle_journey" | "invite_wave" | "content_plan" | "brand_style" | "brand_map_run" | "brand_note" | "repo_run";
+export type CatchUpReader = "launch_journey" | "lifecycle_journey" | "invite_wave" | "content_plan" | "brand_style" | "brand_map_run" | "brand_note" | "repo_run" | "raise_deck";
 
 /** The word Vizzy uses for a kept draft of this kind. */
 export type KeptWord = "turned on" | "published" | "sent" | "approved" | "applied" | "kept" | "accepted";
@@ -262,6 +266,22 @@ export const SOURCES = [
     adminOnly: false,
     expiryDays: DAYS,
   },
+  {
+    // AGENT_RECORD_DECKS_ENABLED: a deck version Vizzy saved from the chat or a three alike fix.
+    key: "raise_deck",
+    action: "raise_deck.draft",
+    agent: "vizzy",
+    drafts: ["raise_deck"],
+    target: "brand",
+    loop: "raise_write",
+    review: "agent_draft",
+    countsAt: "own_path",
+    fingerprint: "the title, and each slide's section, headline, points, comparison, people and notes, in order",
+    catchUp: "raise_deck",
+    kept: "kept",
+    adminOnly: false,
+    expiryDays: DAYS,
+  },
 ] as const satisfies readonly SourceLine[];
 
 export type RecordAction = (typeof SOURCES)[number]["action"];
@@ -295,9 +315,9 @@ export const CANVAS_LINES: Readonly<Record<CanvasKindName, { action: RecordActio
   person_plan: { none: "a plan for one named person stays out of the record (decision 2): it would put Vizzy's drafts on that person's timeline" },
   person_fields: { none: "recorded already, as person_fields.suggest (piece B)" },
   new_person: { none: "recorded already, as new_person.draft (piece B)" },
-  raise_deck: {
-    none: "not recorded yet: a deck has no approve step and stays a draft, and what a person does next (a later save, Put this version back) shows only in the deck's own changes list, which get_raise_doc reads, and a deleted deck keeps none",
-  },
+  // With AGENT_RECORD_DECKS_ENABLED: kept when a person saves over it, marks it sent or copies it
+  // for a fund; dismissed when they put an older version back or delete the deck (deckDrafts.ts).
+  raise_deck: { action: "raise_deck.draft" },
   raise_update: {
     none: "not recorded yet: an update stays a draft until an admin sends it from its page, and the sent copy, kept on the update, is what it said",
   },

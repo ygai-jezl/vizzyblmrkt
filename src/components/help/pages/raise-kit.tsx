@@ -7,6 +7,7 @@ import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
 import type { OutlineId } from "@/lib/raise/docs/types";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
+import { isAgentRecordDecksEnabled } from "@/lib/agentRecord/flags";
 import {
   PRESENT_WORDS,
   BLOCK_SHORT,
@@ -98,7 +99,7 @@ const CLAIM = CHECK_WORDS.claim_beyond_number;
  * server switch) for every number in the measure registry, the Needs for numbers investors and
  * lenders expect, and the fix pass. The claim check and its words aren't behind that switch.
  */
-export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersEnabled() }: HelpBodyProps = {}) {
+export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersEnabled(), agentRecordDecks = isAgentRecordDecksEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Raise kit</H1>
@@ -346,6 +347,15 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         <strong>{STUDIO_WORDS.versions}</strong>, to view one, or <strong>{STUDIO_WORDS.putBack}</strong>, which saves it again as the
         newest version. {STUDIO_WORDS.versionsFoot}
       </P>
+      {agentRecordDecks ? (
+        <P>
+          Ask Vizzy &quot;what happened to the decks you drafted?&quot; and it says which of the versions it saved from the chat,
+          or with a three alike fix, your team kept and which they dismissed. A deck made with New deck isn&apos;t counted until
+          Vizzy changes its words. Saving a version over Vizzy&apos;s, marking it sent or copying the deck for a fund keeps it.
+          Putting an older version back or deleting the deck dismisses it (
+          <Open href="/help/review-and-approvals">Review and approvals</Open>).
+        </P>
+      ) : null}
 
       <H2 id="checks">Checks</H2>
       <P>

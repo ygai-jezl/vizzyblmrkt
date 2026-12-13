@@ -26,6 +26,7 @@ CAPS = {
     "vizzybl_marketing_root": [
         ("2026-12-08", 49, "The root's count when the ratchet started (piece 6)."),
         ("2026-12-12", 50, "Page results (SITES_PAGES_ENABLED, website builder 2 of 11): get_page_results reads an idea's page visits, sign-ups and rate by page and source; inside get_email_results it would mix two kinds of numbers under one scope."),
+        ("2026-12-13", 51, "Brand look (SITES_LOOKS_ENABLED, website builder 3 of 11): get_look reads the brand's one look for pages and decks and its links; get_image_style is about images, and a look is not a suggestion an admin reviews."),
     ],
     "campaign_ops_agent": [
         ("2026-12-08", 3, "Campaign Ops' count when the ratchet started (piece 6)."),

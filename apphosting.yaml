@@ -122,6 +122,9 @@ env:
   #     CONNECTOR_GOOGLE_CLIENT_ID                                  your connectors Google client id
   #     CONNECTOR_GOOGLE_CLIENT_SECRET                              secret, that client's secret
   #     CONNECTORS_OAUTH_ORIGIN                                     https://app.example.com
+  #     CONNECTOR_GOOGLE_PICKER_KEY                                 a browser key for Google's Picker, from the
+  #                                                                 same project as the client above
+  #     CONNECTOR_GOOGLE_PROJECT_NUMBER                             that project's number, the Picker's app id
   #     CONNECTORS_IDENTITIES_PROJECT                               your identities project, for share access
   #   Analytics and the voice chat
   #     NEXT_PUBLIC_GA_MEASUREMENT_ID                               with NEXT_PUBLIC_GA_ENABLED
@@ -1923,6 +1926,14 @@ env:
   # recurring revenue and paying subscribers, so a lender pack's 12 months come from Stripe
   # (needs CONNECTORS_ENABLED; Stripe needs CONNECTOR_STRIPE_ENABLED).
   - variable: CONNECTOR_MONTHS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Google Drive and Slides, by signing in with Google: people pick their own files in Google's
+  # Picker, and YouGrow saves a deck there as Google Slides when asked. It gives no numbers (needs
+  # CONNECTORS_ENABLED, the Google client below, and CONNECTOR_GOOGLE_PICKER_KEY and
+  # CONNECTOR_GOOGLE_PROJECT_NUMBER in your environment file: docs/self-host.md).
+  - variable: CONNECTOR_GOOGLE_DRIVE_ENABLED
     value: "false"
     availability:
       - RUNTIME

@@ -304,9 +304,9 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               with how it connects and what it would show, then <strong>{WHERE_WORDS.typeTile}</strong> and{" "}
               <strong>{WHERE_WORDS.notYet}</strong>, which leaves it off this deck. Lenders want 12 months, so a tool that reads fewer
               isn&apos;t offered for sales by month. Where your copy reads Stripe by month, Stripe gives all 12, and a month
-              with no sales counts as nothing sold, including the months before your account opened. The sales slide gets the 12
-              months month by month, unless you or Vizzy ask for that same figure, and other months that you or Vizzy ask for
-              show as asked, beside them. Sales from a tool over fewer months leave the Need for 12 months on the slide; a number
+              with no sales counts as nothing sold, including the months before your account opened. On a layout that shows
+              numbers, such as Big number or Chart, the sales slide gets the 12 months month by month, unless you or Vizzy ask for
+              that same figure, and other months that you or Vizzy ask for show as asked, beside them. Sales from a tool over fewer months leave the Need for 12 months on the slide; a number
               holding all 12, or sales you type, meet it. If Stripe leaves a month out, the 12 months give no figure, and the
               slide shows a Needs instead. A chart slide draws the run that covers the most months, of the number its first run
               shows; another number never takes its place. A figure read in an earlier month stays as it was until you choose{" "}

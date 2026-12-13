@@ -12,6 +12,11 @@ import { BLOCK_SHORT, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
 import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, NOW, block, slide, weeksOf } from "./testing/fixtures";
+import { buildSlide, outlineSlide, type ModelSlide } from "./draft";
+import { outlineFor } from "./outlines";
+import type { RaisePack } from "./pack";
+import { rewritten, type TextCtx } from "./rewrite";
+import type { Currency } from "./types";
 
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
@@ -284,5 +289,83 @@ describe("money from a tool (RAISE_NUMBERS_ENABLED)", () => {
     expect(f.block.currency).toBeUndefined();
     expect(f.need).toBe(BLOCK_SHORT.mrr);
     expect(f.warning).toBe(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "AUD"));
+  });
+
+  describe("with RAISE_MORE_CURRENCIES_ENABLED", () => {
+    const fillHeld = (currency: string, held: string[]) => {
+      const live = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer(currency) }));
+      return fillBlock(metricReader(ACME, { db, now: () => NOW, catalog: () => [pay], live }), { meaning: "mrr", grain: "total" }, { held: held as never });
+    };
+
+    it("shows a tool's Canadian dollars with C$, never converted", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const f = await fill("CAD");
+      expect(f.block).toMatchObject({ value: 6200, currency: "CAD", display: "C$6,200" });
+      expect(f.warning).toBeUndefined();
+      const inr = await fill("INR");
+      expect(inr.block).toMatchObject({ value: 6200, currency: "INR", display: "₹6,200" });
+    });
+
+    it("still gives no figure in a currency none of the eight is, naming them all", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const f = await fill("JPY");
+      expect(f.block).toMatchObject({ value: null, display: "" });
+      expect(f.warning).toBe(MONEY_WORDS.otherCurrencyOf("Acme Pay", BLOCK_SHORT.mrr, "JPY", ["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]));
+      expect(f.warning).toContain("in JPY. Decks show GBP, USD, EUR, CAD, AUD, NZD, INR or SGD for now");
+    });
+
+    it("off, a deck already in CAD keeps showing a tool's CAD, and a new one doesn't", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      expect((await fillHeld("CAD", ["CAD"])).block).toMatchObject({ value: 6200, currency: "CAD", display: "C$6,200" });
+      const fresh = await fillHeld("CAD", []);
+      expect(fresh.block.value).toBeNull();
+      expect(fresh.warning).toBe(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "CAD"));
+    });
+
+    describe("on a slide added or rewritten in a deck already in CAD, off", () => {
+      const menuPack = (): RaisePack => ({
+        brandName: "Acme",
+        parts: { identity: [], customers: [], problem: [], site: [], product: [], edge: [], competition: [], team: [], goal: [] },
+        lines: [],
+        voice: null,
+        numbers: { waitlist: { weeks: 12, hasData: false }, growth: { hasData: false }, launches: null },
+        kind: null,
+        menu: {
+          evidence: { version: 1, outline: "investor_seed", kind: "app", rows: [], missing: [], alsoHeld: [] },
+          measures: [],
+          lines: [{ ref: "N1", key: "mrr", section: "traction", item: "recurring_revenue", connectionId: "dcn_paypaypaypaypaypaypa", band: "thousands" }],
+        },
+        authors: [],
+        missing: [],
+      });
+      const ctxOf = (held?: Currency[]): TextCtx => {
+        const live = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer("CAD") }));
+        const reader = metricReader(ACME, { db, now: () => NOW, catalog: () => [pay], live });
+        return { outline: outlineFor("investor", "seed"), pack: menuPack(), reader, now: NOW, stage: "seed", ...(held ? { held: new Set(held) } : {}) };
+      };
+      const model = (): ModelSlide => ({ section: "traction", layout: "big_number", headline: "{{b1}} a month", points: [], compare: null, people: [], notes: "", blocks: [{ key: "b1", ref: "N1", grain: "total", weeks: null, months: null, days: null }], needs: [], sources: [] });
+
+      it("Add slide shows the tool's CAD, as the deck's own numbers do", async () => {
+        vi.stubEnv("RAISE_KIT_ENABLED", "true");
+        const made = await buildSlide(model(), { section: "traction", n: 4 }, ctxOf(["CAD"]), []);
+        expect(made.blocks.map((b) => b.display)).toEqual(["C$6,200"]);
+        const outline = await outlineSlide("traction", ctxOf(["CAD"]), "Acme", [], "big_number");
+        expect(outline.blocks.map((b) => b.display)).toEqual(["C$6,200"]);
+        // A deck with no CAD still gets none.
+        const warnings: string[] = [];
+        expect((await buildSlide(model(), { section: "traction", n: 4 }, ctxOf(), warnings)).blocks).toEqual([]);
+        expect(warnings).toContain(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "CAD"));
+      });
+
+      it("a rewrite shows the tool's CAD on a slide that held none of its own", async () => {
+        vi.stubEnv("RAISE_KIT_ENABLED", "true");
+        const plain = slide({ section: "traction", layout: "big_number", blocks: [] });
+        const made = await rewritten(plain, model(), 4, ctxOf(["CAD"]), []);
+        expect(made.blocks.map((b) => b.display)).toEqual(["C$6,200"]);
+        expect((await rewritten(plain, model(), 4, ctxOf(), [])).blocks).toEqual([]);
+      });
+    });
   });
 });

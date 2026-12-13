@@ -10,6 +10,7 @@ import { liveProducts } from "@/lib/metrics/measureReader";
 import { MEASURE_KEYS, measureOf, typedOnlyMeasure } from "@/lib/metrics/measures";
 import { buildSlide, clip, outlineSlide } from "./draft";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
+import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseNumbersEnabled } from "./flags";
 import { LAYOUTS } from "./layouts";
 import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
@@ -637,9 +638,12 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             issues.push(`ops.${i}.none: ${OP_ISSUES.noneOnlyDebts}`);
             break;
           }
-          // An amount takes the deck's currency; with none on the deck, Vizzy asks which.
+          // An amount takes the deck's currency; with none on the deck, Vizzy asks which. Only an
+          // offered currency, or one the deck already holds (RAISE_MORE_CURRENCIES_ENABLED).
+          const allowed = allowedCurrencies(deckCurrencies(read));
           const currency = op.unit === "money" && !none && numbersOn ? (op.currency ?? deckCurrency(work) ?? null) : op.currency;
-          if (currency === null) return fail(422, "currency_needed", { issues: [`ops.${i}.currency: ${OP_ISSUES.currencyNeeded}`] });
+          if (currency === null) return fail(422, "currency_needed", { issues: [`ops.${i}.currency: ${OP_ISSUES.currencyNeededOf(allowed)}`] });
+          if (currency && !allowed.includes(currency)) return fail(422, "currency_not_offered", { issues: [`ops.${i}.currency: ${OP_ISSUES.currencyNotOffered(currency, allowed)}`] });
           const brand = await tenantOnce();
           // Unread, the number must be held whichever way its marks are read. "We have no loans" holds no figure.
           const locales = brand === undefined ? ["en", "de"] : [brand?.defaultLocale ?? "en"];
@@ -733,7 +737,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           const grain = !chart ? "total" : byMonth ? "month" : months === undefined && entry.grains.includes("week") ? "week" : "total";
           req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
-        const f = await fillBlock(reader, req);
+        const f = await fillBlock(reader, req, { held: deckCurrencies(read) });
         if (f.block.value === null) {
           warnings.push(CHANGE_WARNINGS.noData(op.slide, BLOCK_SHORT[op.meaning]));
           if (f.need) update(id, (x) => ({ ...x, needs: withNeed(x.needs, f.need!) }));
@@ -788,7 +792,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage, typed: typedAbouts(work) }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
     const merged = mergeLines(doc.sources, fresh.lines);
     if (merged.sources.length > doc.sources.length) sources = merged.sources;
-    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage };
+    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage, held: deckCurrencies(read) };
 
     const generate = deps.generate ?? generateJsonWithSchema;
     const raw = await generate(revisePrompt(doc, work, tasks, c.pack, now), {

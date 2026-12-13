@@ -4,7 +4,7 @@ import { isBlogLiveWatchEnabled } from "@/lib/brandMap/flags";
 import { isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
-import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
+import { isAgentRecordDecksEnabled, isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
@@ -36,7 +36,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * also lists, for admins, the email and image style and the notes Vizzy suggested, and Vizzy can
  * say what happened to the drafts it made; with Vizzy's Work tools on too, the page says Work's
  * suggestions and drafts aren't in that record, as Vizzy's get_drafts line does, and with the Raise
- * kit on (`raiseKit`) that decks aren't either.
+ * kit on (`raiseKit`) that decks aren't either, or, with deck versions in the record
+ * (`agentRecordDecks`, AGENT_RECORD_DECKS_ENABLED), what keeps or dismisses one.
  * While the investor and funding board's follow-ups are on (RAISE_FOLLOWUPS_ENABLED), the team
  * sees Follow-ups from your board.
  * While Paste a list is on (RAISE_PASTE_ENABLED), admins also see pasted lists waiting to be added.
@@ -57,6 +58,7 @@ export default function ReviewAndApprovalsHelp({
   workKeys = isWorkKeysEnabled(),
   onboarding = isOnboardingEnabled(),
   agentRecord = isAgentRecordEnabled(),
+  agentRecordDecks = isAgentRecordDecksEnabled(),
   raiseFollowUps = isRaiseFollowupsEnabled(),
   raiseKit = isRaiseKitEnabled(),
   paste = isPasteEnabled(),
@@ -296,7 +298,16 @@ export default function ReviewAndApprovalsHelp({
                 <Open href="/help/work#vizzy">Work in Review, and Vizzy</Open>).
               </>
             ) : null}
-            {raiseKit ? (
+            {raiseKit && agentRecordDecks ? (
+              <>
+                {" "}
+                Deck versions Vizzy saves in the <Open href="/help/raise-kit">Raise kit</Open> from the chat, or with a three
+                alike fix, are in it too. A deck made with New deck isn&apos;t counted until Vizzy changes its words. One counts as
+                kept when someone saves a version over it, marks it or a later version sent, or copies the deck for a fund, and
+                as dismissed when they put an older version back or delete the deck. Saving a PDF or presenting doesn&apos;t
+                count. Decks never wait here: each keeps its versions on its page.
+              </>
+            ) : raiseKit ? (
               <>
                 {" "}
                 Decks and lender packs from the <Open href="/help/raise-kit">Raise kit</Open> aren&apos;t in it either: each deck

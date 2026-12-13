@@ -11,3 +11,15 @@
 export function isAgentRecordEnabled(): boolean {
   return process.env.AGENT_RECORD_ENABLED === "true";
 }
+
+/**
+ * Deck versions in the agent record (AGENT_RECORD_DECKS_ENABLED, needs AGENT_RECORD_ENABLED and
+ * RAISE_KIT_ENABLED): each version Vizzy saves of an investor deck or lender pack, from the chat
+ * or a three alike fix, is recorded until a person keeps it (saves over it, marks it sent or
+ * copies it for a fund) or dismisses it (puts an older version back or deletes the deck). Off:
+ * no deck version is recorded and get_drafts leaves decks out. Records written while it was on
+ * still close when a person decides.
+ */
+export function isAgentRecordDecksEnabled(): boolean {
+  return isAgentRecordEnabled() && process.env.RAISE_KIT_ENABLED === "true" && process.env.AGENT_RECORD_DECKS_ENABLED === "true";
+}

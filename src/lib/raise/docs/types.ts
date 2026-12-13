@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MEASURE_KEYS, canType, isMeasureKey, measureOf, type MeasureKey } from "@/lib/metrics/measures";
+import { RAISE_CURRENCIES } from "@/lib/raise/pipeline/presets";
 
 /**
  * A deck for investors or a pack for lenders (`raise_docs`, regional): one document per deck,
@@ -51,11 +52,12 @@ const L = RAISE_DOC_LIMITS;
 
 /**
  * A deck (this file), an investor update (src/lib/raise/updates/types.ts, RAISE_UPDATES_ENABLED), the
- * brand's FAQ of questions investors asked (src/lib/raise/said/faq.ts, RAISE_REASONS_ENABLED), or its
- * data room checklist (src/lib/raise/room/types.ts, RAISE_ROOM_ENABLED). Only decks are listed and
- * counted toward the deck limit.
+ * brand's FAQ of questions investors asked (src/lib/raise/said/faq.ts, RAISE_REASONS_ENABLED), its
+ * data room checklist (src/lib/raise/room/types.ts, RAISE_ROOM_ENABLED), or an application's
+ * questions and answers (src/lib/raise/applications/types.ts, RAISE_APPLICATIONS_ENABLED). Only decks
+ * are listed and counted toward the deck limit.
  */
-export const RAISE_DOC_KINDS = ["deck", "update", "faq", "room"] as const;
+export const RAISE_DOC_KINDS = ["deck", "update", "faq", "room", "application"] as const;
 export type RaiseDocKind = (typeof RAISE_DOC_KINDS)[number];
 
 export const DECK_AUDIENCES = ["investor", "lender"] as const;
@@ -113,7 +115,15 @@ export type SourceLabel = (typeof SOURCE_LABELS)[number];
 
 /** percent is a change and shows its sign ("+18%"); share is a part of a whole and shows none ("41%"). */
 export const BLOCK_UNITS = ["count", "money", "percent", "share"] as const;
-export const CURRENCIES = ["GBP", "USD", "EUR"] as const;
+/**
+ * Every currency an amount on a deck or an update can be in: the ones Raise setup's Amounts in
+ * offers. A stored amount in any of them always parses; RAISE_MORE_CURRENCIES_ENABLED only decides
+ * which are offered (currencies.ts).
+ */
+export const CURRENCIES = RAISE_CURRENCIES;
+export type Currency = (typeof CURRENCIES)[number];
+/** Pounds, dollars and euros: all that is offered while RAISE_MORE_CURRENCIES_ENABLED is off, in this order. */
+export const FIRST_CURRENCIES = ["GBP", "USD", "EUR"] as const satisfies readonly Currency[];
 export const BLOCK_GRAINS = ["total", "week", "month"] as const;
 export const WEEK_WINDOWS = [4, 8, 12] as const;
 export const MONTH_WINDOWS = [3, 6, 12] as const;

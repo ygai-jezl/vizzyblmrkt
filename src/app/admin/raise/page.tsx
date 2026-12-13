@@ -23,6 +23,9 @@ import { RoomChatPanel } from "@/components/admin/raise-room/RoomChatPanel";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { roomChatRead, type RoomChatRead } from "@/lib/raise/room/chat/adminApi";
 import { getTenantById } from "@/lib/tenant";
+import { isRaiseApplicationsEnabled, isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
+import { applicationsRead, type ApplicationsRead } from "@/lib/raise/applications/api";
+import { ApplicationsList } from "@/components/admin/raise-applications/ApplicationsList";
 
 export const dynamic = "force-dynamic";
 
@@ -34,19 +37,32 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
  * tab (?tab=updates) holds investor updates; with RAISE_ROOM_ENABLED, a Room tab (?tab=room) holds
  * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it; with
- * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items.
+ * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items. With
+ * RAISE_APPLICATIONS_ENABLED, an Applications tab (?tab=applications) holds application drafts.
  */
 export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
   const ctx = await requireAdminContext();
   const updates = isRaiseUpdatesEnabled();
   const room = isRaiseRoomEnabled();
+  const applications = isRaiseApplicationsEnabled();
   const tab = (await searchParams).tab;
+  if (applications && tab === "applications") {
+    const read = await applicationsRead(ctx)
+      .then((r) => r.body as ApplicationsRead)
+      .catch(() => ({ applications: [], granted: false, limit: 20 }) satisfies ApplicationsRead);
+    return (
+      <div className="max-w-4xl space-y-6">
+        <RaiseTabs on="applications" updates={updates} room={room} applications />
+        <ApplicationsList initial={read.applications} granted={read.granted} isAdmin={ctx.role === "admin"} limit={read.limit} vizzy={isVizzyRaiseApplicationsEnabled()} />
+      </div>
+    );
+  }
   if (updates && tab === "updates") {
     const [overview, granted] = await Promise.all([loadOverview(ctx), canUseRaiseKit(ctx).catch(() => false)]);
     return (
       <div className="max-w-4xl space-y-6">
-        <RaiseTabs on="updates" room={room} />
+        <RaiseTabs on="updates" room={room} applications={applications} />
         <UpdatesView initial={overview} granted={granted} />
       </div>
     );
@@ -62,7 +78,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
     ]);
     return (
       <div className="max-w-4xl space-y-6">
-        <RaiseTabs on="room" updates={updates} room />
+        <RaiseTabs on="room" updates={updates} room applications={applications} />
         <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} suggestions={read.suggestions} vizzy={isRaiseRoomVizzyEnabled()} />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>
@@ -92,10 +108,10 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   ) : (
     kit
   );
-  if (!updates && !room) return list;
+  if (!updates && !room && !applications) return list;
   return (
     <div className="max-w-4xl space-y-6">
-      <RaiseTabs on="decks" updates={updates} room={room} />
+      <RaiseTabs on="decks" updates={updates} room={room} applications={applications} />
       {list}
     </div>
   );

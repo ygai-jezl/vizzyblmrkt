@@ -228,6 +228,8 @@ vi.hoisted(() => {
   process.env.ROOM_CHAT_ENABLED ??= "true";
   // Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): its section and the message it quotes on the data room page.
   process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
+  // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
+  process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
@@ -1398,9 +1400,23 @@ describe("Search", () => {
   });
 
   it("says on Review and approvals that decks aren't in the agent record, only while the Raise kit is on", () => {
-    const md = (raiseKit: boolean) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ agentRecord: true, raiseKit }), "https://app.example.com");
+    const md = (raiseKit: boolean) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ agentRecord: true, raiseKit, agentRecordDecks: false }), "https://app.example.com");
     expect(md(true)).toContain("Decks and lender packs from the [Raise kit](https://app.example.com/help/raise-kit.md) aren't in it either: each deck keeps its own versions on its page.");
     expect(md(false)).not.toContain("Decks and lender packs");
+  });
+
+  it("says what keeps or dismisses a deck version Vizzy saved, only with deck versions in the agent record", () => {
+    const review = (agentRecordDecks: boolean) => docToMarkdown(HELP_BODIES["review-and-approvals"]!({ agentRecord: true, raiseKit: true, agentRecordDecks }), "https://app.example.com");
+    expect(review(true)).toContain("Deck versions Vizzy saves in the [Raise kit](https://app.example.com/help/raise-kit.md) from the chat, or with a three alike fix, are in it too.");
+    expect(review(true)).toContain("A deck made with New deck isn't counted until Vizzy changes its words.");
+    expect(review(true)).toContain("Decks never wait here: each keeps its versions on its page.");
+    expect(review(true)).not.toContain("aren't in it either");
+    expect(review(false)).not.toContain("Deck versions Vizzy saves");
+    const kit = (agentRecordDecks: boolean) => docToMarkdown(HELP_BODIES["raise-kit"]!({ agentRecordDecks }), "https://app.example.com");
+    expect(kit(true)).toContain("Putting an older version back or deleting the deck dismisses it");
+    expect(kit(true)).toContain("the versions it saved from the chat, or with a three alike fix");
+    expect(kit(true)).toContain("A deck made with New deck isn't counted until Vizzy changes its words.");
+    expect(kit(false)).not.toContain("what happened to the decks you drafted?");
   });
 
   it("quotes on the Raise kit page every message the claim check gives on its made-up slide, one a rule", () => {

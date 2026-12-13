@@ -24,3 +24,13 @@ export function isVizzyRaiseEnabled(): boolean {
 export function isRaiseNumbersEnabled(): boolean {
   return isRaiseKitEnabled() && process.env.RAISE_NUMBERS_ENABLED === "true";
 }
+
+/**
+ * More currencies on decks and investor updates (needs RAISE_KIT_ENABLED): Canadian, Australian,
+ * New Zealand and Singapore dollars and Indian rupees beside pounds, dollars and euros, each shown
+ * with its own sign. Off, only those three are offered and newly chosen; a deck or update already
+ * holding another keeps it and still shows it.
+ */
+export function isRaiseMoreCurrenciesEnabled(): boolean {
+  return isRaiseKitEnabled() && process.env.RAISE_MORE_CURRENCIES_ENABLED === "true";
+}

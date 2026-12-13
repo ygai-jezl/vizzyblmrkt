@@ -147,6 +147,54 @@ def test_a_sibling_brands_work_is_recorded_for_each_status_get_work_offers():
         assert got.status == 200
 
 
+@pytest.mark.parametrize("brand", sorted(BRANDS))
+def test_the_organisations_work_is_recorded_for_each_status_get_work_offers(brand):
+    # Vizzy reads the whole organisation's list by status too (get_work with status, no brand).
+    world = load_world(WORLDS, brand)
+    for status in _get_work_statuses():
+        got = world.answer("GET", "/api/agent/work", {"status": [status]}, None)
+        assert got is not None and dict(got.key.query) == {"status": status}, f"{brand} has no key for the organisation's {status} tasks"
+        assert got.status == 200
+    # Every task, closed ones too, and none cut off: the list the next test finds each number in.
+    every = world.answer("GET", "/api/agent/work", {"status": ["all"]}, None)
+    assert every is not None and every.body["tasks"] and not every.body.get("more")
+
+
+def _work_tasks(world: Any) -> Dict[str, Dict[str, Any]]:
+    """Every task the world's Work lists name, by its number without the #."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for route in world.routes.values():
+        if route.key.method == "GET" and route.key.path == "/api/agent/work" and route.status == 200:
+            for task in route.body.get("tasks") or []:
+                out[task["ref"].lstrip("#")] = task
+    return out
+
+
+@pytest.mark.parametrize("brand", sorted(BRANDS))
+def test_every_task_number_in_a_worlds_organisation_has_its_own_work_key(brand):
+    # Task numbers are the organisation's, so Vizzy reads a sibling brand's task by its number alone
+    # (get_work with ref) and the route answers it. Answered from a looser key, that read is a
+    # fallback, which the runner counts as a miss: so each number a list names has its own key.
+    world = load_world(WORLDS, brand)
+    tasks = _work_tasks(world)
+    assert tasks, f"{brand}'s Work lists name no task"
+    listed = world.answer("GET", "/api/agent/work", {}, None)
+    assert listed is not None
+    session, *siblings = listed.body["brands"]
+    for ref, task in sorted(tasks.items(), key=lambda kv: int(kv[0])):
+        got = world.answer("GET", "/api/agent/work", {"ref": [ref]}, None)
+        assert got is not None and dict(got.key.query) == {"ref": ref}, f"{brand} has no key for task #{ref}"
+        assert got.status == 200 and got.body["task"]["ref"] == f"#{ref}"
+        # A sibling's task read with its brand named as well: the route reads the task, brand aside.
+        if task.get("brand") in siblings:
+            named = world.answer("GET", "/api/agent/work", {"brand": [task["brand"]], "ref": [ref]}, None)
+            assert named is not None and dict(named.key.query) == {"brand": task["brand"], "ref": ref}, f"{brand} has no key for {task['brand']}'s task #{ref}"
+            assert named.status == 200 and named.body == got.body
+    # The case that found the gap: Tallybird on the Work page reads Ledgerlark's task #4 by number.
+    if brand == "tallybird":
+        assert session == "Tallybird" and tasks["4"]["brand"] == "Ledgerlark"
+
+
 def test_the_audience_counts_agree_with_the_launch_sign_ups():
     # The seed keeps each sign-up as the sign-up route does, so a launch's people are its sign-ups.
     for brand, signups in (("tallybird", 6), ("hearth", 9)):

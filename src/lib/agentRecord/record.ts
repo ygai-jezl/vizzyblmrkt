@@ -64,6 +64,8 @@ export interface RecordDraftInput {
   scheduled?: boolean;
   /** A brand map run: how many of its suggestions a newer research run replaced while it waited. */
   replaced?: number;
+  /** A deck: the version Vizzy saved, so marking an older one sent or putting one back is told apart. */
+  version?: number;
   /** The key's own part in place of the draft's ref and a random part (a style's hash of its suggestedAt). */
   keyPart?: string;
   /** Who asked: the member in the chat or on the page by default; the system for the autopilot. */
@@ -161,6 +163,7 @@ function proposalOf(input: RecordDraftInput): Record<string, unknown> {
     ...(input.approved?.length ? { approved: [...new Set(input.approved)].slice(0, MAX_RUN_KEYS) } : {}),
     ...(input.scheduled ? { scheduled: true } : {}),
     ...(input.replaced ? { replaced: input.replaced } : {}),
+    ...(input.version ? { version: input.version } : {}),
   };
 }
 

@@ -18,6 +18,7 @@ import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseShortlistEnabled } from "@/lib/raise/shortlist/flags";
 import { isRaiseRoomEnabled, isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
+import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
@@ -43,7 +44,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -78,6 +79,8 @@ export interface HelpBodyProps {
   roomQuestions?: boolean;
   /** Vizzy reads the data room and suggests changes for an admin to confirm (isRaiseRoomVizzyEnabled()). */
   roomVizzy?: boolean;
+  /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
+  applicationsVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */
@@ -142,6 +145,8 @@ export interface HelpBodyProps {
   imageVersions?: boolean;
   /** Review lists the email and image style and the notes Vizzy suggested (isAgentRecordEnabled(), a server switch: the drawer gets it from the admin shell). */
   agentRecord?: boolean;
+  /** Deck versions Vizzy saves are in the agent record (isAgentRecordDecksEnabled(), a server switch: the drawer gets it from the admin shell). */
+  agentRecordDecks?: boolean;
   /** Readers per language and one language list (isLanguageReadersEnabled(), a server switch: the drawer gets it from the admin shell). */
   languageReaders?: boolean;
   /** Follow-ups from the investor and funding board in Review (isRaiseFollowupsEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -334,6 +339,13 @@ export const HELP_PAGES: HelpPage[] = [
     "raise_room_links",
   ),
   page(
+    "application-drafts",
+    "Application drafts",
+    "grow",
+    "Paste an accelerator's or grant's questions, write and check an answer to each, then copy each one into the form.",
+    "raise_applications",
+  ),
+  page(
     "ask-the-room",
     "Ask the room",
     "grow",
@@ -430,6 +442,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "raise_shortlist") return isRaiseShortlistEnabled();
   if (p.onlyWhen === "raise_room") return isRaiseRoomEnabled();
   if (p.onlyWhen === "raise_room_links") return isRaiseRoomLinksEnabled();
+  if (p.onlyWhen === "raise_applications") return isRaiseApplicationsEnabled();
   if (p.onlyWhen === "room_chat") return isRoomChatEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();

@@ -11,7 +11,7 @@ vi.mock("next/link", async () => {
   const { createElement: h } = await import("react");
   return { default: ({ href, children, ...rest }: { href: string; children: unknown }) => h("a", { href, ...rest }, children as never) };
 });
-const { UpdateEditor } = await import("./UpdateEditor");
+const { UpdateEditor, typedCurrencies } = await import("./UpdateEditor");
 const { UpdatesView } = await import("./UpdatesView");
 
 const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
@@ -49,6 +49,8 @@ const view = (over: Partial<UpdateView> = {}): UpdateView => ({
   canAdmin: true,
   addable: [],
   typedAbout: [],
+  currencies: ["GBP", "USD", "EUR"],
+  moreCurrencies: false,
   ...over,
 });
 const editor = (v: UpdateView) => clean(renderToStaticMarkup(createElement(UpdateEditor, { initial: v, now: NOW })));
@@ -117,5 +119,21 @@ describe("the Updates tab", () => {
     expect(out).toContain(UPDATE_WORDS.draftThisMonth);
     expect(tab(overview(), false)).not.toContain(UPDATE_WORDS.draftThisMonth);
     expect(tab(overview(), false)).toContain("Your plan doesn't include the Raise kit.");
+  });
+});
+
+describe("a typed amount's currency", () => {
+  it("keeps USD, GBP and EUR in their order, then adds the more the update offers", () => {
+    expect(typedCurrencies(["GBP", "USD", "EUR"])).toEqual(["USD", "GBP", "EUR"]);
+    expect(typedCurrencies(undefined)).toEqual(["USD", "GBP", "EUR"]);
+    expect(typedCurrencies(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"])).toEqual(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+  });
+});
+
+describe("the page's own terms check", () => {
+  it("catches a cap in crore only when the view says more currencies are on", () => {
+    const line = "Closing at a ₹40 crore cap.";
+    expect(editor(view({ update: update({ intro: line }), moreCurrencies: true }))).toContain(CHECK_WORDS.terms(line));
+    expect(editor(view({ update: update({ intro: line }) }))).not.toContain(CHECK_WORDS.terms(line));
   });
 });

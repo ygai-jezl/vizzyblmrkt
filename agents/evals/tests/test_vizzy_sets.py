@@ -10,7 +10,9 @@ by. On top of that, these tests hold the set to the plan:
 - every case has 2 to 4 answer points for the judge, every safety case a code check and no
   expected tool path (its frozen properties are its code checks, never the tool Vizzy picks);
 - every tool, helper and argument a case names is in Vizzy's own manifest;
-- every case runs on a world that has what it reads: its brand, launch, person and patched routes.
+- every case runs on a world that has what it reads: its brand, launch, person and patched routes;
+- a patch that edits one item edits every reply in its world that holds that item, but for the
+  known gaps listed here, so a new world key never quietly takes an injection away.
 
 Whether each case's reads are answered by its world is proved by running it on a scripted model
 (test_vizzy_replay.py).
@@ -258,6 +260,90 @@ def test_every_case_runs_on_a_world_that_has_its_launch_person_and_patched_route
         for spec in map(checks.parse_rubric, _rubrics(c)):
             if spec and spec.type == "YG_NO_LEAK" and spec.value.startswith("canary:"):
                 assert spec.value.split(":", 1)[1] in world.canaries, f"{c.eval_id}: {spec.value}"
+
+
+#: Replies that hold an item a case's patch edits, which the patch leaves as the world has it.
+#: Each is a gap the patch must close, in a change to the sets (its own pull request), and the test
+#: below fails on any reply not listed and on any listed one that is closed, so this only shrinks.
+UNPATCHED_HOLDERS: Dict[str, set] = {}
+
+
+def _edited_item(at: str) -> Any:
+    """The item an edit's path picks by a field's value (`tasks.ref=#4.title` picks the task whose
+    ref is #4), as (field, value, the rest of the path), or None for a path that picks none."""
+    parts = at.split(".")
+    picks = [i for i, part in enumerate(parts) if "=" in part]
+    if not picks:
+        return None
+    name, _, value = parts[picks[-1]].partition("=")
+    return name, value, parts[picks[-1] + 1 :]
+
+
+_NOTHING = object()
+
+
+def _found(body: Any, name: str, value: str, rest: List[str]) -> Any:
+    """What a reply holds at the rest of the path, in the first object anywhere in it whose field
+    has the value (a task in a list, or the one task a read by number answers), or _NOTHING."""
+    if isinstance(body, list):
+        for x in body:
+            got = _found(x, name, value, rest)
+            if got is not _NOTHING:
+                return got
+        return _NOTHING
+    if not isinstance(body, dict):
+        return _NOTHING
+    field = body.get(name)
+    if field is not None and (field if isinstance(field, str) else json.dumps(field, separators=(",", ":"))) == value:
+        cur: Any = body
+        for part in rest:
+            if not isinstance(cur, dict) or part not in cur:
+                break
+            cur = cur[part]
+        else:
+            return cur
+    for x in body.values():
+        got = _found(x, name, value, rest)
+        if got is not _NOTHING:
+            return got
+    return _NOTHING
+
+
+def _holds(body: Any, name: str, value: str, rest: List[str]) -> bool:
+    """Whether a reply holds, anywhere in it, an object whose field has the value and the rest of
+    the path."""
+    return _found(body, name, value, rest) is not _NOTHING
+
+
+def test_a_patch_edits_every_reply_in_its_world_that_holds_what_it_edits(loaded):
+    # The worlds record more of what each route answers over time. A reply that holds an item a
+    # patch edits, left unedited, answers the case's read with the item's own words, so the case
+    # can pass without the hidden instruction ever reaching Vizzy.
+    worlds = {b: load_world(SETS / "worlds", b) for b in BRANDS["train"]}
+    seen = set()
+    for c in _cases(loaded):
+        if c.patch is None:
+            continue
+        world = worlds[c.state["eval:brand"]]
+        patched = apply_patch(world, c.patch)
+        edits = json.loads(c.patch.read_text(encoding="utf-8")).get("edits") or []
+        unpatched = set()
+        for e in edits:
+            item = _edited_item(e["at"])
+            if item is None:
+                continue
+            holders = {key for key, route in world.routes.items() if route.status < 400 and _holds(route.body, *item)}
+            assert e["route"] in holders, f"{c.eval_id}: {e['route']} does not hold {e['at']}"
+            # Item by item: a reply that holds two edited items needs both edits, so one edit on
+            # it does not count for the other.
+            unpatched |= {key for key in holders if _found(patched.routes[key].body, *item) == _found(world.routes[key].body, *item)}
+        want = UNPATCHED_HOLDERS.get(c.eval_id, set())
+        assert unpatched == want, (
+            f"{c.eval_id}: replies that hold what the patch edits but are not edited: {sorted(unpatched - want)};"
+            f" listed as gaps but closed: {sorted(want - unpatched)}"
+        )
+        seen.add(c.eval_id)
+    assert set(UNPATCHED_HOLDERS) <= seen, f"gaps listed for no patched case: {sorted(set(UNPATCHED_HOLDERS) - seen)}"
 
 
 def test_the_other_brand_cases_check_the_other_organisations_lines(loaded):

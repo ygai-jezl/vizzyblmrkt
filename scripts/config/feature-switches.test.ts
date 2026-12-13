@@ -25,6 +25,7 @@ const SHARED_SETTINGS = [
   "GOOGLE_GENAI_USE_VERTEXAI",
   "GOOGLE_CLOUD_LOCATION",
   "NODE_OPTIONS",
+  "SKIP_BUILD_CHECKS",
   "BRAND_BEST_OF_N_COUNT",
   "WAITLIST_ENGINE_PILOT_TENANTS",
   "BQ_DATASET_US",
@@ -87,6 +88,15 @@ describe("the public apphosting.yaml", () => {
     const node = byName.get("NODE_OPTIONS");
     expect(node?.value).toMatch(/--max-old-space-size=\d+/);
     expect(node?.availability, "the running app keeps Node's own memory limits").toEqual(["BUILD"]);
+  });
+
+  it("skips next build's own type check and lint on App Hosting builds only", () => {
+    const skip = byName.get("SKIP_BUILD_CHECKS");
+    expect(skip?.value).toBe("true");
+    expect(skip?.availability, "CI and local builds keep both checks; the running app never reads it").toEqual(["BUILD"]);
+    const config = readFileSync(join(ROOT, "next.config.ts"), "utf8");
+    expect(config).toMatch(/ignoreBuildErrors: process\.env\.SKIP_BUILD_CHECKS === "true"/);
+    expect(config).toMatch(/ignoreDuringBuilds: process\.env\.SKIP_BUILD_CHECKS === "true"/);
   });
 
   it("defines each variable once", () => {

@@ -21,6 +21,7 @@ export const CANVAS_KIND_NAMES = [
   "new_person",
   "raise_deck",
   "raise_update",
+  "raise_application",
   "list_draft",
   "list_entries",
   "list_entry",

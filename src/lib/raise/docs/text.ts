@@ -1,5 +1,5 @@
 import { LABEL_WORDS, PERIOD_WORDS } from "./words";
-import type { MetricBlock, Slide } from "./types";
+import type { Currency, MetricBlock, Slide } from "./types";
 
 /**
  * How a number sits inside a slide's words: stored text holds {{mb_xxxxxxxx}} (the block's display)
@@ -106,11 +106,28 @@ export function clock(seconds: number): string {
 
 // ----- Numbers ---------------------------------------------------------------------------------
 
-const SIGN = { GBP: "£", USD: "$", EUR: "€" } as const;
+/** The sign before an amount: dollars other than US ones say whose they are. */
+const SIGN: Record<Currency, string> = { GBP: "£", USD: "$", EUR: "€", CAD: "C$", AUD: "A$", NZD: "NZ$", INR: "₹", SGD: "S$" };
+/** Where an amount's digits group: rupees in lakhs and crores (₹12,34,567), the rest in thousands. */
+const MONEY_LOCALE: Partial<Record<Currency, string>> = { INR: "en-IN" };
 
-export function formatNumber(n: number): string {
+/** A figure with no sign; given an amount's currency, grouped as that currency's figures are (a rupee chart's axis). */
+export function formatNumber(n: number, currency?: Currency): string {
   const digits = Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2;
-  return new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat((currency && MONEY_LOCALE[currency]) ?? "en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
+}
+
+/**
+ * An amount with its currency's sign: "£14,200", "C$14,200", "₹12,34,567". Decimals as formatNumber
+ * gives them, never more than the currency has; for pounds, dollars and euros exactly as before.
+ */
+export function formatMoney(n: number, currency: Currency = "GBP"): string {
+  const locale = MONEY_LOCALE[currency] ?? "en-GB";
+  const own = new Intl.NumberFormat(locale, { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  const digits = Math.min(own, Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2);
+  const parts = new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: 0 }).formatToParts(Math.abs(n));
+  const figure = parts.filter((p) => p.type === "integer" || p.type === "group" || p.type === "decimal" || p.type === "fraction").map((p) => p.value).join("");
+  return `${n < 0 ? "-" : ""}${SIGN[currency]}${figure}`;
 }
 
 /**
@@ -129,8 +146,7 @@ export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" |
   } else if (b.unit === "share") {
     out = `${formatNumber(Math.round(b.value))}%`;
   } else if (b.unit === "money") {
-    const sign = SIGN[b.currency ?? "GBP"];
-    out = b.value < 0 ? `-${sign}${formatNumber(-b.value)}` : `${sign}${formatNumber(b.value)}`;
+    out = formatMoney(b.value, b.currency ?? "GBP");
   } else {
     out = formatNumber(b.value);
   }

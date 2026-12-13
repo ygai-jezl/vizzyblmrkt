@@ -9,10 +9,10 @@ import { CANVAS_LINES, DRAFT_KINDS, DRAFT_TYPE, lineByKey, lineFor, RECORD_ACTIO
 const lines = SOURCES as readonly SourceLine[];
 
 describe("agent record sources", () => {
-  it("keeps the 12 actions of the plan, each once, with a key Vizzy reads it by", () => {
-    expect(RECORD_ACTIONS).toHaveLength(12);
-    expect(new Set(RECORD_ACTIONS).size).toBe(12);
-    expect(new Set(lines.map((l) => l.key)).size).toBe(12);
+  it("keeps the 12 actions of the plan and deck versions, each once, with a key Vizzy reads it by", () => {
+    expect(RECORD_ACTIONS).toHaveLength(13);
+    expect(new Set(RECORD_ACTIONS).size).toBe(13);
+    expect(new Set(lines.map((l) => l.key)).size).toBe(13);
     for (const l of lines) {
       expect(l.action, l.key).toMatch(AGENT_ACTION_NAME);
       expect(lineFor(l.action)).toBe(l);
@@ -33,6 +33,8 @@ describe("agent record sources", () => {
     expect(CANVAS_LINES.person_plan).toHaveProperty("none");
     expect(CANVAS_LINES.person_fields).toHaveProperty("none");
     expect(CANVAS_LINES.new_person).toHaveProperty("none");
+    // A deck version Vizzy saves is recorded (AGENT_RECORD_DECKS_ENABLED).
+    expect(CANVAS_LINES.raise_deck).toEqual({ action: "raise_deck.draft" });
   });
 
   it("names a loop kind with a line in LOOPS and a Review section for each", () => {
@@ -57,9 +59,10 @@ describe("agent record sources", () => {
       expect(l.expiryDays, l.key).toBeGreaterThan(0);
       expect(l.expiryDays, l.key).toBeLessThanOrEqual(AGENT_ACTION_LIMITS.maxExpiryDays);
     }
-    // Content plans, the autopilot, invite waves and map runs count at their own paths (loops step 5).
+    // Content plans, the autopilot, invite waves and map runs count at their own paths (loops step 5),
+    // and a deck's words count under raise_write, which counts no answer yet.
     const own = lines.filter((l) => l.countsAt === "own_path").map((l) => l.action).sort();
-    expect(own).toEqual(["autopilot.draft", "brand_map.research", "brand_map.suggest", "content_plan.draft", "invite_wave.draft"]);
+    expect(own).toEqual(["autopilot.draft", "brand_map.research", "brand_map.suggest", "content_plan.draft", "invite_wave.draft", "raise_deck.draft"]);
   });
 
   it("keeps the brand's styles and notes for admins only, as on their pages", () => {

@@ -47,6 +47,13 @@ env:
     value: --max-old-space-size=4096
     availability:
       - BUILD
+  # The build skips `next build`'s own type check and lint (see next.config.ts). By 13 Dec 2026
+  # the type check alone passed the 4 GB heap above, and the machine has about 8 GB. CI runs both
+  # checks on every pull request before anything reaches dev or main.
+  - variable: SKIP_BUILD_CHECKS
+    value: "true"
+    availability:
+      - BUILD
 
   # ===== What your environment file sets =====
   # Nothing below is set here, because each value names one deployment. Put the ones you
@@ -726,6 +733,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Deck versions in the agent record: each version Vizzy saves of a deck or lender pack waits until
+  # a person keeps it (saves over it, marks it sent, copies it for a fund) or dismisses it (puts an
+  # older version back, deletes the deck), and get_drafts counts them. Needs AGENT_RECORD_ENABLED
+  # and RAISE_KIT_ENABLED. Records still close while off.
+  - variable: AGENT_RECORD_DECKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Fields on people and companies, managed in Settings › Data model with every change kept.
   # Needs AUDIENCE_ONE_VIEW_ENABLED and ONTOLOGY_PERSON_IDS_ENABLED.
   - variable: AUDIENCE_FIELDS_ENABLED
@@ -1352,6 +1367,22 @@ env:
   # which waits under the item on the Room tab and in Review until an admin confirms or dismisses it.
   # Needs RAISE_ROOM_ENABLED and VIZZY_RAISE_ENABLED; each call needs the brand's Raise kit grant.
   - variable: RAISE_ROOM_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Application drafts: Content › Raise kit › Applications, where the team pastes an accelerator's or
+  # grant's questions, writes or checks an answer to each, and copies them into the form; with
+  # VIZZY_RAISE_ENABLED, Vizzy drafts answers from the chat. YouGrow never submits anything. Needs
+  # RAISE_KIT_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_APPLICATIONS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # More currencies on decks and investor updates: Canadian, Australian, New Zealand and Singapore
+  # dollars and Indian rupees beside pounds, dollars and euros, each with its own sign (C$, A$, NZ$,
+  # S$, ₹), never converted. Off, only GBP, USD and EUR are offered; a deck already in another keeps
+  # it. Needs RAISE_KIT_ENABLED.
+  - variable: RAISE_MORE_CURRENCIES_ENABLED
     value: "false"
     availability:
       - RUNTIME

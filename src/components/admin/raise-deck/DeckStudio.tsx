@@ -529,6 +529,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           evidence={evidence}
           section={slide.section}
           currency={lastCurrency(slides)}
+          currencies={view.currencies}
           preset={preset}
           now={now}
           onClose={() => {
@@ -538,7 +539,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           onInsert={insert}
         />
       ) : (
-        <InsertNumberDialog key={`${slide.id}-${panel === "insert"}`} open={panel === "insert"} options={view.numberOptions} onClose={() => setPanel(null)} onInsert={insert} />
+        <InsertNumberDialog key={`${slide.id}-${panel === "insert"}`} open={panel === "insert"} options={view.numberOptions} currencies={view.currencies} onClose={() => setPanel(null)} onInsert={insert} />
       )}
       {where ? (
         <WhereItLives

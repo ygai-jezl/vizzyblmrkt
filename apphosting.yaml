@@ -47,6 +47,13 @@ env:
     value: --max-old-space-size=4096
     availability:
       - BUILD
+  # The build skips `next build`'s own type check and lint (see next.config.ts). By 13 Dec 2026
+  # the type check alone passed the 4 GB heap above, and the machine has about 8 GB. CI runs both
+  # checks on every pull request before anything reaches dev or main.
+  - variable: SKIP_BUILD_CHECKS
+    value: "true"
+    availability:
+      - BUILD
 
   # ===== What your environment file sets =====
   # Nothing below is set here, because each value names one deployment. Put the ones you

@@ -24,6 +24,7 @@ UPDATES_PATH = "/api/agent/raise/updates"
 FAQ_PATH = "/api/agent/raise/faq"
 ROOM_QUESTIONS_PATH = "/api/agent/raise/room-questions"
 ROOM_PATH = "/api/agent/raise/room"
+APPLICATIONS_PATH = "/api/agent/raise/applications"
 _TIMEOUT_SECONDS = 150  # one model call plus the context pack
 
 AUDIENCES = ("investor", "lender")
@@ -156,6 +157,24 @@ _DATA_ROOM_ERRORS = {
     "rate_limited": "I've suggested several room changes just now. Please try again in a few minutes.",
     "invalid_input": "The request was missing something.",
     "canvas_auth_unconfigured": "The data room from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
+}
+
+
+# Application drafts (RAISE_APPLICATIONS_ENABLED) have their own words.
+_APPLICATIONS_OFF = "Application drafts from chat aren't switched on in this environment yet."
+_APPLICATIONS_ERRORS = {
+    "unavailable": _APPLICATIONS_OFF,
+    "http_404": _APPLICATIONS_OFF,
+    "not_included": "The Raise kit isn't included in this brand's plan, so I can't work on applications.",
+    "forbidden": "Only an admin can save answers to an application. They can ask me, or write them on its page.",
+    "application_not_found": "I couldn't find that application. I'll list them with get_raise_application.",
+    "not_found": "I couldn't find that application. I'll list them with get_raise_application.",
+    "question_not_found": "That question isn't in the application any more. I'll read it again for the question ids",
+    "stale_version": "Someone saved the application after I read it. I'll read it again before saving",
+    "rate_limited": "I've saved several answers just now. Please try again in a few minutes.",
+    "invalid_input": "The request was missing something",
+    "canvas_auth_unconfigured": "Application drafts from chat aren't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
 
@@ -728,3 +747,87 @@ def revise_update(
             payload[key] = lines
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_update_response(status_code, body_text)
+
+
+# ----- Application drafts (RAISE_APPLICATIONS_ENABLED) ------------------------------------------
+
+_APPLICATION_ID = re.compile(r"^rap_[a-z0-9]{12}$")
+_APP_QUESTION_ID = re.compile(r"^aq_[a-z0-9]{8}$")
+_ANSWERS_PER_CALL = 10
+_ANSWER_CHARS = 5000
+
+
+def is_application_id(value: str) -> bool:
+    return bool(_APPLICATION_ID.match((value or "").strip()))
+
+
+def get_application(state: "dict | None", application_id: str = "") -> dict:
+    """One application's questions and answers, or the list with no id."""
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    wanted = (application_id or "").strip()
+    if wanted and not _APPLICATION_ID.match(wanted):
+        return {"status": "needs_application", "message": "Call get_raise_application with no id to list the applications, then pass one's id (rap_...)."}
+    query = f"?applicationId={urllib.parse.quote(wanted, safe='')}" if wanted else ""
+    status_code, body_text = _request("GET", base + APPLICATIONS_PATH + query, token)
+    body = _json(body_text)
+    if 200 <= status_code < 300:
+        return {"status": "success", **body}
+    return error_result(status_code, body, _APPLICATIONS_ERRORS)
+
+
+def answer_application(state: "dict | None", application_id: str, version: int, answers: "list | None", replace: bool = False) -> dict:
+    """Save up to 10 answers, each marked as Vizzy's. The team checks and copies them into the form."""
+    aid = (application_id or "").strip()
+    if not _APPLICATION_ID.match(aid):
+        return {"status": "needs_application", "message": "Read the application with get_raise_application first, then pass its id (rap_...)."}
+    if int(version or 0) <= 0:
+        return {"status": "needs_version", "message": "Read the application with get_raise_application first, then pass the version it shows."}
+    cleaned: list = []
+    for item in answers or []:
+        if not isinstance(item, dict):
+            continue
+        qid = str(item.get("question_id") or item.get("questionId") or "").strip()
+        text = str(item.get("answer") or "").strip()
+        if not _APP_QUESTION_ID.match(qid) or not text:
+            continue
+        # A payments or accounts key never goes into an answer (a long web address may: forms ask for one).
+        if _KEY_LIKE.search(text):
+            return {"status": "refused", "message": "That answer looks like it holds a payments or accounts key, so I didn't save it. Leave keys out of answers."}
+        cleaned.append({"questionId": qid, "answer": text[:_ANSWER_CHARS]})
+    if not cleaned:
+        return {"status": "needs_answers", "message": "Pass each answer with its question's id (aq_...) from get_raise_application."}
+    if len(cleaned) > _ANSWERS_PER_CALL:
+        return {"status": "too_many", "message": f"Save at most {_ANSWERS_PER_CALL} answers at a time: send the rest in a second call after reading the application again."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    payload: dict = {
+        "kind": "raise_application",
+        "action": "save_draft",
+        "mode": "answer",
+        "scope": {"kind": "raise_application", "applicationId": aid},
+        "baseVersion": int(version),
+        "answers": cleaned,
+    }
+    if replace:
+        payload["replace"] = True
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    body = _json(body_text)
+    if 200 <= status_code < 300 and body.get("ok"):
+        card = body.get("card")
+        return {
+            "status": "success",
+            "applicationId": body.get("id"),
+            "version": _version_of(card),
+            "url": body.get("url"),
+            "card": card,
+            "warnings": body.get("warnings", []),
+            # Questions left because someone on the team wrote them: ask the founder before sending them again.
+            "skipped": [s for s in body.get("skipped") or [] if isinstance(s, dict)],
+            "message": body.get("summary") or "Saved the answers. The team checks each one and copies it into the form.",
+        }
+    return error_result(status_code, body, _APPLICATIONS_ERRORS)

@@ -31,6 +31,9 @@ import type { CanvasKindName } from "./names";
  *    person opens on Content › Raise kit. Nothing is sent or shared.
  *  - `raise_update`: an investor update drafted or changed from the chat (scope: the update, by
  *    its `ru_` id, or the newest draft), a draft an admin sends from its page. Vizzy never sends.
+ *  - `raise_application`: answers to an application's questions from the chat (scope: the
+ *    application, by its `rap_` id), each marked as Vizzy's for the team to check and copy into the
+ *    form. YouGrow never submits anything.
  * Each kind owns its request shape, scope loading, content fill, validation,
  * persistence and the words it says back, behind one `authorDraft`, so the
  * agent endpoint stays generic.
@@ -54,6 +57,7 @@ export type CanvasScope =
   | { kind: "new_person" }
   | { kind: "raise_deck"; docId?: string | null }
   | { kind: "raise_update"; updateId?: string | null }
+  | { kind: "raise_application"; applicationId: string }
   | { kind: "list_draft"; listId?: string | null }
   | { kind: "list_entries" }
   | { kind: "list_entry"; personId: string };
@@ -97,6 +101,11 @@ export type CanvasAuthorOutcome =
        * counts made only for `created`.
        */
       saved: CanvasSaved;
+      /**
+       * What the call left as it was, each with its id and its number on the page, for the agent
+       * to ask about before sending it again (an application's questions a person answered).
+       */
+      skipped?: Array<{ id: string; n: number }>;
     }
   | {
       ok: false;

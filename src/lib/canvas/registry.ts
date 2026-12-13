@@ -13,6 +13,7 @@ import { personFieldsCanvasKind } from "./kinds/personFields";
 import { newPersonCanvasKind } from "./kinds/newPerson";
 import { raiseDeckCanvasKind } from "./kinds/raiseDeck";
 import { raiseUpdateCanvasKind } from "./kinds/raiseUpdate";
+import { raiseApplicationCanvasKind } from "./kinds/raiseApplication";
 import { listDraftCanvasKind } from "./kinds/listDraft";
 import { listEntriesCanvasKind } from "./kinds/listEntries";
 import { listEntryCanvasKind } from "./kinds/listEntry";
@@ -37,6 +38,7 @@ const KINDS = {
   new_person: newPersonCanvasKind,
   raise_deck: raiseDeckCanvasKind,
   raise_update: raiseUpdateCanvasKind,
+  raise_application: raiseApplicationCanvasKind,
   list_draft: listDraftCanvasKind,
   list_entries: listEntriesCanvasKind,
   list_entry: listEntryCanvasKind,

@@ -52,7 +52,7 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   // New comparisons the server made on opening count as a change to save before Send.
   const dirty = view.comparisonsStale || JSON.stringify(text) !== JSON.stringify({ title: u.title, intro: u.intro, wins: u.wins, hard: u.hard, help: u.help });
   // The words' checks as typed, with the send state the server last gave.
-  const live = updateChecks({ ...u, ...text }, view.canAdmin ? { listSetUp: view.listSetUp, privacyUrl: view.privacyUrl, recipients: view.recipients, max: L.recipients } : null, now);
+  const live = updateChecks({ ...u, ...text }, view.canAdmin ? { listSetUp: view.listSetUp, privacyUrl: view.privacyUrl, recipients: view.recipients, max: L.recipients } : null, now, view.moreCurrencies === true);
 
   const fail = async (res: Response | null) => {
     const body = await res?.json().catch(() => null);

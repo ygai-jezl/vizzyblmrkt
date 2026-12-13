@@ -1,4 +1,5 @@
 import { numbersIn } from "@/lib/raise/docs/checks";
+import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
 import { UPDATE_SECTIONS, type RaiseUpdate } from "./types";
 import { CHECK_WORDS } from "./words";
 
@@ -17,6 +18,13 @@ const TERMS: RegExp[] = [
   /\bSAFEs?\b/,
   /(?:[£$€]\s?\d[\d.,]*\s?(?:k|m|bn|million|billion)?|\d[\d.,]*\s?(?:k|m|bn|million|billion))\s+(?:valuation\s+)?cap\b/i,
 ];
+/**
+ * With more currencies on (RAISE_MORE_CURRENCIES_ENABLED), also a cap in rupees, after a code (INR,
+ * SGD and the rest) or in lakh or crore: "₹40 crore cap", "INR 40 crore cap", "50 lakh cap".
+ */
+const MORE_TERMS: RegExp[] = [
+  /(?:(?:₹|\b(?:usd|gbp|eur|cad|aud|nzd|inr|sgd))\s?\d[\d.,]*\s?(?:k|m|bn|million|billion|lakhs?|crores?)?|\d[\d.,]*\s?(?:lakhs?|crores?))\s+(?:valuation\s+)?cap\b/i,
+];
 
 export const TYPED_STALE_DAYS = 30;
 const DAY = 86_400_000;
@@ -27,9 +35,13 @@ export function printedLines(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "
   return [u.title, ...u.intro.split(/\n+/), ...UPDATE_SECTIONS.flatMap((k) => u[k]), ...numbers].map((l) => l.trim()).filter(Boolean);
 }
 
-/** The lines of an update that offer shares or set terms, as written. Pure. */
-export function termsIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help"> & Partial<Pick<RaiseUpdate, "numbers">>): string[] {
-  return [...new Set(printedLines(u).filter((l) => TERMS.some((re) => re.test(l))))];
+/**
+ * The lines of an update that offer shares or set terms, as written. `more` is whether more
+ * currencies are on: the server reads the switch, and a page passes what its view says. Pure.
+ */
+export function termsIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help"> & Partial<Pick<RaiseUpdate, "numbers">>, more = isRaiseMoreCurrenciesEnabled()): string[] {
+  const rules = more ? [...TERMS, ...MORE_TERMS] : TERMS;
+  return [...new Set(printedLines(u).filter((l) => rules.some((re) => re.test(l))))];
 }
 
 /**
@@ -65,12 +77,15 @@ export interface UpdateChecks {
   passes: string[];
 }
 
-/** Everything that stops Send or should be looked at. `send` is left out for a check of the words alone. Pure. */
-export function updateChecks(u: RaiseUpdate, send: SendState | null, now: Date = new Date()): UpdateChecks {
+/**
+ * Everything that stops Send or should be looked at. `send` is left out for a check of the words
+ * alone; `more` is as for termsIn. Pure.
+ */
+export function updateChecks(u: RaiseUpdate, send: SendState | null, now: Date = new Date(), more = isRaiseMoreCurrenciesEnabled()): UpdateChecks {
   const blocks: string[] = [];
   const warnings: string[] = [];
   const passes: string[] = [];
-  const terms = termsIn(u);
+  const terms = termsIn(u, more);
   for (const line of terms) blocks.push(CHECK_WORDS.terms(line.length > 160 ? `${line.slice(0, 157)}...` : line));
   if (!terms.length) passes.push(CHECK_WORDS.termsShort);
   if (!u.title.trim()) blocks.push(CHECK_WORDS.noSubject);

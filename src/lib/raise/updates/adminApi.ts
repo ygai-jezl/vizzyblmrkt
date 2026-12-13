@@ -9,6 +9,7 @@ import { MEASURE_KEYS, isMeasureKey, measureOf } from "@/lib/metrics/measures";
 import { platformOrigin } from "@/lib/platform/origin";
 import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
 import { allowedCurrencies, currenciesIn } from "@/lib/raise/docs/currencies";
+import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
 import { requestFor } from "@/lib/raise/docs/draft";
 import { blockName, fillBlock, metricReader, typedBlock, type MetricDeps } from "@/lib/raise/docs/metrics";
 import { labelWords } from "@/lib/raise/docs/text";
@@ -162,6 +163,8 @@ export interface UpdateView {
   typedAbout: Array<{ key: string; name: string; unit: string }>;
   /** The currencies a typed amount can be in: GBP, USD and EUR, all of them with RAISE_MORE_CURRENCIES_ENABLED, and any the update already holds. */
   currencies: Currency[];
+  /** Whether RAISE_MORE_CURRENCIES_ENABLED is on, so the page's own terms check matches the server's. */
+  moreCurrencies: boolean;
 }
 
 async function addableOf(ctx: TenantContext, deps: UpdatesApiDeps): Promise<AddableNumber[]> {
@@ -208,6 +211,7 @@ export async function viewOf(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesAp
     addable: u.status === "draft" ? await addableOf(ctx, deps) : [],
     typedAbout: TYPED_ABOUT.map((k) => ({ key: k, name: blockName(k, "total"), unit: measureOf(k).unit })),
     currencies: allowedCurrencies(currenciesIn(u.numbers.map((n) => n.block))),
+    moreCurrencies: isRaiseMoreCurrenciesEnabled(),
   };
 }
 

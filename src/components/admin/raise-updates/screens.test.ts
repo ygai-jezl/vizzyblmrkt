@@ -50,6 +50,7 @@ const view = (over: Partial<UpdateView> = {}): UpdateView => ({
   addable: [],
   typedAbout: [],
   currencies: ["GBP", "USD", "EUR"],
+  moreCurrencies: false,
   ...over,
 });
 const editor = (v: UpdateView) => clean(renderToStaticMarkup(createElement(UpdateEditor, { initial: v, now: NOW })));
@@ -126,5 +127,13 @@ describe("a typed amount's currency", () => {
     expect(typedCurrencies(["GBP", "USD", "EUR"])).toEqual(["USD", "GBP", "EUR"]);
     expect(typedCurrencies(undefined)).toEqual(["USD", "GBP", "EUR"]);
     expect(typedCurrencies(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"])).toEqual(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+  });
+});
+
+describe("the page's own terms check", () => {
+  it("catches a cap in crore only when the view says more currencies are on", () => {
+    const line = "Closing at a ₹40 crore cap.";
+    expect(editor(view({ update: update({ intro: line }), moreCurrencies: true }))).toContain(CHECK_WORDS.terms(line));
+    expect(editor(view({ update: update({ intro: line }) }))).not.toContain(CHECK_WORDS.terms(line));
   });
 });

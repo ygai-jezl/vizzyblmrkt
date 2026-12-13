@@ -6,6 +6,7 @@ import { CURRENCIES, FIRST_CURRENCIES, MetricBlockSchema } from "./types";
 import { MONEY_WORDS, OP_ISSUES } from "./words";
 import { numbersIn } from "./checks";
 import { madeUpFigures } from "@/lib/raise/said/intro";
+import { termsIn } from "@/lib/raise/updates/checks";
 import { block, slide } from "./testing/fixtures";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -121,13 +122,92 @@ describe("words", () => {
 });
 
 describe("figure checks on the new signs", () => {
+  const GBP = ["MRR: £14,200 a month"];
+  const CAD = ["MRR: C$14,200 a month"];
+  const INR = ["MRR: ₹12,34,567 a month"];
+
   it("read a figure after C$, NZ$ or ₹ as the same figure the deck shows", () => {
     expect(numbersIn("We sold C$14,200 and ₹12,34,567 last year")).toEqual(["14,200", "12,34,567"]);
-    // Words that quote a deck's figure with its own sign are no made-up figure; a US dollar sign on Canadian dollars is.
-    const facts = ["Monthly sales: C$14,200", "Costs: ₹12,34,567", "Users: NZ$900"];
-    expect(madeUpFigures("Sales reached C$14,200 and costs ₹12,34,567.", facts)).toEqual([]);
-    expect(madeUpFigures("Costs were ₹1,234,567.", facts)).toEqual([]);
-    expect(madeUpFigures("Sales reached $14,200.", facts)).toEqual(["$14200"]);
-    expect(madeUpFigures("Sales reached C$15,000.", facts)).toEqual(["15000"]);
+  });
+
+  it("off, give dev's result for every figure, a new sign reading as a bare figure", () => {
+    off();
+    // Each pair is [words, facts, dev's result].
+    const DEV: Array<[string, string[], string[]]> = [
+      ["Our MRR is C$99,000.", GBP, ["99000"]],
+      ["Our MRR is CAD 99,000.", GBP, ["99000"]],
+      ["Our MRR is S$1.2m.", GBP, ["1200000"]],
+      ["Our MRR is C$14,200.", GBP, []],
+      ["Our MRR is CAD 14,200.", GBP, []],
+      ["Our MRR is ₹14,200.", GBP, []],
+      ["Our MRR is A$14,200.", GBP, []],
+      ["Our MRR is $14,200.", GBP, ["$14200"]],
+      ["Our MRR is £14,200.", CAD, ["£14200"]],
+      ["Our MRR is A$14,200.", CAD, []],
+      ["Our MRR is C$14,200 a month.", CAD, []],
+      ["Our MRR is ₹12.3 lakh.", INR, ["12.3"]],
+      ["We make ₹4 crore a year.", ["Clinics: 4"], []],
+      ["Revenue is ₹50 lakh.", ["Team: 50"], []],
+      ["We make £4 million a year.", ["Clinics: 4"], ["£4000000"]],
+      ["Sales reached C$15,000.", CAD, ["15000"]],
+    ];
+    for (const [t, facts, dev] of DEV) expect(madeUpFigures(t, facts), t).toEqual(dev);
+  });
+
+  it("on, a figure in one currency never passes for the same digits in another", () => {
+    on();
+    for (const t of ["Our MRR is C$14,200.", "Our MRR is A$14,200.", "Our MRR is ₹14,200.", "Our MRR is CAD 14,200.", "Our MRR is $14,200."]) {
+      expect(madeUpFigures(t, GBP), t).toHaveLength(1);
+    }
+    expect(madeUpFigures("Our MRR is A$14,200.", CAD)).toEqual(["AUD:14200"]);
+    expect(madeUpFigures("Our MRR is £14,200.", CAD)).toEqual(["GBP:14200"]);
+    expect(madeUpFigures("Our MRR is C$99,000.", GBP)).toEqual(["CAD:99000"]);
+  });
+
+  it("on, the same currency written another way passes, and a bare figure still matches one with a sign", () => {
+    on();
+    expect(madeUpFigures("Our MRR is C$14,200 a month.", CAD)).toEqual([]);
+    expect(madeUpFigures("Our MRR is CAD 14,200.", CAD)).toEqual([]);
+    expect(madeUpFigures("Our MRR is C$14.2k.", CAD)).toEqual([]);
+    expect(madeUpFigures("Our MRR is 14,200.", CAD)).toEqual([]);
+    expect(madeUpFigures("Our MRR is ₹1,234,567.", INR)).toEqual([]);
+    expect(madeUpFigures("Our MRR is INR 12,34,567.", INR)).toEqual([]);
+    expect(madeUpFigures("Our MRR is USD 14,200.", ["MRR: $14,200"])).toEqual([]);
+    expect(madeUpFigures("Our MRR is £14,200 and 4,310 people signed up.", [...GBP, "Sign-ups: 4,310"])).toEqual([]);
+  });
+
+  it("on, lakh and crore scale a figure, so a small fact never covers it", () => {
+    on();
+    expect(madeUpFigures("We make ₹4 crore a year.", ["Clinics: 4"])).toEqual(["INR:40000000"]);
+    expect(madeUpFigures("Revenue is ₹50 lakh.", ["Team: 50"])).toEqual(["INR:5000000"]);
+    expect(madeUpFigures("Revenue is 12 lakh rupees a month.", ["Runway: 12 months"])).toEqual(["1200000"]);
+    expect(madeUpFigures("Our MRR is ₹12.3 lakh.", INR)).toEqual(["INR:1230000"]);
+    expect(madeUpFigures("We raised ₹1.5 crore.", ["Raised: ₹1,50,00,000"])).toEqual([]);
+  });
+});
+
+describe("terms in an update", () => {
+  const terms = (intro: string) => termsIn({ title: "November update", intro, wins: [], hard: [], help: [] });
+
+  it("off, catch exactly the caps dev catches", () => {
+    off();
+    expect(terms("A $4m cap on the note.")).toHaveLength(1);
+    expect(terms("A C$4m cap on the note.")).toHaveLength(1);
+    for (const t of ["A ₹40 crore cap on the note.", "An INR 40 crore cap.", "A 50 lakh cap.", "A ₹400000000 cap."]) expect(terms(t), t).toEqual([]);
+  });
+
+  it("on, also catch a cap in rupees, with a code, or in lakh or crore", () => {
+    on();
+    for (const t of ["A ₹40 crore cap on the note.", "An INR 40 crore cap.", "A 50 lakh cap.", "A ₹4,00,00,000 cap.", "A ₹400000000 valuation cap.", "An SGD 2m cap.", "A $4m cap on the note."]) {
+      expect(terms(t), t).toHaveLength(1);
+    }
+    for (const t of ["Our usage cap is 50 lakh rows.", "We raised the cap to 40 crore requests.", "Each plan has a cap."]) expect(terms(t), t).toEqual([]);
+  });
+
+  it("follow the switch the page passes, since the browser can't read it", () => {
+    off();
+    const u = { title: "November update", intro: "A ₹40 crore cap on the note.", wins: [], hard: [], help: [] };
+    expect(termsIn(u, true)).toHaveLength(1);
+    expect(termsIn(u, false)).toEqual([]);
   });
 });

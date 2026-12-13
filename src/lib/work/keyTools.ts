@@ -1183,8 +1183,8 @@ export async function keyToolsFor(call: Pick<KeyToolCall, "access">): Promise<re
   return [...KEY_TOOLS.filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts)), ...(isListsApiEnabled() ? LIST_KEY_TOOLS : [])];
 }
 
-/** A tool's input as the JSON Schema MCP's tools/list gives. */
-export function inputSchemaOf(t: KeyTool): Record<string, unknown> {
+/** A tool's input as the JSON Schema MCP's tools/list gives (Work's tools and the Sites tools). */
+export function inputSchemaOf(t: { input: z.ZodType }): Record<string, unknown> {
   const { $schema: _s, ...schema } = z.toJSONSchema(t.input, { io: "input", target: "draft-2020-12" }) as Record<string, unknown>;
   return schema;
 }

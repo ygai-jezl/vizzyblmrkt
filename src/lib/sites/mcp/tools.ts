@@ -1,0 +1,82 @@
+import { z } from "zod";
+import type { TenantContext } from "@/lib/tenant";
+import type { Tenant } from "@/lib/types/tenant";
+import type { KeyAccess, KeyToolDeps } from "@/lib/work/keyTools";
+import type { WorkKey } from "@/lib/work/keys/types";
+import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
+import { SITES_TOOL_NOTE } from "./words";
+
+/**
+ * The Sites tools (slice 4): what YouGrow's Sites server offers an AI editor such as Antigravity,
+ * for the one brand the key was made in. Each tool has a name, a title, one plain description, a
+ * zod input, and whether it reads or writes. Writes need a key that may write back now, as Work's
+ * do. Every answer carries the note that the brand's words are data.
+ *
+ * The brand comes from the key, read live (src/lib/work/keys/auth.ts), never from the arguments:
+ * no tool takes a brand, a tenant or a person.
+ */
+
+export type SitesDeps = KeyToolDeps;
+
+/** One call to the Sites server, past the key gate. */
+export interface SitesCall {
+  key: WorkKey;
+  brand: Tenant;
+  ctx: TenantContext;
+  /** This copy's own address, for links (the look's, the waitlist script's). */
+  origin: string;
+  deps: SitesDeps;
+  /** Whether the key may write now: read live, once a call (src/lib/work/keys/http.ts). */
+  access: () => Promise<KeyAccess>;
+}
+
+export type SitesRefusal = { ok: false; status: number; error: string; message: string; issues?: string[] };
+export type SitesAnswer = { ok: true; value: Record<string, unknown> } | SitesRefusal;
+
+export interface SitesTool<I extends z.ZodType = z.ZodType> {
+  name: string;
+  title: string;
+  description: string;
+  kind: "read" | "write";
+  input: I;
+  run: (call: SitesCall, args: z.infer<I>) => Promise<SitesAnswer>;
+}
+
+/** A tool, typed by its own input. */
+export function sitesTool<I extends z.ZodType>(t: SitesTool<I>): SitesTool {
+  return t as unknown as SitesTool;
+}
+
+export const sitesDone = (value: Record<string, unknown>): SitesAnswer => ({ ok: true, value });
+export const sitesRefuse = (status: number, error: string, message: string): SitesRefusal => ({ ok: false, status, error, message });
+
+const invalid = (error: z.ZodError): SitesRefusal => ({
+  ok: false,
+  status: 400,
+  error: "invalid_input",
+  message: "Something in that isn't what this tool takes. Check the arguments and try again.",
+  issues: error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
+});
+
+/** The tools a key sees: the reads, and the writes when it may write back now. */
+export async function sitesToolsFor(call: Pick<SitesCall, "access">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
+  const writes = (await call.access()) === "write";
+  return tools.filter((t) => t.kind === "read" || writes);
+}
+
+/**
+ * Run one tool as the key: a write needs a key that may write back now; then its arguments, then
+ * the tool. Every answer carries the note. Unknown names answer null.
+ */
+export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[], name: string, args: Record<string, unknown>): Promise<SitesAnswer | null> {
+  const t = tools.find((x) => x.name === name);
+  if (!t) return null;
+  if (t.kind === "write") {
+    const access = await call.access();
+    if (access !== "write") return { ok: false, status: 403, error: access, message: KEY_CALL_MESSAGES[access] };
+  }
+  const parsed = t.input.safeParse(args);
+  if (!parsed.success) return invalid(parsed.error);
+  const r = await t.run(call, parsed.data);
+  return r.ok ? { ok: true, value: { ...r.value, note: SITES_TOOL_NOTE } } : r;
+}

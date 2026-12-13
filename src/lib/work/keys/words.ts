@@ -108,6 +108,7 @@ export const KEY_CALL_MESSAGES = {
   // What a key opens (slice 4): Work, Sites or both.
   no_work: "This key doesn't open Work. Your person can make a key with Work ticked, on Work keys.",
   no_sites: "This key doesn't open Sites. Your person can make a key with Sites ticked, on Work keys.",
+  sites_off: "YouGrow's Sites tools aren't switched on in this copy of YouGrow.",
   // Coding sessions (K's Work slice).
   no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",

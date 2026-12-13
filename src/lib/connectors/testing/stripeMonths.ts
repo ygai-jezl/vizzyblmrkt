@@ -57,9 +57,10 @@ const nextMonth = (first: string) => {
 
 /**
  * The live read's stand in. `first`: the first month with anything (YYYY-MM-01); earlier months
- * and days are zeros. `now`: the moment a named period ends the day before.
+ * and days are zeros. `now`: the moment a named period ends the day before. `currency`: the
+ * account's, GBP unless given.
  */
-export function stripeLive(opts: { first?: string; now: Date }) {
+export function stripeLive(opts: { first?: string; now: Date; currency?: string }) {
   const first = opts.first ?? "2000-01-01";
   return async (_ctx: TenantContext, _actor: unknown, _id: string, query: unknown): Promise<ServiceResult<LiveAnswer>> => {
     const q = query as { stream: string; by: string; period?: LivePeriod; from?: string; to?: string };
@@ -67,7 +68,7 @@ export function stripeLive(opts: { first?: string; now: Date }) {
     const to = q.to ?? yesterday;
     const from = q.from ?? addDays(yesterday, -(PERIOD_DAYS[q.period ?? "last_28_days"] - 1));
     const rows: LiveAnswer["rows"] = [];
-    const currency = "GBP";
+    const currency = opts.currency ?? "GBP";
     if (q.by === "month") {
       for (let m = from, i = 0; m <= to; m = nextMonth(m)) {
         const on = m >= first;

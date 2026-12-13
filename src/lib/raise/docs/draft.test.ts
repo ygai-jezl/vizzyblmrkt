@@ -686,6 +686,42 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       }
     });
 
+    it("fills a CAD deck's 12 months by month from Stripe's Canadian dollars with C$, its Needs as for any deck (RAISE_MORE_CURRENCIES_ENABLED)", async () => {
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const cad = () => deps({ metrics: { ...deps().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW, currency: "CAD" }) } });
+      generate = lenderAnswer();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, cad());
+      if (!r.ok) throw new Error(r.error);
+      const s = r.value.doc.current.slides[1]!;
+      expect(revenue(s)).toHaveLength(1);
+      expect(revenue(s)[0]).toMatchObject({ grain: "month", months: 12, value: 12 * 1000 + 100 * 66, currency: "CAD", display: "C$18,600", periodWords: "12 months to Oct 2026" });
+      expect(revenue(s)[0]!.series).toHaveLength(12);
+      expect(needsSales(s)).toBe(false);
+      // The model's asks fill the slide and leave the 12 off: each in C$, and the Need stays.
+      generate = lenderAnswer([{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]);
+      const fewer = await sales(cad());
+      expect(revenue(fewer).map((b) => [b.months, b.display])).toEqual([
+        [3, "C$9,200"],
+        [6, "C$7,500"],
+        [3, "C$9,200"],
+      ]);
+      expect(salesNeeds(fewer)).toEqual(["monthly_revenue"]);
+      // Vizzy's 12 months on the CAD deck show C$ and settle its Need.
+      const doc = structuredClone(r.value.doc);
+      doc.current.slides[1]!.blocks = [];
+      doc.current.slides[1]!.needs = [{ id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" }];
+      const x = await reviseDeck(FERNHILL, doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 12 }] as never, baseVersion: doc.version }, cad() as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(revenue(x.value.doc.current.slides[1]!).map((b) => [b.grain, b.months, b.display])).toEqual([["total", 12, "C$18,600"]]);
+      expect(needsSales(x.value.doc.current.slides[1]!)).toBe(false);
+      // With more currencies off, a new deck shows no Canadian dollars: no figure, and the slide says what it needs.
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+      generate = lenderAnswer();
+      const off = await sales(cad());
+      expect(revenue(off)).toEqual([]);
+      expect(salesNeeds(off).length).toBeGreaterThan(0);
+    });
+
     it("reads each of the model's asks of sales as asked, and adds the 12 months by month unless an ask shows that figure", async () => {
       const year: unknown[] = ["month", 12, 12 * 1000 + 100 * 66, 12];
       const yearTotal: unknown[] = ["total", 12, 12 * 1000 + 100 * 66, undefined];

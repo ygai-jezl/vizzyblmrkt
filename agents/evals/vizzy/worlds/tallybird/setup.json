@@ -453,7 +453,7 @@
           {
             "page": "application-drafts",
             "title": "Application drafts",
-            "summary": "Paste an accelerator's or grant's questions, get answers drafted from your deck and numbers, check them and copy each into the form.",
+            "summary": "Paste an accelerator's or grant's questions, write and check an answer to each, then copy each one into the form.",
             "url": "http://localhost:3002/help/application-drafts"
           },
           {

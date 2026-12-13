@@ -180,4 +180,7 @@ jobs:
         run: npm run doctor
 
       - name: Smoke test (builds, then runs on throwaway emulators)
+        # It builds too, so it needs the same heap as the Build steps.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run smoke

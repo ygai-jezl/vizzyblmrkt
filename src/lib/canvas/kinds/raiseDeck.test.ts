@@ -117,7 +117,7 @@ describe("the raise_deck kind", () => {
       url: `/admin/raise/${r.id}`,
       stats: [
         { label: "slides", value: 10 },
-        { label: "version", value: 1 },
+        { label: "version", value: 1, labelFirst: true },
         { label: "needs", value: 5 },
       ],
       warnings: expect.any(Number),
@@ -140,7 +140,7 @@ describe("the raise_deck kind", () => {
     generate.mockResolvedValue(null);
     const r = await author({ mode: "draft", audience: "lender", stage: "seed", title: "Fernhill stock loan" }, FERNHILL);
     if (!r.ok) throw new Error(r.error);
-    expect(r.card).toMatchObject({ title: "Fernhill stock loan", subtitle: "Lender pack", stats: [{ label: "slides", value: 5 }, { label: "version", value: 1 }, { label: "needs", value: 5 }] });
+    expect(r.card).toMatchObject({ title: "Fernhill stock loan", subtitle: "Lender pack", stats: [{ label: "slides", value: 5 }, { label: "version", value: 1, labelFirst: true }, { label: "needs", value: 5 }] });
     expect(r.summary).toContain("I couldn't write the words just now");
   });
 
@@ -157,7 +157,7 @@ describe("revising a deck from chat", () => {
     const ids = doc.current.slides.map((s) => s.id);
     const r = await author({ mode: "revise", scope: { kind: "raise_deck", docId: doc.id }, baseVersion: 1, note: "Moved why now up.", ops: [{ change: "move", slide: 5, to: 2 }] });
     if (!r.ok) throw new Error(r.error);
-    expect(r.card).toMatchObject({ id: doc.id, stats: [{ label: "slides", value: 10 }, { label: "version", value: 2 }, { label: "needs", value: 0 }] });
+    expect(r.card).toMatchObject({ id: doc.id, stats: [{ label: "slides", value: 10 }, { label: "version", value: 2, labelFirst: true }, { label: "needs", value: 0 }] });
     expect(r.summary).toMatch(/^Saved version 2\. Moved why now up\. No slide is waiting on anything\./);
     const saved = await readRaiseDoc(ACME, doc.id, { db });
     expect(saved?.current.slides.map((s) => s.id).slice(0, 3)).toEqual([ids[0], ids[4], ids[1]]);

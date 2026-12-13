@@ -76,6 +76,29 @@ def test_root_routes_raising_money_to_raise_ops():
     assert "For one deck's versions and changes, delegate to the Raise Ops specialist" in ROOT_SYSTEM_INSTRUCTION
 
 
+def test_all_drafts_get_the_drafts_count_wherever_they_are_asked():
+    # On a Raise kit page the root sends raising questions to Raise Ops, but a question about all its drafts
+    # stays with get_drafts, so the answer counts every kind (decks too), as it does from Home.
+    raise_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "raise_ops_agent" in line and "raising money" in line)
+    assert "A question about all your drafts (\"what drafts did you make this month?\") is never this: answer it with `get_drafts`, on Content › Raise kit too." in raise_line
+    # And when Raise Ops already has the chat, it hands that question back, keeping one deck's versions.
+    text = _flat(RAISE_OPS_INSTRUCTION)
+    assert "for a question about all the drafts you made, not one deck's (\"what drafts did you make this month?\", \"what happened to your drafts?\"), transfer back to the root agent: it counts every kind with get_drafts. one deck's versions stay yours." in text
+
+
+def test_a_saved_draft_is_linked_by_its_card_never_by_a_path_in_the_words():
+    text = _flat(RAISE_OPS_INSTRUCTION)
+    # A saved draft's url: the card links to it, so the words never carry it.
+    assert "a save's result gives the draft's page as `url`, and the chat shows that draft as a card with its button under your reply. so never write a saved draft's `url`: say \"on the deck's page\", \"on the update's page\" or \"on the application's page\"." in text
+    assert "relay its `message` and link" not in text
+    # Every other link has no card, so it is still pasted as given: evidence and tool links, and the Room tab.
+    assert "other links are still pasted exactly as given: each item's and each tool's link from get_raise_evidence, and the room tab's `roomhref`." in text
+    assert "paste its `link` or each tool's link exactly" in text
+    assert "with its link exactly as given" in text
+    # The rule names only a saved draft's url, never every page's address or path.
+    assert "never write a page's address or path" not in text
+
+
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
     bpc.cache_clear()
     state = {"tenantId": "ten_A", "userId": "usr_1", "profileRev": "3"}

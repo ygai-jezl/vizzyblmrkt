@@ -69,7 +69,7 @@ export function deckCard(doc: RaiseDoc): CanvasCard {
     url: raiseDocHref(doc.id),
     stats: [
       { label: "slides", value: slides.length },
-      { label: "version", value: doc.version },
+      { label: "version", value: doc.version, labelFirst: true },
       { label: "needs", value: slides.filter((s) => s.needs.length > 0).length },
     ],
     warnings: deckChecks({ audience: doc.audience, slides }).length,

@@ -5,19 +5,27 @@ import { useEffect, type ReactNode } from "react";
 /**
  * Minimal overlay modal (the repo has no dialog primitive). Closes on Escape and
  * backdrop click. `wide` is used by the broadcast composer (two-column layout).
+ * `bounded` keeps the panel within the window as a column: the title stays put and
+ * the children fill the rest, so a dialog can scroll one part of itself and keep
+ * its buttons in view (Insert a number).
  */
+
+/** The window's height less the overlay's padding (p-4, top and bottom) and the panel's mt-10. */
+const BOUNDED = "flex max-h-[calc(100dvh-4.5rem)] flex-col";
 export function Modal({
   open,
   onClose,
   title,
   children,
   wide,
+  bounded,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  bounded?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -39,13 +47,13 @@ export function Modal({
       <div
         className={`mt-10 w-full rounded-lg border border-neutral-200 bg-white p-5 shadow-xl dark:border-neutral-800 dark:bg-neutral-950 ${
           wide ? "max-w-5xl" : "max-w-lg"
-        }`}
+        }${bounded ? ` ${BOUNDED}` : ""}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex shrink-0 items-center justify-between">
           <h3 className="text-sm font-semibold">{title}</h3>
           <button
             type="button"
@@ -56,7 +64,7 @@ export function Modal({
             ✕
           </button>
         </div>
-        {children}
+        {bounded ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       </div>
     </div>
   );

@@ -55,7 +55,7 @@ export function applicationCard(v: ApplicationView, save?: { saved: number; skip
       ...(save ? [{ label: W.saved, value: save.saved }] : []),
       { label: W.answered, value: v.answered },
       { label: W.questions, value: v.questions.length },
-      { label: "version", value: v.version },
+      { label: "version", value: v.version, labelFirst: true },
     ],
     warnings: toCheck,
     note: save?.skipped.length ? W.left(save.saved, save.skipped.map((x) => x.n)) : W.note,

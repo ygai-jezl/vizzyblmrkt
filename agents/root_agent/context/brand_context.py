@@ -113,8 +113,10 @@ RAISE_ROOM_BLOCK = (
 RAISE_APPLICATIONS_BLOCK = (
     "## Application drafts\n"
     "When the operator asks to answer an application's questions (an accelerator, a grant, a programme), "
-    "or about an application on Content › Raise kit › Applications, delegate to the Raise Ops specialist "
-    "(`raise_ops_agent`): it drafts answers from their deck for them to check and copy. YouGrow never submits one."
+    "about their applications from any page (\"which of my applications still have questions without answers?\"), "
+    "or about one application (the Applications tab on Content › Raise kit, or one application's page, "
+    "Content › Raise kit › Application), delegate to the Raise Ops specialist (`raise_ops_agent`): it drafts "
+    "answers from their deck for them to check and copy. YouGrow never submits one."
 )
 
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")

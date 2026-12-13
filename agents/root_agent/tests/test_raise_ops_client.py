@@ -97,6 +97,9 @@ def test_a_typed_number_keeps_the_persons_words_and_a_zero(monkeypatch):
     op = rc.build_op("typed_number", slide=4, name="MRR", value=6200, unit="Money", currency="usd", per="Month", source_note="Stripe", quote="our MRR is $6,200")
     assert op == {"change": "typed_number", "slide": 4, "name": "MRR", "value": 6200, "unit": "money", "currency": "USD", "per": "month", "from": "Stripe", "quote": "our MRR is $6,200"}
     assert rc.build_op("typed_number", slide=2, name="Debt", value=0, unit="money", quote="we owe 0")["value"] == 0
+    # Any code passes through as the person said it; the server says whether this deck takes it.
+    assert rc.build_op("typed_number", slide=4, name="MRR", value=6200, unit="money", currency=" cad ", quote="MRR is C$6,200")["currency"] == "CAD"
+    assert rc.build_op("typed_number", slide=4, name="MRR", value=620000, unit="money", currency="inr", quote="MRR is ₹6,20,000")["currency"] == "INR"
 
 
 def test_revise_sends_one_change_for_the_deck_in_view_and_the_version_read(monkeypatch):
@@ -235,7 +238,14 @@ def test_get_raise_evidence_passes_the_note_when_it_is_off_and_asks_which_kind(m
 def test_a_missing_currency_and_a_month_not_in_their_words_become_plain_messages(monkeypatch):
     _capture(monkeypatch, status=422, body={"error": "currency_needed", "issues": ["ops.0.currency: say which currency: GBP, USD or EUR"]})
     out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
-    assert out["message"] == "Which currency is that amount in: GBP, USD or EUR? Ask the person, then pass it: ops.0.currency: say which currency: GBP, USD or EUR"
+    assert out["message"] == "Which currency is that amount in? Ask the person, then pass it: ops.0.currency: say which currency: GBP, USD or EUR"
+    # The server names the currencies this deck takes, so the words never go stale when more are on.
+    _capture(monkeypatch, status=422, body={"error": "currency_needed", "issues": ["ops.0.currency: say which currency: GBP, USD, EUR, CAD, AUD, NZD, INR or SGD"]})
+    out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
+    assert out["message"].endswith("say which currency: GBP, USD, EUR, CAD, AUD, NZD, INR or SGD")
+    _capture(monkeypatch, status=422, body={"error": "currency_not_offered", "issues": ["ops.0.currency: amounts here can't be in CAD: use GBP, USD or EUR"]})
+    out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
+    assert out["message"] == "This deck can't show that currency. Ask the person for the amount in one it can, then pass it: ops.0.currency: amounts here can't be in CAD: use GBP, USD or EUR"
     _capture(monkeypatch, status=422, body={"error": "quote_mismatch", "issues": ["ops.0.series: the number 5900 in the months isn't in what the person said"]})
     out = rc.revise({"ctxToken": "tok"}, {"change": "typed_number", "slide": 4}, version=2)
     assert out["message"].startswith("That number isn't in what the person said.") and "5900" in out["message"]

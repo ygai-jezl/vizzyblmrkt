@@ -88,6 +88,10 @@ describe("words that say more than the number", () => {
     const mrr = block({ id: "mb_mrrmrr01", meaning: "mrr", grain: "total", weeks: undefined, months: 12, value: 610, unit: "money", currency: "GBP", display: "£610", name: "Monthly recurring revenue" });
     const said = claimsIn(slide({ headline: "{{mb_mrrmrr01}} of recurring revenue, growing weekly", blocks: [mrr] })).find((c) => c.rule === "grain");
     expect(said?.message).toBe("This slide says weekly, but its number is a count as of now.");
+    // Read by month, it is each month's figure at that month's end.
+    const run = block({ ...mrr, id: "mb_mrrmrr02", grain: "month", series: [{ label: "Sep", value: 600 }, { label: "Oct", value: 610 }] });
+    const byMonth = claimsIn(slide({ headline: "{{mb_mrrmrr02}} of recurring revenue, growing weekly", blocks: [run] })).find((c) => c.rule === "grain");
+    expect(byMonth?.message).toBe("This slide says weekly, but its number is each month's figure at that month's end, over 12 months.");
   });
 
   it("fire nothing on honest copy", () => {

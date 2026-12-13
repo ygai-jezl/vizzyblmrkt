@@ -8,7 +8,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 });
 
 const { deckChecks } = await import("./checks");
-const { draftDeck, draftPrompt, requestFor, responseSchema } = await import("./draft");
+const { NUMBER_TELL, draftDeck, draftPrompt, numberTell, requestFor, responseSchema } = await import("./draft");
 const { reviseDeck } = await import("./revise");
 const { fillBlock, metricReader } = await import("./metrics");
 const { CHANGE_WARNINGS } = await import("./words");
@@ -520,8 +520,19 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
     const lines = draftPrompt(withMonths, outlineFor("investor", "seed"), {}, NOW)
       .split("\n")
       .filter((l) => /^N\d+ /.test(l));
-    expect(lines[0]).toContain('Grains: "total" for one number as of today, with no months; "month" for a chart month by month, "months" 3, 6, 12.');
+    expect(lines[0]).toContain('Grains: "total" for one number as of today, with no months; "month" for a chart month by month, each month\'s figure where it stood at that month\'s end, "months" 3, 6, 12.');
     expect(lines[1]).toContain('Grains: "total" for one number; "month" for a chart month by month, "months" 3, 6, 12.');
+  });
+
+  it("says a level read by month is each month's figure at that month's end, and off as before", () => {
+    expect(numberTell("payingCustomers", "month")).toBe("Counts customers paying at each month's end: not people, users or teams.");
+    expect(numberTell("mrr", "month")).toBe("An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.");
+    // One figure of a level is as of now, as before.
+    expect(numberTell("payingCustomers", "total")).toBe(NUMBER_TELL.payingCustomers);
+    expect(numberTell("payingCustomers")).toBe(NUMBER_TELL.payingCustomers);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    expect(numberTell("payingCustomers", "month")).toBe(NUMBER_TELL.payingCustomers);
+    expect(numberTell("mrr", "month")).toBe(NUMBER_TELL.mrr);
   });
 
   it("never turns a model's ask for a level over months into one figure over them", () => {

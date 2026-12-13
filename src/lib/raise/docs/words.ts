@@ -372,6 +372,8 @@ export const CLAIM_WORDS = {
     level: "a count as of now",
     total: (weeks: number | string) => `a total over ${weeks} weeks`,
     totalMonths: (months: number | string) => `a total over ${months} months`,
+    /** A level read by month (CONNECTOR_MONTHS_ENABLED): a chart of where it stood at each month's end. */
+    levelMonths: (months: number | string) => `each month's figure at that month's end, over ${months} months`,
     totalDays: (days: number | string) => `a total over ${days} days`,
     change: "a change between two halves of the weeks",
     typed: "one figure, not one a week or a month",

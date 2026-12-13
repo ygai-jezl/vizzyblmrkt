@@ -174,7 +174,9 @@ function isWords(b: MetricBlock): string {
   if (b.meaning === "typed") return CLAIM_WORDS.is.typed;
   if (b.meaning === "signupGrowth") return CLAIM_WORDS.is.change;
   // A level's months are a chart of how it stood at each month's end, never a total over them.
-  if (b.months !== undefined && measureOf(b.meaning).kind !== "level") return CLAIM_WORDS.is.totalMonths(b.months);
+  if (b.months !== undefined && measureOf(b.meaning).kind === "level") {
+    if (b.grain === "month") return CLAIM_WORDS.is.levelMonths(b.months);
+  } else if (b.months !== undefined) return CLAIM_WORDS.is.totalMonths(b.months);
   if (b.days !== undefined) return CLAIM_WORDS.is.totalDays(b.days);
   if (b.meaning === "waitlistSignups" || b.weeks !== undefined) return CLAIM_WORDS.is.total(b.weeks ?? 12);
   return CLAIM_WORDS.is.level;

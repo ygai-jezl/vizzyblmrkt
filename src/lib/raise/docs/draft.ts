@@ -10,7 +10,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { readMeasure } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
-import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
+import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
 import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
@@ -188,9 +188,19 @@ const MONTHS_NUMBER_TELL: Partial<Record<MeasureKey, string>> = {
   monthlyRevenue: "An amount of money taken in each whole month, as its source counts it: not a count.",
 };
 
-/** What a number counts, said to the model (NUMBER_TELL); with month rows on, MONTHS_NUMBER_TELL's words where it has them. */
-export function numberTell(key: MeasureKey): string {
-  return (isConnectorMonthsEnabled() ? MONTHS_NUMBER_TELL[key] : undefined) ?? NUMBER_TELL[key];
+/** Words true for a level read by month from a tool: each month's figure is where it stood at that month's end. */
+const LEVEL_MONTH_TELL: Partial<Record<MeasureKey, string>> = {
+  mrr: "An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.",
+  payingCustomers: "Counts customers paying at each month's end: not people, users or teams.",
+};
+
+/**
+ * What a number counts, said to the model (NUMBER_TELL). With month rows on, MONTHS_NUMBER_TELL's
+ * words where it has them, and a level read by month (`grain` "month") as it stood at each month's end.
+ */
+export function numberTell(key: MeasureKey, grain?: MeasureGrain): string {
+  if (!isConnectorMonthsEnabled()) return NUMBER_TELL[key];
+  return (grain === "month" ? LEVEL_MONTH_TELL[key] : undefined) ?? MONTHS_NUMBER_TELL[key] ?? NUMBER_TELL[key];
 }
 
 /** A size for the model in words, never the figure. */
@@ -208,7 +218,7 @@ function grainsTell(e: MeasureEntry, monthRows = false): string {
   const parts = [levelMonths ? '"total" for one number as of today, with no months' : '"total" for one number'];
   if (grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);
   else if (w.weeks?.length) parts.push(`"weeks" ${w.weeks.join(", ")}`);
-  if (grains.includes("month") && w.months?.length) parts.push(`"month" for a chart month by month, "months" ${w.months.join(", ")}`);
+  if (grains.includes("month") && w.months?.length) parts.push(`"month" for a chart month by month${levelMonths ? ", each month's figure where it stood at that month's end" : ""}, "months" ${w.months.join(", ")}`);
   else if (w.months?.length) parts.push(`"months" ${w.months.join(", ")}`);
   if (w.days?.length) parts.push(`"days" ${w.days.join(" or ")}`);
   return `Grains: ${parts.join("; ")}.`;

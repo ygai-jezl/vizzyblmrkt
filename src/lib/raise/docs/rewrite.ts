@@ -98,7 +98,7 @@ export interface DeckKind {
 
 /** A number on a slide, for the model: its figure, name, period and label, what it counts and the noun after it. */
 function blockText(b: MetricBlock, now: Date): string {
-  const tell = b.meaning === "typed" ? ` Typed by the person: say only what its name says.${b.about ? ` ${numberTell(b.about)}` : ""}` : ` ${numberTell(b.meaning)}`;
+  const tell = b.meaning === "typed" ? ` Typed by the person: say only what its name says.${b.about ? ` ${numberTell(b.about, b.grain)}` : ""}` : ` ${numberTell(b.meaning, b.grain)}`;
   const noun = nounTell(b.unit, b.noun);
   return `Number {{${b.id}}}: ${fenced(b.display) || "none yet"} (${fenced(b.name)}${b.periodWords ? `, ${fenced(b.periodWords)}` : ""}, ${fenced(labelWords(b, now))}).${tell}${noun}`;
 }

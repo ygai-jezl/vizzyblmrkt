@@ -146,8 +146,10 @@ export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: 
             </button>
           ) : null}
           {view.answered ? (
-            <button type="button" className="rounded-md border border-neutral-300 px-3 py-1 dark:border-neutral-700" onClick={() => void copy(allAnswersText(view.questions), "all")}>
-              {copied === "all" ? W.copied : W.copyAll}
+            <button type="button" className="inline-grid rounded-md border border-neutral-300 px-3 py-1 dark:border-neutral-700" onClick={() => void copy(allAnswersText(view.questions), "all")}>
+              {/* Both labels share one cell, the one not shown hidden, so the button keeps its width when it says Copied. */}
+              <span className={`col-start-1 row-start-1 ${copied === "all" ? "invisible" : ""}`}>{W.copyAll}</span>
+              <span className={`col-start-1 row-start-1 ${copied === "all" ? "" : "invisible"}`}>{W.copied}</span>
             </button>
           ) : null}
         </div>

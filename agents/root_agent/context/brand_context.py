@@ -113,7 +113,7 @@ RAISE_ROOM_BLOCK = (
 RAISE_APPLICATIONS_BLOCK = (
     "## Application drafts\n"
     "When the operator asks to answer an application's questions (an accelerator, a grant, a programme), "
-    "or about an application on Content › Raise kit › Applications, delegate to the Raise Ops specialist "
+    "or about the application on Content › Raise kit › Application, delegate to the Raise Ops specialist "
     "(`raise_ops_agent`): it drafts answers from their deck for them to check and copy. YouGrow never submits one."
 )
 

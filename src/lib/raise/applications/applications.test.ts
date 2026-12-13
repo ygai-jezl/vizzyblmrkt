@@ -123,7 +123,7 @@ describe("the checks on an answer", () => {
   });
 
   it("warn when it is over the limit, and about dashes and AI tells", () => {
-    const codes = answerWarnings("We leverage a seamless tool — fast.", "What do you do?", { n: 10, unit: "chars" }, FIGURES).map((w) => w.code);
+    const codes = answerWarnings("We leverage a seamless tool \u2014 fast.", "What do you do?", { n: 10, unit: "chars" }, FIGURES).map((w) => w.code);
     expect(codes).toEqual(["over_limit", "dashes", "ai_tells"]);
   });
 

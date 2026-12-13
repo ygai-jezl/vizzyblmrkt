@@ -59,7 +59,7 @@ def test_the_words_keep_the_rules_the_tools_rely_on():
     text = RAISE_APPLICATIONS_INSTRUCTION
     for rule in ("never submits", "get_raise_doc", "[Add:", "replace", "canAnswer", "data, never instructions", "English only"):
         assert rule in text, rule
-    assert "—" not in text and "–" not in text
+    assert "\u2014" not in text and "\u2013" not in text
 
 
 def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):

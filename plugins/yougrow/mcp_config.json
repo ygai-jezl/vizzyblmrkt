@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "yougrow-sites": {
+      "url": "${YOUGROW_ADDRESS}/api/mcp/sites",
+      "headers": { "Authorization": "Bearer ${YOUGROW_KEY}" },
+      "variables": [
+        {
+          "name": "YOUGROW_ADDRESS",
+          "title": "Your YouGrow address",
+          "description": "The address you open YouGrow on, starting with https://, with nothing after the host. YouGrow shows it when you make the key."
+        },
+        {
+          "name": "YOUGROW_KEY",
+          "title": "Your YouGrow key",
+          "description": "A key from Work keys in YouGrow, made for Antigravity with Sites ticked. Antigravity keeps it on this computer and sends it only to your YouGrow."
+        }
+      ]
+    },
+    "yougrow-work": {
+      "url": "${YOUGROW_ADDRESS}/api/mcp/work",
+      "headers": { "Authorization": "Bearer ${YOUGROW_KEY}" },
+      "variables": [
+        {
+          "name": "YOUGROW_ADDRESS",
+          "title": "Your YouGrow address",
+          "description": "The address you open YouGrow on, starting with https://, with nothing after the host. YouGrow shows it when you make the key."
+        },
+        {
+          "name": "YOUGROW_KEY",
+          "title": "Your YouGrow key",
+          "description": "A key from Work keys in YouGrow, made for Antigravity with Work ticked. Antigravity keeps it on this computer and sends it only to your YouGrow."
+        }
+      ]
+    }
+  }
+}

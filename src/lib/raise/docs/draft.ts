@@ -519,9 +519,13 @@ export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: Meas
   return wantedRow(section, pack, meaning)?.months;
 }
 
-/** Whether a number shown holds the item a slide wants over whole months, over at least those months. */
+/**
+ * Whether a number shown holds the item a slide wants over whole months: YouGrow's over at least those
+ * months, or one the person typed of it, which meets its Need as before (meetsMonths).
+ */
 function holdsMonths(row: EvidenceRow & { months: MeasureMonths }, shown: readonly MetricBlock[]): boolean {
-  return shown.some((x) => x.meaning !== "typed" && EVIDENCE_ITEMS[row.key].measures.includes(x.meaning) && (x.months ?? 0) >= row.months);
+  const measures: readonly string[] = EVIDENCE_ITEMS[row.key].measures;
+  return shown.some((x) => (x.meaning === "typed" ? !!x.about && measures.includes(x.about) : measures.includes(x.meaning) && (x.months ?? 0) >= row.months));
 }
 
 /**

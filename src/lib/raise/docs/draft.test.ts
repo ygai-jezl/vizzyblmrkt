@@ -1004,6 +1004,59 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       expect(salesNeeds(lacks.slide)).toEqual(["monthly_revenue"]);
     });
 
+    it("never asks a rewrite for the 12 months where the person typed sales by month, as a typed number meets the Need", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = "This slide wants it for each of the last 12 months";
+      // A sales slide drafted as a Statement, moved to Big number, where the person types their own sales.
+      generate = lenderAnswer([], "statement");
+      const d = stripe();
+      const drafted = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!drafted.ok) throw new Error(drafted.error);
+      const r = await reviseDeck(FERNHILL, drafted.value.doc, { ops: [{ change: "layout", slide: 2, layout: "big_number" }], baseVersion: drafted.value.doc.version }, d as never);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      expect(r.value.doc.current.slides[1]!).toMatchObject({ layout: "big_number", blocks: [] });
+      const months = ["Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026"];
+      const series = months.map((label, i) => ({ label, value: 1400 + i * 100 }));
+      const quote = series.map((p) => `${p.label}: ${p.value}`).join(", ");
+      const t = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "typed_number", slide: 2, name: "Sales by month", value: 2500, unit: "money", currency: "GBP", about: "monthlyRevenue", quote, series }], baseVersion: r.value.doc.version }, d as never);
+      if (!t.ok) throw new Error(JSON.stringify(t));
+      // A model that follows its line asks for the 12 only when told to.
+      generate.mockImplementation(async (prompt: string) =>
+        JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month.", blocks: line(prompt).includes(wants) ? [{ key: "b1", ref: /^(N\d+) monthlyRevenue/m.exec(prompt)![1], grain: "month", months: 12 }] : [] }] }),
+      );
+      const x = await reviseDeck(FERNHILL, t.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: t.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).not.toContain(wants);
+      expect(x.value.doc.current.slides[1]!.blocks.map((b) => [b.meaning, b.meaning === "typed" ? b.about : undefined, b.display])).toEqual([["typed", "monthlyRevenue", "£2,500"]]);
+    });
+
+    it("leaves the 12 months out of a rewrite's line when any sales slide in the deck holds them, and says it while none does", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = "This slide wants it for each of the last 12 months";
+      // The sales slide drafted as a Statement shows no number.
+      generate = lenderAnswer([], "statement");
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.value.doc.current.slides[1]!.blocks).toEqual([]);
+      const words = JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales, steady", points: ["Steady sales."], notes: "Sales." }] });
+      generate.mockResolvedValue(words);
+      const lone = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: r.value.doc.version }, d as never);
+      if (!lone.ok) throw new Error(JSON.stringify(lone));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).toContain(wants);
+      // A second sales slide, on Big number, gets the 12 by month as its default.
+      generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: ["Each month."], notes: "Sales." }] }));
+      const added = await reviseDeck(FERNHILL, lone.value.doc, { ops: [{ change: "add", after: 2, section: "sales", layout: "big_number" }], baseVersion: lone.value.doc.version }, d as never);
+      if (!added.ok) throw new Error(JSON.stringify(added));
+      const slides = added.value.doc.current.slides;
+      expect(slides.map((s) => [s.section, revenue(s).map((b) => [b.grain, b.months])]).slice(1, 3)).toEqual([["sales", []], ["sales", [["month", 12]]]]);
+      // Rewriting the first, which lacks them: the deck holds them, so its line doesn't ask.
+      generate.mockResolvedValue(words);
+      const again = await reviseDeck(FERNHILL, added.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: added.value.doc.version }, d as never);
+      if (!again.ok) throw new Error(JSON.stringify(again));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).not.toContain(wants);
+    });
+
     it("never asks the fix pass after a draft for the 12 months the sales slide already holds", async () => {
       const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
       // Its words claim a weekly figure for a number by month, so the fix pass rewrites the slide.

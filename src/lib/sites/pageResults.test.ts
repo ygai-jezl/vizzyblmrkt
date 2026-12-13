@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { countWidgetView } from "@/lib/metrics/dailyCounts";
+import { pageKeyOf } from "@/lib/analytics/viewIngest";
+import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
+import { __resetSeenPages, connectPage, recordSeen } from "./launchPages";
+import { pageDaysOf, pageResults, signupFacts } from "./pageResults";
+
+// An idea's page numbers: visits from the day counts, sign-ups from the records, by page and source.
+
+const CTX = { tenantId: "ten_fernhill", region: "us", source: "system" } as unknown as TenantContext;
+const OTHER = { tenantId: "ten_other", region: "us", source: "system" } as unknown as TenantContext;
+const NOW = Date.parse("2026-12-12T10:00:00Z");
+const DAY = 86_400_000;
+const PAGE = "https://fernhill.example/plants/";
+const EMBED_PAGE = "https://fernhill.example/";
+
+let n = 0;
+function signup(db: FakeFirestore, over: Record<string, unknown>, tenantId = "ten_fernhill") {
+  n += 1;
+  db.seed("signups", `su${n}`, { tenantId, campaignId: "spring", status: "verified_active", isSpam: false, createdAt: new Date(NOW - DAY).toISOString(), ...over });
+}
+
+async function visits(db: FirestoreLike, count: number, page: string, source: string, at = NOW, ctx = CTX) {
+  for (let i = 0; i < count; i += 1) await countWidgetView(ctx, "spring", { db, nowMs: at, shard: i % 3, page, source });
+}
+
+beforeEach(() => __resetSeenPages());
+
+describe("pageResults", () => {
+  it("adds up visits and sign-ups for the idea, each page and each source", async () => {
+    const fake = new FakeFirestore();
+    fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    const db = fake as unknown as FirestoreLike;
+    await recordSeen(CTX, "spring", PAGE, { db, nowMs: NOW });
+    await recordSeen(CTX, "spring", EMBED_PAGE, { db, nowMs: NOW });
+    await visits(db, 6, "hosted", "search");
+    await visits(db, 3, pageKeyOf(PAGE), "ai", NOW - 2 * DAY);
+    await visits(db, 1, pageKeyOf(EMBED_PAGE), "direct");
+    signup(fake, { referrerUrl: "https://www.google.com/" });
+    signup(fake, { pageUrl: PAGE, referrerUrl: "https://chatgpt.com/" });
+    signup(fake, { referrerUrl: EMBED_PAGE });
+    const r = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
+    expect(r).toMatchObject({ launch: "spring", period: "last 7 days", from: "2026-12-06", to: "2026-12-12" });
+    expect(r.totals).toEqual({ pageVisits: 10, pageSignups: 3, pageSignupRate: 0.3 });
+    expect(r.pages[0]).toEqual({ kind: "hosted", url: null, pageVisits: 6, pageSignups: 1, pageSignupRate: 0.1667 });
+    expect(r.pages.slice(1)).toEqual([
+      { kind: "page", url: PAGE, pageVisits: 3, pageSignups: 1, pageSignupRate: 0.3333 },
+      { kind: "page", url: EMBED_PAGE, pageVisits: 1, pageSignups: 1, pageSignupRate: 1 },
+    ]);
+    const bySource = Object.fromEntries(r.sources.map((s) => [s.source, s]));
+    expect(bySource.search).toEqual({ source: "search", pageVisits: 6, pageSignups: 1, pageSignupRate: 0.1667, pageSourceShare: 0.6 });
+    expect(bySource.ai).toMatchObject({ pageVisits: 3, pageSignups: 1, pageSourceShare: 0.3 });
+    expect(bySource.direct).toMatchObject({ pageVisits: 1, pageSignups: 1 });
+    expect(r.sources.map((s) => s.source)).toEqual(["search", "ai", "social", "email", "direct", "other"]);
+  });
+
+  it("keeps to the days asked for, and files earlier visits and unlisted pages under other", async () => {
+    const fake = new FakeFirestore();
+    const db = fake as unknown as FirestoreLike;
+    await visits(db, 2, "hosted", "search", NOW - 10 * DAY);
+    await visits(db, 2, "0123456789abcdef", "social");
+    await countWidgetView(CTX, "spring", { db, nowMs: NOW, shard: 4 });
+    const week = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
+    expect(week.totals.pageVisits).toBe(3);
+    expect(week.pages).toEqual([
+      { kind: "hosted", url: null, pageVisits: 0, pageSignups: 0, pageSignupRate: null },
+      { kind: "other", url: null, pageVisits: 3, pageSignups: 0, pageSignupRate: 0 },
+    ]);
+    expect(week.sources.find((s) => s.source === "other")?.pageVisits).toBe(1);
+    expect((await pageResults(CTX, "spring", 30, { db, nowMs: NOW })).totals.pageVisits).toBe(5);
+  });
+
+  it("shows a connected page with no visits yet, and an idea with nothing as no rate", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    await connectPage(CTX, "spring", PAGE, "not_seen", { db, nowMs: NOW });
+    const r = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
+    expect(r.totals).toEqual({ pageVisits: 0, pageSignups: 0, pageSignupRate: null });
+    expect(r.pages).toEqual([
+      { kind: "hosted", url: null, pageVisits: 0, pageSignups: 0, pageSignupRate: null },
+      { kind: "page", url: PAGE, pageVisits: 0, pageSignups: 0, pageSignupRate: null },
+    ]);
+    expect(r.sources.every((s) => s.pageSourceShare === null)).toBe(true);
+  });
+
+  it("never counts another brand's visits or sign-ups", async () => {
+    const fake = new FakeFirestore();
+    const db = fake as unknown as FirestoreLike;
+    await visits(db, 2, "hosted", "search");
+    await countWidgetView(OTHER, "spring", { db, nowMs: NOW, shard: 9, page: "hosted", source: "ai" }).catch(() => undefined);
+    signup(fake, {}, "ten_other");
+    const r = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
+    expect(r.totals).toEqual({ pageVisits: 2, pageSignups: 0, pageSignupRate: 0 });
+  });
+});
+
+describe("signupFacts", () => {
+  const listed = new Map([[pageKeyOf(EMBED_PAGE), EMBED_PAGE]]);
+  it("leaves out spam, removed sign-ups and sign-ups from the brand's own form", () => {
+    expect(signupFacts({ status: "verified_active", isSpam: true }, listed, null)).toBeNull();
+    expect(signupFacts({ status: "deleted" }, listed, null)).toBeNull();
+    expect(signupFacts({ status: "offboarded" }, listed, null)).toBeNull();
+    expect(signupFacts({ status: "verified_active", joinedVia: "site" }, listed, null)).toBeNull();
+  });
+
+  it("files a sign-up under its page, an embed's under the listed page around it, and the rest under the hosted page", () => {
+    expect(signupFacts({ status: "unverified", pageUrl: `${PAGE}?x=1`, referrerUrl: "https://t.co/x" }, listed, null)).toEqual({ page: pageKeyOf(PAGE), source: "social" });
+    expect(signupFacts({ status: "unverified", referrerUrl: EMBED_PAGE, utm: { source: "newsletter" } }, listed, null)).toEqual({ page: pageKeyOf(EMBED_PAGE), source: "email" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/" }, listed, null)).toEqual({ page: "hosted", source: "other" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://app.example/admin" }, listed, "app.example")).toEqual({ page: "hosted", source: "direct" });
+  });
+});
+
+describe("pageDaysOf", () => {
+  it("is 30 only when asked for 30, else 7", () => {
+    expect(pageDaysOf("30")).toBe(30);
+    expect(pageDaysOf(30)).toBe(30);
+    expect(pageDaysOf("90")).toBe(7);
+    expect(pageDaysOf(undefined)).toBe(7);
+  });
+});
+
+describe("meanings", () => {
+  it("explain every number the results give", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    await visits(db, 1, "hosted", "search");
+    const r = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
+    for (const k of numberKeys(r)) expect(Object.keys(MEANINGS), `no meaning for "${k}"`).toContain(k);
+  });
+});

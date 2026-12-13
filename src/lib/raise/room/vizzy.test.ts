@@ -12,7 +12,7 @@ import { cleanRoomNote } from "./types";
 import { ROOM_MAX_WAITING, decideRoomSuggestion, openRoomSuggestions, roomSuggestionReviewItems, suggestRoomChange } from "./suggestions";
 import { ROOM_DRAFT_AS, roomAgentGate, roomAgentRead, roomAgentSuggest, roomForVizzy, type RoomForVizzy } from "./vizzy";
 import { ROOM_MESSAGES, ROOM_VIZZY_WORDS, roomMessage, shortDay } from "./words";
-import { errorAt, waitingByItem } from "@/components/admin/raise-room/RoomView";
+import { errorAt, errorAfterClose, waitingByItem } from "@/components/admin/raise-room/RoomView";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): Vizzy reads the room without links, suggests
@@ -406,6 +406,15 @@ describe("Confirm and Dismiss on the Room tab", () => {
     expect(errorAt(whole, null)).toBe(roomMessage("rate_limited"));
     expect(errorAt(whole, "s_cap_table")).toBeNull();
     expect(errorAt(null, null)).toBeNull();
+  });
+
+  it("clears an item's refusal when its editor closes, and leaves one about another item or the whole room", () => {
+    const stale = { text: roomMessage("suggestion_stale"), itemId: "s_cap_table" };
+    expect(errorAfterClose(stale, "s_cap_table")).toBeNull();
+    expect(errorAfterClose(stale, "s_incorporation")).toBe(stale);
+    const whole = { text: roomMessage("rate_limited"), itemId: null };
+    expect(errorAfterClose(whole, "s_cap_table")).toBe(whole);
+    expect(errorAfterClose(null, "s_cap_table")).toBeNull();
   });
 });
 

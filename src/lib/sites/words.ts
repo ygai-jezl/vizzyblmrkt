@@ -78,6 +78,75 @@ export const TEST_CONFIRMED_WORDS = {
 } as const;
 
 /** A panel line with its names filled in. */
+/** The Page card on an idea's Overview (SITES_PAGES_ENABLED). `{one}` is the idea word. */
+export const PAGE_CARD_WORDS = {
+  title: "Your page",
+  intro: "Visits and sign-ups on the pages that carry this {one}'s waitlist.",
+  days7: "7 days",
+  days30: "30 days",
+  visits: "Visits",
+  signups: "Sign-ups",
+  rate: "Sign-up rate",
+  ai: "From AI answers",
+  pages: "Pages",
+  sources: "Where people came from",
+  hosted: "Your waitlist page",
+  other: "Other",
+  noRate: "No visits yet",
+  empty: "No visits in these days yet. Share the {one}'s page or put its waitlist on a page of your own, and visits show here within a minute.",
+  help: "How visits are counted",
+  failed: "The page numbers couldn't be read just now. Reload the page to try again.",
+};
+
+/** Your pages on the Page & widget tab's Any page section (SITES_PAGES_ENABLED). `{one}` is the idea word. */
+export const YOUR_PAGES_WORDS = {
+  title: "Your pages",
+  help: "Pages of your own that carry this {one}'s waitlist. A page with the parts or the embed shows here after its first visit. Connect a page to check it now and again each day.",
+  empty: "No pages yet.",
+  address: "Page address",
+  placeholder: "https://www.example.com/waitlist",
+  connect: "Connect a page",
+  checking: "Checking the page…",
+  checkAgain: "Check again",
+  remove: "Remove",
+  seen: "Found by a visit",
+  connected: "Connected",
+  lastVisit: "Last visit {when}",
+  noVisit: "No visits yet",
+  loadError: "Your pages couldn't be loaded. Reload the page to try again.",
+};
+
+/** What each check result says on Your pages: a short label, then what it means and what to do. */
+export const PAGE_STATUS_WORDS = {
+  live: { label: "Live", text: "The waitlist is on this page." },
+  not_seen: {
+    label: "Not seen yet",
+    text: "The page loads, but its waitlist isn't seen yet. Pages that build themselves in the browser, like Lovable's, confirm on their first visit.",
+  },
+  not_verified: { label: "Not verified", text: "This page isn't on one of your verified domains, so it can't take sign-ups. Verify its domain, then check again." },
+  unreachable: { label: "Couldn't reach it", text: "YouGrow couldn't read this page. Check the address and that the page is public, then check again." },
+} as const;
+
+/** What Connect a page, Check again and Remove say when they don't work, by the API's reason. */
+export const YOUR_PAGES_ERRORS = {
+  invalid_address: "That isn't a page address. Paste the page's full address, starting with https://.",
+  https_only: "Only https pages can be checked. Use the page's https address.",
+  too_many_checks: "Too many checks in a minute. Wait a moment and try again.",
+  too_many_pages: "This {one} has 50 connected pages already. Remove one to connect another.",
+  page_not_found: "That page is no longer on the list. Reload the page to see the list as it is.",
+  failed: "That didn't work. Try again.",
+} as const;
+
+/** Each source's name on the Page card and in Vizzy's answers. */
+export const SOURCE_WORDS = {
+  search: "Search",
+  ai: "AI answers",
+  social: "Social",
+  email: "Email",
+  direct: "Direct",
+  other: "Other",
+} as const;
+
 export function panelWords(text: string, names: { one?: string; place?: string } = {}): string {
   return text.replace(/\{(one|place)\}/g, (all, k: "one" | "place") => names[k] ?? all);
 }

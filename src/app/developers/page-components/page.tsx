@@ -102,6 +102,11 @@ yg-waitlist::part(button) { text-transform: uppercase; }`;
         <li>
           <C>GET /api/waitlist/&#123;launch&#125;/leaderboard</C>: the masked leaderboard
         </li>
+        <li>
+          <C>POST /api/sites/visit</C>: one visit per page load, while the form settings say <C>countVisits</C>. It is sent as text, so
+          the browser needs no preflight, and keeps the page&apos;s origin and path, its source and the browser class: no cookie, no IP
+          address and no full referrer. A test page is never counted.
+        </li>
       </UL>
 
       <H2 id="refusals">Refusals</H2>

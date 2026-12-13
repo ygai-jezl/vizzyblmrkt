@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { WidgetViewRow } from "./bigquery";
 
@@ -33,6 +33,11 @@ export const ViewBeaconSchema = z
     /** Client navigator.userAgent — the request-header UA is unreliable (App
      *  Hosting's edge rewrites it to "Google"); classified to a bucket, never stored raw. */
     ua: Str(512),
+    /** The page's own address (location), sent by the hosted waitlist page (SITES_VISITS_ENABLED).
+     *  Only its origin and path are kept, never its query or fragment. */
+    page: Str(2000),
+    /** Which page sent it: the hosted waitlist page, or the embed (the default for older embeds). */
+    kind: z.enum(["hosted", "embed"]).optional(),
     utm: z
       .object({
         source: Str(200),
@@ -87,6 +92,66 @@ export function referrerHost(ref: string | null | undefined): string | null {
   }
 }
 
+/**
+ * A page's address as a visit keeps it: http or https, the host lowercased, and the path, with the
+ * query and fragment dropped (they can carry a person's details or a token). Null for anything
+ * else, and capped at 500 characters.
+ */
+export function normalizePageUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.host.toLowerCase();
+    if (!host || host.length > 253 || !/^[a-z0-9.:[\]-]+$/.test(host)) return null;
+    const out = `${u.protocol}//${host}${u.pathname || "/"}`;
+    return out.length > 500 ? null : out;
+  } catch {
+    return null;
+  }
+}
+
+/** A short, stable key for a page's address: the day counts and the page list use it as an id. */
+export function pageKeyOf(pageUrl: string): string {
+  return createHash("sha256").update(pageUrl).digest("hex").slice(0, 16);
+}
+
+/**
+ * A beacon's body as text, at most `maxBytes`, or null when it is longer or can't be read. Read
+ * from the stream with a cap, so a body sent without a length (chunked) is never held whole.
+ */
+export async function readBeaconBody(req: Request, maxBytes = 4096): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > maxBytes || !req.body) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** JSON from a beacon's text, or null. */
+export function beaconJson(text: string | null): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /** Trim, strip control chars, null out empties. Length already bounded by Zod. */
 function cleanUtm(value: string | undefined): string | null {
   if (!value) return null;
@@ -100,10 +165,12 @@ function cleanUtm(value: string | undefined): string | null {
  * event_ts use the server clock so a client can't supply a stable dedupe key.
  */
 export function buildWidgetViewRow(
-  input: ViewBeaconInput,
+  input: Pick<ViewBeaconInput, "ua" | "ref" | "utm">,
   headers: Headers,
   tenantId: string,
   campaignId: string,
+  /** A visit's page and source (SITES_VISITS_ENABLED); left off, the row is as it always was. */
+  visit?: Pick<WidgetViewRow, "page_url" | "page_kind" | "source">,
 ): WidgetViewRow {
   // Prefer the client-supplied UA (the request header is rewritten to "Google"
   // by App Hosting's edge); fall back to the header for non-edge callers.
@@ -125,6 +192,7 @@ export function buildWidgetViewRow(
     // a non-browser token is still flagged so the dashboard can exclude it.
     is_bot: uaClass !== "browser",
     ingest_day: now.toISOString().slice(0, 10),
+    ...(visit ?? {}),
   };
 }
 

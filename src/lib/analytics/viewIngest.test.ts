@@ -10,6 +10,10 @@ import {
   fixedWindowExceeded,
   recallCampaignExists,
   rememberCampaignExists,
+  normalizePageUrl,
+  pageKeyOf,
+  readBeaconBody,
+  beaconJson,
 } from "./viewIngest";
 
 describe("ViewBeaconSchema", () => {
@@ -154,5 +158,71 @@ describe("campaign existence cache", () => {
     rememberCampaignExists(key, false, now); // negative cache (forged-id spam)
     expect(recallCampaignExists(key, now + 1000)).toBe(false);
     expect(recallCampaignExists(key, now + 6 * 60_000)).toBeUndefined(); // expired
+  });
+});
+
+describe("a visit's page (SITES_VISITS_ENABLED)", () => {
+  it("takes the page's address and which page sent it, but never a page kind the beacon can't send", () => {
+    expect(ViewBeaconSchema.safeParse({ campaignId: "c1", page: "https://x.example/a", kind: "hosted" }).success).toBe(true);
+    expect(ViewBeaconSchema.safeParse({ campaignId: "c1", kind: "embed" }).success).toBe(true);
+    expect(ViewBeaconSchema.safeParse({ campaignId: "c1", kind: "page" }).success).toBe(false);
+    expect(ViewBeaconSchema.safeParse({ campaignId: "c1", page: "x".repeat(2001) }).success).toBe(false);
+  });
+
+  it("keeps only the origin and path of a page's address", () => {
+    expect(normalizePageUrl("https://Fernhill.Example/plants/?email=a@example.com#top")).toBe("https://fernhill.example/plants/");
+    expect(normalizePageUrl("http://127.0.0.1:5501/index.html?x=1")).toBe("http://127.0.0.1:5501/index.html");
+    expect(normalizePageUrl("https://fernhill.example")).toBe("https://fernhill.example/");
+    expect(normalizePageUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizePageUrl("ftp://fernhill.example/x")).toBeNull();
+    expect(normalizePageUrl("not a url")).toBeNull();
+    expect(normalizePageUrl("")).toBeNull();
+    expect(normalizePageUrl(`https://fernhill.example/${"a".repeat(600)}`)).toBeNull();
+  });
+
+  it("gives each page a short stable key", () => {
+    const a = pageKeyOf("https://fernhill.example/plants/");
+    expect(a).toMatch(/^[0-9a-f]{16}$/);
+    expect(pageKeyOf("https://fernhill.example/plants/")).toBe(a);
+    expect(pageKeyOf("https://fernhill.example/pots/")).not.toBe(a);
+  });
+
+  it("adds a visit's page and source to the row only when given", () => {
+    const headers = new Headers({ "user-agent": "Mozilla/5.0 Chrome/120 Safari/537.36" });
+    const plain = buildWidgetViewRow({ ref: "https://www.google.com/" }, headers, "ten_a", "c1");
+    expect("page_kind" in plain).toBe(false);
+    const visit = buildWidgetViewRow({ ref: "https://www.google.com/" }, headers, "ten_a", "c1", {
+      page_url: "https://fernhill.example/",
+      page_kind: "page",
+      source: "search",
+    });
+    expect(visit).toMatchObject({ referrer_host: "www.google.com", page_url: "https://fernhill.example/", page_kind: "page", source: "search" });
+  });
+});
+
+describe("readBeaconBody", () => {
+  const streamOf = (text: string, chunks = 4) => {
+    const bytes = new TextEncoder().encode(text);
+    const size = Math.ceil(bytes.length / chunks);
+    return new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size));
+        c.close();
+      },
+    });
+  };
+  const post = (body: BodyInit, headers: Record<string, string> = {}) => new Request("https://app.example/api/sites/visit", { method: "POST", body, headers, duplex: "half" } as RequestInit);
+
+  it("reads a small body, as text and as JSON", async () => {
+    const text = await readBeaconBody(post(JSON.stringify({ page: "https://fernhill.example/" })));
+    expect(beaconJson(text)).toEqual({ page: "https://fernhill.example/" });
+    expect(beaconJson("not json")).toBeNull();
+    expect(beaconJson(null)).toBeNull();
+  });
+
+  it("drops a body past the cap, even one sent without a length", async () => {
+    expect(await readBeaconBody(post(streamOf("x".repeat(5000))))).toBeNull();
+    expect(await readBeaconBody(post("y", { "content-length": "9999" }))).toBeNull();
+    expect(await readBeaconBody(post(streamOf("z".repeat(4096))))).toBe("z".repeat(4096));
   });
 });

@@ -517,6 +517,13 @@ export interface WidgetViewRow {
   ua_class: string;
   is_bot: boolean;
   ingest_day: string; // YYYY-MM-DD (partition key)
+  /** A visit's page (origin and path only), set while SITES_VISITS_ENABLED is on; null for the
+   *  hosted page and for an embed whose page can't be seen. */
+  page_url?: string | null;
+  /** hosted, page (the waitlist parts) or embed. */
+  page_kind?: string | null;
+  /** One of src/lib/sites/sources.ts PAGE_SOURCES. */
+  source?: string | null;
 }
 
 /**
@@ -534,10 +541,14 @@ export async function recordWidgetView(
   const client = await getClient(target.project);
   if (!client) return false;
   try {
-    await client.dataset(target.dataset).table("widget_views").insert([row]);
+    // A visit's page columns come from `infra/bigquery-analytics/setup.sh schema`. Until a project
+    // has them, the row still goes in without them rather than failing.
+    const options = row.page_kind !== undefined ? { ignoreUnknownValues: true } : undefined;
+    await client.dataset(target.dataset).table("widget_views").insert([row], options);
     return true;
   } catch (err) {
-    console.warn("[analytics-bq] widget_views insert failed:", err);
+    // The message only: a failed insert's error can carry the rows themselves.
+    console.warn(`[analytics-bq] widget_views insert failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return false;
   }
 }

@@ -58,6 +58,7 @@ import type { BrandNote } from "@/lib/types/brandNote";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
 import type { TestSignup } from "@/lib/types/testSignup";
+import type { LaunchPage } from "@/lib/types/launchPage";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
 import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
 import type { PressSignals } from "@/lib/types/pressSignals";
@@ -662,6 +663,11 @@ export interface TenantRepositories {
    * apart from `signups` so nothing that reads sign-ups counts one; gone a day on by a TTL on ttlAt.
    */
   testSignups: TenantCollection<TestSignup>;
+  /**
+   * The pages of the brand's own that carry a launch's waitlist (SITES_VISITS_ENABLED and
+   * SITES_PAGES_ENABLED, src/lib/sites/launchPages.ts): seen by a visit or connected by address.
+   */
+  launchPages: TenantCollection<LaunchPage>;
   /** Competitors a brand watches (src/lib/competitors/store.ts), with their sitemap's pages, posts and changes. */
   competitors: TenantCollection<Competitor>;
   competitorPages: TenantCollection<CompetitorPagesChunk>;
@@ -912,6 +918,8 @@ export function forTenant(
     pageKeys: new TenantCollection<PageKey>(regionalDb, "launch_page_keys", t),
     // A test sign-up holds what someone typed into a test form, for a day → regional DB, like signups.
     testSignups: new TenantCollection<TestSignup>(regionalDb, "test_signups", t),
+    // The pages that carry a launch's waitlist (an address, no end-user PII) sit with the launch → regional DB.
+    launchPages: new TenantCollection<LaunchPage>(regionalDb, "launch_pages", t),
     // What a brand learns about its competitors (their public pages, no end-user PII) sits with
     // the content it informs → regional DB, like the brand map.
     competitors: new TenantCollection<Competitor>(regionalDb, "competitors", t),

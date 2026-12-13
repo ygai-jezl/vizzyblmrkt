@@ -20,7 +20,7 @@ from root_agent_pkg.tools.brand_notes import get_brand_notes, suggest_brand_note
 from root_agent_pkg.tools.competitors import get_competitors  # noqa: E402
 from root_agent_pkg.tools.publishers import get_publishers  # noqa: E402
 from root_agent_pkg.tools.search import search_brand  # noqa: E402
-from root_agent_pkg.tools.results import get_email_results, get_post_results  # noqa: E402
+from root_agent_pkg.tools.results import get_email_results, get_page_results, get_post_results  # noqa: E402
 from root_agent_pkg.tools.connectors import get_connected_numbers, get_number_suggestions, list_connections, read_connected_live  # noqa: E402
 from root_agent_pkg.tools.context_pack import get_brand_context  # noqa: E402
 from root_agent_pkg.tools.next_up import get_next_up  # noqa: E402
@@ -71,6 +71,7 @@ TOOLS = [
     search_brand,
     get_email_results,
     get_post_results,
+    get_page_results,
     list_connections,
     read_connected_live,
     get_connected_numbers,

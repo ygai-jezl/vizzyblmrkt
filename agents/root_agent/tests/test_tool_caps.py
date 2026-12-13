@@ -25,6 +25,7 @@ AGENTS = {agent.name: agent for agent in [root_agent, *root_agent.sub_agents]}
 CAPS = {
     "vizzybl_marketing_root": [
         ("2026-12-08", 49, "The root's count when the ratchet started (piece 6)."),
+        ("2026-12-12", 50, "Page results (SITES_PAGES_ENABLED, website builder 2 of 11): get_page_results reads an idea's page visits, sign-ups and rate by page and source; inside get_email_results it would mix two kinds of numbers under one scope."),
     ],
     "campaign_ops_agent": [
         ("2026-12-08", 3, "Campaign Ops' count when the ratchet started (piece 6)."),

@@ -60,6 +60,14 @@ export function errorAt(error: RoomError | null, at: string | null): string | nu
   return error && error.itemId === at ? error.text : null;
 }
 
+/**
+ * An item's editor closes (Cancel, or Save with nothing to send): its refusal goes with the editor;
+ * one about another item or the whole room stays.
+ */
+export function errorAfterClose(error: RoomError | null, itemId: string): RoomError | null {
+  return error && error.itemId === itemId ? null : error;
+}
+
 export function RoomView({
   initial,
   granted,
@@ -138,6 +146,7 @@ export function RoomView({
     if (ok) {
       setEditing(null);
       setDraft(null);
+      setError((e) => errorAfterClose(e, item.id));
     }
   }
 
@@ -297,6 +306,7 @@ export function RoomView({
                           onClick={() => {
                             setEditing(null);
                             setDraft(null);
+                            setError((e) => errorAfterClose(e, item.id));
                           }}
                         >
                           {W.cancel}

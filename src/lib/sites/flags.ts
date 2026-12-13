@@ -1,8 +1,8 @@
 /**
  * The waitlist on any page (Work task 18, website builder slice 1): the parts a brand puts on a
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
- * person's own computer. Each switch is off unless it is exactly "true", and off means the app
- * behaves as it did before.
+ * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2). Each
+ * switch is off unless it is exactly "true", and off means the app behaves as it did before.
  */
 
 /** `/sites.js` (the waitlist parts) and the public form settings read. Off: both answer 404. */
@@ -32,4 +32,22 @@ export function isSitesTestSignupsEnabled(): boolean {
 /** The Put it on any page section on the Page & widget tab: the parts and page keys both on. */
 export function isSitesPanelEnabled(): boolean {
   return isSitesComponentsEnabled() && isSitesPageKeysEnabled();
+}
+
+/**
+ * Visits with their page and source: the hosted waitlist page sends its visit, the parts send
+ * theirs through `POST /api/sites/visit` (which also needs SITES_PAGE_KEYS_ENABLED), and each
+ * counted visit keeps its page and source in the day counts and in BigQuery. Off: visits count as
+ * they did before, from the embed alone.
+ */
+export function isSitesVisitsEnabled(): boolean {
+  return process.env.SITES_VISITS_ENABLED === "true";
+}
+
+/**
+ * The Page card on an idea's Overview, Your pages with Connect a page and its daily check, and
+ * Vizzy's page results. Off: no card, no section, no check and no tool answer.
+ */
+export function isSitesPagesEnabled(): boolean {
+  return process.env.SITES_PAGES_ENABLED === "true";
 }

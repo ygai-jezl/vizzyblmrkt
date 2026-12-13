@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const isRateLimited = vi.hoisted(() => vi.fn(async () => false));
 vi.mock("@/lib/tenant/rateLimit", () => ({ isRateLimited }));
 
-import { isPageLimited, PAGE_READ_LIMIT, PAGE_SIGNUP_LIMIT, PAGE_TEST_KEY_LIMIT, PAGE_TEST_LIMIT } from "./limits";
+import { isPageLimited, isVisitLimited, PAGE_READ_LIMIT, PAGE_SIGNUP_LIMIT, PAGE_TEST_KEY_LIMIT, PAGE_TEST_LIMIT } from "./limits";
 
 const req = new Request("https://app.yougrow.test/api/sites/form?key=ygp_x", { headers: { "x-forwarded-for": "203.0.113.9" } });
 
@@ -31,5 +31,19 @@ describe("isPageLimited", () => {
     isRateLimited.mockResolvedValueOnce(true);
     expect(await isPageLimited(req, "ygp_x", "test")).toBe(true);
     expect(isRateLimited).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isVisitLimited", () => {
+  it("lets one visitor send 30 visits a minute on a key, in the instance, with no shared write", () => {
+    const visitor = new Request("https://app.yougrow.test/api/sites/visit?key=ygp_v", { headers: { "x-forwarded-for": "198.51.100.7" } });
+    const other = new Request("https://app.yougrow.test/api/sites/visit?key=ygp_v", { headers: { "x-forwarded-for": "198.51.100.8" } });
+    const now = Date.parse("2026-12-12T10:00:00Z");
+    for (let i = 0; i < 30; i += 1) expect(isVisitLimited(visitor, "ygp_v", now)).toBe(false);
+    expect(isVisitLimited(visitor, "ygp_v", now)).toBe(true);
+    expect(isVisitLimited(visitor, "ygp_w", now)).toBe(false);
+    expect(isVisitLimited(other, "ygp_v", now)).toBe(false);
+    expect(isVisitLimited(visitor, "ygp_v", now + 61_000)).toBe(false);
+    expect(isRateLimited).not.toHaveBeenCalled();
   });
 });

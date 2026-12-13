@@ -22,6 +22,9 @@ import { VoiceThemesCard } from "@/components/admin/VoiceThemesCard";
 import { isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { launchReadsWithAi } from "@/lib/voiceInsights/notice";
 import { NO_THEMES_YET, themesForLaunch } from "@/lib/voiceInsights/themeRecords";
+import { PageCard } from "@/components/admin/PageCard";
+import { isSitesPagesEnabled } from "@/lib/sites/flags";
+import { pageDaysOf, pageResults } from "@/lib/sites/pageResults";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +34,16 @@ export const dynamic = "force-dynamic";
  * guaranteed to exist by the parent layout. With LAUNCH_IDEAS_ENABLED its idea
  * card comes first: admins change it, members read it. With VOICE_INSIGHTS_THEMES_ENABLED, a
  * launch that reads its voice chats with AI (or has themes from when it did) shows What people
- * said under the numbers: everyone sees the themes, admins open one to its people.
+ * said under the numbers: everyone sees the themes, admins open one to its people. With
+ * SITES_PAGES_ENABLED the Page card comes before the tiles: visits, sign-ups and the sign-up rate
+ * for 7 or 30 days (`?pageDays=30`).
  */
 export default async function LaunchOverviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ campaignId: string }>;
+  searchParams?: Promise<{ pageDays?: string | string[] }>;
 }) {
   const ctx = await requireAdminContext();
   const { campaignId } = await params;
@@ -53,6 +60,9 @@ export default async function LaunchOverviewPage({
     : [{}, null];
   const themes = isVoiceInsightsThemesEnabled() && campaign ? await themesForLaunch(ctx, campaign.id).catch(() => null) : null;
   const showThemes = !!campaign && (themes !== null || (isVoiceInsightsThemesEnabled() && launchReadsWithAi(campaign)));
+  const pageDays = pageDaysOf((await searchParams)?.pageDays);
+  const showPage = isSitesPagesEnabled() && !!campaign && !campaign.linkOnly;
+  const pageNumbers = showPage ? await pageResults(ctx, campaignId, pageDays).catch(() => null) : null;
 
   return (
     <div className="space-y-6">
@@ -70,6 +80,7 @@ export default async function LaunchOverviewPage({
         />
       ) : null}
       {checklist ? <LaunchChecklist steps={checklist} ideas={isIdeaWordsEnabled()} /> : null}
+      {showPage ? <PageCard base={base} days={pageDays} results={pageNumbers} ideaWord={isIdeaWordsEnabled() ? "idea" : "launch"} /> : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Total signups" value={a.totalSignups} hint="verified + unverified" />
         <Tile label="Verified" value={a.verifiedSignups} />

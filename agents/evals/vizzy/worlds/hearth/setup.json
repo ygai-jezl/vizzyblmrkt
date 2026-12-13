@@ -379,6 +379,12 @@
             "url": "http://localhost:3002/help/waitlist-on-any-page"
           },
           {
+            "page": "page-visits",
+            "title": "See how your page is doing",
+            "summary": "Read the Page card: visits, sign-ups and the sign-up rate for each page and source, Your pages and Connect a page.",
+            "url": "http://localhost:3002/help/page-visits"
+          },
+          {
             "page": "programmes-and-knowledge",
             "title": "Programmes and knowledge",
             "summary": "Start a content programme and give it your website and documents to write from.",

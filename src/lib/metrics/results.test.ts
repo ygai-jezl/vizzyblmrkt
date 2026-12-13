@@ -24,7 +24,7 @@ vi.mock("@/lib/lifecycle/adminApi", () => ({ journeyAnalytics: src.journeyAnalyt
 vi.mock("@/lib/email/sends", () => ({ summariseEmailSends: src.summariseEmailSends }));
 vi.mock("@/lib/tenant/postPerformance", () => ({ listPostPerformance: src.listPostPerformance }));
 
-const { emailResults, postResults } = await import("./results");
+const { emailResults, pageResultsAnswer, postResults } = await import("./results");
 
 const ctx = { tenantId: "ten_fernleaf", region: "us" as const, source: "agent" as const };
 const TOTALS = { sends: 3, totalOpens: 9, totalClicks: 2, hardBounces: 1, softBounces: 0, deferrals: 1, complaints: 0, unsubscribes: 0 };
@@ -195,6 +195,25 @@ describe("post results", () => {
     expect(src.listPostPerformance).toHaveBeenCalledTimes(1);
     const one = (await postResults(ctx, { days: 30, post: "nope" })).body as { posts: unknown[] };
     expect(one.posts).toEqual([]);
+  });
+});
+
+describe("page results (SITES_PAGES_ENABLED)", () => {
+  it("answers a launch of this brand with its name, every number explained", async () => {
+    const r = await pageResultsAnswer(ctx, { launch: "c1", days: 7 });
+    expect(r.status).toBe(200);
+    const body = r.body as { name: string; period: string; meanings: Record<string, unknown> };
+    expect(body.name).toBe("Spring repotting");
+    expect(body.period).toBe("last 7 days");
+    everyNumberHasAMeaning(body);
+  });
+
+  it("says another brand's launch, a link only list and a reserved id are not found", async () => {
+    (fake.db as FakeFirestore).seed("campaigns", "c_list", { tenantId: "ten_fernleaf", waitlistName: "Investor updates", linkOnly: true });
+    expect((await pageResultsAnswer(ctx, { launch: "c_other", days: 7 })).status).toBe(404);
+    expect((await pageResultsAnswer(ctx, { launch: "c_list", days: 30 })).status).toBe(404);
+    expect((await pageResultsAnswer(ctx, { launch: "__x__", days: 7 })).status).toBe(404);
+    expect((await pageResultsAnswer(ctx, { launch: "missing", days: 7 })).status).toBe(404);
   });
 });
 

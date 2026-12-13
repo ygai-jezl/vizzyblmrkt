@@ -27,6 +27,7 @@ import { createWorkspace } from "@/lib/admin/workspaces";
 import { createListRequest } from "@/lib/lists/adminApi";
 import { faqAgentChange } from "@/lib/raise/said/faqApi";
 import { composeNextAction } from "@/lib/nextAction/service";
+import { countWidgetView } from "@/lib/metrics/dailyCounts";
 
 /**
  * Each made-up brand written into the fake databases through each feature's own store functions,
@@ -177,6 +178,13 @@ async function launch(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<s
     const made = await createSignup(ctx, campaign, { email: `reader${i}@example.com`, firstName: `Reader${i}`, lastName: "Example" } as Parameters<typeof createSignup>[2], { now: at, tenantId: b.tenantId, hostedPageBaseUrl: "http://localhost:3002" });
     await recordSignupContact(ctx, campaign, made.signup);
     if (made.signup.status === "verified_active") await consentOnSignup(ctx, made.signup, "sign_up_form", { nowIso: at });
+  }
+  // A week of visits to its hosted page, by source, for get_page_results (website builder slice 2).
+  const sources = ["search", "ai", "direct", "social"] as const;
+  for (let d = 0; d < 7; d += 1) {
+    for (let i = 0; i < 6; i += 1) {
+      await countWidgetView(ctx, id, { nowMs: Date.parse(daysAgo(d, 9)), shard: i % 3, page: "hosted", source: sources[(d + i) % sources.length] });
+    }
   }
   return id;
 }

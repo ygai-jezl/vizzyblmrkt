@@ -72,6 +72,7 @@ describe("the real numbers help switch", () => {
     expect(kit).toContain("rewrites those slides once");
     expect(kit).toContain(CHANGE_WARNINGS.claimsFixed(5));
     expect(kit).toContain(CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"));
+    expect(kit).toContain(CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"));
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);
   });
 

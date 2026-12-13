@@ -602,6 +602,8 @@ export const CHANGE_WARNINGS = {
   claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
   /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
   keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
+  /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
+  keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
   emptyNotes: (n: number) => `I couldn't write new notes for slide ${n} just now, so they are as they were.`,
 } as const;

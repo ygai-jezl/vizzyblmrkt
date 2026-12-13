@@ -8,7 +8,7 @@ import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { resetMeasureCache } from "@/lib/metrics/measureReader";
 import { freshCollect } from "@/lib/types/dataConnection";
-import { BLOCK_SHORT, MONEY_WORDS } from "./words";
+import { BLOCK_SHORT, CHANGE_WARNINGS, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
 import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, FERNHILL, NOW, block, slide, weeksOf } from "./testing/fixtures";
@@ -185,6 +185,39 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(r.slides[0]!.blocks[0]).toEqual(visits());
     expect(r.changed).toEqual([]);
     expect(r.warnings).toEqual(["Google Analytics couldn't be read, so slide 1 keeps its 26 Nov figure."]);
+  });
+
+  it("say month reads are off, not that the tool couldn't be read, when a refresh after the switch goes off keeps a figure read by month", async () => {
+    for (const k of ["RAISE_KIT_ENABLED", "RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+    const db = new FakeFirestore();
+    await seedStripe(FERNHILL, db);
+    const LATER = new Date("2026-12-20T10:00:00Z");
+    const on = metricReader(FERNHILL, { db, now: () => NOW, catalog: stripeCatalog, live: stripeLive({ now: NOW }) });
+    // Sales by month and over 6 months, recurring revenue by month (each read from month rows), and 3 months of sales from days.
+    const asks = [
+      { meaning: "monthlyRevenue", grain: "month", months: 12 },
+      { meaning: "monthlyRevenue", grain: "total", months: 6 },
+      { meaning: "mrr", grain: "month", months: 12 },
+      { meaning: "monthlyRevenue", grain: "total", months: 3 },
+    ] as const;
+    const blocks = await Promise.all(asks.map(async (a) => (await fillBlock(on, a)).block));
+    expect(blocks.map((b) => b.value === null)).toEqual([false, false, false, false]);
+    const deck = [slide({ blocks: [] }), slide({ blocks })];
+    const monthsOff = CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov");
+    expect(monthsOff).toBe("Reading by month is off here, so slide 2 keeps its 26 Nov figure.");
+    // Rolled back: the three read by month keep their figures, saying why; three months read from days again.
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const off = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: stripeLive({ now: LATER }) }), deck);
+    expect(off.warnings).toEqual([monthsOff, monthsOff, monthsOff]);
+    expect(off.slides[1]!.blocks.slice(0, 3)).toEqual(blocks.slice(0, 3));
+    expect(off.changed.map((c) => [c.slideN, c.from])).toEqual([[2, blocks[3]!.display]]);
+    // Stripe really unreadable keeps dev's words, off for the 3 months read from days, and on for every one.
+    const down = vi.fn(async () => ({ ok: false as const, error: "unavailable" as const }));
+    const offDown = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: down as never }), deck);
+    expect(offDown.warnings).toEqual([monthsOff, monthsOff, monthsOff, CHANGE_WARNINGS.keptFigure("Stripe", 2, "26 Nov")]);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    const onDown = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: down as never }), deck);
+    expect(onDown.warnings).toEqual(Array(4).fill("Stripe couldn't be read, so slide 2 keeps its 26 Nov figure."));
   });
 
   it("name a level read by month for its last month, the figure it shows away from a chart, and a flow for its months", async () => {

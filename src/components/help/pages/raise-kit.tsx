@@ -517,6 +517,10 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
                   CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"),
                   "Check the connection on Connected, and that your team and Vizzy can both read it, then refresh the numbers again.",
                 ],
+                [
+                  CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"),
+                  "Your copy of YouGrow no longer reads tools by month. Ask whoever runs it to turn that back on, or type the figure on the slide.",
+                ],
                 [WHERE_WORDS.key, "Type only the tool's name, such as Paddle. If you pasted a key anywhere, make a new one in that tool."],
                 [NEW_DECK_WORDS.unread, "Make the draft anyway, or come back to New deck in a few minutes."],
                 [NUMBER_DIALOG.pasteNone, "Paste one month a line, with its number last."],

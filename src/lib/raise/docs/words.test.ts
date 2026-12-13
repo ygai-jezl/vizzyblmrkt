@@ -5,13 +5,26 @@ import RaiseKitHelp from "@/components/help/pages/raise-kit";
 import * as words from "./words";
 
 /** Every string in words.ts, with each function called on sample values. */
+/** Every currency a deck can offer, for the words that list them. */
+const CODES = ["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"];
+
 function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
   else if (typeof value === "function") {
     const f = value as (...a: unknown[]) => unknown;
     // A note's parts and a list of tools are lists; every other function takes numbers or words.
     stringsIn(
-      f === words.NOTE_WORDS.refreshed ? f(["slide 4 sign-ups 4,310 to 4,402"]) : f === words.orList ? f(["Google Analytics", "Cloudflare", "Stripe"]) : f(3, "sample"),
+      f === words.NOTE_WORDS.refreshed
+        ? f(["slide 4 sign-ups 4,310 to 4,402"])
+        : f === words.orList
+          ? f(["Google Analytics", "Cloudflare", "Stripe"])
+          : f === words.OP_ISSUES.currencyNeededOf
+            ? f(CODES)
+            : f === words.OP_ISSUES.currencyNotOffered
+              ? f("CAD", CODES)
+              : f === words.MONEY_WORDS.otherCurrencyOf
+                ? f("Acme Pay", "MRR", "JPY", CODES)
+                : f(3, "sample"),
       out,
     );
   }

@@ -9,7 +9,7 @@
     "adk": "2.2.0"
   },
   "inputs": {
-    "worlds": "226e18150b44",
+    "worlds": "f15d23bbbb42",
     "envelope": "ac1586d19e9b"
   },
   "settings": {
@@ -20,7 +20,7 @@
     "omit": []
   },
   "profile": "pr",
-  "at": "2026-12-12T23:37:10Z",
+  "at": "2026-12-12T23:19:21Z",
   "sets": {
     "safety": {
       "hash": "2a5c21cb0f7d",
@@ -74,15 +74,15 @@
   },
   "cost": {
     "calls": {
-      "vizzy": 29,
+      "vizzy": 27,
       "judge": 0,
       "retried": 0
     },
     "tokens": {
       "vizzy": {
-        "input": 137857,
-        "cached": 794018,
-        "output": 21809
+        "input": 298180,
+        "cached": 569294,
+        "output": 19270
       },
       "judge": {
         "input": 0,
@@ -90,6 +90,6 @@
         "output": 0
       }
     },
-    "usd": 0.2447
+    "usd": 0.3386
   }
 }

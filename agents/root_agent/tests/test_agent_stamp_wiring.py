@@ -129,7 +129,10 @@ def test_the_logged_manifest_holds_no_words_and_stays_small(stamp_on):
     [(_, message, fields)] = log.lines
     assert message == "Vizzy version"
     dumped = json.dumps(fields)
-    assert len(dumped.encode()) < 3 * 1024
+    # One line, logged once when Vizzy starts: ids and 6 character hashes only. 3 KB until 13 Dec 2026,
+    # when the tools passed 3,072 bytes of names and hashes (application drafts added two); 4 KB leaves room
+    # for about 25 more tools, far under Cloud Logging's limit for one entry.
+    assert len(dumped.encode()) < 4 * 1024
     for line in ROOT_SYSTEM_INSTRUCTION.splitlines():
         if len(line.strip()) >= 24:
             assert line.strip() not in dumped

@@ -6,6 +6,8 @@ import { preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { personValues } from "@/lib/raise/pipeline/followups";
 import { applyRaiseSetup } from "@/lib/raise/pipeline/setup";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { recordDeckDraft } from "@/lib/agentRecord/deckDrafts";
+import { forTenant } from "@/lib/tenant";
 import { sentRequest } from "./sent";
 import { reasonsOn } from "./testing/env";
 
@@ -38,6 +40,17 @@ describe("I sent it", () => {
     expect(v[w.ids.stage]).toBe(w.stage("contacted"));
     expect(v[w.ids.lastTouch]).toBe("2026-12-07");
     expect((await readRaiseDoc(w.ctx, docId, { db }))!.sent).toEqual([1]);
+  });
+
+  it("keeps Vizzy's deck version waiting in the agent record when that version is sent", async () => {
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+    vi.stubEnv("AGENT_RECORD_DECKS_ENABLED", "true");
+    const { w, docId, deps } = await setUp();
+    await recordDeckDraft(w.ctx, (await readRaiseDoc(w.ctx, docId, { db }))!, { db });
+    const jo = await w.add({ email: "jo@example.com", stage: "research" });
+    expect((await sentRequest(w.ctx, { personId: jo, docId, n: 1 }, deps)).status).toBe(200);
+    const [a] = await forTenant(w.ctx, db).agentActions.find({ where: [["action", "==", "raise_deck.draft"]], limit: 5 });
+    expect(a).toMatchObject({ state: "acted", result: { edited: false } });
   });
 
   it("never moves a later stage back, and moves someone with no stage forward", async () => {

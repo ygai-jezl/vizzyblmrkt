@@ -23,6 +23,9 @@ import { listRepoAnalyses } from "@/lib/connect/repoAnalysis";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { raiseDocStub } from "@/lib/raise/docs/search";
 import { listDecksForSearch } from "@/lib/raise/docs/store";
+import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
+import { applicationStub } from "@/lib/raise/applications/search";
+import { listApplications } from "@/lib/raise/applications/store";
 import { isConnectorsSearchTextEnabled } from "@/lib/connectors/flags";
 import { rolledId, searchTextRef, siteName } from "@/lib/connectors/keys";
 import { searchConsoleManifest } from "@/lib/connectors/manifests/searchConsole";
@@ -595,6 +598,8 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["knowledge"], async () => (await repo.ingestionTickets.find({ limit: 500 })).filter(isReadTicket).map((t) => knowledgeStub(ctx, t)));
   // Decks through a projection (never their versions). Off, none are listed, so the sweep removes them.
   await read(["raise_doc"], async () => (isRaiseKitEnabled() ? (await listDecksForSearch(ctx)).map(raiseDocStub) : []));
+  // Applications' questions and answers (RAISE_APPLICATIONS_ENABLED). Off, none are listed, so the sweep removes them.
+  await read(["raise_application"], async () => (isRaiseApplicationsEnabled() ? (await listApplications(ctx)).map(applicationStub) : []));
   // Lists in use (LISTS_ENABLED, piece E): their names, purposes, stages and field labels, never who is
   // in them. Off, none are listed, so the sweep removes them.
   await read(["list"], async () => (isListsEnabled() ? (await readableLists(ctx)).map(listStub) : []));

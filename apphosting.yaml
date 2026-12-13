@@ -726,6 +726,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Deck versions in the agent record: each version Vizzy saves of a deck or lender pack waits until
+  # a person keeps it (saves over it, marks it sent, copies it for a fund) or dismisses it (puts an
+  # older version back, deletes the deck), and get_drafts counts them. Needs AGENT_RECORD_ENABLED
+  # and RAISE_KIT_ENABLED. Records still close while off.
+  - variable: AGENT_RECORD_DECKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Fields on people and companies, managed in Settings › Data model with every change kept.
   # Needs AUDIENCE_ONE_VIEW_ENABLED and ONTOLOGY_PERSON_IDS_ENABLED.
   - variable: AUDIENCE_FIELDS_ENABLED
@@ -1352,6 +1360,14 @@ env:
   # which waits under the item on the Room tab and in Review until an admin confirms or dismisses it.
   # Needs RAISE_ROOM_ENABLED and VIZZY_RAISE_ENABLED; each call needs the brand's Raise kit grant.
   - variable: RAISE_ROOM_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Application drafts: Content › Raise kit › Applications, where the team pastes an accelerator's or
+  # grant's questions, writes or checks an answer to each, and copies them into the form; with
+  # VIZZY_RAISE_ENABLED, Vizzy drafts answers from the chat. YouGrow never submits anything. Needs
+  # RAISE_KIT_ENABLED; each call needs the brand's Raise kit grant.
+  - variable: RAISE_APPLICATIONS_ENABLED
     value: "false"
     availability:
       - RUNTIME

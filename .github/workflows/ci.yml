@@ -47,6 +47,9 @@ jobs:
         run: npm test
 
       - name: Build
+        # Next's own type check passes 4 GB, Node's default heap, as the app grows. The runner has 16 GB.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
   # Vizzy's Python tests, beside verify, so a result takes no longer. No path filter: a required
@@ -136,6 +139,9 @@ jobs:
         run: npm test
 
       - name: Build
+        # Next's own type check passes 4 GB, Node's default heap, as the app grows. The runner has 16 GB.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
   # The path a new contributor takes on a fresh machine: install, the doctor, then the end to
@@ -174,4 +180,7 @@ jobs:
         run: npm run doctor
 
       - name: Smoke test (builds, then runs on throwaway emulators)
+        # It builds too, so it needs the same heap as the Build steps.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run smoke

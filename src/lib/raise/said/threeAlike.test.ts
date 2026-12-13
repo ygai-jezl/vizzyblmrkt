@@ -139,6 +139,19 @@ describe("deciding a card", () => {
     expect(counted).toEqual(["deck_draft"]);
   });
 
+  it("records the fix as Vizzy's deck version, waiting, with deck versions in the agent record", async () => {
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+    vi.stubEnv("AGENT_RECORD_DECKS_ENABLED", "true");
+    const { w, docId } = await world();
+    const [item] = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
+    const generate = vi.fn(async () => JSON.stringify({ slides: [fixSlide("T1"), fixSlide("T2")] }));
+    const deps = { db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS } as never };
+    expect((await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps)).status).toBe(200);
+    const open = await listOpenAgentActions(w.ctx, { action: "raise_deck.draft", db });
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ draft: { kind: "raise_deck", ref: docId }, proposal: { version: 2 } });
+  });
+
   it("keeps the card open when the answer saves nothing", async () => {
     const { w, docId } = await world();
     const [item] = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });

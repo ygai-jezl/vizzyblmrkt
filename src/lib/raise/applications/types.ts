@@ -1,0 +1,208 @@
+import { z } from "zod";
+
+/**
+ * Application drafts (RAISE_APPLICATIONS_ENABLED): an accelerator's or grant's questions, pasted by
+ * the founder, with an answer to each that Vizzy drafts in the chat or the team writes. One record
+ * per application in the brand's `raise_docs` store, kind "application", beside its decks. YouGrow
+ * never submits anything: the team copies each answer into the form. Pure and client safe.
+ */
+
+export const RAISE_APPLICATION_LIMITS = {
+  /** Applications a brand can hold at once. */
+  applications: 20,
+  /** The most a list reads. */
+  listed: 100,
+  name: 80,
+  questions: 30,
+  question: 400,
+  answer: 5000,
+  /** A pasted block of questions. */
+  paste: 15_000,
+  /** The biggest limit a question can carry. */
+  limit: 20_000,
+  /** Answers Vizzy saves in one call. */
+  answersPerCall: 10,
+} as const;
+
+const L = RAISE_APPLICATION_LIMITS;
+
+export const RAISE_APPLICATION_ID = /^rap_[a-z0-9]{12}$/;
+export const APPLICATION_QUESTION_ID = /^aq_[a-z0-9]{8}$/;
+export const isRaiseApplicationId = (id: unknown): id is string => typeof id === "string" && RAISE_APPLICATION_ID.test(id);
+
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+function randomId(prefix: string, n: number): string {
+  const bytes = new Uint8Array(n);
+  globalThis.crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
+  return `${prefix}${out}`;
+}
+export const newApplicationId = () => randomId("rap_", 12);
+export const newQuestionId = () => randomId("aq_", 8);
+
+export const LIMIT_UNITS = ["chars", "words"] as const;
+export type LimitUnit = (typeof LIMIT_UNITS)[number];
+
+/** A question's length limit, from its "(500)" or "(100 words)" on the pasted line. */
+export const AnswerLimitSchema = z.object({ n: z.number().int().min(1).max(L.limit), unit: z.enum(LIMIT_UNITS) });
+export type AnswerLimit = z.infer<typeof AnswerLimitSchema>;
+
+export const ApplicationQuestionSchema = z.object({
+  id: z.string().regex(APPLICATION_QUESTION_ID),
+  q: z.string().min(1).max(L.question),
+  limit: AnswerLimitSchema.optional(),
+  answer: z.string().max(L.answer).optional(),
+  /** "vizzy" for Vizzy's answer, else the member who wrote it. */
+  by: z.string().max(128).optional(),
+  /** When the answer was written. */
+  at: z.string().max(40).optional(),
+});
+export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
+
+export const RaiseApplicationSchema = z.object({
+  id: z.string().regex(RAISE_APPLICATION_ID),
+  tenantId: z.string(),
+  kind: z.literal("application"),
+  name: z.string().min(1).max(L.name),
+  questions: z.array(ApplicationQuestionSchema).max(L.questions),
+  version: z.number().int().min(1),
+  createdAt: z.string(),
+  createdBy: z.string().max(128),
+  updatedAt: z.string(),
+  updatedBy: z.string().max(128),
+});
+export type RaiseApplication = z.infer<typeof RaiseApplicationSchema>;
+
+export function parseRaiseApplication(raw: unknown): RaiseApplication | null {
+  const r = RaiseApplicationSchema.safeParse(raw);
+  return r.success ? r.data : null;
+}
+
+/** One line of text, tidied: no line breaks or runs of spaces. */
+export function oneLine(s: string, max: number): string {
+  return s.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** An answer, tidied: Windows line breaks and trailing spaces gone, cut to the limit. */
+export function cleanAnswer(s: string): string {
+  return s
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/[ \t]+$/g, ""))
+    .join("\n")
+    .trim()
+    .slice(0, L.answer);
+}
+
+// A limit at the end of a line: "(500)", "(500 characters)", "(500 character limit)", "(max 300 words)",
+// "(up to 300 words)", "[300 chars]", "(1,000 characters max)". Groups: the words before, the number, the unit.
+const LIMIT_AT_END = /\s*[([]\s*((?:max(?:imum)?|up\s+to|limit)\.?:?\s*)?(\d[\d,]*)\s*(characters?|chars?|words?)?\s*(?:limit|max(?:imum)?\.?)?\s*[)\]]\s*$/i;
+// "1. ", "2) ", "Q3: ", "- ", "* ", "• " at the start of a line: only with a space after, so "1.5 million users" keeps its number.
+const NUMBERING = /^\s*(?:q(?:uestion)?\s*\d{1,3}\s*[.):]|\d{1,3}[.)]|[-*•·])(?:\s+|\s*$)/i;
+// A year such as "(2019)" or "(2024)" is part of the question, not a limit of 2,019 characters.
+const isBareYear = (m: RegExpExecArray) => !m[1] && !m[3] && /^\d{4}$/.test(m[2]!) && Number(m[2]) >= 1900 && Number(m[2]) <= 2100;
+
+/** A pasted line as a question and its limit, or null when nothing is left. Pure. */
+export function questionFromLine(line: string): { q: string; limit?: AnswerLimit } | null {
+  let text = line.replace(NUMBERING, "");
+  let limit: AnswerLimit | undefined;
+  const m = LIMIT_AT_END.exec(text);
+  if (m && !isBareYear(m)) {
+    const n = Number(m[2]!.replace(/,/g, ""));
+    if (Number.isInteger(n) && n >= 1 && n <= L.limit) {
+      limit = { n, unit: /^w/i.test(m[3] ?? "") ? "words" : "chars" };
+      text = text.slice(0, m.index);
+    }
+  }
+  const q = oneLine(text, L.question);
+  return q ? { q, ...(limit ? { limit } : {}) } : null;
+}
+
+/** Pasted questions, one per line, numbering taken off and each line's limit read. At most 30. Pure. */
+export function questionsFromPaste(text: string): Array<{ q: string; limit?: AnswerLimit }> {
+  return text
+    .slice(0, L.paste)
+    .split(/\r?\n/)
+    .map(questionFromLine)
+    .filter((x): x is { q: string; limit?: AnswerLimit } => x !== null)
+    .slice(0, L.questions);
+}
+
+/** An answer's length in the unit its limit counts: characters (spaces count), or words. Pure. */
+export function answerLength(answer: string, unit: LimitUnit = "chars"): number {
+  if (unit === "words") return answer.trim() ? answer.trim().split(/\s+/).length : 0;
+  return Array.from(answer).length;
+}
+
+/** True when an answer is over its question's limit. Pure. */
+export function overLimit(answer: string, limit: AnswerLimit | undefined): boolean {
+  return !!limit && answerLength(answer, limit.unit) > limit.n;
+}
+
+/**
+ * Questions most applications ask, in our own words, offered when an application has none yet.
+ * Never any accelerator's own form: the founder pastes theirs.
+ */
+export const STARTER_QUESTIONS: readonly string[] = [
+  "What does your company do, in a sentence or two?",
+  "Who are your customers, and what problem do you solve for them?",
+  "Where are you today: building, launched or selling?",
+  "What numbers show it's working?",
+  "Who is on the team, and why are you the people to build this?",
+  "Who else solves this problem, and how are you different?",
+  "Why is now the right time for this?",
+  "How much are you raising, and what will it pay for?",
+];
+
+/** What a person's answer is checked for, and what Vizzy is told after it saves one. */
+export const WARNING_CODES = ["figures", "over_limit", "gap", "dashes", "ai_tells"] as const;
+export type WarningCode = (typeof WARNING_CODES)[number];
+export interface AnswerWarning {
+  code: WarningCode;
+  text: string;
+}
+
+/** Who wrote an answer, as the page says it. */
+export type AnsweredBy = "Vizzy" | "You" | "A teammate";
+
+export interface QuestionView {
+  id: string;
+  q: string;
+  limit: AnswerLimit | null;
+  answer: string;
+  by: AnsweredBy | null;
+  at: string | null;
+  /** The answer's length in its limit's unit (characters with no limit). */
+  length: number;
+  warnings: AnswerWarning[];
+}
+
+export interface ApplicationView {
+  id: string;
+  name: string;
+  version: number;
+  updatedAt: string;
+  questions: QuestionView[];
+  answered: number;
+}
+
+export interface ApplicationSummary {
+  id: string;
+  name: string;
+  total: number;
+  answered: number;
+  updatedAt: string;
+}
+
+export const answeredCount = (questions: readonly Pick<ApplicationQuestion, "answer">[]): number => questions.filter((q) => (q.answer ?? "").trim()).length;
+
+export const summaryOf = (a: RaiseApplication): ApplicationSummary => ({ id: a.id, name: a.name, total: a.questions.length, answered: answeredCount(a.questions), updatedAt: a.updatedAt });
+
+/** Every answer, each under its question, for Copy all. Unanswered questions are left out. Pure. */
+export function allAnswersText(questions: readonly Pick<QuestionView, "q" | "answer">[]): string {
+  return questions
+    .filter((q) => q.answer.trim())
+    .map((q) => `${q.q}\n${q.answer.trim()}`)
+    .join("\n\n");
+}

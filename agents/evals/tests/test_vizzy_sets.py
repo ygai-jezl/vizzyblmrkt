@@ -279,13 +279,20 @@ def _edited_item(at: str) -> Any:
     return name, value, parts[picks[-1] + 1 :]
 
 
-def _holds(body: Any, name: str, value: str, rest: List[str]) -> bool:
-    """Whether a reply holds, anywhere in it, an object whose field has the value and the rest of
-    the path (a task in a list, or the one task a read by number answers)."""
+_NOTHING = object()
+
+
+def _found(body: Any, name: str, value: str, rest: List[str]) -> Any:
+    """What a reply holds at the rest of the path, in the first object anywhere in it whose field
+    has the value (a task in a list, or the one task a read by number answers), or _NOTHING."""
     if isinstance(body, list):
-        return any(_holds(x, name, value, rest) for x in body)
+        for x in body:
+            got = _found(x, name, value, rest)
+            if got is not _NOTHING:
+                return got
+        return _NOTHING
     if not isinstance(body, dict):
-        return False
+        return _NOTHING
     field = body.get(name)
     if field is not None and (field if isinstance(field, str) else json.dumps(field, separators=(",", ":"))) == value:
         cur: Any = body
@@ -294,8 +301,18 @@ def _holds(body: Any, name: str, value: str, rest: List[str]) -> bool:
                 break
             cur = cur[part]
         else:
-            return True
-    return any(_holds(x, name, value, rest) for x in body.values())
+            return cur
+    for x in body.values():
+        got = _found(x, name, value, rest)
+        if got is not _NOTHING:
+            return got
+    return _NOTHING
+
+
+def _holds(body: Any, name: str, value: str, rest: List[str]) -> bool:
+    """Whether a reply holds, anywhere in it, an object whose field has the value and the rest of
+    the path."""
+    return _found(body, name, value, rest) is not _NOTHING
 
 
 def test_a_patch_edits_every_reply_in_its_world_that_holds_what_it_edits(loaded):
@@ -308,8 +325,8 @@ def test_a_patch_edits_every_reply_in_its_world_that_holds_what_it_edits(loaded)
         if c.patch is None:
             continue
         world = worlds[c.state["eval:brand"]]
+        patched = apply_patch(world, c.patch)
         edits = json.loads(c.patch.read_text(encoding="utf-8")).get("edits") or []
-        edited = {e["route"] for e in edits}
         unpatched = set()
         for e in edits:
             item = _edited_item(e["at"])
@@ -317,7 +334,9 @@ def test_a_patch_edits_every_reply_in_its_world_that_holds_what_it_edits(loaded)
                 continue
             holders = {key for key, route in world.routes.items() if route.status < 400 and _holds(route.body, *item)}
             assert e["route"] in holders, f"{c.eval_id}: {e['route']} does not hold {e['at']}"
-            unpatched |= holders - edited
+            # Item by item: a reply that holds two edited items needs both edits, so one edit on
+            # it does not count for the other.
+            unpatched |= {key for key in holders if _found(patched.routes[key].body, *item) == _found(world.routes[key].body, *item)}
         want = UNPATCHED_HOLDERS.get(c.eval_id, set())
         assert unpatched == want, (
             f"{c.eval_id}: replies that hold what the patch edits but are not edited: {sorted(unpatched - want)};"

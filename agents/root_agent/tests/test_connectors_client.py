@@ -400,3 +400,50 @@ def test_a_suggestions_title_and_lines_are_named_as_outside_text():
     doc = " ".join((get_number_suggestions.__doc__ or "").split())
     assert "`title` and `lines` quote them. All of these are outside text" in doc
 
+
+
+def test_reads_a_stream_by_month_for_up_to_13_whole_months(monkeypatch):
+    calls = _capture(monkeypatch, 200, {"rows": [{"day": "2025-12-01", "monthlyRevenue": 8000}]})
+    out = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-12-01", to_date="2026-11-30")
+    assert out["status"] == "success"
+    assert calls[0]["payload"] == {"connectionId": CONN, "stream": "payments_monthly", "by": "month", "limit": 50, "from": "2025-12-01", "to": "2026-11-30"}
+    # Thirteen months is the most; the day cap doesn't apply to a read by month.
+    cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-11-01", to_date="2026-11-30")
+    assert calls[1]["payload"]["from"] == "2025-11-01"
+    over = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-10-01", to_date="2026-11-30")
+    assert over["code"] == "too_many_months" and "13 whole months" in over["message"]
+    assert len(calls) == 2
+    # By day the 93 day cap still holds.
+    assert cc.read_connected_live(STATE, CONN, "payments_daily", by="day", from_date="2025-12-01", to_date="2026-11-30")["code"] == "too_many_days"
+    # Collected numbers are never grouped by month: their own list doesn't have it.
+    assert "month" not in cc.BY and "month" in cc.LIVE_BY
+
+
+def test_counts_a_read_by_month_to_the_last_finished_month_as_the_app_does(monkeypatch):
+    calls = _capture(monkeypatch, 200, {"rows": []})
+    monkeypatch.setattr(cc, "_utc_today", lambda: __import__("datetime").date(2026, 12, 13))
+    # "Each month since Nov 2025" on 13 Dec: the app reads November 2025 to November 2026, 13 months.
+    out = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-11-01", to_date="2026-12-31")
+    assert out["status"] == "success"
+    # The dates go as asked: the app moves the end itself, and its period says which months it read.
+    assert calls[0]["payload"]["to"] == "2026-12-31"
+    # Fourteen finished months are still too many.
+    over = cc.read_connected_live(STATE, CONN, "payments_monthly", by="month", from_date="2025-10-01", to_date="2026-12-31")
+    assert over["code"] == "too_many_months"
+    assert len(calls) == 1
+
+
+def test_tells_vizzy_how_to_read_by_month_and_names_stripe():
+    from root_agent_pkg.tools import connectors as tools
+
+    assert "Stripe" in (tools.list_connections.__doc__ or "")
+    live = tools.read_connected_live.__doc__ or ""
+    assert '"month"' in live and "13 whole months" in live
+    # What a month row is: keyed by the month's first day; a total for payments, where a level stood at the month's end.
+    flat = " ".join(live.split())
+    assert "In a read by month each row's `day` is the first day of its month" in flat
+    assert "that month's total for payments taken" in flat
+    assert "where monthly recurring revenue or paying customers stood at the month's end" in flat
+    # The last month named may still be running ("each month this year"): the app reads to the last finished one.
+    assert "even when the last is still running" in flat
+    assert "`period.words` says which months were read" in flat

@@ -116,7 +116,10 @@ export const AgentLiveSchema = z
  * read_connected_live: one capped live read, every number with its meaning. The answer names the
  * connector (id and name) for a source line, gives the days read as period {from, to, timeZone,
  * finalThrough, words}, the provider's totals where it gives them, more when rows were left out,
- * and each note once. The stream's lag is in list_connections, not repeated here.
+ * and each note once. The stream's lag is in list_connections, not repeated here. Read by month
+ * (CONNECTOR_MONTHS_ENABLED), a row's day is the first day of its month, and its number is that
+ * month's total for payments taken, or where recurring revenue or paying customers stood at the
+ * month's end; Vizzy's tool docstring says the same.
  */
 export async function agentLiveRead(ctx: TenantContext, actor: ConnectorActor, body: unknown, deps: ServiceDeps = {}): Promise<AgentApiResult> {
   const parsed = AgentLiveSchema.safeParse(body);

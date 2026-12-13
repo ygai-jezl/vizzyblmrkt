@@ -7,12 +7,15 @@ import type { HookFailure, HookInput, LiveQuery, LiveRow } from "./handlers/type
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { cleanPagePath } from "./paths";
 import { lagWords } from "./lag";
-import { daysIn, isDay, LIVE_PERIODS, monthsIn, periodAnswer, PERIOD_DAYS, todayIn, type PeriodAnswer } from "./period";
+import { addDays, daysIn, isDay, LIVE_PERIODS, monthEnd, monthsIn, monthStart, periodAnswer, PERIOD_DAYS, resolveWindow, todayIn, type PeriodAnswer } from "./period";
 
 /**
  * A live read of a connection's numbers, bounded (Connectors 1 plan, live reads):
- * - at most 93 days and 100 rows, whatever is asked; a read by month at most 13 whole months
- *   (CONNECTOR_MONTHS_ENABLED offers those streams), whose days the hook moves to whole months;
+ * - at most 93 days and 100 rows, whatever is asked; a read by month at most 13 whole months, or
+ *   its stream's maxMonths, named period or dates alike (CONNECTOR_MONTHS_ENABLED offers those
+ *   streams), whose days the hook moves to whole months; dates ending in a month still running end
+ *   with the last finished month instead (checkLiveRequest). A month's row is keyed by its first day:
+ *   that month's total for a flow (payments), where a level (recurring revenue) stood at its end;
  * - a 512 KB body at most (the manifest's cap, enforced in safe fetch);
  * - grouped only by a dimension from the fixed list the stream allows, and filtered only by one
  *   page path where the stream allows it;
@@ -63,24 +66,39 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   // An MCP stream whose call takes a page is read for one page only (ADR-0019).
   if (q.page === undefined && needsPage(stream.mcp)) return { ok: false, error: "page_needed" };
   const base = { stream: q.stream, by: q.by, limit: q.limit, ...(q.page !== undefined ? { page: q.page } : {}) };
-  // A read by month is capped in whole months; every named period (90 days at most) fits in them.
+  // A read by month is capped in whole months, a named period by the months its days touch today.
   const byMonth = q.by === "month";
   const maxMonths = Math.min(LIVE_LIMITS.maxMonths, stream.maxMonths ?? LIVE_LIMITS.maxMonths);
   // A stream's provider may allow fewer days a read than YouGrow's cap (Stripe's daily metrics: 92).
   const maxDays = Math.min(LIVE_LIMITS.maxDays, stream.maxDays ?? LIVE_LIMITS.maxDays);
   if (q.period) {
-    if (byMonth) return { ok: true, query: { ...base, period: q.period } };
+    if (byMonth) {
+      const span = resolveWindow({ period: q.period }, addDays(todayIn(now, stream.timeZone ?? "UTC"), -Math.max(1, stream.lagDays)));
+      return monthsIn(span.from, span.to) > maxMonths ? { ok: false, error: "too_many_months" } : { ok: true, query: { ...base, period: q.period } };
+    }
     if (PERIOD_DAYS[q.period] > maxDays) return { ok: false, error: "too_many_days" };
     return { ok: true, query: { ...base, period: q.period } };
   }
   const from = q.from!;
-  const to = q.to!;
   // Today in the provider's zone where it is fixed; UTC otherwise (a later day is never complete anywhere).
   const today = todayIn(now, stream.timeZone ?? "UTC");
+  // Months named by their first and last days ("each month this year") may end in one still
+  // running: a read by month ends with the last finished month instead, whose rows the hook reads
+  // and whose days the answer's period says. Days are never moved.
+  const to = byMonth && isDay(from) && isDay(q.to) ? lastFinishedTo(from, q.to!, addDays(today, -Math.max(1, stream.lagDays))) : q.to!;
   if (!isDay(from) || !isDay(to) || from > to || to > today) return { ok: false, error: "bad_dates" };
   if (byMonth) return monthsIn(from, to) > maxMonths ? { ok: false, error: "too_many_months" } : { ok: true, query: { ...base, from, to } };
   if (daysIn(from, to) > maxDays) return { ok: false, error: "too_many_days" };
   return { ok: true, query: { ...base, from, to } };
+}
+
+/**
+ * The last day of a read by month: `to`, or the last day of the last month finished by
+ * `lastComplete` when `to` is later and that month ends on or after `from`; else `to` as asked.
+ */
+function lastFinishedTo(from: string, to: string, lastComplete: string): string {
+  const finished = monthEnd(lastComplete) === lastComplete ? lastComplete : addDays(monthStart(lastComplete), -1);
+  return to > finished && from <= finished ? finished : to;
 }
 
 export { cleanPagePath };

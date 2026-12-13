@@ -6,13 +6,14 @@ can monkeypatch it. Auth reuses the signed canvas capability token (`ctxToken` i
 the app takes the brand from that token, never from here.
 
 Reads only. Vizzy sees a brand's connected data (Cloudflare, Google Search Console, Google
-Analytics) only where an admin let Vizzy read it, and reads it for a member only when members may
+Analytics, Vizzybl, Stripe) only where an admin let Vizzy read it, and reads it for a member only when members may
 read it too. Every number in an answer comes with its meaning in `meanings`.
 
 A read asks for a named period ("last_28_days") and the app works out the days the way the
 provider's own report does, so Vizzy never does date maths; explicit dates are for days the person
-named. The app's answer (`period` with its words, `totals`, `more`, `notes`, `connection`) is passed
-through unchanged.
+named. A stream read by month (Stripe's, where the copy turns month reads on) is read in whole
+months, at most 13: the app moves the days to whole months and says so. The app's answer (`period`
+with its words, `totals`, `more`, `notes`, `connection`) is passed through unchanged.
 
 get_connected_numbers reads the numbers YouGrow collects once a day and keeps 90 days (Connectors
 2): days that no longer change, for decisions, from YouGrow's own copy, so it spends none of the
@@ -42,6 +43,9 @@ SUGGESTIONS_PATH = "/api/agent/connectors/suggestions"
 _TIMEOUT_SECONDS = 30
 
 BY = ("day", "page", "topic", "landing")
+# A live read may also group by month (src/lib/connectors/manifest.ts LIVE_BY); collected numbers never are.
+LIVE_BY = BY + ("month",)
+MAX_MONTHS = 13
 # The named periods the app works out itself (src/lib/connectors/period.ts, LIVE_PERIODS).
 PERIODS = ("yesterday", "last_7_days", "last_28_days", "last_90_days")
 MAX_ROWS = 100
@@ -87,6 +91,7 @@ _ERRORS = {
     "by_not_allowed": "That connection can't be grouped that way. Ask me what's connected to see how it can be.",
     "bad_dates": "Those dates don't work: the start must be on or before the end, and neither in the future.",
     "too_many_days": "I can read at most 93 days at a time. Ask for a shorter period.",
+    "too_many_months": "I can read at most 13 whole months at a time. Ask for a shorter span.",
     "connection_required": "Tell me which connection to read. Ask me what's connected first if you're not sure.",
     "network_error": "I couldn't reach the app just now. Please try again.",
 }
@@ -158,6 +163,19 @@ def _page(value: str) -> "str | None":
     return path if _PAGE.match(path) else None
 
 
+def _utc_today() -> _dt.date:
+    return _dt.datetime.now(_dt.timezone.utc).date()
+
+
+def _months_read(start: str, end: str) -> int:
+    """The whole months a read by month covers: dates past the last finished month end with it, as the app ends them."""
+    first, last = _dt.date.fromisoformat(start), _dt.date.fromisoformat(end)
+    finished = _utc_today().replace(day=1) - _dt.timedelta(days=1)
+    if last > finished >= first:
+        last = finished
+    return (last.year - first.year) * 12 + (last.month - first.month) + 1
+
+
 def read_connected_live(
     state: "dict | None",
     connection_id: str = "",
@@ -184,7 +202,7 @@ def read_connected_live(
         rows = max(1, min(int(limit), MAX_ROWS))
     except (TypeError, ValueError):
         rows = 50
-    group = by if by in BY else "day"
+    group = by if by in LIVE_BY else "day"
     payload: dict = {"connectionId": cid, "stream": name, "by": group, "limit": rows}
     named = (period or "").strip().lower()
     if named:
@@ -197,7 +215,10 @@ def read_connected_live(
             return {"status": "error", "code": "bad_period", "message": _ERRORS["bad_period"]}
         if start > end:
             return {"status": "error", "code": "bad_dates", "message": _ERRORS["bad_dates"]}
-        if (_dt.date.fromisoformat(end) - _dt.date.fromisoformat(start)).days + 1 > MAX_DAYS:
+        if group == "month":
+            if _months_read(start, end) > MAX_MONTHS:
+                return {"status": "error", "code": "too_many_months", "message": _ERRORS["too_many_months"]}
+        elif (_dt.date.fromisoformat(end) - _dt.date.fromisoformat(start)).days + 1 > MAX_DAYS:
             return {"status": "error", "code": "too_many_days", "message": _ERRORS["too_many_days"]}
         payload["from"], payload["to"] = start, end
     if (page or "").strip():

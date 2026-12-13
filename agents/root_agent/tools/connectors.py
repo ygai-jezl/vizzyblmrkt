@@ -15,11 +15,12 @@ def _state(tool_context: ToolContext) -> dict:
 
 
 def list_connections(tool_context: ToolContext) -> dict:
-    """List the brand's connected data that Vizzy may read: Cloudflare, Search Console, Google Analytics.
+    """List the brand's connected data that Vizzy may read: Cloudflare, Search Console, Google Analytics, Vizzybl, Stripe.
 
     Each connection has its `id`, `connector`, `label`, `health` (ok, check, broken or paused) and
     `problem` in plain words, `canRead` with `cannotReadBecause` when it can't, and its `streams`:
-    each stream's name, a description, how it can be grouped (`by`: day, page, topic or landing),
+    each stream's name, a description, how it can be grouped (`by`: day, page, topic, landing or
+    month, a stream read by month giving one row a whole month),
     whether it can be read for one page (`pageFilter`), how its days match the provider's own
     report (`days`), its `lag` (how long a day's numbers take to settle) and its `measures`,
     explained in `meanings`.
@@ -47,7 +48,13 @@ def read_connected_live(
     `period` and never work out dates yourself: the app works out the days the way the provider's
     own report does, in its time zone, ending on its last complete day. Pass `from_date` and
     `to_date` only for days the person named (a month, two dates), with `period` left empty. At
-    most 93 days and 100 rows.
+    most 93 days and 100 rows. A stream whose `by` is month ("revenue each month this year") is read
+    with `by` "month", at most 13 whole months: give the first and last day of the months named,
+    even when the last is still running, and the app reads whole months only, ending with the last
+    finished one; `period.words` says which months were read.
+    In a read by month each row's `day` is the first day of its month, and its number is that
+    month's total for payments taken, or where monthly recurring revenue or paying customers stood
+    at the month's end.
 
     The answer: `period.words` says exactly which days were read (give it as it is); `rows` hold the
     grouping key (`day`, `page` as a path, `query` for a search, or `landing` for a landing page),
@@ -67,7 +74,8 @@ def read_connected_live(
         stream: The stream to read, from that connection's streams (e.g. search_performance).
         period: "yesterday", "last_7_days", "last_28_days" or "last_90_days". Use it for any
             "last N days" question with one of those spans.
-        by: "day", "page", "topic" (searches) or "landing" (landing pages); only what the stream allows.
+        by: "day", "page", "topic" (searches), "landing" (landing pages) or "month" (whole months,
+            for a stream read by month); only what the stream allows.
         limit: How many rows, 1 to 100 (default 50).
         page: One page's path, such as /pricing, to read that page only; only where the stream
             says `pageFilter`.

@@ -317,7 +317,7 @@ describe("connectors that read an MCP server (ADR-0019)", () => {
 });
 
 describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
-  const mcp = (): ConnectorManifestInput => clone(testMcpManifest);
+  const mcp = (): ConnectorManifestInput => JSON.parse(JSON.stringify(testMcpManifest)) as ConnectorManifestInput;
   /** The made-up MCP connector's daily stream, read by month instead. */
   const byMonth = (over: Record<string, unknown> = {}): ConnectorManifestInput => {
     const m = mcp();

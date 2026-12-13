@@ -56,7 +56,7 @@ const STRIPE_DIGITS = { ISK: 2, UGX: 2, MGA: 0 };
 
 const DAYS = "Days are whole days in UTC, ending yesterday. Stripe's own reports use your account's time zone, so a day's total can differ from its dashboard.";
 
-const MONTHS = "Months are whole calendar months in UTC, ending with the last finished month. Stripe's own reports use your account's time zone, so a month's total can differ a little from its dashboard.";
+const MONTHS = "Months are whole calendar months in UTC, ending with the last finished month, each row's day the month's first. Stripe's own reports use your account's time zone, so a month's figure can differ a little from its dashboard.";
 
 // Typed rather than `satisfies`: its streams' keys differ, which a literal type can't hold in one list.
 export const stripeManifest: ConnectorManifestInput = {
@@ -179,7 +179,7 @@ export const stripeManifest: ConnectorManifestInput = {
     // By month (CONNECTOR_MONTHS_ENABLED): the same numbers, one row a whole month, up to 13 months.
     {
       stream: "mrr_monthly",
-      description: "Monthly recurring revenue for each whole month, from active and past due subscriptions, as Stripe gives it by month.",
+      description: "Monthly recurring revenue as it stood at the end of each whole month, from active and past due subscriptions, as Stripe gives it by month.",
       shape: "numbers",
       keys: ["day", "currency"],
       measures: ["mrr"],
@@ -194,7 +194,7 @@ export const stripeManifest: ConnectorManifestInput = {
     },
     {
       stream: "subscribers_monthly",
-      description: "Paying subscribers for each whole month: each customer with an active or past due paid subscription, once, as Stripe gives it by month.",
+      description: "Paying subscribers as they stood at the end of each whole month: each customer with an active or past due paid subscription, once, as Stripe gives it by month.",
       shape: "numbers",
       keys: ["day"],
       measures: ["payingCustomers"],
@@ -209,7 +209,7 @@ export const stripeManifest: ConnectorManifestInput = {
     },
     {
       stream: "payments_monthly",
-      description: "Payments taken each month: payments that went through, before refunds, in your account's currency.",
+      description: "Payments taken each month, a total for the whole month: payments that went through, before refunds, in your account's currency.",
       shape: "numbers",
       keys: ["day", "currency"],
       measures: ["monthlyRevenue"],

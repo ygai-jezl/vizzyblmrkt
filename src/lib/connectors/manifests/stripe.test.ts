@@ -450,6 +450,35 @@ describe("by month (CONNECTOR_MONTHS_ENABLED)", () => {
     for (const stream of DAILY) expect(checkLiveRequest(manifest, { stream, from: "2026-11-01", to: "2026-11-30", by: "month" }, now), stream).toEqual({ ok: false, error: "by_not_allowed" });
   });
 
+  it("moves a read by month's last day back to the last finished month, so this year's months read in December", () => {
+    const now = new Date("2026-12-13T10:00:00.000Z");
+    for (const stream of MONTHLY) {
+      expect(checkLiveRequest(manifest, { stream, from: "2026-01-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: true, query: { stream, from: "2026-01-01", to: "2026-11-30", by: "month", limit: 100 } });
+      // 13 whole months once moved: November 2025 to November 2026; 14 are still too many.
+      expect(checkLiveRequest(manifest, { stream, from: "2025-11-01", to: "2026-12-31", by: "month" }, now), stream).toMatchObject({ ok: true, query: { to: "2026-11-30" } });
+      expect(checkLiveRequest(manifest, { stream, from: "2025-10-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: false, error: "too_many_months" });
+      // Nothing finished in the months asked: refused as before.
+      expect(checkLiveRequest(manifest, { stream, from: "2026-12-01", to: "2026-12-31", by: "month" }, now), stream).toEqual({ ok: false, error: "bad_dates" });
+    }
+    // On 1 December, with Stripe's day of lag, November has just finished; with two days it hasn't.
+    expect(checkLiveRequest(manifest, { stream: "payments_monthly", from: "2026-01-01", to: "2026-12-31", by: "month" }, new Date("2026-12-01T10:00:00.000Z"))).toMatchObject({ ok: true, query: { to: "2026-11-30" } });
+    const slow = { ...manifest, produces: manifest.produces.map((p) => ({ ...p, lagDays: 2 })) };
+    expect(checkLiveRequest(slow, { stream: "payments_monthly", from: "2026-01-01", to: "2026-12-31", by: "month" }, new Date("2026-12-01T10:00:00.000Z"))).toMatchObject({ ok: true, query: { to: "2026-10-31" } });
+    // Days are never moved: a day still to come is refused.
+    for (const stream of DAILY) expect(checkLiveRequest(manifest, { stream, from: "2026-12-01", to: "2026-12-31" }, now), stream).toEqual({ ok: false, error: "bad_dates" });
+  });
+
+  it("holds a stream's own month cap for a named period too, counted as its days fall today", () => {
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    const two = { ...manifest, produces: manifest.produces.map((p) => (p.stream === "payments_monthly" ? { ...p, maxMonths: 2 } : p)) };
+    // The last 90 days to 2 Dec run from 4 Sep: September to December, four months.
+    expect(checkLiveRequest(two, { stream: "payments_monthly", period: "last_90_days", by: "month" }, now)).toEqual({ ok: false, error: "too_many_months" });
+    expect(checkLiveRequest(two, { stream: "payments_monthly", from: "2026-09-01", to: "2026-11-30", by: "month" }, now)).toEqual({ ok: false, error: "too_many_months" });
+    // The last 28 days, 5 Nov to 2 Dec, touch two months.
+    expect(checkLiveRequest(two, { stream: "payments_monthly", period: "last_28_days", by: "month" }, now)).toMatchObject({ ok: true, query: { period: "last_28_days", by: "month" } });
+    expect(checkLiveRequest(two, { stream: "payments_monthly", from: "2026-10-01", to: "2026-11-30", by: "month" }, now)).toMatchObject({ ok: true });
+  });
+
   it("reads payments a month for a lender's 12 months, in the account's currency, asking Stripe for exactly those months", async () => {
     const server = fakeMcpServer({ tools: tools(), sessionId: "made-up-session" });
     const r = await months(server, "payments_monthly", { from: "2025-12-01", to: "2026-11-30" });

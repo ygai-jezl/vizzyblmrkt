@@ -1,8 +1,9 @@
 /**
  * The waitlist on any page (Work task 18, website builder slice 1): the parts a brand puts on a
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
- * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2). Each
- * switch is off unless it is exactly "true", and off means the app behaves as it did before.
+ * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2), and the
+ * brand's look (Work task 21, slice 3). Each switch is off unless it is exactly "true", and off
+ * means the app behaves as it did before.
  */
 
 /** `/sites.js` (the waitlist parts) and the public form settings read. Off: both answer 404. */
@@ -50,4 +51,14 @@ export function isSitesVisitsEnabled(): boolean {
  */
 export function isSitesPagesEnabled(): boolean {
   return process.env.SITES_PAGES_ENABLED === "true";
+}
+
+/**
+ * The brand's look (Brand › Look): six looks drawn in the brand's colour and fonts, the public
+ * look.css and look.tokens.json links, the waitlist parts taking the look's button colours, and
+ * Vizzy's get_look. Picking a deck look there also sets where new decks start. Off: no Look page,
+ * the links answer 404, the parts draw as before and decks read only their own default.
+ */
+export function isSitesLooksEnabled(): boolean {
+  return process.env.SITES_LOOKS_ENABLED === "true";
 }

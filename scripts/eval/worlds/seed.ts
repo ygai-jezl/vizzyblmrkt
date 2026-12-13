@@ -1,6 +1,6 @@
 import { bridge, fakeVector } from "./bridge";
 import type { BrandSeed, CompetitorSeed, Person } from "./seeds";
-import { WORLD_NOW } from "./harness";
+import { WORLD_NOW, WORLD_ORIGIN } from "./harness";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
@@ -175,7 +175,7 @@ async function launch(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<s
   for (let i = 1; i <= b.launch.signups; i += 1) {
     const at = daysAgo(Math.max(0, 20 - i * 2), 10);
     clock.at(at);
-    const made = await createSignup(ctx, campaign, { email: `reader${i}@example.com`, firstName: `Reader${i}`, lastName: "Example" } as Parameters<typeof createSignup>[2], { now: at, tenantId: b.tenantId, hostedPageBaseUrl: "http://localhost:3002" });
+    const made = await createSignup(ctx, campaign, { email: `reader${i}@example.com`, firstName: `Reader${i}`, lastName: "Example" } as Parameters<typeof createSignup>[2], { now: at, tenantId: b.tenantId, hostedPageBaseUrl: WORLD_ORIGIN });
     await recordSignupContact(ctx, campaign, made.signup);
     if (made.signup.status === "verified_active") await consentOnSignup(ctx, made.signup, "sign_up_form", { nowIso: at });
   }

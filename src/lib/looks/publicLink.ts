@@ -3,9 +3,7 @@ import { clientIp } from "@/lib/http/clientIp";
 import { loadThemeInput, type ThemeDeps } from "@/lib/raise/docs/theme";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { getTenantById } from "@/lib/tenant";
-import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin } from "@/lib/sites/origins";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { Tenant } from "@/lib/types/tenant";
 import { lookCss } from "./css";
 import { DESIGN_TOKENS_TYPE, lookTokens } from "./designTokens";
 import { brandLookKey, pageLookOf } from "./looks";
@@ -18,14 +16,9 @@ import { pageTokens } from "./tokens";
  * Only a brand that has picked a look answers. With the switch off, before a look is picked, for
  * a brand that doesn't exist, a malformed id or any other file, the answer is the same 404, so
  * the links can't be used to find out which brands use YouGrow. What goes out is only colours,
- * font names and the brand's own font files (allowlisted in css.test.ts). Kept built in the instance
- * for a minute (LOOK_MEMO_MS), then cached for 4 more (LOOK_CACHE), so a change shows within 5
- * minutes. Open to any site, no cookies.
- *
- * Font addresses in look.css are relative (/api/brand-font/...): a url() in a stylesheet resolves
- * against the stylesheet's own address, so fonts load from the YouGrow that served it. Never the
- * request's own URL (behind App Hosting that is the container's 0.0.0.0:8080) and never a header a
- * caller sets, since the answer is cached for everyone.
+ * sizes and font names (allowlisted in css.test.ts), never the brand's uploaded font files. Kept
+ * built in the instance for a minute (LOOK_MEMO_MS), then cached for 4 more (LOOK_CACHE), so a
+ * change shows within 5 minutes. Open to any site, no cookies.
  */
 
 export const LOOK_FILES = ["look.css", "look.tokens.json"] as const;
@@ -98,16 +91,4 @@ export async function serveLook(req: Request, tenantId: string, file: string, de
   const shared = { "cache-control": LOOK_CACHE, "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
   if (file === "look.css") return new Response(built.css, { status: 200, headers: { ...shared, "content-type": "text/css; charset=utf-8" } });
   return new Response(built.tokens, { status: 200, headers: { ...shared, "content-type": `${DESIGN_TOKENS_TYPE}; charset=utf-8` } });
-}
-
-/**
- * Whether a brand font may load on the page asking (the `Origin` of an `@font-face` request): with
- * the look links on, on the brand's verified origins and on a person's own computer. A font is a
- * brand asset that may be licensed for the brand's own sites only, so never for any site.
- */
-export function fontOriginAllowed(originHeader: string | null, tenant: Pick<Tenant, "allowedOrigins"> | null): string | null {
-  if (!isSitesLooksEnabled() || !tenant) return null;
-  const origin = normaliseOrigin(originHeader);
-  if (!origin) return null;
-  return isLocalOrigin(origin) || isVerifiedOrigin(origin, tenant.allowedOrigins ?? []) ? origin : null;
 }

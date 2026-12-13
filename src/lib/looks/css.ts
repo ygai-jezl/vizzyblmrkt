@@ -54,10 +54,7 @@ export function lookVariables(t: PageTokens): Array<[string, string]> {
   return out;
 }
 
-/**
- * `@font-face` rules for the brand's uploaded fonts, at their relative /api/brand-font/ addresses:
- * in look.css they resolve against the file's own address, on Brand › Look against the app's.
- */
+/** `@font-face` rules for the brand's uploaded fonts, for Brand › Look's previews in the app only, never look.css. */
 export function fontFacesCss(faces: ReadonlyArray<{ family: string; url: string }>): string {
   return faces
     .map((f) => ({ family: FAMILY.test(f.family) ? f.family : null, url: FONT_PATH.test(f.url) ? f.url : null }))
@@ -66,12 +63,15 @@ export function fontFacesCss(faces: ReadonlyArray<{ family: string; url: string 
     .join("");
 }
 
-/** The whole file. Font addresses stay relative, so they resolve against the file's own address. */
+/**
+ * The whole file: the variables only. The brand's uploaded font files stay out (a font's file name
+ * is what lets anyone fetch it, and its licence may not allow that), so the font variables name the
+ * brand's fonts first and a page that has them loads them itself.
+ */
 export function lookCss(t: PageTokens, label: string): string {
-  const faces = fontFacesCss(t.fontFaces);
   const vars = lookVariables(t)
     .map(([k, v]) => `  ${k}: ${v};`)
     .join("\n");
   const name = /^[A-Za-z ]{1,40}$/.test(label) ? label : "Your look";
-  return `/* ${name}, your brand's look from YouGrow. Change it on Brand › Look and this file follows. */\n${faces}:root {\n${vars}\n}\n`;
+  return `/* ${name}, your brand's look from YouGrow. Change it on Brand › Look and this file follows. */\n:root {\n${vars}\n}\n`;
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "@/lib/types/tenant";
-import { fontOriginAllowed, forgetLookMemo, LOOK_MEMO_MS, LOOK_READS_PER_MINUTE, serveLook } from "./publicLink";
+import { forgetLookMemo, LOOK_MEMO_MS, LOOK_READS_PER_MINUTE, serveLook } from "./publicLink";
 
 // The public look links: one 404 for every way of not answering, and only allowlisted values out.
 
@@ -52,7 +52,7 @@ describe("the public look links", () => {
     expect(new Set(answers).size).toBe(1);
   });
 
-  it("serve the CSS, cached for 4 minutes and open to any site, with the brand's font beside the file", async () => {
+  it("serve the CSS, cached for 4 minutes and open to any site, naming the brand's fonts but never their files", async () => {
     const res = await serveLook(req(), "ten_fernhill", "look.css", deps(brand()));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/css; charset=utf-8");
@@ -61,9 +61,10 @@ describe("the public look links", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
     const css = await res.text();
     expect(css).toContain("/* Friendly, your brand's look from YouGrow.");
-    expect(css).toContain('src: url("/api/brand-font/ten_fernhill/fraunces.woff2")');
-    // Never the request's own address or a header a caller sets: the answer is cached for everyone.
-    expect(css).not.toContain("grow.example.com");
+    // The brand's fonts by name, never its uploaded files.
+    expect(css).toContain("--yg-heading-font: 'Fraunces'");
+    expect(css).not.toContain("brand-font");
+    expect(css).not.toContain("fraunces.woff2");
     expect(css).toContain("--yg-button-radius: 999px;");
     expect(css).not.toContain("Fernhill");
     expect(css).not.toContain("logo");
@@ -102,19 +103,5 @@ describe("the public look links", () => {
     expect(d.loadTenant).toHaveBeenCalledTimes(3);
     vi.stubEnv("SITES_LOOKS_ENABLED", "");
     expect((await serveLook(req(), "ten_fernhill", "look.css", { ...d, nowMs: 2_000 + LOOK_MEMO_MS })).status).toBe(404);
-  });
-});
-
-describe("brand fonts on the brand's own sites", () => {
-  it("load on a verified origin and on a person's own computer, never any site, and not with the switch off", () => {
-    const t = brand();
-    expect(fontOriginAllowed("https://fernhill.example.com", t)).toBe("https://fernhill.example.com");
-    expect(fontOriginAllowed("http://localhost:5500", t)).toBe("http://localhost:5500");
-    expect(fontOriginAllowed("https://evil.example.com", t)).toBeNull();
-    expect(fontOriginAllowed("https://fernhill.example.com.evil.example", t)).toBeNull();
-    expect(fontOriginAllowed(null, t)).toBeNull();
-    expect(fontOriginAllowed("https://fernhill.example.com", null)).toBeNull();
-    vi.stubEnv("SITES_LOOKS_ENABLED", "");
-    expect(fontOriginAllowed("https://fernhill.example.com", t)).toBeNull();
   });
 });

@@ -130,8 +130,8 @@ a { color: var(--yg-link); }
             </li>
           </UL>
           <P>
-            The CSS file carries <C>@font-face</C> rules for the brand&apos;s uploaded fonts, at addresses relative to the file. Those
-            fonts load on the brand&apos;s verified domains and on localhost.
+            The font variables name the brand&apos;s fonts first, then system fonts. The links never carry the font files a brand
+            uploaded, so a page that uses those fonts loads them itself.
           </P>
           <P>
             <C>/looks/&#123;brand id&#125;/look.tokens.json</C> is the same look in the Design Tokens Community Group format, served as{" "}

@@ -99,15 +99,16 @@ export default function BrandLookHelp({ ideaWords = isIdeaWordsEnabled() }: Help
       <UL>
         <li>
           <strong>{W.cssLabel}</strong>: a CSS file of variables such as <C>--yg-accent</C>, <C>--yg-ink</C> and{" "}
-          <C>--yg-heading-font</C>, with your uploaded fonts.
+          <C>--yg-heading-font</C>.
         </li>
         <li>
           <strong>{W.tokensLabel}</strong>: the same look as a design tokens file, in the Design Tokens Community Group format that design tools read.
         </li>
       </UL>
       <P>
-        A page that links them changes when you change your look, within 5 minutes. Your uploaded fonts load only on your verified
-        domains and on localhost. The full list is in the <Open href="/developers/page-components#look">developer docs</Open>.
+        A page that links them changes when you change your look, within 5 minutes. The links name your fonts but never share the font
+        files you uploaded, so a page that uses them loads your fonts itself. The full list is in the{" "}
+        <Open href="/developers/page-components#look">developer docs</Open>.
       </P>
 
       <H2 id="vizzy">Ask Vizzy</H2>

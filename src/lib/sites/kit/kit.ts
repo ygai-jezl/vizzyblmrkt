@@ -6,8 +6,10 @@
  *
  * Five custom elements: yg-waitlist (the form, then You're in), yg-count, yg-leaderboard, yg-status
  * (Check my place) and yg-share. They draw in a shadow root, inherit the page's font and colour, and
- * take CSS variables (--yg-accent, --yg-accent-text, --yg-radius, --yg-border, --yg-gap,
- * --yg-field-bg, --yg-muted) for the rest. Every call goes to the YouGrow that served this script,
+ * take CSS variables (--yg-accent, --yg-accent-text, --yg-radius, --yg-button-radius, --yg-border,
+ * --yg-gap, --yg-field-bg, --yg-muted) for the rest. Once the brand has picked a look, its button
+ * colours and corners are the parts' defaults, under any of those the page sets (lookStyle).
+ * Every call goes to the YouGrow that served this script,
  * with the page key in the address and no cookies.
  *
  * This file is self contained: no imports, so `npm run sites:kit` can compile it into the script
@@ -36,6 +38,8 @@ export interface KitSettings {
   test: boolean;
   /** Send one visit per page load (SITES_VISITS_ENABLED); never on a test page. */
   countVisits?: boolean;
+  /** The brand's look for the button and corners (SITES_LOOKS_ENABLED), under the page's own variables. */
+  look?: { accent: string; accentText: string; radius: number; buttonRadius: number } | null;
 }
 
 export interface KitShare {
@@ -208,6 +212,19 @@ export function refusalMessage(body: unknown, messages: Record<string, string> |
 }
 
 /** A link the parts may open: http(s) or mailto only. */
+/**
+ * The brand's look as the parts' own defaults: `--yg-look-*` on the part itself, read only where
+ * the page sets no `--yg-` variable of its own (even one on `:root`). Every value is checked again
+ * here, since it goes into a style: six digit hex and whole pixels, else no style at all.
+ */
+export function lookStyle(look: KitSettings["look"]): string | null {
+  if (!look) return null;
+  const hex = (v: unknown) => typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v);
+  const px = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 999;
+  if (!hex(look.accent) || !hex(look.accentText) || !px(look.radius) || !px(look.buttonRadius)) return null;
+  return `:host { --yg-look-accent: ${look.accent}; --yg-look-accent-text: ${look.accentText}; --yg-look-radius: ${look.radius}px; --yg-look-button-radius: ${look.buttonRadius}px; }`;
+}
+
 export function safeHref(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
@@ -261,13 +278,13 @@ p { margin: 0; }
 .yg { display: grid; gap: var(--yg-gap, 0.75rem); }
 .yg-row { display: grid; gap: var(--yg-gap, 0.75rem); grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 label { display: grid; gap: 0.25rem; font-size: 0.9em; }
-input, select { font: inherit; color: inherit; width: 100%; padding: 0.6em 0.75em; border: 1px solid var(--yg-border, rgba(127,127,127,0.45)); border-radius: var(--yg-radius, 8px); background: var(--yg-field-bg, transparent); }
+input, select { font: inherit; color: inherit; width: 100%; padding: 0.6em 0.75em; border: 1px solid var(--yg-border, rgba(127,127,127,0.45)); border-radius: var(--yg-radius, var(--yg-look-radius, 8px)); background: var(--yg-field-bg, transparent); }
 input[type=checkbox] { width: auto; }
 .yg-check { display: flex; gap: 0.5rem; align-items: flex-start; }
-button { font: inherit; cursor: pointer; padding: 0.65em 1em; border: 0; border-radius: var(--yg-radius, 8px); background: var(--yg-accent, #111827); color: var(--yg-accent-text, #fff); font-weight: 600; }
+button { font: inherit; cursor: pointer; padding: 0.65em 1em; border: 0; border-radius: var(--yg-button-radius, var(--yg-radius, var(--yg-look-button-radius, 8px))); background: var(--yg-accent, var(--yg-look-accent, #111827)); color: var(--yg-accent-text, var(--yg-look-accent-text, #fff)); font-weight: 600; }
 button[disabled] { opacity: 0.6; cursor: default; }
 .yg-muted { color: var(--yg-muted, inherit); opacity: 0.75; font-size: 0.85em; }
-.yg-note { padding: 0.5em 0.75em; border-radius: var(--yg-radius, 8px); border: 1px dashed var(--yg-border, rgba(127,127,127,0.45)); font-size: 0.85em; }
+.yg-note { padding: 0.5em 0.75em; border-radius: var(--yg-radius, var(--yg-look-radius, 8px)); border: 1px dashed var(--yg-border, rgba(127,127,127,0.45)); font-size: 0.85em; }
 .yg-error { color: var(--yg-error, #b91c1c); font-size: 0.9em; }
 .yg-title { font-weight: 700; font-size: 1.1em; }
 .yg-link { display: flex; gap: 0.5rem; }
@@ -393,7 +410,19 @@ function defineParts(win: Win): void {
     }
     protected async settings(): Promise<Loaded> {
       if (!this.key) return { ok: false, message: say(null, "widget.common.error") };
-      return loadSettings(this.key, this.hasAttribute("test"), this.language ?? visitorLang);
+      const loaded = await loadSettings(this.key, this.hasAttribute("test"), this.language ?? visitorLang);
+      if (loaded.ok) this.wear(loaded.settings);
+      return loaded;
+    }
+    /** The brand's look as this part's own defaults, once (lookStyle checks every value). */
+    private worn = false;
+    protected wear(settings: KitSettings): void {
+      const css = lookStyle(settings.look);
+      if (!css || this.worn) return;
+      const style = doc.createElement("style");
+      style.textContent = css;
+      this.root.append(style);
+      this.worn = true;
     }
     protected shareView(settings: KitSettings, share: KitShare, title: string): HTMLDivElement {
       const m = settings.messages;

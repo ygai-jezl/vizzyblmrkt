@@ -58,6 +58,7 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/lifecycle/, "/help/onboarding-journeys"],
   [/^\/admin\/crm/, "/help/people"],
   [/^\/admin\/brand-kit\/email-style/, "/help/email-style"],
+  [/^\/admin\/brand-kit\/look/, "/help/brand-look"],
   [/^\/admin\/brand-kit\/map/, "/help/brand-map"],
   [/^\/admin\/brand-kit\/logos/, "/help/your-brand#logo"],
   [/^\/admin\/brand-kit\/voice/, "/help/your-brand#voice"],

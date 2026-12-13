@@ -4,6 +4,7 @@ import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
+import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
 import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "@/lib/crm/paste/words";
@@ -14,6 +15,8 @@ import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "
  * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
  */
 export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays(), deckLooks = isRaiseDeckLooksEnabled(), lookResults = isRaiseLookResultsEnabled() }: HelpBodyProps = {}) {
+  // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
+  const brandLook = isSitesLooksEnabled();
   return (
     <article>
       <H1>Investor intros and what they said</H1>
@@ -145,6 +148,12 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
             and rules. On dark or filled slides your logo sits on a white plate so it still reads. Ask Vizzy to put a deck in another
             look and it saves a new version for you to check.
           </P>
+          {brandLook ? (
+            <P>
+              These four are your brand&apos;s look on <Open href="/help/brand-look">Brand › Look</Open> too. Picking one there makes new decks
+              start in it, and ticking <strong>{STUDIO_WORDS.lookMakeDefault}</strong> here makes it your brand&apos;s look.
+            </P>
+          ) : null}
         </>
       ) : null}
       {deckLooks && lookResults ? (

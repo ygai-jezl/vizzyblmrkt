@@ -355,6 +355,12 @@
             "url": "https://app.example.test/help/languages"
           },
           {
+            "page": "brand-look",
+            "title": "Your brand's look",
+            "summary": "Pick one look for your pages and decks, drawn in your colour and fonts, and give developers its two links.",
+            "url": "https://app.example.test/help/brand-look"
+          },
+          {
             "page": "email-style",
             "title": "Email style",
             "summary": "Give every email your logo, colours and fonts.",

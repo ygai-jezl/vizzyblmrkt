@@ -16,6 +16,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "newsletter-from-your-site": () => import("./pages/newsletter-from-your-site"),
   "waitlist-on-any-page": () => import("./pages/waitlist-on-any-page"),
   "page-visits": () => import("./pages/page-visits"),
+  "brand-look": () => import("./pages/brand-look"),
   "programmes-and-knowledge": () => import("./pages/programmes-and-knowledge"),
   "brand-map": () => import("./pages/brand-map"),
   "write-and-schedule": () => import("./pages/write-and-schedule"),

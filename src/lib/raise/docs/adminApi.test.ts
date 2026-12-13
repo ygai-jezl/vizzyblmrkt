@@ -288,3 +288,52 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[3]!.needs[0]).toEqual({ id: "nd_aaaaaaaa", text: "monthly recurring revenue", evidence: "recurring_revenue" });
   });
 });
+
+describe("more currencies (RAISE_MORE_CURRENCIES_ENABLED)", () => {
+  const opts = () => ({ db, theme, metrics, granted: async () => true, limited: async () => false });
+  const typedAmount = (currency: string) => ({ meaning: "typed", name: "Monthly sales", value: 14200, unit: "money", currency });
+  const withAmount = (doc: RaiseDoc, currency: string) => {
+    const body = saveBody(doc.version, doc.title, doc.current.slides) as unknown as { slides: Array<{ blocks: unknown[] }> };
+    body.slides[9]!.blocks = [typedAmount(currency)];
+    return body;
+  };
+
+  it("off: offers pounds, dollars and euros, and refuses a typed amount in another", async () => {
+    const doc = await deck();
+    expect((await deckView(ACME, doc, { db, theme, metrics, granted: async () => true })).currencies).toEqual(["GBP", "USD", "EUR"]);
+    const res = await saveFromRequest(ACME, doc.id, withAmount(doc, "CAD"), opts());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_input", issues: [{ path: "slides.9.blocks.0.currency", message: "amounts here can't be in CAD: use GBP, USD or EUR" }] });
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(1);
+    expect((await saveFromRequest(ACME, doc.id, withAmount(doc, "USD"), opts())).status).toBe(200);
+  });
+
+  it("on: offers all eight, and saves a typed amount with its own sign", async () => {
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    const doc = await deck();
+    expect((await deckView(ACME, doc, { db, theme, metrics, granted: async () => true })).currencies).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+    const res = await saveFromRequest(ACME, doc.id, withAmount(doc, "INR"), opts());
+    expect(res.status).toBe(200);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.current.slides[9]!.blocks[0]).toMatchObject({ value: 14200, unit: "money", currency: "INR", display: "₹14,200" });
+  });
+
+  it("off again, a deck already in CAD still opens, shows C$, offers CAD and saves", async () => {
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    const doc = await deck();
+    expect((await saveFromRequest(ACME, doc.id, withAmount(doc, "CAD"), opts())).status).toBe(200);
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+    const read = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(read.current.slides[9]!.blocks[0]).toMatchObject({ currency: "CAD", display: "C$14,200" });
+    const view = await deckView(ACME, read, { db, theme, metrics, granted: async () => true });
+    expect(view.currencies).toEqual(["GBP", "USD", "EUR", "CAD"]);
+    // Saved back unchanged, and a changed figure in CAD, are both fine; another new currency isn't.
+    expect((await saveFromRequest(ACME, doc.id, { ...saveBody(2, read.title, read.current.slides), note: "Same." }, opts())).status).toBe(200);
+    const again = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    const changed = withAmount(again, "CAD") as unknown as { slides: Array<{ blocks: Array<{ value: number }> }> };
+    changed.slides[9]!.blocks[0]!.value = 15100;
+    expect((await saveFromRequest(ACME, doc.id, changed, opts())).status).toBe(200);
+    const latest = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(latest.current.slides[9]!.blocks[0]).toMatchObject({ display: "C$15,100" });
+    expect((await saveFromRequest(ACME, doc.id, withAmount(latest, "AUD"), opts())).status).toBe(400);
+  });
+});

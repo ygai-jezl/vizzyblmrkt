@@ -88,6 +88,11 @@ describe("reading decks for Vizzy", () => {
     expect(body.doc.versions).toEqual([{ n: 1, note: "First draft by Vizzy.", by: "Vizzy", at: NOW.toISOString() }]);
     // None left out yet: Vizzy says so when the deck has more changes than it is shown.
     expect(body.doc.olderVersions).toBe(0);
+    // RAISE_MORE_CURRENCIES_ENABLED: only then does Vizzy read which currencies this deck takes.
+    expect(body.doc).not.toHaveProperty("currencies");
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    expect(((await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { currencies: string[] } }).doc.currencies).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
     expect(Object.keys(body.meanings).sort()).toEqual(["talkSeconds", "waitlistSignups"]);
     expect(body.numbers).toEqual({ signups: true, growth: true, launches: null });
     expect(body.note).toMatch(/never write a figure yourself/);

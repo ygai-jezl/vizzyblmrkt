@@ -164,4 +164,27 @@ describe("/api/admin/raise/updates", () => {
     expect((await one.DELETE(req(`/${id}`, "DELETE"), params(id))).status).toBe(404);
     expect(await (await list.GET(req("", "GET"))).json()).toEqual({ list: null, updates: [], canAdmin: true });
   });
+
+  it("offers pounds, dollars and euros for a typed amount, and all eight with RAISE_MORE_CURRENCIES_ENABLED", async () => {
+    const id = await draft();
+    const typed = (currency: string, baseVersion: number) => ({ baseVersion, numbers: [{ typed: { name: "Monthly sales", value: 14200, unit: "money", currency } }] });
+    expect((await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).currencies).toEqual(["GBP", "USD", "EUR"]);
+    const refused = await one.PUT(req(`/${id}`, "PUT", typed("INR", 1)), params(id));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "invalid_input", issues: [{ path: "numbers.0.typed.currency", message: "amounts here can't be in INR: use GBP, USD or EUR" }] });
+
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    expect((await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).currencies).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
+    const saved = await one.PUT(req(`/${id}`, "PUT", typed("INR", 1)), params(id));
+    expect(saved.status).toBe(200);
+    const after = await saved.json();
+    expect(after.update.numbers[0].block).toMatchObject({ currency: "INR", display: "₹14,200" });
+
+    // Off again: the update keeps its rupees and still takes them, but nothing newly offered only when on.
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+    expect((await (await one.GET(req(`/${id}`, "GET"), params(id))).json()).currencies).toEqual(["GBP", "USD", "EUR", "INR"]);
+    const keep = { baseVersion: 2, numbers: [{ keep: after.update.numbers[0].block.id }, { typed: { name: "Costs", value: 9000, unit: "money", currency: "INR" } }] };
+    expect((await one.PUT(req(`/${id}`, "PUT", keep), params(id))).status).toBe(200);
+    expect((await one.PUT(req(`/${id}`, "PUT", typed("CAD", 3)), params(id))).status).toBe(400);
+  });
 });

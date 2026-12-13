@@ -8,7 +8,8 @@ import { AGENT_LIMIT, byLabel, connectorMethods, overLimit } from "./adminApi";
 import { deckChecks } from "./checks";
 import type { MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
-import { isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import { allowedCurrencies, deckCurrencies } from "./currencies";
+import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
 import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
 import { KIND_LABEL } from "./words";
 import { lookChoices, lookOf } from "./looks";
@@ -206,6 +207,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       versions: doc.changes.slice(0, VERSIONS_SHOWN).map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at })),
       // How many older changes are left out, so Vizzy never answers as if these were all of them.
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
+      // RAISE_MORE_CURRENCIES_ENABLED: the currency codes a typed amount on this deck can be in.
+      ...(isRaiseMoreCurrenciesEnabled() ? { currencies: allowedCurrencies(deckCurrencies(slides)) } : {}),
       // RAISE_REASONS_ENABLED: its look and the looks it can change to, the fund it is for, and the versions someone was sent.
       ...(isRaiseReasonsEnabled()
         ? {

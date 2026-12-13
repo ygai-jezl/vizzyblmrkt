@@ -285,4 +285,38 @@ describe("money from a tool (RAISE_NUMBERS_ENABLED)", () => {
     expect(f.need).toBe(BLOCK_SHORT.mrr);
     expect(f.warning).toBe(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "AUD"));
   });
+
+  describe("with RAISE_MORE_CURRENCIES_ENABLED", () => {
+    const fillHeld = (currency: string, held: string[]) => {
+      const live = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: answer(currency) }));
+      return fillBlock(metricReader(ACME, { db, now: () => NOW, catalog: () => [pay], live }), { meaning: "mrr", grain: "total" }, { held: held as never });
+    };
+
+    it("shows a tool's Canadian dollars with C$, never converted", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const f = await fill("CAD");
+      expect(f.block).toMatchObject({ value: 6200, currency: "CAD", display: "C$6,200" });
+      expect(f.warning).toBeUndefined();
+      const inr = await fill("INR");
+      expect(inr.block).toMatchObject({ value: 6200, currency: "INR", display: "₹6,200" });
+    });
+
+    it("still gives no figure in a currency none of the eight is, naming them all", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const f = await fill("JPY");
+      expect(f.block).toMatchObject({ value: null, display: "" });
+      expect(f.warning).toBe(MONEY_WORDS.otherCurrencyOf("Acme Pay", BLOCK_SHORT.mrr, "JPY", ["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]));
+      expect(f.warning).toContain("in JPY. Decks show GBP, USD, EUR, CAD, AUD, NZD, INR or SGD for now");
+    });
+
+    it("off, a deck already in CAD keeps showing a tool's CAD, and a new one doesn't", async () => {
+      vi.stubEnv("RAISE_KIT_ENABLED", "true");
+      expect((await fillHeld("CAD", ["CAD"])).block).toMatchObject({ value: 6200, currency: "CAD", display: "C$6,200" });
+      const fresh = await fillHeld("CAD", []);
+      expect(fresh.block.value).toBeNull();
+      expect(fresh.warning).toBe(MONEY_WORDS.otherCurrency("Acme Pay", BLOCK_SHORT.mrr, "CAD"));
+    });
+  });
 });

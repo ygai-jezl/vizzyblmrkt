@@ -2,7 +2,8 @@ import { availableMeasures } from "@/lib/metrics/measureReader";
 import { measureOf, type MeasureKey } from "@/lib/metrics/measures";
 import { requestFor } from "@/lib/raise/docs/draft";
 import { fillBlock, requestOf, type BlockRequest, type MetricReader } from "@/lib/raise/docs/metrics";
-import type { MetricBlock } from "@/lib/raise/docs/types";
+import { currenciesIn } from "@/lib/raise/docs/currencies";
+import type { Currency, MetricBlock } from "@/lib/raise/docs/types";
 import type { RaiseUpdate, UpdateNumber } from "./types";
 import { sameNumber, withWas } from "./numberText";
 
@@ -74,10 +75,10 @@ export function updateRequestOf(b: MetricBlock): BlockRequest | null {
 }
 
 /** Fill a server number again as of now, keeping its id; a tool's number that can't be read keeps its figure. */
-async function refill(reader: MetricReader, b: MetricBlock): Promise<MetricBlock> {
+async function refill(reader: MetricReader, b: MetricBlock, held: Iterable<Currency>): Promise<MetricBlock> {
   const req = updateRequestOf(b);
   if (!req) return b;
-  const { block } = await fillBlock(reader, { ...req, id: b.id });
+  const { block } = await fillBlock(reader, { ...req, id: b.id }, { held });
   if (block.value === null && b.value !== null && b.source.kind === "connected") return b;
   return block;
 }
@@ -89,8 +90,10 @@ async function refill(reader: MetricReader, b: MetricBlock): Promise<MetricBlock
 export async function refreshNumbers(reader: MetricReader, numbers: readonly UpdateNumber[], last: Pick<RaiseUpdate, "numbers" | "month"> | null): Promise<{ numbers: UpdateNumber[]; changed: number }> {
   let changed = 0;
   const blocks: MetricBlock[] = [];
+  // An update already in a currency keeps showing it, whatever is offered now.
+  const held = currenciesIn(numbers.map((n) => n.block));
   for (const { block: b } of numbers) {
-    const block = await refill(reader, b);
+    const block = await refill(reader, b, held);
     if (block.value !== b.value || block.display !== b.display || block.asOf.slice(0, 10) !== b.asOf.slice(0, 10)) changed += 1;
     blocks.push(block);
   }
@@ -104,7 +107,8 @@ export async function refreshNumbers(reader: MetricReader, numbers: readonly Upd
  */
 export async function draftNumbers(reader: MetricReader, last: Pick<RaiseUpdate, "numbers"> | null, keys: readonly MeasureKey[] = UPDATE_PREFERRED): Promise<MetricBlock[]> {
   const carried: MetricBlock[] = [];
-  for (const { block } of last?.numbers ?? []) carried.push(await refill(reader, block));
+  const held = currenciesIn((last?.numbers ?? []).map((n) => n.block));
+  for (const { block } of last?.numbers ?? []) carried.push(await refill(reader, block, held));
   if (carried.length >= DRAFT_NUMBERS) return carried;
   const fresh = await defaultNumbers(reader, keys);
   const more = fresh.filter((b) => !carried.some((c) => sameNumber(c, b)));

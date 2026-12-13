@@ -8,10 +8,12 @@ import { availableMeasures } from "@/lib/metrics/measureReader";
 import { MEASURE_KEYS, isMeasureKey, measureOf } from "@/lib/metrics/measures";
 import { platformOrigin } from "@/lib/platform/origin";
 import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
+import { allowedCurrencies, currenciesIn } from "@/lib/raise/docs/currencies";
 import { requestFor } from "@/lib/raise/docs/draft";
 import { blockName, fillBlock, metricReader, typedBlock, type MetricDeps } from "@/lib/raise/docs/metrics";
 import { labelWords } from "@/lib/raise/docs/text";
-import { BLOCK_UNITS, CURRENCIES, MetricBlockSchema, PERIOD_MONTH, TYPED_ABOUT, type MetricBlock } from "@/lib/raise/docs/types";
+import { BLOCK_UNITS, CURRENCIES, MetricBlockSchema, PERIOD_MONTH, TYPED_ABOUT, type Currency, type MetricBlock } from "@/lib/raise/docs/types";
+import { OP_ISSUES } from "@/lib/raise/docs/words";
 import { getTenantById, isRateLimited } from "@/lib/tenant";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -158,6 +160,8 @@ export interface UpdateView {
   canAdmin: boolean;
   addable: AddableNumber[];
   typedAbout: Array<{ key: string; name: string; unit: string }>;
+  /** The currencies a typed amount can be in: GBP, USD and EUR, all of them with RAISE_MORE_CURRENCIES_ENABLED, and any the update already holds. */
+  currencies: Currency[];
 }
 
 async function addableOf(ctx: TenantContext, deps: UpdatesApiDeps): Promise<AddableNumber[]> {
@@ -203,6 +207,7 @@ export async function viewOf(ctx: TenantContext, u: RaiseUpdate, deps: UpdatesAp
     canAdmin: ctx.role === "admin",
     addable: u.status === "draft" ? await addableOf(ctx, deps) : [],
     typedAbout: TYPED_ABOUT.map((k) => ({ key: k, name: blockName(k, "total"), unit: measureOf(k).unit })),
+    currencies: allowedCurrencies(currenciesIn(u.numbers.map((n) => n.block))),
   };
 }
 
@@ -262,7 +267,7 @@ async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<type
       if (!b) return null;
       blocks.push(b);
     } else if ("add" in e) {
-      const { block } = await fillBlock(reader, requestFor({ ref: "", meaning: e.add.key, launchId: e.add.launchId, productId: e.add.productId, connectionId: e.add.connectionId }, {}));
+      const { block } = await fillBlock(reader, requestFor({ ref: "", meaning: e.add.key, launchId: e.add.launchId, productId: e.add.productId, connectionId: e.add.connectionId }, {}), { held: currenciesIn(u.numbers.map((n) => n.block)) });
       blocks.push(block);
     } else {
       const t = e.typed;
@@ -282,6 +287,13 @@ export async function saveFromRequest(ctx: TenantContext, id: string, body: unkn
   const u = await readUpdate(ctx, id, deps);
   if (!u) return json({ error: "not_found" }, 404);
   if (u.status !== "draft") return json({ error: "already_sent" }, 409);
+  // A typed amount only in an offered currency, or one the update already holds (RAISE_MORE_CURRENCIES_ENABLED).
+  const allowed = allowedCurrencies(currenciesIn(u.numbers.map((n) => n.block)));
+  for (const [i, e] of (p.data.numbers ?? []).entries()) {
+    if ("typed" in e && e.typed.unit === "money" && e.typed.currency && !allowed.includes(e.typed.currency)) {
+      return invalid([{ path: ["numbers", i, "typed", "currency"], message: OP_ISSUES.currencyNotOffered(e.typed.currency, allowed) }]);
+    }
+  }
   const edited = p.data.numbers ? await numbersOf(ctx, u, p.data.numbers, deps) : undefined;
   if (edited === null) return json({ error: "invalid_input" }, 400);
   // A save with no number edits still brings each comparison up to date with the update sent last.

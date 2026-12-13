@@ -15,6 +15,7 @@ import { deckChecks, type Check } from "./checks";
 import { draftDeck, type DraftDeps } from "./draft";
 import type { MenuLine } from "./evidence";
 import { evidenceView, type EvidenceView } from "./evidenceView";
+import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
 import {
   aboutUnit,
@@ -60,6 +61,7 @@ import {
   isServerMeaning,
   isTypedAbout,
   newId,
+  type Currency,
   type DeckAudience,
   type DeckStage,
   type MetricBlock,
@@ -149,6 +151,11 @@ export interface DeckView {
   versions: Array<{ n: number; note: string; by: "Vizzy" | "You" | "A teammate"; at: string; kept: boolean }>;
   sources: PackLine[];
   numberOptions: NumberOptions;
+  /**
+   * The currencies an amount typed here can be in: pounds, dollars and euros, all of CURRENCIES with
+   * RAISE_MORE_CURRENCIES_ENABLED, and any the deck already holds.
+   */
+  currencies: Currency[];
   /**
    * RAISE_NUMBERS_ENABLED: the numbers the brand holds that this deck's readers look for, slide by
    * slide (evidence.ts), worked out when the deck is opened or made; null when off, after a save,
@@ -279,6 +286,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     versions: doc.changes.map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at, kept: kept.has(c.n) })),
     sources: doc.sources,
     numberOptions: options,
+    currencies: allowedCurrencies(deckCurrencies(slides)),
     menu: menu?.lines ?? null,
     evidence: menu?.evidence ?? null,
     theme,
@@ -476,7 +484,7 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
         // Off, only S1's three numbers fill: any other new one is left out (a stored one stays frozen above).
         continue;
       } else {
-        blocks.push((await fillBlock(reader, { ...req, id: fresh(b.id, blockIds, "mb") })).block);
+        blocks.push((await fillBlock(reader, { ...req, id: fresh(b.id, blockIds, "mb") }, { held: deckCurrencies(doc.current.slides) })).block);
       }
     }
     const ids = new Set(blocks.map((b) => b.id));
@@ -508,6 +516,15 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
+  // An amount only in an offered currency, or one the deck already holds (RAISE_MORE_CURRENCIES_ENABLED).
+  const allowed = allowedCurrencies(deckCurrencies(doc.current.slides));
+  for (const [si, s] of parsed.data.slides.entries()) {
+    for (const [bi, b] of s.blocks.entries()) {
+      if (b.meaning === "typed" && b.unit === "money" && b.currency && !allowed.includes(b.currency)) {
+        return invalid([{ path: ["slides", si, "blocks", bi, "currency"], message: OP_ISSUES.currencyNotOffered(b.currency, allowed) }]);
+      }
+    }
+  }
   // RAISE_NUMBERS_ENABLED: a typed number that says what it is takes that number's unit, as Vizzy's
   // does; an amount with no currency takes the deck's; with none on the deck, the person picks one.
   if (isRaiseNumbersEnabled()) {

@@ -703,6 +703,28 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(burn.value.doc.current.slides[9]!.blocks[0]).toMatchObject({ about: "netBurn", currency: "USD", display: "$18,000" });
   });
 
+  it("off, refuses a typed amount in a currency only RAISE_MORE_CURRENCIES_ENABLED offers, and keeps one the deck already holds", async () => {
+    const doc = await deck();
+    const cad = { ...mrr, currency: "CAD" } as Op;
+    expect(await revise(doc, [cad], {}, on())).toMatchObject({ ok: false, status: 422, error: "currency_not_offered", issues: ["ops.0.currency: amounts here can't be in CAD: use GBP, USD or EUR"] });
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    const r = await revise(doc, [cad], {}, on());
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]!.blocks.at(-1)).toMatchObject({ currency: "CAD", display: "C$6,200" });
+    // Switched off again: the deck holds CAD, so its next amount takes CAD and a typed CAD is fine; AUD isn't.
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+    const burn = await revise(r.value.doc, [{ change: "typed_number", slide: 10, name: "Net burn", value: 18000, unit: "money", about: "netBurn", period: "2026-10", quote: "we burn 18,000 a month" }], {}, on());
+    if (!burn.ok) throw new Error(burn.error);
+    expect(burn.value.doc.current.slides[9]!.blocks[0]).toMatchObject({ currency: "CAD", display: "C$18,000" });
+    expect(await revise(burn.value.doc, [{ ...mrr, slide: 5, currency: "AUD" } as Op], {}, on())).toMatchObject({ ok: false, error: "currency_not_offered", issues: ["ops.0.currency: amounts here can't be in AUD: use GBP, USD, EUR or CAD"] });
+  });
+
+  it("on, asks which currency naming all eight when the deck has none", async () => {
+    vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+    const doc = await deck();
+    expect(await revise(doc, [mrr], {}, on())).toMatchObject({ ok: false, status: 422, error: "currency_needed", issues: ["ops.0.currency: say which currency: GBP, USD, EUR, CAD, AUD, NZD, INR or SGD"] });
+  });
+
   it("types none for loan repayments only, and a number in its own unit", async () => {
     const doc = await deck();
     const debts: Op = { change: "typed_number", slide: 10, name: "Loan repayments", value: 0, unit: "money", about: "debtRepayments", none: true, quote: "we have no loans" };

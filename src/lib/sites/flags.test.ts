@@ -3,6 +3,7 @@ import {
   isSitesComponentsEnabled,
   isSitesPageKeysEnabled,
   isSitesPagesEnabled,
+  isSitesLooksEnabled,
   isSitesPanelEnabled,
   isSitesTestSignupsEnabled,
   isSitesVisitsEnabled,
@@ -20,6 +21,7 @@ describe("each switch", () => {
     ["SITES_PAGE_KEYS_ENABLED", isSitesPageKeysEnabled],
     ["SITES_VISITS_ENABLED", isSitesVisitsEnabled],
     ["SITES_PAGES_ENABLED", isSitesPagesEnabled],
+    ["SITES_LOOKS_ENABLED", isSitesLooksEnabled],
   ];
   for (const [name, read] of cases) {
     it(`${name} is off when unset and on only at exactly "true"`, () => {

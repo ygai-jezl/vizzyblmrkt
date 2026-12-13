@@ -4,6 +4,7 @@ import {
   KIT_WORDS,
   landingFrom,
   leaderName,
+  lookStyle,
   missingFields,
   pageUrlOf,
   refFrom,
@@ -166,5 +167,23 @@ describe("visitBody (SITES_VISITS_ENABLED)", () => {
 
   it("leaves out what the page doesn't have", () => {
     expect(visitBody("https://fernhill.example/", "", "")).toEqual({ page: "https://fernhill.example/" });
+  });
+});
+
+describe("the brand's look as the parts' defaults", () => {
+  it("is a :host rule of --yg-look-* values, read only under the page's own variables", () => {
+    expect(lookStyle({ accent: "#2F5D46", accentText: "#FFFFFF", radius: 16, buttonRadius: 999 })).toBe(
+      ":host { --yg-look-accent: #2F5D46; --yg-look-accent-text: #FFFFFF; --yg-look-radius: 16px; --yg-look-button-radius: 999px; }",
+    );
+  });
+
+  it("adds no style at all for a damaged or missing value", () => {
+    expect(lookStyle(null)).toBeNull();
+    expect(lookStyle(undefined)).toBeNull();
+    expect(lookStyle({ accent: "red; } * { display: none", accentText: "#FFFFFF", radius: 8, buttonRadius: 8 })).toBeNull();
+    expect(lookStyle({ accent: "#2F5D46", accentText: "#FFF", radius: 8, buttonRadius: 8 })).toBeNull();
+    expect(lookStyle({ accent: "#2F5D46", accentText: "#FFFFFF", radius: 3.5, buttonRadius: 8 })).toBeNull();
+    expect(lookStyle({ accent: "#2F5D46", accentText: "#FFFFFF", radius: 8, buttonRadius: -1 })).toBeNull();
+    expect(lookStyle({ accent: "#2F5D46", accentText: "#FFFFFF", radius: "8px; }" as never, buttonRadius: 8 })).toBeNull();
   });
 });

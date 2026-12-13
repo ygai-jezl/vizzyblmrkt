@@ -93,3 +93,22 @@ describe("formSettings", () => {
     expect(local.test).toBe(true);
   });
 });
+
+describe("formSettings and the brand's look (SITES_LOOKS_ENABLED)", () => {
+  const brand = (look?: { key: string }) =>
+    ({ id: "ten_A", brandKit: { palette: [{ hex: "#2F5D46", role: "primary" }] }, ...(look ? { look } : {}) }) as never;
+  const read = (tenant: unknown) => formSettings(ctx, campaign(), tenant as never, { test: false, localTest: false, db: world() });
+
+  it("carries no look with the switch off, or before the brand picks one", async () => {
+    expect((await read(brand({ key: "friendly" }))).look).toBeNull();
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    expect((await read(brand())).look).toBeNull();
+    expect((await read(null)).look).toBeNull();
+  });
+
+  it("carries the look's button colours and corners once picked, and nothing else from it", async () => {
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    const s = await read(brand({ key: "friendly" }));
+    expect(s.look).toEqual({ accent: "#2F5D46", accentText: "#FFFFFF", radius: 16, buttonRadius: 999 });
+  });
+});

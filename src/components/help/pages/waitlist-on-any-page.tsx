@@ -4,6 +4,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
+import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
 const SNIPPET = `<script src="https://YOUR-YOUGROW/sites.js" defer></script>
@@ -28,6 +29,8 @@ const STYLE = `yg-waitlist {
 export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
+  // The brand's look gives the parts their button colours (SITES_LOOKS_ENABLED); read on the server only.
+  const looks = isSitesLooksEnabled();
   return (
     <article>
       <H1>Put your waitlist on any page</H1>
@@ -123,9 +126,15 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
       <P>The form uses your page&apos;s font and colours. To change the rest, set these on the part or on your page:</P>
       <Code title="Your page's CSS">{STYLE}</Code>
       <P>
-        You can also set --yg-border, --yg-gap, --yg-field-bg and --yg-muted. The form, its button and its messages can be styled with
-        the part names form, button, joined, error and note.
+        You can also set --yg-button-radius, --yg-border, --yg-gap, --yg-field-bg and --yg-muted. The form, its button and its messages
+        can be styled with the part names form, button, joined, error and note.
       </P>
+      {looks ? (
+        <P>
+          Once you pick a look on <Open href="/help/brand-look">Brand › Look</Open>, the button takes its colours and corners. Anything
+          your page sets here wins.
+        </P>
+      ) : null}
 
       <H2 id="replace">Replace the key</H2>
       <P>

@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -44,7 +44,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -256,6 +256,13 @@ export const HELP_PAGES: HelpPage[] = [
   page("email-sending", "Email sending", "ready", "Verify the domain you send from, then add your From address, privacy policy link and postal address."),
   page("your-brand", "Your brand", "ready", "Add your logo, colours and fonts, and write your brand voice so everything Vizzy writes sounds like you."),
   page("languages", "Languages", "ready", "Choose the language YouGrow writes everything in for your brand, and the languages your waitlists are offered in.", "content_language"),
+  page(
+    "brand-look",
+    "Your brand's look",
+    "ready",
+    "Pick one look for your pages and decks, drawn in your colour and fonts, and give developers its two links.",
+    "sites_looks",
+  ),
   page("email-style", "Email style", "ready", "Give every email your logo, colours and fonts."),
   page("launch-and-waitlist", "Launch and waitlist", "launch", "Create a launch, turn on the welcome email, then share your waitlist page."),
   page(
@@ -418,6 +425,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "sites") return isSitesPanelEnabled();
   // The Page card, Your pages and their checks (SITES_PAGES_ENABLED).
   if (p.onlyWhen === "sites_pages") return isSitesPagesEnabled();
+  if (p.onlyWhen === "sites_looks") return isSitesLooksEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

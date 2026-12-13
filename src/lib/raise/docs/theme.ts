@@ -66,7 +66,8 @@ const INK = "#141414";
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const toHex = ([r, g, b]: [number, number, number]) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
-const mixHex = (a: string, b: string, t: number) => {
+/** Two colours mixed, t of the second, as a six digit hex. The page looks (src/lib/looks) mix with it too. */
+export const mixHex = (a: string, b: string, t: number) => {
   const x = rgb(a);
   const y = rgb(b);
   return toHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);

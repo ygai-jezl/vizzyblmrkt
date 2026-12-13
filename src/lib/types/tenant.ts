@@ -866,6 +866,19 @@ export const TenantSchema = z.object({
   /** The deck look new decks and fund copies start in (RAISE_REASONS_ENABLED, src/lib/raise/docs/looks.ts). A key this build doesn't know reads as Clean. */
   raiseDeckLook: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional().catch(undefined),
   /**
+   * The brand's look (Brand › Look, SITES_LOOKS_ENABLED, src/lib/looks): the key of one of the six
+   * looks, and who picked it and when. Pages and the public look links draw with it. A key this
+   * build doesn't know reads as no look. Damaged reads as none.
+   */
+  look: z
+    .object({
+      key: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/),
+      by: z.string().max(128).optional(),
+      at: z.string().max(40).optional(),
+    })
+    .optional()
+    .catch(undefined),
+  /**
    * When a person last opened this brand's admin (ISO), written at most once a day by the admin
    * layout while AI_CREDITS_ENABLED is on (decision 37). It holds no member id. Scheduled trending
    * topics run only for brands opened in the last 14 days. Damaged reads as never.

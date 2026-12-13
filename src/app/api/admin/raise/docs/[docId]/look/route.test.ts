@@ -95,6 +95,20 @@ describe("/api/admin/raise/docs/[docId]/look with more looks (RAISE_DECK_LOOKS_E
     expect(db.raw("tenants", "ten_acme")).toMatchObject({ raiseDeckLook: "dark" });
   });
 
+  it("with the brand's look on, making it the default sets the brand's look too (SITES_LOOKS_ENABLED)", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    expect((await LOOK(req({ look: "paper", baseVersion: 1, makeDefault: true }), at(id))).status).toBe(200);
+    expect(db.raw("tenants", "ten_acme")).toMatchObject({ raiseDeckLook: "paper", look: { key: "paper" } });
+  });
+
+  it("with the brand's look off, making it the default leaves the brand's look alone", async () => {
+    reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
+    expect((await LOOK(req({ look: "paper", baseVersion: 1, makeDefault: true }), at(id))).status).toBe(200);
+    expect(db.raw("tenants", "ten_acme")).toMatchObject({ raiseDeckLook: "paper" });
+    expect(db.raw("tenants", "ten_acme")!.look).toBeUndefined();
+  });
+
   it("still draws a deck in Dark after the switch goes off, and shows it beside Clean", async () => {
     reasonsOn(["RAISE_DECK_LOOKS_ENABLED"]);
     expect((await LOOK(req({ look: "dark", baseVersion: 1 }), at(id))).status).toBe(200);

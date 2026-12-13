@@ -29,6 +29,7 @@ export const LOOK_PAGE_WORDS = {
   adminsOnly: "Only admins can change the look.",
   sample: "Join the waitlist",
   sampleField: "Your email",
+  sampleButton: "Join",
   colours: "Your colours and type",
   mainColour: "your main colour",
   noColour: "No main colour yet, so the looks use a blue.",

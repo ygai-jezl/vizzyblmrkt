@@ -65,15 +65,24 @@ export function lookVariables(t: PageTokens): Array<[string, string]> {
   return out;
 }
 
+/**
+ * `@font-face` rules for the brand's uploaded fonts. With an origin the addresses are absolute
+ * (look.css on someone else's page); without one they stay relative (Brand › Look's previews).
+ */
+export function fontFacesCss(faces: ReadonlyArray<{ family: string; url: string }>, origin?: string): string {
+  return faces
+    .map((f) => ({ family: FAMILY.test(f.family) ? f.family : null, url: origin ? fontUrl(f.url, origin) : FONT_PATH.test(f.url) ? f.url : null }))
+    .filter((f): f is { family: string; url: string } => f.family !== null && f.url !== null)
+    .map((f) => `@font-face {\n  font-family: "${f.family}";\n  src: url("${f.url}");\n  font-display: swap;\n}\n`)
+    .join("");
+}
+
 /** The whole file. `origin` is the YouGrow serving it, for absolute font addresses. */
 export function lookCss(t: PageTokens, label: string, origin: string): string {
-  const faces = t.fontFaces
-    .map((f) => ({ family: FAMILY.test(f.family) ? f.family : null, url: fontUrl(f.url, origin) }))
-    .filter((f): f is { family: string; url: string } => f.family !== null && f.url !== null)
-    .map((f) => `@font-face {\n  font-family: "${f.family}";\n  src: url("${f.url}");\n  font-display: swap;\n}\n`);
+  const faces = fontFacesCss(t.fontFaces, origin);
   const vars = lookVariables(t)
     .map(([k, v]) => `  ${k}: ${v};`)
     .join("\n");
   const name = /^[A-Za-z ]{1,40}$/.test(label) ? label : "Your look";
-  return `/* ${name}, your brand's look from YouGrow. Change it on Brand › Look and this file follows. */\n${faces.join("")}:root {\n${vars}\n}\n`;
+  return `/* ${name}, your brand's look from YouGrow. Change it on Brand › Look and this file follows. */\n${faces}:root {\n${vars}\n}\n`;
 }

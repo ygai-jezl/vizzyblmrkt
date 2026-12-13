@@ -93,6 +93,9 @@ describe("reading decks for Vizzy", () => {
     vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
     expect(((await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { currencies: string[] } }).doc.currencies).toEqual(["GBP", "USD", "EUR", "CAD", "AUD", "NZD", "INR", "SGD"]);
     vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+    // Off, a deck already holding CAD still says so, since it can take CAD.
+    const cad = await make(ACME, "Acme in CAD", (s) => s.map((x, i) => (i === 9 ? { ...x, blocks: [typedBlock({ id: "mb_cccccccc", name: "Raising", value: 250000, unit: "money", currency: "CAD" }, { typedBy: "usr_admin" }, NOW)] } : x)));
+    expect(((await agentRaiseDocs(ACME, cad.id, deps())).body as { doc: { currencies: string[] } }).doc.currencies).toEqual(["GBP", "USD", "EUR", "CAD"]);
     expect(Object.keys(body.meanings).sort()).toEqual(["talkSeconds", "waitlistSignups"]);
     expect(body.numbers).toEqual({ signups: true, growth: true, launches: null });
     expect(body.note).toMatch(/never write a figure yourself/);

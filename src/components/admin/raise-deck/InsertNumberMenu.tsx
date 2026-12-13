@@ -9,7 +9,7 @@ import { uniqueRows, type EvidenceView, type TypeAs } from "@/lib/raise/docs/evi
 import { lastFullMonth, lastMonths, monthOfLabel, typedPeriodWords } from "@/lib/raise/docs/text";
 import { FIRST_CURRENCIES, MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, TYPED_ABOUT, type Currency, type MetricBlock, type SectionKey } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, EDITOR_WORDS, NUMBER_DIALOG, TYPED_LINES } from "@/lib/raise/docs/words";
-import { typedValue } from "./InsertNumberDialog";
+import { typedSignError, typedValue } from "./InsertNumberDialog";
 
 const FIELD = "w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900";
 const GROUP = "text-xs font-medium uppercase tracking-wide text-neutral-500";
@@ -88,7 +88,7 @@ export function splitLine(line: string): { label: string; value: number | null }
     const label = line.slice(0, i).trim().replace(/,$/, "");
     const rest = line.slice(i + 1).trim();
     const value = typedValue(rest);
-    if (/[A-Za-z]/.test(label) && value !== null && !/\s/.test(rest.replace(/^["£$€₹]\s*/, "").replace(/^(?:NZ|[CAS])\$\s*/i, ""))) return { label: label.slice(0, 24), value };
+    if (/[A-Za-z]/.test(label) && value !== null && !/\s/.test(rest.replace(/^["£$€₹]\s*/, "").replace(/^(?:US|CA|AU|NZ|[CAS])\$\s*/i, ""))) return { label: label.slice(0, 24), value };
   }
   return { label: line.trim().slice(0, 24), value: null };
 }
@@ -188,6 +188,8 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
     const series = several ? rows.map((r) => ({ label: r.label.trim(), value: typedValue(r.value) })).filter((r) => r.label && r.value !== null) : [];
     const figure = several ? (series.at(-1)?.value ?? null) : typedValue(value);
     if (!name.trim() || figure === null) return setError(EDITOR_WORDS.typedMissing);
+    const signError = typedSignError(several ? rows.filter((r) => r.label.trim()).map((r) => r.value).join("\n") : value, shownUnit === "money" ? currency : null);
+    if (signError) return setError(signError);
     // A run of months is for its last label's month, as typed or pasted ("Jun 2026"); one amount for the month chosen.
     const lastMonth = several ? (monthOfLabel(series.at(-1)?.label ?? "") ?? undefined) : monthly ? period : undefined;
     onInsert(
@@ -208,6 +210,9 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
   function usePasted() {
     const got = pasteRows(pasted, monthsFor(aboutKey, now));
     if (!got.length) return setError(NUMBER_DIALOG.pasteNone);
+    // Rows keep only their figures, so a sign that doesn't fit is caught here, before it's dropped.
+    const signError = typedSignError(pasted, shownUnit === "money" ? currency : null);
+    if (signError) return setError(signError);
     setError(null);
     setRows(got);
     setPasting(false);

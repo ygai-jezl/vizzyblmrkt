@@ -544,6 +544,8 @@ export const EDITOR_WORDS = {
   full: "A slide holds 3 numbers at most.",
   noRoom: "No room for a number here. Shorten the text first.",
   typedMissing: "Say what it is and type the number.",
+  typedSign: (sign: string, code: string | null) =>
+    code ? `That number has ${sign} but the amount is in ${code}. Type it without the sign, or choose the currency it's in.` : `That number has ${sign}. Choose Money for an amount, or type it without the sign.`,
   rowLabel: "Label",
   rowValue: "Number",
   launchPick: "Choose one",

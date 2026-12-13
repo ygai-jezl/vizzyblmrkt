@@ -196,8 +196,9 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         </li>
         <li>
           An amount shows in its own currency with that currency&apos;s sign, such as £14,200, and YouGrow never converts it. Pick
-          the currency from the list when you type one. An amount from a tool in a currency the list doesn&apos;t have isn&apos;t
-          shown: type it in one the list has.
+          the currency from the list when you type one, and type the number with no sign or that currency&apos;s own: a $ with GBP
+          picked isn&apos;t saved. An amount from a tool in a currency the list doesn&apos;t have isn&apos;t shown: type it in one
+          the list has.
         </li>
         <li>
           Sign-ups leave out removed ones, so a deck can show fewer than Insights, which still counts them. A deck never shows

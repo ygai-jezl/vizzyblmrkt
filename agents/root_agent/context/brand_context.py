@@ -108,6 +108,15 @@ RAISE_ROOM_BLOCK = (
     "room without its links and suggests changes a person confirms on the Room tab."
 )
 
+# Application drafts (RAISE_APPLICATIONS_ENABLED): only while the app sends `raiseApplications` "1" for
+# the brand. Off, the root never sends these questions to Raise Ops.
+RAISE_APPLICATIONS_BLOCK = (
+    "## Application drafts\n"
+    "When the operator asks to answer an application's questions (an accelerator, a grant, a programme), "
+    "or about an application on Content › Raise kit › Applications, delegate to the Raise Ops specialist "
+    "(`raise_ops_agent`): it drafts answers from their deck for them to check and copy. YouGrow never submits one."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -150,6 +159,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     if state and state.get("raiseRoom") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_BLOCK}"
+    if state and state.get("raiseApplications") == "1":
+        instruction = f"{instruction}\n\n{RAISE_APPLICATIONS_BLOCK}"
     return instruction
 
 

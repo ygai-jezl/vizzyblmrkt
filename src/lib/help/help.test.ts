@@ -228,6 +228,8 @@ vi.hoisted(() => {
   process.env.ROOM_CHAT_ENABLED ??= "true";
   // Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): its section and the message it quotes on the data room page.
   process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
+  // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
+  process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

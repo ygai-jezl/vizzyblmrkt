@@ -79,6 +79,16 @@ describe("POST /api/agent/canvas stamps every Vizzy draft", () => {
     expect(countMade).not.toHaveBeenCalled();
   });
 
+  it("passes on what the kind left as it was, and adds nothing when it left nothing", async () => {
+    const base = await authorDraft({} as CanvasAuthorArgs);
+    authorDraft.mockClear();
+    authorDraft.mockResolvedValueOnce({ ...base, saved: "none", skipped: [{ id: "aq_bbbbbbbb", n: 2 }] } as never);
+    const left = await (await post({ kind: "invite_wave", action: "save_draft", scope: { campaignId: "c1" } })).json();
+    expect(left.skipped).toEqual([{ id: "aq_bbbbbbbb", n: 2 }]);
+    const none = await (await post({ kind: "invite_wave", action: "save_draft", scope: { campaignId: "c1" } })).json();
+    expect(none).not.toHaveProperty("skipped");
+  });
+
   it("counts nothing when the kind refuses the draft", async () => {
     vi.stubEnv("LOOPS_ENABLED", "true");
     authorDraft.mockResolvedValueOnce({ ok: false, status: 409, error: "invites_locked" } as never);

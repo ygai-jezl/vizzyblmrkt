@@ -3,7 +3,7 @@ import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, Verify
 import { LIVE_LIMITS, mcpMethod, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
-import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, nothingYetNote, resolveWindow } from "../period";
+import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
 import { withMcpSession, type McpTarget } from "./client";
 import { callArgs, currencyCode, keyText, needsPage, pageUrlOf, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
 import type { McpSession } from "./client";
@@ -20,7 +20,10 @@ import type { McpSession } from "./client";
  *   ends on the stream's last complete day, its lag after today in its zone; explicit days are
  *   capped there with a note), the arguments filled from it, and the rows mapped to the stream's
  *   keys and numbers. Rows a manifest can't find give none, with a note, never zeros. A stream whose
- *   call takes no days says its numbers are as they stand now.
+ *   call takes no days says its numbers are as they stand now. A read by month covers whole months
+ *   only (the provider counts a month whole): its days move to the first of their first month and
+ *   the end of their last finished one, with a note saying which, and a month not finished yet has
+ *   nothing to read.
  * - mcp.collect keeps one row a day of a stream collected by day: the days due, newest first while
  *   it fills, read in one call, each day's numbers as the day's totals. A day the tool doesn't list
  *   is kept with no numbers (not measured), never as zeros. A day is final only once it is
@@ -128,10 +131,18 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (!stream || !block || !target || !stream.liveBy.includes(query.by)) return failed("query_refused");
   if (needsPage(block) && !query.page) return failed("query_refused");
   const lastComplete = addDays(input.today, -Math.max(1, stream.lagDays));
-  const window = resolveWindow(query, lastComplete);
-  const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
+  const asked = resolveWindow(query, lastComplete);
+  const byMonth = query.by === "month";
+  // A read by month covers whole months, the last one finished by the stream's last complete day.
+  const months = byMonth && !asked.empty ? wholeMonths(asked.from, asked.to, lastComplete) : null;
+  const window = months ? { ...asked, from: months.from, to: months.to, empty: months.empty } : asked;
   const dated = takesDays(block);
-  if (window.empty && dated) return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, window.from, window.to, lastComplete)], period, more: false };
+  if (window.empty && dated) {
+    const from = byMonth ? monthStart(asked.from) : window.from;
+    const to = byMonth ? monthEnd(asked.to) : window.to;
+    return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false };
+  }
+  const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
   const args = callArgs(block, fillsFor(input.account, window.from, window.to, query.limit, query.page, stream.timeZone ?? "UTC"));
   if (!args) return failed("query_refused");
 
@@ -146,14 +157,16 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (!r.ok) return r;
   const mapped = streamRows(r.data, block, rulesOf(stream, input.account, r.accountCurrency));
   const notes: string[] = [];
-  if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
+  if (months?.changed) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
+  else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(asTheyStandNote(manifest.name));
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
   if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name));
   const dayKey = dayKeyOf(stream);
-  // Days oldest first, and only the days read; anything else in the tool's own order.
+  // Days or months oldest first, and only those read (a month's row is keyed by its first day);
+  // anything else in the tool's own order.
   const rows: LiveRow[] =
-    query.by === "day" && dayKey
+    (query.by === "day" || byMonth) && dayKey
       ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
       : mapped.rows;
   return { ok: true, rows, notes, period, more: mapped.more };

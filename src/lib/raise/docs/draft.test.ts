@@ -8,12 +8,17 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 });
 
 const { deckChecks } = await import("./checks");
-const { draftDeck, draftPrompt, responseSchema } = await import("./draft");
+const { NUMBER_TELL, draftDeck, draftPrompt, numberTell, requestFor, responseSchema } = await import("./draft");
+const { reviseDeck } = await import("./revise");
+const { fillBlock, metricReader } = await import("./metrics");
+const { CHANGE_WARNINGS } = await import("./words");
+const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
 const { readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { ACME, FERNHILL, NOW, weeksOf } = await import("./testing/fixtures");
+type DeckSlide = import("./types").Slide;
 type Deps = import("./draft").DraftDeps;
 
 const sections = ["cover", "problem", "solution", "traction", "why_now", "market", "competition", "business_model", "team", "ask"];
@@ -487,5 +492,621 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(generate).toHaveBeenCalledTimes(1);
     // Off, the slide is as S1 drafted it, with the weekly chart and its total.
     expect(off.value.doc.current.slides[3]!.blocks.map((b) => b.grain)).toEqual(["total", "week"]);
+  });
+});
+
+describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("offers a level's months to the model only as a chart, and keeps one figure of it as of today", async () => {
+    const pack = await raiseContext(ACME, { audience: "investor", stage: "seed" }, { ...deps().pack, db, loadTenant: async () => null, metrics: { db, ...deps().metrics } });
+    const withMonths = {
+      ...pack,
+      menu: {
+        evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        measures: pack.menu!.measures,
+        lines: [
+          { ref: "N1", key: "mrr" as const, section: "traction" as const, item: "recurring_revenue" as const, connectionId: "dcn_stripe", band: "thousands" as const, monthRows: true as const },
+          { ref: "N2", key: "monthlyRevenue" as const, section: "traction" as const, item: "monthly_revenue" as const, connectionId: "dcn_stripe", band: "thousands" as const, monthRows: true as const },
+        ],
+      },
+    };
+    const lines = draftPrompt(withMonths, outlineFor("investor", "seed"), {}, NOW)
+      .split("\n")
+      .filter((l) => /^N\d+ /.test(l));
+    expect(lines[0]).toContain('Grains: "total" for one number as of today, with no months; "month" for a chart month by month, each month\'s figure where it stood at that month\'s end, "months" 3, 6, 12.');
+    expect(lines[1]).toContain('Grains: "total" for one number; "month" for a chart month by month, "months" 3, 6, 12.');
+  });
+
+  it("says a level read by month is each month's figure at that month's end, and off as before", () => {
+    expect(numberTell("payingCustomers", "month")).toBe("Counts customers paying at each month's end: not people, users or teams.");
+    expect(numberTell("mrr", "month")).toBe("An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.");
+    // One figure of a level is as of now, as before.
+    expect(numberTell("payingCustomers", "total")).toBe(NUMBER_TELL.payingCustomers);
+    expect(numberTell("payingCustomers")).toBe(NUMBER_TELL.payingCustomers);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    expect(numberTell("payingCustomers", "month")).toBe(NUMBER_TELL.payingCustomers);
+    expect(numberTell("mrr", "month")).toBe(NUMBER_TELL.mrr);
+  });
+
+  it("never turns a model's ask for a level over months into one figure over them", () => {
+    const mrr = { ref: "N1", meaning: "mrr" as const, connectionId: "dcn_stripe" };
+    expect(requestFor(mrr, { grain: "total", months: 12 })).toEqual({ meaning: "mrr", grain: "total", connectionId: "dcn_stripe" });
+    expect(requestFor(mrr, { grain: "month", months: 6 })).toEqual({ meaning: "mrr", grain: "month", months: 6, connectionId: "dcn_stripe" });
+    expect(requestFor({ ref: "N2", meaning: "payingCustomers" }, { months: 3 })).toEqual({ meaning: "payingCustomers", grain: "total" });
+    // A flow's months are one total or a chart.
+    expect(requestFor({ ref: "N3", meaning: "monthlyRevenue" }, { grain: "total", months: 12 })).toEqual({ meaning: "monthlyRevenue", grain: "total", months: 12 });
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    expect(requestFor(mrr, { grain: "month", months: 6 })).toEqual({ meaning: "mrr", grain: "total", connectionId: "dcn_stripe" });
+  });
+
+  it("keeps an investor deck's defaults as before: recurring revenue as one figure, and no read by month unless asked", async () => {
+    await seedStripe(ACME, db);
+    const app = { loadTenant: async () => ({ businessProfile: { answers: { run: "app" } } }) as never };
+    const traction = async (slides: Record<number, Record<string, unknown>>) => {
+      generate.mockResolvedValue(JSON.stringify(answer(slides)));
+      const live = vi.fn(stripeLive({ now: NOW }));
+      const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ ...app, metrics: { ...deps().metrics, catalog: stripeCatalog, live } }));
+      if (!r.ok) throw new Error(r.error);
+      return { slide: r.value.doc.current.slides.find((s) => s.section === "traction")!, reads: live.mock.calls.map((c) => (c[3] as { by: string }).by) };
+    };
+    // A chart slide the model leaves empty: today's recurring revenue, read by day.
+    const empty = await traction({});
+    expect(empty.slide.layout).toBe("chart");
+    expect(empty.slide.blocks.filter((b) => b.meaning === "mrr").map((b) => [b.grain, b.months, b.value])).toEqual([["total", undefined, 6200]]);
+    expect(empty.reads.every((by) => by === "day")).toBe(true);
+    // The model asks for it as one figure: that one block, no chart beside it.
+    const pick = (prompt: string) => /^(N\d+) mrr/m.exec(prompt)?.[1] ?? "N9";
+    generate = vi.fn(async (prompt: string) => JSON.stringify(answer({ 3: { blocks: [{ key: "b1", ref: pick(prompt), grain: "total" }] } })));
+    const live = vi.fn(stripeLive({ now: NOW }));
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ ...app, metrics: { ...deps().metrics, catalog: stripeCatalog, live } }));
+    if (!r.ok) throw new Error(r.error);
+    const asked = r.value.doc.current.slides.find((s) => s.section === "traction")!;
+    expect(asked.blocks.filter((b) => b.meaning === "mrr").map((b) => [b.grain, b.months])).toEqual([["total", undefined]]);
+    expect(live.mock.calls.every((c) => (c[3] as { by: string }).by === "day")).toBe(true);
+    // Asked by month, it is a chart from month rows, beside today's figure as a chart and its total are.
+    generate = vi.fn(async (prompt: string) => JSON.stringify(answer({ 3: { blocks: [{ key: "b1", ref: pick(prompt), grain: "month", months: 6 }] } })));
+    const r2 = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ ...app, metrics: { ...deps().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW }) } }));
+    if (!r2.ok) throw new Error(r2.error);
+    expect(r2.value.doc.current.slides.find((s) => s.section === "traction")!.blocks.filter((b) => b.meaning === "mrr").map((b) => [b.grain, b.months, b.series?.length])).toEqual([
+      ["month", 6, 6],
+      ["total", undefined, undefined],
+    ]);
+  });
+
+  describe("a lender's 12 months of sales from Stripe", () => {
+    const sections = ["cover", "sales", "use_of_funds", "repayment", "team"];
+    /**
+     * The model's lender deck: the sales slide on `layout` (big numbers), asking for `asks` by the ref
+     * the prompt gives sales by month, its headline `headline` when given.
+     */
+    const lenderAnswer = (asks: Array<{ grain?: string; months?: number }> = [], layout = "big_number", headline?: string) =>
+      vi.fn(async (prompt: string) => {
+        const ref = /^(N\d+) monthlyRevenue/m.exec(prompt)?.[1] ?? "N9";
+        return JSON.stringify({
+          title: "Fernhill stock loan",
+          slides: sections.map((section) => ({
+            section,
+            layout: section === "sales" ? layout : "statement",
+            headline: section === "sales" && headline ? headline : `Fernhill Plants ${section.replace(/_/g, " ")} plainly`,
+            points: [],
+            notes: "Fernhill sells plants.",
+            blocks: section === "sales" ? asks.map((a, i) => ({ key: `b${i + 1}`, ref, grain: a.grain ?? "total", ...(a.months ? { months: a.months } : {}) })) : [],
+            needs: [],
+            sources: [],
+          })),
+        });
+      });
+    const stripe = (first?: string) => deps({ metrics: { ...deps().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW, first }) } });
+    /** Stripe leaving March 2026 out of its month rows, its days whole. */
+    const gappy = () => {
+      const base = stripeLive({ now: NOW });
+      const live = vi.fn(async (...a: Parameters<typeof base>) => {
+        const out = await base(...a);
+        if (out.ok && (a[3] as { by: string }).by === "month") out.value.rows = out.value.rows.filter((row) => row.day !== "2026-03-01");
+        return out;
+      });
+      return deps({ metrics: { ...deps().metrics, catalog: stripeCatalog, live: live as unknown as typeof base } });
+    };
+    const salesNeeds = (s: DeckSlide) => s.needs.filter((n) => n.evidence === "monthly_revenue" || /sales|revenue/i.test(n.text)).map((n) => n.evidence ?? n.text);
+    const sales = async (d: Deps): Promise<DeckSlide> => {
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      return r.value.doc.current.slides[1]!;
+    };
+    const revenue = (s: DeckSlide) => s.blocks.filter((b) => b.meaning === "monthlyRevenue");
+    const needsSales = (s: DeckSlide) => s.needs.some((n) => n.evidence === "monthly_revenue");
+    beforeEach(async () => {
+      await seedStripe(FERNHILL, db);
+    });
+
+    it("fills the sales slide with 12 months of payments by month when the model asks for none, so nothing is missing", async () => {
+      generate = lenderAnswer();
+      const s = await sales(stripe());
+      expect(revenue(s)).toHaveLength(1);
+      expect(revenue(s)[0]).toMatchObject({ grain: "month", months: 12, value: 12 * 1000 + 100 * 66, currency: "GBP", periodWords: "12 months to Oct 2026" });
+      expect(revenue(s)[0]!.series).toHaveLength(12);
+      expect(needsSales(s)).toBe(false);
+    });
+
+    it("keeps the 12 months Need when the model's asks fill the slide and leave them off, its asks first", async () => {
+      const asks = (layout: string, wanted: Array<{ key?: string; grain?: string; months?: number }>) =>
+        vi.fn(async (prompt: string) => {
+          const ref = (key = "monthlyRevenue") => new RegExp(`^(N\\d+) ${key}`, "m").exec(prompt)?.[1] ?? "N9";
+          return JSON.stringify({
+            title: "Fernhill stock loan",
+            slides: sections.map((section) => ({
+              section,
+              layout: section === "sales" ? layout : "statement",
+              headline: `Fernhill Plants ${section.replace(/_/g, " ")} plainly`,
+              points: [],
+              notes: "Fernhill sells plants.",
+              blocks: section === "sales" ? wanted.map((a, i) => ({ key: `b${i + 1}`, ref: ref(a.key), grain: a.grain ?? "total", ...(a.months ? { months: a.months } : {}) })) : [],
+              needs: [],
+              sources: [],
+            })),
+          });
+        });
+      const shape = (s: DeckSlide) => s.blocks.map((b) => [b.meaning, b.grain, b.months]);
+      const salesNeed = (s: DeckSlide) => s.needs.filter((n) => n.evidence === "monthly_revenue").map((n) => n.text);
+      // Customers by month and now, and three months of sales, on a chart: each as asked, and the Need.
+      generate = asks("chart", [{ key: "payingCustomers", grain: "month", months: 12 }, { key: "payingCustomers" }, { months: 3 }]);
+      const chart = await sales(stripe());
+      expect(shape(chart)).toEqual([
+        ["payingCustomers", "month", 12],
+        ["payingCustomers", "total", undefined],
+        ["monthlyRevenue", "total", 3],
+      ]);
+      expect(salesNeed(chart)).toEqual(["sales for each of the last 12 months"]);
+      // Three asks of sales over fewer months.
+      generate = asks("big_number", [{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]);
+      const fewer = await sales(stripe());
+      expect(shape(fewer)).toEqual([
+        ["monthlyRevenue", "total", 3],
+        ["monthlyRevenue", "total", 6],
+        ["monthlyRevenue", "month", 3],
+      ]);
+      expect(salesNeed(fewer)).toEqual(["sales for each of the last 12 months"]);
+      // A number on the slide holding the 12 needs no Need: a total over them, on a chart too.
+      for (const layout of ["big_number", "chart"]) {
+        generate = asks(layout, [{ months: 3 }, { months: 6 }, { months: 12 }]);
+        const twelve = await sales(stripe());
+        expect(shape(twelve), layout).toEqual([
+          ["monthlyRevenue", "total", 3],
+          ["monthlyRevenue", "total", 6],
+          ["monthlyRevenue", "total", 12],
+        ]);
+        expect(salesNeed(twelve), layout).toEqual([]);
+      }
+    });
+
+    it("fills a CAD deck's 12 months by month from Stripe's Canadian dollars with C$, its Needs as for any deck (RAISE_MORE_CURRENCIES_ENABLED)", async () => {
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");
+      const cad = () => deps({ metrics: { ...deps().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW, currency: "CAD" }) } });
+      generate = lenderAnswer();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, cad());
+      if (!r.ok) throw new Error(r.error);
+      const s = r.value.doc.current.slides[1]!;
+      expect(revenue(s)).toHaveLength(1);
+      expect(revenue(s)[0]).toMatchObject({ grain: "month", months: 12, value: 12 * 1000 + 100 * 66, currency: "CAD", display: "C$18,600", periodWords: "12 months to Oct 2026" });
+      expect(revenue(s)[0]!.series).toHaveLength(12);
+      expect(needsSales(s)).toBe(false);
+      // The model's asks fill the slide and leave the 12 off: each in C$, and the Need stays.
+      generate = lenderAnswer([{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]);
+      const fewer = await sales(cad());
+      expect(revenue(fewer).map((b) => [b.months, b.display])).toEqual([
+        [3, "C$9,200"],
+        [6, "C$7,500"],
+        [3, "C$9,200"],
+      ]);
+      expect(salesNeeds(fewer)).toEqual(["monthly_revenue"]);
+      // Vizzy's 12 months on the CAD deck show C$ and settle its Need.
+      const doc = structuredClone(r.value.doc);
+      doc.current.slides[1]!.blocks = [];
+      doc.current.slides[1]!.needs = [{ id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" }];
+      const x = await reviseDeck(FERNHILL, doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 12 }] as never, baseVersion: doc.version }, cad() as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(revenue(x.value.doc.current.slides[1]!).map((b) => [b.grain, b.months, b.display])).toEqual([["total", 12, "C$18,600"]]);
+      expect(needsSales(x.value.doc.current.slides[1]!)).toBe(false);
+      // With more currencies off, a new deck shows no Canadian dollars: no figure, and the slide says what it needs.
+      vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "false");
+      generate = lenderAnswer();
+      const off = await sales(cad());
+      expect(revenue(off)).toEqual([]);
+      expect(salesNeeds(off).length).toBeGreaterThan(0);
+    });
+
+    it("reads each of the model's asks of sales as asked, and adds the 12 months by month unless an ask shows that figure", async () => {
+      const year: unknown[] = ["month", 12, 12 * 1000 + 100 * 66, 12];
+      const yearTotal: unknown[] = ["total", 12, 12 * 1000 + 100 * 66, undefined];
+      for (const layout of ["big_number", "chart"]) {
+        for (const [ask, want] of [
+          [{ grain: "month", months: 12 }, [year]],
+          // With no months, a number's own window: 3 months.
+          [{ grain: "month" }, [["month", 3, 9200, 3], year]],
+          // Six months are their own read of month rows: May to October, 1,000 rising by 100.
+          [{ grain: "month", months: 6 }, [["month", 6, 1000 + 1100 + 1200 + 1300 + 1400 + 1500, 6], year]],
+          [{ grain: "total", months: 3 }, [["total", 3, 9200, undefined], year]],
+          [{ grain: "total" }, [["total", 3, 9200, undefined], year]],
+          // A total over the 12 shows the figure the 12 by month would where no chart is drawn; on a
+          // chart, the chart is added beside it.
+          [{ grain: "total", months: 12 }, layout === "chart" ? [yearTotal, year] : [yearTotal]],
+        ] as const) {
+          generate = lenderAnswer([ask], layout);
+          const s = await sales(stripe());
+          expect(revenue(s).map((b) => [b.grain, b.months, b.value, b.series?.length]), `${layout} ${JSON.stringify(ask)}`).toEqual(want);
+          // The 12 months by month are on the slide in every case, so its Need is met.
+          expect(needsSales(s)).toBe(false);
+        }
+      }
+    });
+
+    it("reads two asks of sales each as asked, beside the 12 months by month unless an ask is that figure", async () => {
+      generate = lenderAnswer([{ grain: "total", months: 3 }, { grain: "total", months: 6 }], "big_number", "{{b1}} and {{b2}} of sales");
+      const two = await sales(stripe());
+      expect(revenue(two).map((b) => [b.grain, b.months, b.value, b.periodWords])).toEqual([
+        ["total", 3, 9200, "3 months to Oct 2026"],
+        ["total", 6, 7500, "6 months to Oct 2026"],
+        ["month", 12, 12 * 1000 + 100 * 66, "12 months to Oct 2026"],
+      ]);
+      expect(two.headline).toBe(`{{${revenue(two)[0]!.id}}} and {{${revenue(two)[1]!.id}}} of sales`);
+      // An ask for the 12 months by month is the default: it isn't added again.
+      generate = lenderAnswer([{ grain: "total", months: 3 }, { grain: "month", months: 12 }], "big_number", "{{b1}} and {{b2}} of sales");
+      expect(revenue(await sales(stripe())).map((b) => [b.grain, b.months, b.value])).toEqual([
+        ["total", 3, 9200],
+        ["month", 12, 12 * 1000 + 100 * 66],
+      ]);
+      // On a chart, each as asked too; the chart draws the 12.
+      generate = lenderAnswer([{ grain: "total", months: 3 }, { grain: "month", months: 6 }], "chart", "{{b1}} and {{b2}} of sales");
+      expect(revenue(await sales(stripe())).map((b) => [b.grain, b.months])).toEqual([
+        ["total", 3],
+        ["month", 6],
+        ["month", 12],
+      ]);
+      // A total and a run by month over the 12: each as asked, and the 12 by month are not added again.
+      for (const layout of ["big_number", "chart"]) {
+        generate = lenderAnswer([{ grain: "total", months: 12 }, { grain: "month", months: 12 }], layout, "{{b1}} and {{b2}} of sales");
+        const both = await sales(stripe());
+        expect(revenue(both).map((b) => [b.grain, b.months]), layout).toEqual([
+          ["total", 12],
+          ["month", 12],
+        ]);
+        expect(both.headline, layout).toBe(`{{${revenue(both)[0]!.id}}} and {{${revenue(both)[1]!.id}}} of sales`);
+      }
+    });
+
+    it("shows the model's own months when Stripe's month rows leave a month out, with a Need for the 12", async () => {
+      generate = lenderAnswer([{ grain: "total", months: 3 }], "big_number", "{{b1}} of sales");
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, gappy());
+      if (!r.ok) throw new Error(r.error);
+      const s = r.value.doc.current.slides[1]!;
+      expect(revenue(s).map((b) => [b.grain, b.months, b.value, b.periodWords])).toEqual([["total", 3, 9200, "3 months to Oct 2026"]]);
+      expect(s.headline).toBe(`{{${revenue(s)[0]!.id}}} of sales`);
+      // The 12 by month couldn't be read, so they are a Need, as any number with no data is.
+      expect(salesNeeds(s)).toEqual(["revenue by month"]);
+      expect(r.value.warnings).toEqual([]);
+      // With no ask of its own, the same one Need.
+      generate = lenderAnswer();
+      const none = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, gappy());
+      if (!none.ok) throw new Error(none.error);
+      expect(revenue(none.value.doc.current.slides[1]!)).toEqual([]);
+      expect(salesNeeds(none.value.doc.current.slides[1]!)).toEqual(["revenue by month"]);
+    });
+
+    it("keeps the 12 months Need through Vizzy's changes until a number holds all 12, with month rows on", async () => {
+      // Drafted with month rows off: Stripe's days reach 3 months, so the 12 are a Need.
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+      generate = lenderAnswer();
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      expect(needsSales(r.value.doc.current.slides[1]!)).toBe(true);
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+      // Room for three numbers.
+      const drafted = structuredClone(r.value.doc);
+      drafted.current.slides[1]!.blocks = [];
+      const revise = async (doc: typeof r.value.doc, ops: unknown[]) => {
+        const x = await reviseDeck(FERNHILL, doc, { ops: ops as never, baseVersion: doc.version }, d as never);
+        if (!x.ok) throw new Error(JSON.stringify(x));
+        return x.value;
+      };
+      // Another number leaves it.
+      const withCustomers = (await revise(drafted, [{ change: "number", slide: 2, meaning: "payingCustomers" }])).doc;
+      expect(needsSales(withCustomers.current.slides[1]!)).toBe(true);
+      // Three months of sales are three months, as asked: they show, and the Need stays.
+      const three = await revise(withCustomers, [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 3 }]);
+      expect(revenue(three.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([["total", 3]]);
+      expect(salesNeeds(three.doc.current.slides[1]!)).toEqual(["monthly_revenue"]);
+      expect(three.warnings).toEqual([]);
+      // A rewrite of the slide's words leaves it too.
+      generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month." }] }));
+      const rewritten = (await revise(three.doc, [{ change: "rewrite", slide: 2, ask: "Say what we sold" }])).doc;
+      expect(needsSales(rewritten.current.slides[1]!)).toBe(true);
+      // The 12 settle it.
+      const full = await revise(rewritten, [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 12 }]);
+      expect(revenue(full.doc.current.slides[1]!).map((b) => [b.grain, b.months, b.value])).toEqual([
+        ["total", 3, 9200],
+        ["total", 12, 12 * 1000 + 100 * 66],
+      ]);
+      expect(needsSales(full.doc.current.slides[1]!)).toBe(false);
+      expect(full.warnings).toEqual([]);
+    });
+
+    it("reads a rewrite's asks of sales each as asked", async () => {
+      // A sales slide with no numbers yet: its layout shows them only inside its words.
+      const fern = vi.fn(async (prompt: string) => {
+        const answer = JSON.parse(await lenderAnswer()(prompt)) as { slides: Array<Record<string, unknown>> };
+        answer.slides[1] = { ...answer.slides[1], layout: "statement" };
+        return JSON.stringify(answer);
+      });
+      generate = fern;
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      expect(revenue(r.value.doc.current.slides[1]!)).toEqual([]);
+      // The model's rewrite asks for three months of sales and six, and names them.
+      fern.mockImplementation(async (prompt: string) => {
+        const ref = /^(N\d+) monthlyRevenue/m.exec(prompt)?.[1] ?? "N9";
+        return JSON.stringify({ slides: [{ task: "T1", headline: "{{b1}} of plant sales, {{b2}} over six months", points: [], notes: "Sales.", blocks: [{ key: "b1", ref, grain: "total", months: 3 }, { key: "b2", ref, grain: "total", months: 6 }] }] });
+      });
+      const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Lead with sales" }], baseVersion: r.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      const s = x.value.doc.current.slides[1]!;
+      expect(revenue(s).map((b) => [b.grain, b.months, b.value])).toEqual([
+        ["total", 3, 9200],
+        ["total", 6, 7500],
+      ]);
+      expect(s.headline).toBe(`{{${revenue(s)[0]!.id}}} of plant sales, {{${revenue(s)[1]!.id}}} over six months`);
+    });
+
+    it("adds Vizzy's sales for fewer months beside the 12, as asked", async () => {
+      generate = lenderAnswer();
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 3 }] as never, baseVersion: r.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(revenue(x.value.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([
+        ["month", 12],
+        ["total", 3],
+      ]);
+      expect(x.value.warnings).toEqual([]);
+    });
+
+    it("adds the chart by month beside one total over the 12 months: a total is no chart", async () => {
+      generate = lenderAnswer([], "chart");
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      // A total over the 12 months the person inserted, on a chart slide with no chart.
+      const reader = metricReader(FERNHILL, { db, now: () => NOW, catalog: stripeCatalog, live: stripeLive({ now: NOW }) });
+      const total = (await fillBlock(reader, { meaning: "monthlyRevenue", grain: "total", months: 12 })).block;
+      const doc = structuredClone(r.value.doc);
+      doc.current.slides[1]!.blocks = [total];
+      const x = await reviseDeck(FERNHILL, doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 12 }] as never, baseVersion: doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(revenue(x.value.doc.current.slides[1]!).map((b) => [b.grain, b.months, b.series?.length])).toEqual([
+        ["total", 12, undefined],
+        ["month", 12, 12],
+      ]);
+      expect(x.value.warnings).toEqual([]);
+      // And a total over the 12 beside a chart that holds them: a chart is no total.
+      const doc2 = structuredClone(x.value.doc);
+      doc2.current.slides[1]!.blocks = doc2.current.slides[1]!.blocks.filter((b) => b.grain === "month");
+      const y = await reviseDeck(FERNHILL, doc2, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 12 }] as never, baseVersion: doc2.version }, d as never);
+      if (!y.ok) throw new Error(JSON.stringify(y));
+      expect(revenue(y.value.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([
+        ["month", 12],
+        ["total", 12],
+      ]);
+      expect(y.value.warnings).toEqual([]);
+    });
+
+    it("fills Vizzy's sales as asked, and keeps the 12 months Need when Stripe leaves a month out of the 12 asked", async () => {
+      const want = { id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" };
+      /** Each change on a new deck whose sales slide holds no number yet, only its Need. */
+      const change = async (op: Record<string, unknown>, d: Deps) => {
+        generate = lenderAnswer();
+        const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, stripe());
+        if (!r.ok) throw new Error(r.error);
+        const doc = structuredClone(r.value.doc);
+        doc.current.slides[1]!.blocks = [];
+        doc.current.slides[1]!.needs = [want];
+        const x = await reviseDeck(FERNHILL, doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", ...op }] as never, baseVersion: doc.version }, d as never);
+        if (!x.ok) throw new Error(JSON.stringify(x));
+        return { slide: x.value.doc.current.slides[1]!, warnings: x.value.warnings };
+      };
+      for (const [op, months] of [[{ months: 3 }, 3], [{}, 3]] as const) {
+        const asked = await change(op, stripe());
+        expect(revenue(asked.slide).map((b) => [b.grain, b.months]), JSON.stringify(op)).toEqual([["total", months]]);
+        expect(salesNeeds(asked.slide)).toEqual(["monthly_revenue"]);
+        expect(asked.warnings).toEqual([]);
+      }
+      const twelve = await change({ months: 12 }, stripe());
+      expect(revenue(twelve.slide).map((b) => [b.grain, b.months])).toEqual([["total", 12]]);
+      expect(salesNeeds(twelve.slide)).toEqual([]);
+      // Stripe leaves March out of its month rows: 3 months still read from its days, and the one Need stays.
+      const short = await change({ months: 3 }, gappy());
+      expect(revenue(short.slide).map((b) => [b.grain, b.months, b.value])).toEqual([["total", 3, 9200]]);
+      expect(salesNeeds(short.slide)).toEqual(["monthly_revenue"]);
+      expect(short.warnings).toEqual([]);
+      // The 12 asked: nothing shows, and the Need stays beside the one for the number with no data.
+      const none = await change({ months: 12 }, gappy());
+      expect(revenue(none.slide)).toEqual([]);
+      expect(salesNeeds(none.slide)).toEqual(["monthly_revenue", "revenue by month"]);
+      expect(none.warnings).toEqual([CHANGE_WARNINGS.noData(2, "revenue by month")]);
+    });
+
+    it("tells the model the sales slide wants 12 months by month, in words true for Stripe's figures, only with month rows on", async () => {
+      generate = lenderAnswer();
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const drafted = line(generate.mock.calls[0]![0] as string);
+      expect(drafted).toContain('This slide wants it for each of the last 12 months: ask "grain" "month", "months" 12.');
+      expect(drafted).toContain("An amount of money taken in each whole month, as its source counts it: not a count.");
+      expect(drafted).not.toContain("refunds");
+      // Vizzy's rewrite hears the slide's own number in the same words, and isn't asked for the 12 it already holds.
+      generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month." }] }));
+      const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Say what we sold" }], baseVersion: r.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      const revised = generate.mock.calls.at(-1)![0] as string;
+      expect(line(revised)).toContain("An amount of money taken in each whole month, as its source counts it: not a count.");
+      expect(line(revised)).not.toContain("This slide wants it for each of the last");
+      expect(revised).toMatch(/Number \{\{mb_[a-z0-9]+\}\}: £18,600 \(Revenue by month, 12 months to Oct 2026, [^)]*\)\. An amount of money taken in each whole month, as its source counts it: not a count\./);
+      expect(revised).not.toContain("refunds");
+      // Off, the words are as they were and no slide asks for months.
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+      generate = lenderAnswer();
+      expect((await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, stripe())).ok).toBe(true);
+      expect(generate.mock.calls[0]![0] as string).not.toContain("This slide wants it for each of the last");
+      expect(generate.mock.calls[0]![0] as string).not.toContain("as its source counts it");
+    });
+
+    it("asks a rewrite for the 12 months by month only where the slide lacks them, so a slide holding them never gets them twice", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = 'This slide wants it for each of the last 12 months: ask "grain" "month", "months" 12.';
+      // The model follows the line it is given: it asks for the 12 by month whenever the line says so.
+      const follows = (prompt: string) =>
+        JSON.stringify({
+          slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month.", blocks: line(prompt).includes(wants) ? [{ key: "b1", ref: /^(N\d+) monthlyRevenue/m.exec(prompt)![1], grain: "month", months: 12 }] : [] }],
+        });
+      /** A lender deck drafted from `answer`, then its sales slide rewritten by a model that follows its line. */
+      const rewrite = async (answer: ReturnType<typeof lenderAnswer>) => {
+        generate = answer;
+        const d = stripe();
+        const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+        if (!r.ok) throw new Error(r.error);
+        generate.mockImplementation(async (prompt: string) => follows(prompt));
+        const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: r.value.doc.version }, d as never);
+        if (!x.ok) throw new Error(JSON.stringify(x));
+        return { prompt: generate.mock.calls.at(-1)![0] as string, slide: x.value.doc.current.slides[1]! };
+      };
+      // The slide holds the 12 by month: no ask, and still one block of them.
+      const holds = await rewrite(lenderAnswer());
+      expect(line(holds.prompt)).not.toContain(wants);
+      expect(revenue(holds.slide).map((b) => [b.grain, b.months, b.display])).toEqual([["month", 12, "£18,600"]]);
+      // A total over the 12 holds them too.
+      const total = await rewrite(lenderAnswer([{ months: 3 }, { months: 12 }]));
+      expect(line(total.prompt)).not.toContain(wants);
+      // The model's asks filled the slide over fewer months: the rewrite still hears it.
+      const lacks = await rewrite(lenderAnswer([{ months: 3 }, { months: 6 }, { grain: "month", months: 3 }]));
+      expect(line(lacks.prompt)).toContain(wants);
+      // Full, the slide keeps its three, and the Need for the 12.
+      expect(revenue(lacks.slide).map((b) => [b.grain, b.months])).toEqual([["total", 3], ["total", 6], ["month", 3]]);
+      expect(salesNeeds(lacks.slide)).toEqual(["monthly_revenue"]);
+    });
+
+    it("never asks a rewrite for the 12 months where the person typed sales by month, as a typed number meets the Need", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = "This slide wants it for each of the last 12 months";
+      // A sales slide drafted as a Statement, moved to Big number, where the person types their own sales.
+      generate = lenderAnswer([], "statement");
+      const d = stripe();
+      const drafted = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!drafted.ok) throw new Error(drafted.error);
+      const r = await reviseDeck(FERNHILL, drafted.value.doc, { ops: [{ change: "layout", slide: 2, layout: "big_number" }], baseVersion: drafted.value.doc.version }, d as never);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      expect(r.value.doc.current.slides[1]!).toMatchObject({ layout: "big_number", blocks: [] });
+      const months = ["Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026"];
+      const series = months.map((label, i) => ({ label, value: 1400 + i * 100 }));
+      const quote = series.map((p) => `${p.label}: ${p.value}`).join(", ");
+      const t = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "typed_number", slide: 2, name: "Sales by month", value: 2500, unit: "money", currency: "GBP", about: "monthlyRevenue", quote, series }], baseVersion: r.value.doc.version }, d as never);
+      if (!t.ok) throw new Error(JSON.stringify(t));
+      // A model that follows its line asks for the 12 only when told to.
+      generate.mockImplementation(async (prompt: string) =>
+        JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month.", blocks: line(prompt).includes(wants) ? [{ key: "b1", ref: /^(N\d+) monthlyRevenue/m.exec(prompt)![1], grain: "month", months: 12 }] : [] }] }),
+      );
+      const x = await reviseDeck(FERNHILL, t.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: t.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).not.toContain(wants);
+      expect(x.value.doc.current.slides[1]!.blocks.map((b) => [b.meaning, b.meaning === "typed" ? b.about : undefined, b.display])).toEqual([["typed", "monthlyRevenue", "£2,500"]]);
+    });
+
+    it("leaves the 12 months out of a rewrite's line when any sales slide in the deck holds them, and says it while none does", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      const wants = "This slide wants it for each of the last 12 months";
+      // The sales slide drafted as a Statement shows no number.
+      generate = lenderAnswer([], "statement");
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.value.doc.current.slides[1]!.blocks).toEqual([]);
+      const words = JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales, steady", points: ["Steady sales."], notes: "Sales." }] });
+      generate.mockResolvedValue(words);
+      const lone = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: r.value.doc.version }, d as never);
+      if (!lone.ok) throw new Error(JSON.stringify(lone));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).toContain(wants);
+      // A second sales slide, on Big number, gets the 12 by month as its default.
+      generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: ["Each month."], notes: "Sales." }] }));
+      const added = await reviseDeck(FERNHILL, lone.value.doc, { ops: [{ change: "add", after: 2, section: "sales", layout: "big_number" }], baseVersion: lone.value.doc.version }, d as never);
+      if (!added.ok) throw new Error(JSON.stringify(added));
+      const slides = added.value.doc.current.slides;
+      expect(slides.map((s) => [s.section, revenue(s).map((b) => [b.grain, b.months])]).slice(1, 3)).toEqual([["sales", []], ["sales", [["month", 12]]]]);
+      // Rewriting the first, which lacks them: the deck holds them, so its line doesn't ask.
+      generate.mockResolvedValue(words);
+      const again = await reviseDeck(FERNHILL, added.value.doc, { ops: [{ change: "rewrite", slide: 2, ask: "Make it plainer" }], baseVersion: added.value.doc.version }, d as never);
+      if (!again.ok) throw new Error(JSON.stringify(again));
+      expect(line(generate.mock.calls.at(-1)![0] as string)).not.toContain(wants);
+    });
+
+    it("never asks the fix pass after a draft for the 12 months the sales slide already holds", async () => {
+      const line = (prompt: string) => /^N\d+ monthlyRevenue: .*$/m.exec(prompt)?.[0] ?? "";
+      // Its words claim a weekly figure for a number by month, so the fix pass rewrites the slide.
+      const drafts = lenderAnswer([], "big_number", "Fernhill Plants sales growing weekly");
+      generate = vi.fn(async (prompt: string) => (prompt.includes("T1: rewrite slide 2") ? JSON.stringify({ slides: [{ task: "T1", headline: "Fernhill Plants sales by month", points: [], notes: "Sales each month." }] }) : drafts(prompt)));
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, stripe());
+      if (!r.ok) throw new Error(r.error);
+      expect(generate).toHaveBeenCalledTimes(2);
+      const fix = generate.mock.calls[1]![0] as string;
+      expect(fix).toContain("T1: rewrite slide 2");
+      expect(line(fix)).not.toContain("This slide wants it for each of the last");
+      expect(revenue(r.value.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([["month", 12]]);
+    });
+
+    it("keeps the Need with the switch off, where Stripe's days reach only 3 months", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+      generate = lenderAnswer();
+      const s = await sales(stripe());
+      // Three months never stand for a lender's 12, so the slide doesn't lead with them.
+      expect(revenue(s)).toEqual([]);
+      expect(s.needs.find((n) => n.evidence === "monthly_revenue")?.text).toBe("sales for each of the last 12 months");
+    });
+
+    it("leaves a Need for the 12 when the payments tool connected gives no month rows", async () => {
+      generate = lenderAnswer();
+      const daysOnly = () => stripeCatalog().map((m) => ({ ...m, produces: m.produces.filter((p) => !p.liveBy.includes("month")) }));
+      const s = await sales(deps({ metrics: { ...deps().metrics, catalog: daysOnly, live: stripeLive({ now: NOW }) } }));
+      expect(revenue(s)).toEqual([]);
+      expect(salesNeeds(s)).toEqual(["revenue by month"]);
+    });
+
+    it("counts a newer account's empty months as no sales: 12 months to Oct 2026, and the Need is met", async () => {
+      generate = lenderAnswer();
+      const s = await sales(stripe("2026-07-01"));
+      expect(revenue(s)[0]).toMatchObject({ grain: "month", months: 12, value: 4600, periodWords: "12 months to Oct 2026" });
+      expect(revenue(s)[0]!.series!.map((p) => p.value)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1000, 1100, 1200, 1300]);
+      expect(needsSales(s)).toBe(false);
+    });
+
+    it("settles a lender's Need as before with the switch off: three months of sales from Vizzy answer it", async () => {
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+      generate = lenderAnswer();
+      const d = stripe();
+      const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, d);
+      if (!r.ok) throw new Error(r.error);
+      expect(needsSales(r.value.doc.current.slides[1]!)).toBe(true);
+      const x = await reviseDeck(FERNHILL, r.value.doc, { ops: [{ change: "number", slide: 2, meaning: "monthlyRevenue", months: 3 }] as never, baseVersion: r.value.doc.version }, d as never);
+      if (!x.ok) throw new Error(JSON.stringify(x));
+      expect(revenue(x.value.doc.current.slides[1]!).map((b) => [b.grain, b.months])).toEqual([["total", 3]]);
+      expect(needsSales(x.value.doc.current.slides[1]!)).toBe(false);
+    });
   });
 });

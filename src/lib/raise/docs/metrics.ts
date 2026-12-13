@@ -17,6 +17,7 @@ import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { allowedCurrencies, deckCurrencies, isCurrency } from "./currencies";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
 import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type Currency, type MetricBlock, type OutlineId, type Slide } from "./types";
@@ -91,6 +92,8 @@ export interface Filled {
   /** What the slide still needs when there was no number: the Needs callout's words. */
   need: string | null;
   warning?: string;
+  /** No figure only because the months asked for need a tool's month rows, which are off (CONNECTOR_MONTHS_ENABLED). */
+  monthsOff?: true;
 }
 
 /** How a fill may show money: `held`, the currencies the deck or update already holds, which it keeps with RAISE_MORE_CURRENCIES_ENABLED off. */
@@ -234,7 +237,9 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
           : v.why === "currency" && tool
             ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
             : undefined;
-  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}) };
+  // Whole months past a daily read are read only from month rows: with those off, that is the one reason.
+  const monthsOff = value === null && v.why === "window" && req.months !== undefined && e.byMonth && !isConnectorMonthsEnabled();
+  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}), ...(monthsOff ? { monthsOff } : {}) };
 }
 
 const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b.meaning, grain: b.grain, months: b.months, days: b.days });
@@ -451,7 +456,8 @@ export interface NumberChange {
 /**
  * Every server block filled again as of now. Typed blocks are left as they are. `changed` lists the
  * blocks whose figure moved; with none, the caller saves no new version. A tool's number reads its
- * own connection again; when that can't be read it keeps its figure, with a warning.
+ * own connection again; when that can't be read it keeps its figure, with a warning (that month
+ * reads are off, when only they could read it).
  */
 export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[]): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   // A deck already in a currency keeps showing it, whatever is offered now.
@@ -467,10 +473,11 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         blocks.push(b);
         continue;
       }
-      const { block } = await fillBlock(reader, req, { held });
+      const { block, monthsOff } = await fillBlock(reader, req, { held });
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
-        warnings.push(CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, dayWords(b.asOf, reader.now)));
+        const day = dayWords(b.asOf, reader.now);
+        warnings.push(monthsOff ? CHANGE_WARNINGS.keptMonthsOff(i + 1, day) : CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, day));
         continue;
       }
       const same = block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);

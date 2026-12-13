@@ -5,7 +5,6 @@ import { claimsIn } from "./claims";
 import {
   ModelSlideSchema,
   NEEDS_RULE,
-  NUMBER_TELL,
   audienceWords,
   authorsText,
   brandForPrompt,
@@ -14,6 +13,7 @@ import {
   needsFor,
   nounTell,
   numbersText,
+  numberTell,
   packText,
   renameTokens,
   requestsOf,
@@ -22,14 +22,15 @@ import {
   type BuildCtx,
   type ModelSlide,
 } from "./draft";
-import { EVIDENCE_ITEMS, EVIDENCE_KEYS, type EvidenceKey } from "./evidence";
+import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { EVIDENCE_ITEMS, EVIDENCE_KEYS, meetsMonths, type EvidenceKey } from "./evidence";
 import { pointsCap } from "./layouts";
 import { currenciesIn } from "./currencies";
 import { fillBlock } from "./metrics";
 import { AMOUNT_NEED, MISSING_SECTION, SECTION_BRIEF, guidanceFor, outlineFor } from "./outlines";
 import type { RaisePack } from "./pack";
 import { labelWords } from "./text";
-import { RAISE_DOC_LIMITS as L, newId, type DeckAudience, type DeckStage, type LayoutKey, type MetricBlock, type SectionKey, type Slide, type SlideNeed } from "./types";
+import { RAISE_DOC_LIMITS as L, newId, type DeckAudience, type DeckStage, type LayoutKey, type MetricBlock, type OutlineId, type SectionKey, type Slide, type SlideNeed } from "./types";
 import { MISSING_WORDS, SECTION_LABEL } from "./words";
 
 /**
@@ -57,16 +58,22 @@ const isEvidenceKey = (k: unknown): k is EvidenceKey => typeof k === "string" &&
 /**
  * The Needs a number on this slide answers: once the slide holds a number, it stops asking for
  * one; and a Need for an item of evidence clears when a number of that item lands (a typed one by
- * what it says it is).
+ * what it says it is). The one exception (meetsMonths): with month rows on, a lender's Need for 12
+ * months isn't met by YouGrow's number over fewer months (`outline` says what the deck wants).
  */
-export function settledNeeds(section: SectionKey, blocks: readonly MetricBlock[], needs: SlideNeed[]): SlideNeed[] {
+export function settledNeeds(section: SectionKey, blocks: readonly MetricBlock[], needs: SlideNeed[], outline?: OutlineId): SlideNeed[] {
   if (!blocks.length) return needs;
   const answered = new Set<string>();
   for (const k of ["demand", "market", "sales"] as const) if (MISSING_SECTION[k] === section) answered.add(MISSING_WORDS[k]);
   const amount = AMOUNT_NEED[section];
   if (amount && blocks.some((b) => b.unit === "money")) answered.add(amount);
-  const shows = new Set<string>(blocks.flatMap((b) => (b.meaning === "typed" ? (b.about ? [b.about] : []) : [b.meaning])));
-  const landed = (n: SlideNeed) => isEvidenceKey(n.evidence) && EVIDENCE_ITEMS[n.evidence].measures.some((m) => shows.has(m));
+  const monthRows = isConnectorMonthsEnabled();
+  const shows = (n: SlideNeed) => new Set<string>(blocks.flatMap((b) => (!meetsMonths(outline, section, n.evidence, b, monthRows) ? [] : b.meaning === "typed" ? (b.about ? [b.about] : []) : [b.meaning])));
+  const landed = (n: SlideNeed) => {
+    if (!isEvidenceKey(n.evidence)) return false;
+    const held = shows(n);
+    return EVIDENCE_ITEMS[n.evidence].measures.some((m) => held.has(m));
+  };
   return needs.filter((n) => !answered.has(n.text) && !landed(n));
 }
 
@@ -91,7 +98,7 @@ export interface DeckKind {
 
 /** A number on a slide, for the model: its figure, name, period and label, what it counts and the noun after it. */
 function blockText(b: MetricBlock, now: Date): string {
-  const tell = b.meaning === "typed" ? ` Typed by the person: say only what its name says.${b.about ? ` ${NUMBER_TELL[b.about]}` : ""}` : ` ${NUMBER_TELL[b.meaning]}`;
+  const tell = b.meaning === "typed" ? ` Typed by the person: say only what its name says.${b.about ? ` ${numberTell(b.about, b.grain)}` : ""}` : ` ${numberTell(b.meaning, b.grain)}`;
   const noun = nounTell(b.unit, b.noun);
   return `Number {{${b.id}}}: ${fenced(b.display) || "none yet"} (${fenced(b.name)}${b.periodWords ? `, ${fenced(b.periodWords)}` : ""}, ${fenced(labelWords(b, now))}).${tell}${noun}`;
 }
@@ -133,7 +140,7 @@ export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: re
     voice: fenced(pack.voice) || "(none set: plain, warm and direct)",
     pack: packText(pack),
     authors: authorsText(pack),
-    numbers: numbersText(pack, outlineFor(deck.audience, deck.stage)),
+    numbers: numbersText(pack, outlineFor(deck.audience, deck.stage), slides),
     needs_rule: pack.menu ? NEEDS_RULE.revise.menu : NEEDS_RULE.revise.s1,
     today: now.toISOString().slice(0, 10),
   });
@@ -229,7 +236,7 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
     ...(people ? { people } : {}),
     blocks,
     notes,
-    needs: settledNeeds(s.section, blocks, rewrittenNeeds(s, c, [...m.needs, ...needTexts])),
+    needs: settledNeeds(s.section, blocks, rewrittenNeeds(s, c, [...m.needs, ...needTexts]), c.outline.id),
     sources: sources.length ? sources : s.sources,
     ai: { headline, points, notes, at: c.now.toISOString(), prompt: REVISE_PROMPT_TAG },
   };

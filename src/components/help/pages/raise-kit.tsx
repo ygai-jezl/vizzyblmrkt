@@ -303,7 +303,19 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
               <strong>{EVIDENCE_WORDS.action.where}</strong> shows the tools that could give it, ones you have connected first, each
               with how it connects and what it would show, then <strong>{WHERE_WORDS.typeTile}</strong> and{" "}
               <strong>{WHERE_WORDS.notYet}</strong>, which leaves it off this deck. Lenders want 12 months, so a tool that reads fewer
-              isn&apos;t offered for sales by month.
+              isn&apos;t offered for sales by month. Where your copy reads Stripe by month, Stripe gives all 12, and a month
+              with no sales counts as nothing sold, including the months before your account opened. On a layout that shows
+              numbers, the sales slide gets the 12 months, read month by month: a Chart draws each month, and Big number shows
+              their total. When you or Vizzy ask for that same figure it comes once, and other months that you or Vizzy ask for
+              show as asked, beside them. Sales from a tool over fewer months leave the Need for 12 months on the slide; a number
+              holding all 12, or sales you type, meet it. If Stripe leaves a month out, the 12 months give no figure, and the
+              slide shows &quot;{needCalloutOnly(BLOCK_SHORT.monthlyRevenue)}&quot; instead. Sales you type don&apos;t clear that
+              one: add them with <strong>{NUMBER_DIALOG.typed}</strong>, then press <strong>{STUDIO_WORDS.dismiss}</strong> on
+              it. A chart slide draws the run that covers the most months, of the number its first run
+              shows; another number never takes its place. A figure read in an earlier month stays as it was until you choose{" "}
+              <strong>{STUDIO_WORDS.more}</strong>, then <strong>{STUDIO_WORDS.refresh}</strong>. Recurring revenue and paying
+              customers read by month come as a chart month by month; on a slide with no chart they show the last month&apos;s
+              figure, named for that month, never one figure over the months.
             </li>
             <li>
               <strong>{EVIDENCE_WORDS.action.typeIt}</strong> opens <strong>{NUMBER_DIALOG.title}</strong> with{" "}
@@ -507,6 +519,10 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
                 [
                   CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"),
                   "Check the connection on Connected, and that your team and Vizzy can both read it, then refresh the numbers again.",
+                ],
+                [
+                  CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"),
+                  "Your copy of YouGrow no longer reads tools by month. Ask whoever runs it to turn that back on, or type the figure on the slide.",
                 ],
                 [WHERE_WORDS.key, "Type only the tool's name, such as Paddle. If you pasted a key anywhere, make a new one in that tool."],
                 [NEW_DECK_WORDS.unread, "Make the draft anyway, or come back to New deck in a few minutes."],

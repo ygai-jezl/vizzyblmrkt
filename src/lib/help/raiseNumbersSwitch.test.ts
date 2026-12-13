@@ -72,11 +72,20 @@ describe("the real numbers help switch", () => {
     expect(kit).toContain("rewrites those slides once");
     expect(kit).toContain(CHANGE_WARNINGS.claimsFixed(5));
     expect(kit).toContain(CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"));
+    expect(kit).toContain(CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"));
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);
   });
 
+  it("with Stripe: Connected data says a deck reads 3, 6 or 12 whole months and only Vizzy reaches 13", async () => {
+    for (const k of ["NEXT_PUBLIC_CONNECTORS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_STRIPE_ENABLED"]) vi.stubEnv(k, "true");
+    const { md } = await load(true, true);
+    const connected = md("connected-data");
+    expect(connected).toContain("Where your copy reads Stripe by month, a deck reads 3, 6 or 12 whole months from it and Vizzy up to 13, so a lender pack's 12 months of sales come from Stripe.");
+    expect(connected).not.toContain("a deck or Vizzy can read up to 13");
+  });
+
   it("on: says what investors and lenders look for, each state's words, and how to fill in a slide's Needs", async () => {
-    const { md, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, NUMBER_DIALOG, CHECKS_TAB, KIND_LABEL } = await load(true, true);
+    const { md, EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS, NUMBER_DIALOG, CHECKS_TAB, KIND_LABEL, BLOCK_SHORT, STUDIO_WORDS, needCalloutOnly } = await load(true, true);
     const kit = md("raise-kit");
     expect(kit).toContain("## What investors and lenders look for");
     expect(kit).toContain("## Fill in what a slide needs: connect a tool or type it");
@@ -91,6 +100,13 @@ describe("the real numbers help switch", () => {
     expect(kit).toContain(WHERE_WORDS.key);
     expect(kit).toContain(NUMBER_DIALOG.pasteLine);
     expect(kit).toContain(CHECKS_TAB.fixWithVizzy);
+    expect(kit).toContain("a month with no sales counts as nothing sold, including the months before your account opened.");
+    expect(kit).toContain("On a layout that shows numbers, the sales slide gets the 12 months, read month by month: a Chart draws each month, and Big number shows their total. When you or Vizzy ask for that same figure it comes once, and other months that you or Vizzy ask for show as asked, beside them.");
+    expect(kit).toContain("Sales from a tool over fewer months leave the Need for 12 months on the slide; a number holding all 12, or sales you type, meet it.");
+    expect(kit).toContain(`If Stripe leaves a month out, the 12 months give no figure, and the slide shows "${needCalloutOnly(BLOCK_SHORT.monthlyRevenue)}" instead. Sales you type don't clear that one: add them with **${NUMBER_DIALOG.typed}**, then press **${STUDIO_WORDS.dismiss}** on it.`);
+    expect(kit).toContain("A chart slide draws the run that covers the most months, of the number its first run shows; another number never takes its place.");
+    expect(kit).toContain("A figure read in an earlier month stays as it was until you choose **More**, then **Refresh numbers**.");
+    expect(kit).toContain("on a slide with no chart they show the last month's figure, named for that month, never one figure over the months.");
     expect(kit).toContain(`[who can read it](${ORIGIN}/help/connected-data.md)`);
     expect(md("connected-data")).toContain(`A deck in the [Raise kit](${ORIGIN}/help/raise-kit.md) uses a tool's numbers only when your team and Vizzy can both read it.`);
     for (const line of kit.split("\n")) {

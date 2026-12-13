@@ -25,9 +25,16 @@ import type { ConnectorManifestInput } from "../manifest";
  *   active or past due paid subscription once (trials and free plans left out); and
  *   payments.payment_volume is payments that succeeded, before refunds.
  * - Days are whole days in UTC (the metric's timezone argument). A daily read reaches 92 days at
- *   most (Stripe's cap for a daily grain, each stream's maxDays), so a deck reads the last 3 whole
- *   months of payments. Amounts are in Stripe's minor units, which follow ISO 4217 but for ISK and
- *   UGX (sent with 2 decimal places) and MGA (with none).
+ *   most (Stripe's cap for a daily grain, each stream's maxDays), so a daily read gives a deck the
+ *   last 3 whole months of payments. Amounts are in Stripe's minor units, which follow ISO 4217 but
+ *   for ISK and UGX (sent with 2 decimal places) and MGA (with none).
+ * - The same three numbers by month (CONNECTOR_MONTHS_ENABLED): the metric's month grain, one row a
+ *   whole calendar month in UTC keyed by its first day, up to 13 months a read (YouGrow's cap; a
+ *   month grain has no fixed limit at Stripe, docs.stripe.com/data/analytics/supported-metrics), so
+ *   a lender pack's 12 months of sales come from Stripe. Stripe snaps a month read to whole months,
+ *   so the engine asks for whole months only. Payments by month are in the account's default
+ *   currency as by day; recurring revenue comes converted into one currency, which its rows name.
+ *   Stripe has no net volume outside Connect, so payments stay before refunds.
  * - Limits: Stripe publishes none for MCP, and reads count against the account's API rate (100
  *   requests a second live, 25 in a sandbox). A read is three requests (initialize, initialized,
  *   the call), four for payments (the account's currency too), plus a close when a session is
@@ -35,10 +42,10 @@ import type { ConnectorManifestInput } from "../manifest";
  */
 const SERVER = "https://mcp.stripe.com";
 
-/** One Stripe metric a day, in UTC, for the read's days. */
-const metric = (name: string) => ({
+/** One Stripe metric a day, or a month, in UTC, for the read's days. */
+const metric = (name: string, granularity: "day" | "month" = "day") => ({
   tool: "stripe_analytics",
-  args: { intent: "execute_metric", "params.name": name, "params.granularity": "day", "params.timezone": "UTC" },
+  args: { intent: "execute_metric", "params.name": name, "params.granularity": granularity, "params.timezone": "UTC" },
   fill: { "params.starts_at": "fromTime", "params.ends_at": "toTime" } as const,
   rows: "result.data",
   numbersAsText: true,
@@ -48,6 +55,8 @@ const metric = (name: string) => ({
 const STRIPE_DIGITS = { ISK: 2, UGX: 2, MGA: 0 };
 
 const DAYS = "Days are whole days in UTC, ending yesterday. Stripe's own reports use your account's time zone, so a day's total can differ from its dashboard.";
+
+const MONTHS = "Months are whole calendar months in UTC, ending with the last finished month, each row's day the month's first. Stripe's own reports use your account's time zone, so a month's figure can differ a little from its dashboard.";
 
 // Typed rather than `satisfies`: its streams' keys differ, which a literal type can't hold in one list.
 export const stripeManifest: ConnectorManifestInput = {
@@ -166,6 +175,52 @@ export const stripeManifest: ConnectorManifestInput = {
       liveBy: ["day"],
       maxDays: 92,
       mcp: { ...metric("payments.payment_volume"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { monthlyRevenue: "results.0.value" }, currency: "currency", minorUnits: true, currencyDigits: STRIPE_DIGITS },
+    },
+    // By month (CONNECTOR_MONTHS_ENABLED): the same numbers, one row a whole month, up to 13 months.
+    {
+      stream: "mrr_monthly",
+      description: "Monthly recurring revenue as it stood at the end of each whole month, from active and past due subscriptions, as Stripe gives it by month.",
+      shape: "numbers",
+      keys: ["day", "currency"],
+      measures: ["mrr"],
+      joins: { day: "day" },
+      lagDays: 1,
+      timeZone: "UTC",
+      days: MONTHS,
+      personal: false,
+      liveBy: ["month"],
+      maxMonths: 13,
+      mcp: { ...metric("revenue.mrr", "month"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { mrr: "results.0.value" }, currency: "currency", minorUnits: true, currencyDigits: STRIPE_DIGITS },
+    },
+    {
+      stream: "subscribers_monthly",
+      description: "Paying subscribers as they stood at the end of each whole month: each customer with an active or past due paid subscription, once, as Stripe gives it by month.",
+      shape: "numbers",
+      keys: ["day"],
+      measures: ["payingCustomers"],
+      joins: { day: "day" },
+      lagDays: 1,
+      timeZone: "UTC",
+      days: MONTHS,
+      personal: false,
+      liveBy: ["month"],
+      maxMonths: 13,
+      mcp: { ...metric("active_subscribers.count", "month"), keys: { day: "timestamp" }, measures: { payingCustomers: "results.0.value" } },
+    },
+    {
+      stream: "payments_monthly",
+      description: "Payments taken each month, a total for the whole month: payments that went through, before refunds, in your account's currency.",
+      shape: "numbers",
+      keys: ["day", "currency"],
+      measures: ["monthlyRevenue"],
+      joins: { day: "day" },
+      lagDays: 1,
+      timeZone: "UTC",
+      days: MONTHS,
+      personal: false,
+      liveBy: ["month"],
+      maxMonths: 13,
+      mcp: { ...metric("payments.payment_volume", "month"), keys: { day: "timestamp", currency: "results.0.currency" }, measures: { monthlyRevenue: "results.0.value" }, currency: "currency", minorUnits: true, currencyDigits: STRIPE_DIGITS },
     },
   ],
   uses: ["vizzy.read", "signals.revenue"],

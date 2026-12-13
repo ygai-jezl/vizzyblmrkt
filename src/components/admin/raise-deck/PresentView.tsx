@@ -23,6 +23,8 @@ export interface PresentViewProps {
   start: number;
   /** Rehearse: the notes and the timer are on from the start. */
   rehearse: boolean;
+  /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
+  monthRows?: boolean;
   onClose: () => void;
 }
 
@@ -33,7 +35,7 @@ const CONTROL = "rounded-md border border-white/30 px-3 py-1.5 text-sm text-whit
  * for (N), or from the start in Rehearse. Needs callouts and check dots never show here. If the
  * browser refuses full screen, it fills the window instead.
  */
-export function PresentView({ slides, theme, title, audience, stage, version, perSlideSeconds, start, rehearse, onClose }: PresentViewProps) {
+export function PresentView({ slides, theme, title, audience, stage, version, perSlideSeconds, start, rehearse, monthRows = false, onClose }: PresentViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(slides.length - 1, start)));
   const [notes, setNotes] = useState(rehearse);
@@ -115,7 +117,7 @@ export function PresentView({ slides, theme, title, audience, stage, version, pe
       <DeckFonts theme={theme} />
       <div className="relative min-h-0 flex-1 p-4">
         <FitSlide fitHeight>
-          <SlideView slide={slide} theme={theme} n={index + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="present" version={version} now={today} />
+          <SlideView slide={slide} theme={theme} n={index + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="present" version={version} now={today} monthRows={monthRows} />
         </FitSlide>
         {hint ? (
           <p role="status" className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit rounded-md bg-black/70 px-4 py-2 text-sm">

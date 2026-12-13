@@ -1080,7 +1080,7 @@ export const MEANINGS = {
     grain: "one brand in one month",
     unit: "money",
     source: "from your payments tool, or typed by the brand",
-    caveat: "From a payments tool it is the tool's own figure, from active and past due subscriptions. A typed figure is the brand's own, with where it came from: YouGrow doesn't check it.",
+    caveat: "From a payments tool it is the tool's own figure, from active and past due subscriptions, as of the last day read or, read by month, as of each month's end. A typed figure is the brand's own, with where it came from: YouGrow doesn't check it.",
   },
   arr: {
     name: "Annual recurring revenue",
@@ -1096,11 +1096,11 @@ export const MEANINGS = {
     grain: "one brand in one calendar month (UTC)",
     unit: "money",
     source: "from your payments tool, or typed by the brand",
-    caveat: "From a payments tool it is the payments that went through, before refunds, and it reads at most the last 3 months, so older months are typed. It is money in, before any costs.",
+    caveat: "From a payments tool it is the payments taken each month, before refunds. Read by day it reaches the last 3 months; where the copy reads payments by month, the last 12. Older months are typed. It is money in, before any costs.",
   },
   payingCustomers: {
     name: "Paying customers",
-    definition: "Different customers paying the brand as of the day it was read: those with an active or past due paid subscription when a payments tool reads it (trials and free plans left out), or as the brand types it.",
+    definition: "Different customers paying the brand as of the day it was read, or read by month as of each month's end: those with an active or past due paid subscription when a payments tool reads it (trials and free plans left out), or as the brand types it.",
     grain: "one customer",
     unit: "count",
     source: "from your payments tool, or typed by the brand",

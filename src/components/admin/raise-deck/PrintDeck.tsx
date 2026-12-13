@@ -16,17 +16,19 @@ export interface PrintSlidesProps {
   stage: DeckStage;
   version: { n: number; at: string } | null;
   now?: Date;
+  /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
+  monthRows?: boolean;
 }
 
 /** Every slide at full size, one a page, with the print stylesheet. No hooks. */
-export function PrintSlides({ slides, theme, title, audience, stage, version, now = new Date() }: PrintSlidesProps) {
+export function PrintSlides({ slides, theme, title, audience, stage, version, now = new Date(), monthRows = false }: PrintSlidesProps) {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: DECK_PRINT_CSS }} />
       <DeckFonts theme={theme} />
       {slides.map((s, i) => (
         <div key={s.id} className={PRINT_SLIDE_CLASS}>
-          <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="print" version={version} now={now} />
+          <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="print" version={version} now={now} monthRows={monthRows} />
         </div>
       ))}
     </>

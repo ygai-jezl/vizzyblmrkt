@@ -137,6 +137,22 @@ describe("Insert a number, grouped", () => {
     expect(windowOptions("waitlistPeople")).toEqual([{ label: NUMBER_DIALOG.asOne, grain: "total" }]);
   });
 
+  it("offers a tool's 6 and 12 months, and a level by month, only on a line with month rows", () => {
+    expect(windowOptions("monthlyRevenue").map((w) => w.label)).toEqual(["Last 3 months", NUMBER_DIALOG.byMonth]);
+    expect(windowOptions("monthlyRevenue", true).map((w) => w.label)).toEqual(["Last 3 months", "Last 6 months", "Last 12 months", NUMBER_DIALOG.byMonth]);
+    expect(windowOptions("mrr")).toEqual([{ label: NUMBER_DIALOG.asOne, grain: "total" }]);
+    // A level is one figure as of now, or a chart as of each month's end.
+    expect(windowOptions("mrr", true)).toEqual([{ label: NUMBER_DIALOG.asOne, grain: "total" }, { label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 }]);
+    expect(windowOptions("waitlistSignups", true)).toEqual(windowOptions("waitlistSignups"));
+  });
+
+  it("offers a chart by month only over months the reader will fill", () => {
+    // With month rows, the 12 Stripe's month rows fill. Off, as before.
+    expect(windowOptions("monthlyRevenue").at(-1)).toEqual({ label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 });
+    expect(windowOptions("monthlyRevenue", true).at(-1)).toEqual({ label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 });
+    expect(windowOptions("waitlistSignups").at(-1)).toEqual({ label: NUMBER_DIALOG.byMonth, grain: "month", months: 12 });
+  });
+
   it("lists what a lender's typed number can be in the lender's words, and an investor's whole list", () => {
     const lender = typedChoices(evidenceOf(FERNHILL, "lender_loan", "shop"));
     expect(lender).toContain("monthlyRevenue");
@@ -275,9 +291,21 @@ describe("Fix with Vizzy", () => {
 describe("the studio's Need helpers", () => {
   it("drops a Need once a number of its item is on the slide, typed as it or from YouGrow", () => {
     const slide = { ...acmeSlides()[3]!, blocks: [], needs: [{ id: "nd_mrr00001", text: "monthly recurring revenue", evidence: "recurring_revenue" }, { id: "nd_bios0001", text: "team bios" }] };
-    expect(withoutAnsweredNeeds(slide)).toBe(slide);
+    expect(withoutAnsweredNeeds(slide, "investor_pre_seed")).toBe(slide);
     const typed = { ...slide, blocks: [block({ id: "mb_mrr00001", meaning: "typed", about: "mrr", name: "MRR" })] };
-    expect(withoutAnsweredNeeds(typed).needs.map((n) => n.id)).toEqual(["nd_bios0001"]);
+    expect(withoutAnsweredNeeds(typed, "investor_pre_seed").needs.map((n) => n.id)).toEqual(["nd_bios0001"]);
+  });
+
+  it("keeps a lender's 12 months Need for sales over fewer months, with month rows on", () => {
+    const want = { id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" };
+    const sales = (over: Parameters<typeof block>[0] = {}) => block({ id: "mb_sales001", meaning: "monthlyRevenue", grain: "month", weeks: undefined, months: 12, unit: "money", ...over });
+    const slide = { ...acmeSlides()[3]!, section: "sales" as const, blocks: [sales({ months: 3 })], needs: [want] };
+    expect(withoutAnsweredNeeds(slide, "lender_loan", true)).toBe(slide);
+    // The 12 months inserted, not filled yet, answer it, as any number inserted does.
+    expect(withoutAnsweredNeeds({ ...slide, blocks: [sales({ asOf: "", value: null })] }, "lender_loan", true).needs).toEqual([]);
+    expect(withoutAnsweredNeeds({ ...slide, blocks: [sales()] }, "lender_loan", true).needs).toEqual([]);
+    // Off (the deck's view says so), as before: any sales number answers it.
+    expect(withoutAnsweredNeeds(slide, "lender_loan").needs).toEqual([]);
   });
 
   it("keeps the tool a person names on one Need, and clears it with nothing", () => {

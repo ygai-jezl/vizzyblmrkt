@@ -10,6 +10,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 const { mergeLines, numbersIn, parseOps, quoteHas, readQuote, reviseDeck, reviseSchema, settledNeeds } = await import("./revise");
 const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
+const { OP_ISSUES } = await import("./words");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 const { typedBlock } = await import("./metrics");
 const { createDataConnection } = await import("@/lib/tenant");
@@ -19,6 +20,7 @@ const { testMcpManifest } = await import("@/lib/connectors/testing/mcpServer");
 const { PLANNING } = await import("@/lib/connectors/testing/signals");
 const { resetMeasureCache } = await import("@/lib/metrics/measureReader");
 const { freshCollect } = await import("@/lib/types/dataConnection");
+const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 type ConnectorManifest = import("@/lib/connectors/manifest").ConnectorManifest;
 type LiveAnswer = import("@/lib/connectors/live").LiveAnswer;
 type Deps = import("./revise").ReviseDeps;
@@ -673,9 +675,32 @@ describe("helpers", () => {
       { id: "nd_aaaaaaaa", text: "how much you're raising" },
       { id: "nd_bbbbbbbb", text: "team bios" },
     ];
-    expect(settledNeeds("ask", [block({ unit: "money" })], needs).map((n) => n.text)).toEqual(["team bios"]);
-    expect(settledNeeds("ask", [block()], needs)).toHaveLength(2);
-    expect(settledNeeds("traction", [block()], [{ id: "nd_cccccccc", text: "a number that shows demand" }])).toEqual([]);
+    expect(settledNeeds("ask", [block({ unit: "money" })], needs, "investor_pre_seed").map((n) => n.text)).toEqual(["team bios"]);
+    expect(settledNeeds("ask", [block()], needs, "investor_pre_seed")).toHaveLength(2);
+    expect(settledNeeds("traction", [block()], [{ id: "nd_cccccccc", text: "a number that shows demand" }], "investor_pre_seed")).toEqual([]);
+  });
+
+  it("keeps a lender's 12 months Need while the only sales on the slide cover fewer months, with month rows on only", () => {
+    const want = [{ id: "nd_sales001", text: "sales for each of the last 12 months", evidence: "monthly_revenue" }];
+    const sales = (over: Parameters<typeof block>[0] = {}) => block({ id: "mb_sales001", meaning: "monthlyRevenue", grain: "month", weeks: undefined, months: 12, unit: "money", ...over });
+    const three = sales({ months: 3, grain: "total" });
+    const oneMonth = block({ id: "mb_typed001", meaning: "typed", about: "monthlyRevenue", period: "2026-10", unit: "money", source: { kind: "typed" } });
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    try {
+      expect(settledNeeds("sales", [three, block({ id: "mb_cust0001", meaning: "payingCustomers" })], want, "lender_loan")).toEqual(want);
+      expect(settledNeeds("sales", [three, sales({ id: "mb_sales002" })], want, "lender_loan")).toEqual([]);
+      // A typed figure settles it, as before: the person typed what they have.
+      expect(settledNeeds("sales", [oneMonth], want, "lender_loan")).toEqual([]);
+      // An investor's revenue by month has no months wanted: any number of it answers.
+      expect(settledNeeds("traction", [sales({ months: 3 })], [{ ...want[0]!, text: "revenue for each month" }], "investor_seed")).toEqual([]);
+      // Off, as before: any number of sales answers it.
+      vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+      expect(settledNeeds("sales", [three], want, "lender_loan")).toEqual([]);
+      expect(settledNeeds("sales", [oneMonth], want, "lender_loan")).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -698,6 +723,48 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(typedOnly).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringContaining("ops.0.meaning: YouGrow can't fill that number here")] });
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
     expect(await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "waitlistPeople" }], {}, on())).toMatchObject({ ok: false, error: "invalid_ops" });
+  });
+
+  it("adds recurring revenue to a chart slide month by month from Stripe's month rows, and never as one figure over months", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    await seedStripe(ACME, db);
+    const stripe = () => deps({ metrics: { ...on().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW }) } });
+    const r = await revise(await deck(), [{ change: "number", slide: 4, meaning: "mrr" }], {}, stripe());
+    if (!r.ok) throw new Error(r.error);
+    const chart = r.value.doc.current.slides[3]!.blocks[1]!;
+    expect(chart).toMatchObject({ meaning: "mrr", grain: "month", months: 12, value: 610, currency: "GBP", periodWords: "Oct 2026" });
+    expect(chart.series).toHaveLength(12);
+    // Months of a level anywhere else would be one month's end called a total: refused.
+    const flat = await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "payingCustomers", months: 6 }], {}, stripe());
+    expect(flat).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringContaining("ops.0.months: ")] });
+    // With no months it is one figure as of now.
+    const now = await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "mrr" }], {}, stripe());
+    if (!now.ok) throw new Error(now.error);
+    expect(now.value.doc.current.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", grain: "total", value: 6200, periodWords: "as of 25 Nov" });
+    expect(now.value.doc.current.slides[5]!.blocks[0]!.months).toBeUndefined();
+  });
+
+  it("refuses a level's months only when they can chart, and then says where", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    await seedStripe(ACME, db);
+    const stripe = () => deps({ metrics: { ...on().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW }) } });
+    const doc = await deck();
+    const refused = await revise(doc, [{ change: "number", slide: 6, meaning: "mrr", months: 6 }], {}, stripe());
+    expect(refused).toMatchObject({ ok: false, issues: [`ops.0.months: ${OP_ISSUES.levelMonths}`] });
+    // People on the list never chart, and off recurring revenue has no months: as before, no
+    // figure for those months and a warning, never advice to chart what can't.
+    const before = doc.current.slides[5]!.blocks;
+    const people = await revise(doc, [{ change: "number", slide: 6, meaning: "waitlistPeople", months: 3 }], {}, stripe());
+    if (!people.ok) throw new Error(JSON.stringify(people));
+    expect(people.value.doc.current.slides[5]!.blocks).toEqual(before);
+    expect(people.value.warnings).toHaveLength(1);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const off = await revise(people.value.doc, [{ change: "number", slide: 6, meaning: "mrr", months: 6 }], {}, stripe());
+    if (!off.ok) throw new Error(JSON.stringify(off));
+    expect(off.value.doc.current.slides[5]!.blocks).toEqual(before);
+    expect(off.value.warnings).toHaveLength(1);
   });
 
   it("types what a number is and its month, takes the deck's currency, and asks for one when the deck has none", async () => {

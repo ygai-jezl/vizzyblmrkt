@@ -3,13 +3,14 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import { meaningsOf } from "@/lib/metrics/meanings";
 import { DATA_CONNECTION_ID_RE, type DataConnection } from "@/lib/types/dataConnection";
 import type { AgentApiResult } from "./agentGate";
+import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
 import { LIVE_BY, LIVE_LIMITS } from "./manifest";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage } from "./messages";
-import { getConnector, knownConnector } from "./registry";
+import { getConnector, knownConnector, withOfferedStreams } from "./registry";
 import { readLiveFor, type ServiceDeps } from "./service";
 import { PartCache, partLive } from "./sources";
 
@@ -62,7 +63,9 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
   }
   const connections = seen.map((c) => {
     const on = getConnector(c.connectorId);
-    const m = on ?? knownConnector(c.connectorId);
+    // A connector turned off still lists only the streams this copy offers (no month stream while that switch is off).
+    const known = on ? null : knownConnector(c.connectorId);
+    const m = on ?? (known ? withOfferedStreams(known) : null);
     const state = shownState(c, now);
     const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null);
     return {
@@ -114,11 +117,15 @@ export const AgentLiveSchema = z
  * read_connected_live: one capped live read, every number with its meaning. The answer names the
  * connector (id and name) for a source line, gives the days read as period {from, to, timeZone,
  * finalThrough, words}, the provider's totals where it gives them, more when rows were left out,
- * and each note once. The stream's lag is in list_connections, not repeated here.
+ * and each note once. The stream's lag is in list_connections, not repeated here. Read by month
+ * (CONNECTOR_MONTHS_ENABLED), a row's day is the first day of its month, and its number is that
+ * month's total for payments taken, or where recurring revenue or paying customers stood at the
+ * month's end; Vizzy's tool docstring says the same.
  */
 export async function agentLiveRead(ctx: TenantContext, actor: ConnectorActor, body: unknown, deps: ServiceDeps = {}): Promise<AgentApiResult> {
   const parsed = AgentLiveSchema.safeParse(body);
-  if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
+  // A read by month exists only with CONNECTOR_MONTHS_ENABLED: off, it is an unknown grouping, as before.
+  if (!parsed.success || (parsed.data.by === "month" && !isConnectorMonthsEnabled())) return { status: 400, body: { error: "invalid_input" } };
   const { connectionId, ...query } = parsed.data;
   const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
   if (!conn) return { status: 404, body: { error: "not_found" } };

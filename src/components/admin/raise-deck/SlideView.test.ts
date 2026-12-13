@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { chartSeries } from "@/lib/raise/docs/layouts";
 import { LAYOUT_KEYS, type MetricBlock, type Slide } from "@/lib/raise/docs/types";
-import { NOW, block } from "@/lib/raise/docs/testing/fixtures";
+import { NOW, block, slide as slideOf } from "@/lib/raise/docs/testing/fixtures";
 import { THEME, acmeSlides, fernhillView } from "@/lib/raise/docs/testing/view";
 import { DeckChart, chartSource } from "./DeckChart";
 import { deckFontCss } from "./DeckFonts";
@@ -109,6 +110,73 @@ describe("a slide", () => {
 });
 
 describe("the pieces of a slide", () => {
+  it("draws the chart of one number that covers the most months with month rows on, and the first series as before when off", () => {
+    const months = (id: string, n: 3 | 6 | 12, over: Parameters<typeof block>[0] = {}) =>
+      block({
+        id,
+        meaning: "monthlyRevenue",
+        grain: "month",
+        weeks: undefined,
+        months: n,
+        name: "Revenue by month",
+        unit: "money",
+        currency: "GBP",
+        display: `£${n},000`,
+        periodWords: `${n} months to Oct 2026`,
+        series: Array.from({ length: n }, (_, i) => ({ label: `M${i + 1}`, start: "2026-10-01", value: 100 + i })),
+        source: { kind: "connected", connector: "Stripe" },
+        ...over,
+      });
+    const chartOf = (blocks: ReturnType<typeof block>[], monthRows = true) => words(draw(slideOf({ section: "sales", layout: "chart", headline: "Sales", blocks }), "print", { monthRows }));
+    // A 3 month chart asked first, then the 12: the 12 is drawn, and the 3 isn't a big number.
+    const two = chartOf([months("mb_three001", 3), months("mb_twelve01", 12)]);
+    expect(two).toContain("Revenue by month, 12 months to Oct 2026. Seen by YouGrow.");
+    expect(two).not.toContain("3 months to Oct 2026");
+    // Two the same: the first.
+    expect(chartOf([months("mb_first001", 6, { name: "First" }), months("mb_second01", 6, { name: "Second" })])).toContain("First, 6 months to Oct 2026");
+    // One series beside a total: the series is the chart, the total the big number, as on dev.
+    const one = chartOf([block({ id: "mb_total001", meaning: "monthlyRevenue", weeks: undefined, months: 3, name: "Revenue by month", display: "£9,200", periodWords: "3 months to Oct 2026" }), months("mb_twelve01", 12)]);
+    expect(one).toContain("Revenue by month, 12 months to Oct 2026. Seen by YouGrow.");
+    expect(one).toContain("£9,200");
+    // Off, the first series, as on dev, whatever it covers.
+    expect(chartOf([months("mb_three001", 3), months("mb_twelve01", 12)], false)).toContain("Revenue by month, 3 months to Oct 2026. Seen by YouGrow.");
+    // Weekly sign-ups first, then revenue by month: another number, so sign-ups are drawn, on or off.
+    const weekly = block({ id: "mb_week0012", grain: "week", weeks: 12, name: "Sign-ups a week", series: Array.from({ length: 12 }, (_, i) => ({ label: `W${i + 1}`, start: "2026-09-01", value: 10 + i })) });
+    for (const on of [true, false]) {
+      const drawn = chartOf([weekly, months("mb_twelve01", 12)], on);
+      expect(drawn, String(on)).toContain("Sign-ups a week, 12 weeks to 26 Nov. Seen by YouGrow.");
+      expect(drawn, String(on)).not.toContain("Revenue by month, 12 months to Oct 2026. Seen by YouGrow.");
+    }
+    // A typed run beside a weekly series: the first, as on dev.
+    const typedRun = block({ id: "mb_typd0003", meaning: "typed", about: "monthlyRevenue", grain: "month", weeks: undefined, name: "Sales", unit: "money", currency: "GBP", value: 300, display: "£300", series: [{ label: "Aug 2026", value: 100 }, { label: "Sep 2026", value: 100 }, { label: "Oct 2026", value: 100 }], source: { kind: "typed" } });
+    expect(chartSeries([weekly, typedRun], true)?.id).toBe("mb_week0012");
+    expect(chartSeries([weekly, typedRun], false)?.id).toBe("mb_week0012");
+  });
+
+  it("passes month rows to every slide it draws: the studio's thumbnails, Present and print", async () => {
+    const { PrintSlides } = await import("./PrintDeck");
+    const { PresentView } = await import("./PresentView");
+    const { SlideRail } = await import("./SlideRail");
+    const twelve = block({ id: "mb_twelve01", meaning: "monthlyRevenue", grain: "month", weeks: undefined, months: 12, name: "Revenue by month", unit: "money", currency: "GBP", display: "£18,600", periodWords: "12 months to Oct 2026", series: Array.from({ length: 12 }, (_, i) => ({ label: `M${i + 1}`, value: 100 + i })), source: { kind: "connected", connector: "Stripe" } });
+    const three = { ...twelve, id: "mb_three001", months: 3 as const, display: "£9,200", periodWords: "3 months to Oct 2026", series: twelve.series!.slice(0, 3) };
+    const slides = [slideOf({ section: "sales", layout: "chart", headline: "Sales", blocks: [three, twelve] })];
+    const base = { slides, theme: THEME, title: "Fernhill loan", audience: "lender" as const, stage: "pre_seed" as const, version: null };
+    const html = (monthRows: boolean) => [
+      renderToStaticMarkup(createElement(PrintSlides, { ...base, now: NOW, monthRows })),
+      renderToStaticMarkup(createElement(PresentView, { ...base, monthRows, perSlideSeconds: [10], start: 0, rehearse: false, onClose: () => {} })),
+      renderToStaticMarkup(createElement(SlideRail, { ...base, now: NOW, monthRows, index: 0, checks: [], canEdit: false, onSelect: () => {}, onAdd: () => {}, onMove: () => {}, onRemove: () => {} })),
+    ].map((h) => words(decode(h)));
+    for (const h of html(true)) expect(h).toContain("Revenue by month, 12 months to Oct 2026. Seen by YouGrow.");
+    for (const h of html(false)) expect(h).toContain("Revenue by month, 3 months to Oct 2026. Seen by YouGrow.");
+  });
+
+  it("says a level's chart by month spans its months, while its figure stands at the last month", () => {
+    const mrr = { meaning: "mrr" as const, grain: "month" as const, months: 12 as const, name: "Monthly recurring revenue", periodWords: "Oct 2026", series: [{ label: "Nov 2025", start: "2025-11-01", value: 500 }, { label: "Oct", start: "2026-10-01", value: 610 }], source: { kind: "connected" as const, connector: "Stripe" } };
+    expect(chartSource(mrr)).toBe("Monthly recurring revenue, 12 months to Oct 2026. Seen by YouGrow.");
+    // A flow's figure is the total over its months already.
+    expect(chartSource({ ...mrr, meaning: "monthlyRevenue", name: "Revenue by month", periodWords: "12 months to Oct 2026" })).toBe("Revenue by month, 12 months to Oct 2026. Seen by YouGrow.");
+  });
+
   it("writes a chart's source line for YouGrow's numbers and typed ones", () => {
     expect(chartSource({ name: "Sign-ups a week", periodWords: "12 weeks to 23 Nov", source: { kind: "insights" } })).toBe("Sign-ups a week, 12 weeks to 23 Nov. Seen by YouGrow.");
     expect(chartSource({ name: "Monthly sales", source: { kind: "typed", from: "your till" } })).toBe("Monthly sales. Typed by you, from your till.");

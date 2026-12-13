@@ -76,10 +76,10 @@ describe("the rewrite core", () => {
       { id: "nd_cccccccc", text: "team bios" },
     ];
     const mrr = block({ id: "mb_mrrmrr01", meaning: "typed", about: "mrr", unit: "money", currency: "GBP", value: 6200, display: "£6,200", source: { kind: "typed" } });
-    expect(settledNeeds("traction", [mrr], needs).map((n) => n.text)).toEqual(["burn and runway", "team bios"]);
+    expect(settledNeeds("traction", [mrr], needs, "investor_seed").map((n) => n.text)).toEqual(["burn and runway", "team bios"]);
     // An amount that doesn't say what it is clears no evidence.
-    expect(settledNeeds("ask", [block({ id: "mb_burnburn", meaning: "typed", unit: "money", source: { kind: "typed" } })], needs)).toHaveLength(3);
-    expect(settledNeeds("traction", [], needs)).toEqual(needs);
+    expect(settledNeeds("ask", [block({ id: "mb_burnburn", meaning: "typed", unit: "money", source: { kind: "typed" } })], needs, "investor_seed")).toHaveLength(3);
+    expect(settledNeeds("traction", [], needs, "investor_seed")).toEqual(needs);
   });
 });
 

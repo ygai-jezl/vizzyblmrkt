@@ -107,7 +107,7 @@ export function PageCard({ base, days, results, ideaWord = "launch" }: { base: s
           {results.totals.pageVisits === 0 && results.totals.pageSignups === 0 ? (
             <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300">{w(PAGE_CARD_WORDS.empty)}</p>
           ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
               <Table caption={PAGE_CARD_WORDS.pages}>
                 {results.pages.map((p, i) => (
                   <Row key={`${p.kind}:${p.url ?? i}`} name={pageName(p)} title={p.url ?? undefined} visits={p.pageVisits} signups={p.pageSignups} rate={p.pageSignupRate} />

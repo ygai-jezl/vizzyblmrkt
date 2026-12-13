@@ -152,7 +152,7 @@ describe("deck versions in the agent record", () => {
     const refreshed = await refreshFromRequest(ACME, made.value.id, { baseVersion: 1 }, apiDeps());
     expect([refreshed.status, refreshed.status === 200 ? null : await refreshed.json()]).toEqual([200, null]);
     expect((await readRaiseDoc(ACME, made.value.id, { db }))!.version).toBe(2);
-    const looked = await lookFromRequest(ACME, made.value.id, { look: "bold", baseVersion: 2 }, { ...apiDeps(), setDefault: async () => undefined });
+    const looked = await lookFromRequest(ACME, made.value.id, { look: "bold", baseVersion: 2 }, { ...apiDeps(), setDefault: async (_id: string, look: string) => look });
     expect([looked.status, looked.status === 200 ? null : await looked.json()]).toEqual([200, null]);
     expect((await readRaiseDoc(ACME, made.value.id, { db }))!.version).toBe(3);
     expect((await open()).map((a) => a.proposal?.version)).toEqual([1]);

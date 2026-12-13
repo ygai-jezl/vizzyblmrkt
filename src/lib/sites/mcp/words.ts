@@ -30,3 +30,25 @@ export const SITES_READ_WORDS = {
   noPageKey: "This idea has no page key yet. get_page_kit makes one with the kit.",
   noOrigins: "No site is verified for this brand yet. A person adds one on the idea's Page & widget tab, and the waitlist takes sign ups only there.",
 } as const;
+
+/** What the write tools say. */
+export const SITES_WRITE_WORDS = {
+  componentsOff: "The waitlist parts aren't switched on in this copy of YouGrow, so there's no kit to give yet.",
+  pageKeysOff: "Page keys aren't switched on in this copy of YouGrow, so the waitlist parts can't take sign ups yet.",
+  pagesOff: "Connecting pages isn't switched on in this copy of YouGrow.",
+  adminKey: "This idea has no page key yet, and only an admin can make one. Ask an admin to open the idea's Page & widget tab, or to run this with their own key.",
+  adminConnect: "Only an admin can connect a page. Ask an admin to connect it on the idea's Page & widget tab.",
+  madeKey: "Made the idea's page key. It's public, not a secret: it goes in the page as it is.",
+  reactKey: "React keeps key for itself, so the parts take the page key as page-key.",
+  rules: [
+    "Put the waitlist on the page with these parts only: never build a sign up form of your own, and never post to YouGrow yourself.",
+    "Never put an email address, a phone number or anyone's name in the page.",
+    "Keep the page key as it is. It's public and works only on the brand's verified sites.",
+    "Load the script once a page, and style the parts with the --yg- CSS variables, never by reaching inside them.",
+  ],
+} as const;
+
+/** Where sign ups work, for the kit's answer. */
+export function onSitesLine(sites: readonly string[]): string {
+  return sites.length === 1 ? `Sign ups work only on ${sites[0]}, the brand's verified site.` : `Sign ups work only on the brand's verified sites: ${sites.join(", ")}.`;
+}

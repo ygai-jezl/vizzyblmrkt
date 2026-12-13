@@ -18,6 +18,7 @@ import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
 import { isSitesLooksEnabled, isSitesPagesEnabled } from "../flags";
 import { pageOrigins } from "../origins";
+import { pageStatus } from "../launchPages";
 import { currentPageKey } from "../pageKeys";
 import { pageResults } from "../pageResults";
 import { sitesDone, sitesRefuse, sitesTool, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
@@ -72,7 +73,7 @@ async function pagesOf(call: SitesCall, campaignId: string): Promise<LaunchPage[
     .catch(() => [] as LaunchPage[]);
 }
 
-const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, check: p.lastCheck?.result ?? null, checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
+const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, status: pageStatus(p), checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
 
 /** An idea as an editor reads it: its words and plan, never its sender addresses or who set what. */
 function ideaLine(c: Campaign) {

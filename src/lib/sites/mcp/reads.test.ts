@@ -82,7 +82,7 @@ beforeEach(async () => {
   w.us.seed("campaigns", "updates", idea(LUMEN_US, "updates", { waitlistName: "Investor updates", linkOnly: true }));
   w.us.seed("campaigns", "old", idea(LUMEN_US, "old", { waitlistName: "Old beta", archivedAt: T0 }));
   w.us.seed("launch_page_keys", "spring", { tenantId: LUMEN_US, campaignId: "spring", keyId: "pk_test0000000000000000", createdBy: NINA, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
-  w.us.seed("launch_pages", "lp_spring", { tenantId: LUMEN_US, campaignId: "spring", url: "https://notes.lumen.example/offline", pageKey: "notes.lumen.example/offline", found: "connected", connected: true, lastCheck: { result: "found", at: T0 }, createdAt: T0, updatedAt: T0 });
+  w.us.seed("launch_pages", "lp_spring", { tenantId: LUMEN_US, campaignId: "spring", url: "https://notes.lumen.example/offline", pageKey: "notes.lumen.example/offline", found: "connected", connected: true, lastCheck: { result: "live", at: T0 }, createdAt: T0, updatedAt: T0 });
   w.us.seed("brand_maps", brandMapDocId(LUMEN_US), {
     tenantId: LUMEN_US,
     rev: 2,
@@ -154,7 +154,7 @@ describe("list_ideas and get_idea", () => {
       name: "Offline notes",
       hypothesis: "Writers who travel want notes that work offline.",
       plan: { goal: "signups", target: 500, audience: "b2c", tone: "friendly", toneNotes: "Short sentences.", languages: ["en", "de"] },
-      pages: [{ url: "https://notes.lumen.example/offline", connected: true, check: "found" }],
+      pages: [{ url: "https://notes.lumen.example/offline", connected: true, status: "live" }],
     });
     expect(JSON.stringify(i)).not.toContain(NINA);
     for (const [key, id] of [[lumen, "fern"], [fern, "spring"], [lumen, "updates"], [lumen, "nope"]] as const) {

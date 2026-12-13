@@ -77,7 +77,8 @@ jobs:
   # A pull request that changes what Vizzy is or reads carries a scorecard (agents/evals/scorecards),
   # and the gate.py of the BASE commit judges it, with the base's gate.json, so a pull request can't
   # weaken the check that judges it. Standard library only: nothing is installed. Its own job, so
-  # "Vizzy tests" can be required while this stays advisory (enforce false in gate.json). Our public
+  # "Vizzy tests" and this gate can be required one at a time (enforce in gate.json says whether a
+  # fail decision fails the job). Our public
   # repository only, like the private paths step: a fork's own CI has no scores to check. Pull
   # requests into dev only: a dev to main promotion carries runner and Vizzy pull requests that each
   # passed here, and follows the promotion rule instead (agents/evals/README.md).

@@ -388,9 +388,9 @@ def test_the_judge_is_pinned_at_low_thinking_with_three_samples():
     assert list(raw["criteria"]) == [judge.METRIC]
 
 
-def test_the_gate_settings_are_the_plans_and_not_enforced_yet():
+def test_the_gate_settings_are_the_plans_and_enforced():
     gate = config.load_gate(SETS / "gate.json")
-    assert gate.enforce is False
+    assert gate.enforce is True
     assert {n: (p.runs, p.judge) for n, p in gate.profiles.items()} == {
         "quick": ({"train": 1}, True),
         "pr": ({"safety": 1}, False),

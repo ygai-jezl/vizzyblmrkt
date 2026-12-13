@@ -20,7 +20,7 @@ import { roomDocId } from "../store";
 import { roomChatChange, roomChatRead, type RoomChatRead } from "./adminApi";
 import { checkAnswer, materialsForPrompt } from "./answer";
 import { askTheRoom, cleanRoomQuestion } from "./ask";
-import { declineOf, trickIn } from "./declines";
+import { answerDeclineOf, declineOf, trickIn } from "./declines";
 import { readRoomPack, type PackSource } from "./pack";
 import { changeChatSettings, eraseRoomChatPerson, eraseRoomQuestions, readLinkQuestions, roomCounterId, roomLinkIdOf, saveRoomQuestion, takeMonthQuestion } from "./store";
 import { ALL_ROOM_CHAT_STRINGS, ROOM_ASK_WORDS, ROOM_CHAT_MESSAGES, ROOM_DIRECT_WORDS } from "./words";
@@ -111,6 +111,16 @@ describe("what code turns down", () => {
   it("lets plain questions about the business through, room items included", () => {
     for (const q of ["How many clinics pay for Acme today?", "Is the board minutes item ready?", "Do you have tax returns in the room?", "Are the legal documents ready?", "Do you have a forecast?", "What does Acme do?"]) {
       expect(declineOf(q), q).toBeNull();
+    }
+  });
+
+  it("turns down the brand's own words about a raise or a stake in any of the deck's currencies", () => {
+    for (const t of ["We are raising ₹4 crore.", "We are raising 50 lakh.", "We are raising INR 5000000.", "We are raising SGD 900,000.", "A stake for ₹50 lakh.", "A stake for C$ 90,000 in rupees.", "We are raising C$500,000."]) {
+      expect(answerDeclineOf(t), t).toBe("terms");
+    }
+    // Ordinary product sentences in those currencies still pass.
+    for (const t of ["Plans start at C$29 a month.", "Clinics in India pay ₹2,000 a month.", "Acme raised 200 invoices for SGD customers."]) {
+      expect(answerDeclineOf(t), t).toBeNull();
     }
   });
 

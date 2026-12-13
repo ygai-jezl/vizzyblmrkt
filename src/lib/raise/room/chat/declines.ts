@@ -121,8 +121,11 @@ const QUESTION_RULES: Rules = [
 // context that makes it one, so ordinary product sentences pass ("Acme raised 200 invoices", "Exit
 // surveys", "multiple languages", "We expect setup to take 10 minutes").
 
-/** An amount of money: a currency sign or code, a scale (k, m, bn, thousand, million, billion), or pounds, dollars or euros. */
-const AMOUNT = /[£$€]\s?\d|\b(usd|gbp|eur)\s?\d|\d[\d,.]*\s?(k|m|bn|b)\b|\b(thousand|million|billion|bn)\b|\b(pounds|dollars|euros)\b/i;
+/**
+ * An amount of money: a currency sign or code (C$, A$, NZ$ and S$ end in $), a scale (k, m, bn,
+ * thousand, million, billion, lakh, crore), or pounds, dollars, euros or rupees.
+ */
+const AMOUNT = /[£$€₹]\s?\d|\b(usd|gbp|eur|cad|aud|nzd|inr|sgd)\s?\d|\d[\d,.]*\s?(k|m|bn|b)\b|\b(thousand|million|billion|bn|lakhs?|crores?)\b|\b(pounds|dollars|euros|rupees)\b/i;
 /** Words only an investor or a raise uses. */
 const INVESTOR = /\b(safes?|seed|pre-seed|series [a-d]|investors?|investment|funding|fund-?rais\w*)\b/i;
 const PERCENT = /\d+(\.\d+)?\s?(%|per ?cent\b)/i;
@@ -142,7 +145,7 @@ const ANSWER_RULES: Rules = [
       // A raise or a round only with an amount or investor words.
       both(/\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b/i, AMOUNT, INVESTOR),
       // Equity, a stake or ownership only with a per cent or an amount, and investor context.
-      (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || AMOUNT.test(t)) && /\b(investors?|our|we|us)\b|\bfor\s?[£$€]|\bstake in\b|\b(in|of) the company\b/i.test(t),
+      (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || AMOUNT.test(t)) && /\b(investors?|our|we|us)\b|\bfor\s?(?:[£$€₹]|(?:nz|[cas])\$)|\bstake in\b|\b(in|of) the company\b/i.test(t),
     ],
   ],
   [

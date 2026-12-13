@@ -155,3 +155,46 @@ export function panelWords(text: string, names: { one?: string; place?: string }
 export function pageSnippet(scriptUrl: string, keyId: string): string {
   return `<script src="${scriptUrl}" defer></script>\n<yg-waitlist key="${keyId}"></yg-waitlist>`;
 }
+
+/**
+ * The Build in Antigravity sheet on a launch's Page & widget tab (SITES_EDITOR_DOOR_ENABLED). `{one}`
+ * is the idea word, `{brand}` the brand's name and `{name}` the launch's.
+ */
+export const EDITOR_DOOR_WORDS = {
+  button: "Build in Antigravity",
+  title: "Build in Antigravity",
+  intro: "Make this {one}'s page in your own AI editor. YouGrow keeps the waitlist, the look and the results.",
+  installTitle: "Install the YouGrow plugin",
+  installText: "Run this in a terminal on the computer where Antigravity is installed.",
+  connectTitle: "Connect your brand",
+  connectText: "Make a key for {brand}. When you turn the plugin on, Antigravity asks once for your YouGrow address and the key, and keeps them on your computer. Never paste the key into a chat.",
+  keyOpens: "What the key can do",
+  keySites: "read this brand's ideas, look and waitlist, and connect pages",
+  keyWork: "tasks, plans and the Log",
+  makeKey: "Make a key",
+  making: "Making the key…",
+  shownOnce: "Shown once. Copy it now: YouGrow keeps only a fingerprint, so if you lose it, make a new one.",
+  address: "Your YouGrow address",
+  askTitle: "Ask for the page",
+  prompt: "Build the page for my YouGrow {one} “{name}”",
+  askText: "Your editor's AI reads the {one}, your look and voice, and builds the page with your waitlist in it. You host it wherever you like.",
+  liveTitle: "Connect the live page",
+  liveText: "Once it's live, your editor connects it to this {one}, or paste its address in Your pages. Its visits and sign ups show on the Page card.",
+  canTitle: "It can",
+  can: ["Read this {one}, your look, voice and waitlist", "Connect your live page to this {one}", "Read visits and sign ups as totals"],
+  cantTitle: "It can't",
+  cant: ["Publish or host anything for you", "See anyone's email address", "Send emails or posts"],
+  copy: "Copy",
+  copied: "Copied",
+  done: "Done",
+  signInTitle: "Sign in again to make a key",
+  signIn: "Sign in again",
+  readOnly: "Your brand's plan connects keys read only, so the editor can read but can't make a page key or connect a page. Writing back comes with Pro.",
+  help: "How it works: build your page in Antigravity",
+} as const;
+
+/** The key's name: the editor and the launch, cut to a key name's 60 characters. */
+export function editorKeyName(launchName: string): string {
+  const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
+  return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
+}

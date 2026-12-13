@@ -7,7 +7,10 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { pluginSource } from "@/lib/sites/mcp/plugin";
+import { copyOrigin, pluginInstallLine } from "@/lib/work/keys/screenWords";
+import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
@@ -25,10 +28,15 @@ import { ideaWord } from "@/lib/nav/terms";
 
 export const dynamic = "force-dynamic";
 
+/** Where a fresh sign in comes back to with the Build in Antigravity sheet open. */
+const EDITOR_DOOR_PARAM = "build";
+
 export default async function LaunchWidgetPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ campaignId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const ctx = await requireAdminContext();
   const { campaignId } = await params;
@@ -36,6 +44,19 @@ export default async function LaunchWidgetPage({
   if (!campaign) notFound();
   const origin = originFromHeaders(await headers());
   const embedOrigin = platformOrigin() || origin;
+  const anyPageOn = isSitesPanelEnabled() && !campaign.linkOnly;
+  // Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
+  const editor: (EditorDoor & { open: boolean }) | undefined =
+    anyPageOn && isSitesEditorDoorEnabled()
+      ? {
+          install: pluginInstallLine(pluginSource()),
+          address: copyOrigin(embedOrigin),
+          brandName: (await getTenantById(ctx.tenantId).catch(() => null))?.tenantName ?? "this brand",
+          launch: { id: campaign.id, name: campaign.waitlistName },
+          afterSignIn: `/admin/launches/${encodeURIComponent(campaign.id)}/widget?${EDITOR_DOOR_PARAM}=antigravity`,
+          open: (await searchParams)?.[EDITOR_DOOR_PARAM] === "antigravity",
+        }
+      : undefined;
 
   return (
     <div className="space-y-4">
@@ -59,7 +80,7 @@ export default async function LaunchWidgetPage({
         ]}
         initialCampaignId={campaign.id}
         siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
-        anyPage={isSitesPanelEnabled() && !campaign.linkOnly ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled() } : undefined}
+        anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), ...(editor ? { editor } : {}) } : undefined}
         languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
       />
     </div>

@@ -111,9 +111,10 @@ const SIGN: Record<Currency, string> = { GBP: "£", USD: "$", EUR: "€", CAD: "
 /** Where an amount's digits group: rupees in lakhs and crores (₹12,34,567), the rest in thousands. */
 const MONEY_LOCALE: Partial<Record<Currency, string>> = { INR: "en-IN" };
 
-export function formatNumber(n: number): string {
+/** A figure with no sign; given an amount's currency, grouped as that currency's figures are (a rupee chart's axis). */
+export function formatNumber(n: number, currency?: Currency): string {
   const digits = Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2;
-  return new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
+  return new Intl.NumberFormat((currency && MONEY_LOCALE[currency]) ?? "en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 }
 
 /**

@@ -170,7 +170,6 @@ _APPLICATIONS_ERRORS = {
     "application_not_found": "I couldn't find that application. I'll list them with get_raise_application.",
     "not_found": "I couldn't find that application. I'll list them with get_raise_application.",
     "question_not_found": "That question isn't in the application any more. I'll read it again for the question ids",
-    "person_answered": "Someone on the team wrote those answers, so I left them. Ask the founder whether to replace them, then save again with replace true",
     "stale_version": "Someone saved the application after I read it. I'll read it again before saving",
     "rate_limited": "I've saved several answers just now. Please try again in a few minutes.",
     "invalid_input": "The request was missing something",
@@ -826,6 +825,8 @@ def answer_application(state: "dict | None", application_id: str, version: int, 
             "url": body.get("url"),
             "card": card,
             "warnings": body.get("warnings", []),
+            # Questions left because someone on the team wrote them: ask the founder before sending them again.
+            "skipped": [s for s in body.get("skipped") or [] if isinstance(s, dict)],
             "message": body.get("summary") or "Saved the answers. The team checks each one and copies it into the form.",
         }
     return error_result(status_code, body, _APPLICATIONS_ERRORS)

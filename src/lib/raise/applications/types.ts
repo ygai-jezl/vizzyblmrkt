@@ -95,20 +95,23 @@ export function cleanAnswer(s: string): string {
     .slice(0, L.answer);
 }
 
-// "(500)", "(500 characters)", "(max 100 words)", "[300 chars]", "(1,000 characters max)" at the end of a line.
-const LIMIT_AT_END = /\s*[([]\s*(?:max(?:imum)?\.?\s*)?(\d[\d,]*)\s*(characters?|chars?|words?)?\s*(?:max(?:imum)?\.?)?\s*[)\]]\s*$/i;
-// "1.", "2)", "Q3:", "-", "*", "•" at the start of a line.
-const NUMBERING = /^\s*(?:(?:q(?:uestion)?\s*)?\d{1,3}\s*[.):]|[-*•·])\s*/i;
+// A limit at the end of a line: "(500)", "(500 characters)", "(500 character limit)", "(max 300 words)",
+// "(up to 300 words)", "[300 chars]", "(1,000 characters max)". Groups: the words before, the number, the unit.
+const LIMIT_AT_END = /\s*[([]\s*((?:max(?:imum)?|up\s+to|limit)\.?:?\s*)?(\d[\d,]*)\s*(characters?|chars?|words?)?\s*(?:limit|max(?:imum)?\.?)?\s*[)\]]\s*$/i;
+// "1. ", "2) ", "Q3: ", "- ", "* ", "• " at the start of a line: only with a space after, so "1.5 million users" keeps its number.
+const NUMBERING = /^\s*(?:q(?:uestion)?\s*\d{1,3}\s*[.):]|\d{1,3}[.)]|[-*•·])(?:\s+|\s*$)/i;
+// A year such as "(2019)" or "(2024)" is part of the question, not a limit of 2,019 characters.
+const isBareYear = (m: RegExpExecArray) => !m[1] && !m[3] && /^\d{4}$/.test(m[2]!) && Number(m[2]) >= 1900 && Number(m[2]) <= 2100;
 
 /** A pasted line as a question and its limit, or null when nothing is left. Pure. */
 export function questionFromLine(line: string): { q: string; limit?: AnswerLimit } | null {
   let text = line.replace(NUMBERING, "");
   let limit: AnswerLimit | undefined;
   const m = LIMIT_AT_END.exec(text);
-  if (m) {
-    const n = Number(m[1]!.replace(/,/g, ""));
+  if (m && !isBareYear(m)) {
+    const n = Number(m[2]!.replace(/,/g, ""));
     if (Number.isInteger(n) && n >= 1 && n <= L.limit) {
-      limit = { n, unit: /^w/i.test(m[2] ?? "") ? "words" : "chars" };
+      limit = { n, unit: /^w/i.test(m[3] ?? "") ? "words" : "chars" };
       text = text.slice(0, m.index);
     }
   }

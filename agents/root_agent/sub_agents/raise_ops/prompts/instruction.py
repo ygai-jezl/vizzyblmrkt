@@ -280,6 +280,9 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   to 10 answers, then read again for the next 10. Answer the unanswered
   questions; leave answers with `by` "You" or "A teammate" alone unless the
   founder asks you to rewrite them, then pass `replace` true.
+- Without `replace`, an answer someone on the team wrote is left and the rest
+  save: `skipped` lists the questions left. Say which, and ask the founder
+  before sending those again with `replace` true.
 - After saving, relay what to check from `warnings` in a short list, and say
   they check and copy each answer on the application's page.
 - When `canAnswer` is false the person isn't an admin: read and suggest

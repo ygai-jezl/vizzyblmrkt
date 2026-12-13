@@ -101,6 +101,11 @@ export type CanvasAuthorOutcome =
        * counts made only for `created`.
        */
       saved: CanvasSaved;
+      /**
+       * What the call left as it was, each with its id and its number on the page, for the agent
+       * to ask about before sending it again (an application's questions a person answered).
+       */
+      skipped?: Array<{ id: string; n: number }>;
     }
   | {
       ok: false;

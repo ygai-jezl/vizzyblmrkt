@@ -17,7 +17,7 @@ import {
  * Application drafts in the brand's `raise_docs` store (kind "application"), through forTenant(ctx)
  * only. A save names the version it was made from and is refused as stale when the application has
  * moved on, so two people (or a person and Vizzy) never undo each other. An answer keeps who wrote it:
- * a person's own is never replaced by Vizzy unless they asked. Lists read every application of the
+ * a person's own is never replaced by Vizzy unless the founder asked. Lists read every application of the
  * brand and sort in memory, so no composite index is needed. A brand holds at most 20.
  */
 
@@ -162,14 +162,28 @@ export interface VizzyAnswers {
   replace?: boolean;
 }
 
+/** A question Vizzy's save left as it was because a person wrote its answer: its id and its number on the page. */
+export interface SkippedQuestion {
+  id: string;
+  n: number;
+}
+
+export interface VizzyAnswersSaved {
+  application: RaiseApplication;
+  saved: number;
+  /** The questions left because a person wrote them, in page order; empty with `replace`. */
+  skipped: SkippedQuestion[];
+}
+
 /**
  * Vizzy's answers, in one transaction, each marked as Vizzy's. Refused as stale when the
- * application moved on, when a question isn't there, and when an answer a person wrote would be
- * replaced without `replace` (the 409 names those questions).
+ * application moved on, and when a question isn't there. An answer a person wrote is left as it is
+ * without `replace`, and the rest still save: `skipped` names the questions left, for Vizzy to ask
+ * the founder about.
  */
-export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: VizzyAnswers, deps: AppStoreDeps = {}): Promise<AppResult<{ application: RaiseApplication; saved: number }>> {
+export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: VizzyAnswers, deps: AppStoreDeps = {}): Promise<AppResult<VizzyAnswersSaved>> {
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
-  let outcome = fail(404, "not_found") as AppResult<{ application: RaiseApplication; saved: number }>;
+  let outcome = fail(404, "not_found") as AppResult<VizzyAnswersSaved>;
   const at = nowOf(deps);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
@@ -187,18 +201,14 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       outcome = fail(404, "question_not_found", { questions: unknown.slice(0, 10) });
       return null;
     }
-    const theirs = input.answers.filter((x) => {
-      const q = byId.get(x.questionId)!;
-      return (q.answer ?? "").trim() && q.by !== "vizzy";
-    });
-    if (theirs.length && !input.replace) {
-      outcome = fail(409, "person_answered", { questions: theirs.map((x) => x.questionId) });
-      return null;
-    }
+    const personWrote = (q: ApplicationQuestion) => !!(q.answer ?? "").trim() && q.by !== "vizzy";
+    const asked = new Set(input.answers.map((x) => x.questionId));
+    const skipped = input.replace ? [] : a.questions.flatMap((q, i) => (asked.has(q.id) && personWrote(q) ? [{ id: q.id, n: i + 1 }] : []));
+    const left = new Set(skipped.map((x) => x.id));
     const next = new Map<string, string>();
     for (const x of input.answers) {
       const answer = cleanAnswer(x.answer);
-      if (answer) next.set(x.questionId, answer);
+      if (answer && !left.has(x.questionId)) next.set(x.questionId, answer);
     }
     let saved = 0;
     const questions = a.questions.map((q) => {
@@ -208,7 +218,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       return { ...q, answer, by: "vizzy", at };
     });
     if (!saved) {
-      outcome = { ok: true, value: { application: a, saved: 0 } };
+      outcome = { ok: true, value: { application: a, saved: 0, skipped } };
       return null;
     }
     const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
@@ -216,7 +226,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: doc, saved } };
+    outcome = { ok: true, value: { application: doc, saved, skipped } };
     return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
   });
   return outcome;

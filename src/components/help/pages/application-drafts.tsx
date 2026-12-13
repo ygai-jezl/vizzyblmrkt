@@ -46,8 +46,9 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
           Press <strong>{APPLICATION_WORDS.newApplication}</strong> and give it a name, for example the programme and the round.
         </li>
         <li>
-          Paste the form&apos;s questions, one per line. Numbers at the start of a line are taken off. Add a limit at the end of a line, such as
-          (500) for characters or (100 words) for words.
+          Paste the form&apos;s questions, one per line. Numbering at the start of a line, such as 1. or 2), is taken off. Add a limit at the
+          end of a line: (500) or (500 characters) for characters, (100 words) or (up to 300 words) for words. A year in brackets, such as
+          (2024), stays part of the question.
         </li>
         <li>
           Press <strong>{APPLICATION_WORDS.create}</strong>. With no questions, the page offers questions most applications ask, which you can
@@ -91,8 +92,8 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
           <UL>
             <li>Vizzy reads your deck, what it knows about your business and your numbers, then drafts an answer to each question.</li>
             <li>
-              Every figure comes from your deck or your numbers. Where Vizzy doesn&apos;t know, it leaves a gap for you to fill, such as [Add:
-              monthly revenue].
+              Vizzy uses the figures on your deck and in your numbers. A figure that isn&apos;t on your deck or in your numbers is flagged for
+              you to check. Where Vizzy doesn&apos;t know, it leaves a gap for you to fill, such as [Add: monthly revenue].
             </li>
             <li>Each of its answers is marked {APPLICATION_WORDS.byVizzy} until you change it. Vizzy never replaces an answer you wrote unless you ask it to.</li>
             <li>Vizzy says what to check in its answers, and the page shows the same warnings.</li>

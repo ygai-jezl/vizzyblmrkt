@@ -18,7 +18,11 @@ export const limitWords = (limit: AnswerLimit) => `${limit.n.toLocaleString("en-
 export const APPLICATION_WORDS = {
   tab: "Applications",
   heading: "Applications",
-  lead: "Paste an accelerator's or grant's questions, get answers drafted from your deck and numbers, check them, then copy each one into the form. YouGrow never submits anything.",
+  /** The tab's lead line: it offers Vizzy's drafts only while Vizzy can answer applications. */
+  lead: (vizzy: boolean) =>
+    vizzy
+      ? "Paste an accelerator's or grant's questions, ask Vizzy to draft answers from your deck and numbers, check them, then copy each one into the form. YouGrow never submits anything."
+      : "Paste an accelerator's or grant's questions, write an answer to each and check it, then copy each one into the form. YouGrow never submits anything.",
   newApplication: "New application",
   nameLabel: "Programme name",
   namePlaceholder: "For example, Spring accelerator",
@@ -68,12 +72,26 @@ export const WARNING_WORDS = {
   ai_tells: (phrases: readonly string[]) => `Has a phrase that reads as written by AI: ${phrases.slice(0, 3).map((p) => `"${p}"`).join(", ")}.`,
 } as const;
 
+/** "question 2", "questions 2 and 5", "questions 2, 3 and 5". */
+export function questionNumbers(ns: readonly number[]): string {
+  if (ns.length <= 1) return `question ${ns[0] ?? ""}`.trim();
+  return `questions ${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}`;
+}
+
+const answersWord = (n: number) => (n === 0 ? "no answers" : n === 1 ? "1 answer" : `${n} answers`);
+
 /** Vizzy's card in the chat after it saves answers. */
 export const APPLICATION_CARD_WORDS = {
   note: "Drafts only. Check each answer and copy it into the form yourself.",
+  /** When Vizzy left answers someone on the team wrote. */
+  left: (saved: number, ns: readonly number[]) => {
+    const it = ns.length === 1 ? "it" : "them";
+    return `Vizzy saved ${answersWord(saved)} and left ${questionNumbers(ns)} as your team wrote ${it}. Ask Vizzy if you want ${it} replaced.`;
+  },
   cta: "Open the application",
   answered: "answered",
   questions: "questions",
+  saved: "saved",
   toCheck: "to check",
 } as const;
 

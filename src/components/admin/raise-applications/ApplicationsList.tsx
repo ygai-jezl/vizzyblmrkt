@@ -50,7 +50,7 @@ export function ApplicationsList({ initial, granted, isAdmin, limit, vizzy = fal
           <h2 id="applications-h" className="text-lg font-semibold">
             {W.heading}
           </h2>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{W.lead}</p>
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{W.lead(vizzy)}</p>
         </div>
         {canMake && !open ? (
           <button type="button" className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white" onClick={() => setOpen(true)}>

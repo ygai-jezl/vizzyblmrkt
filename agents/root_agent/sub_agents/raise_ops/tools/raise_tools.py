@@ -568,10 +568,12 @@ def answer_raise_application(application_id: str, version: int, answers: list[di
         version: The version you read.
         answers: Up to 10 answers, each {"question_id": "aq_...", "answer": "..."}.
         replace: True only when the founder asked you to rewrite answers someone on the team wrote.
-            Without it, those answers are left as they are.
+            Without it, those answers are left as they are and the rest still save.
 
     Returns:
-        A status dict to relay, with `warnings` (what to check in each answer) and a card the chat
+        A status dict to relay, with `warnings` (what to check in each answer), `skipped` (the
+        questions left because someone on the team wrote them, each with its id and number: say
+        which, and ask the founder before sending them again with replace true) and a card the chat
         shows, linking to the application.
     """
     state = _state(tool_context)

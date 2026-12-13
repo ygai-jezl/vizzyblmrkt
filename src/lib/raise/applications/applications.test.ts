@@ -11,6 +11,8 @@ import { createApplication, editedQuestions, listApplications, readApplication, 
 import { allAnswersText, answerLength, overLimit, questionFromLine, questionsFromPaste, STARTER_QUESTIONS, type ApplicationView } from "./types";
 import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { HELP_PAGES } from "@/lib/help/pages";
+import ApplicationDraftsHelp from "@/components/help/pages/application-drafts";
 
 /**
  * Application drafts (RAISE_APPLICATIONS_ENABLED): pasted questions, answers the team writes or Vizzy
@@ -91,6 +93,20 @@ describe("pasted questions", () => {
     expect(questionFromLine("   ")).toBeNull();
     expect(questionFromLine("4.")).toBeNull();
     expect(questionsFromPaste(Array.from({ length: 40 }, (_, i) => `Question ${i + 1}?`).join("\n"))).toHaveLength(30);
+  });
+
+  it("keep a year in brackets and a number that starts the question, and read more ways of writing a limit", () => {
+    expect(questionFromLine("What have you shipped since launch (2019)")).toEqual({ q: "What have you shipped since launch (2019)" });
+    expect(questionFromLine("2. Your revenue last year (2024)")).toEqual({ q: "Your revenue last year (2024)" });
+    expect(questionFromLine("1.5 million users: how did you get them?")).toEqual({ q: "1.5 million users: how did you get them?" });
+    expect(questionFromLine("3) Why now?")).toEqual({ q: "Why now?" });
+    expect(questionFromLine("Describe your team (500 characters)")).toEqual({ q: "Describe your team", limit: { n: 500, unit: "chars" } });
+    expect(questionFromLine("Describe your team (500 character limit)")).toEqual({ q: "Describe your team", limit: { n: 500, unit: "chars" } });
+    expect(questionFromLine("Why now? (up to 300 words)")).toEqual({ q: "Why now?", limit: { n: 300, unit: "words" } });
+    expect(questionFromLine("Why now? (max 300 words)")).toEqual({ q: "Why now?", limit: { n: 300, unit: "words" } });
+    expect(questionFromLine("Your story (2,000)")).toEqual({ q: "Your story", limit: { n: 2000, unit: "chars" } });
+    expect(questionFromLine("Your story (1800)")).toEqual({ q: "Your story", limit: { n: 1800, unit: "chars" } });
+    expect(questionFromLine("Your story (max 2000)")).toEqual({ q: "Your story", limit: { n: 2000, unit: "chars" } });
   });
 
   it("count an answer in the unit its limit uses", () => {
@@ -178,12 +194,15 @@ describe("the store", () => {
     const [q1, q2] = v.questions;
     const saved = await applicationSave(ACME, id, { baseVersion: v.version, questions: v.questions.map((q) => ({ id: q.id, q: q.q, answer: q.id === q1!.id ? "Our own words." : "" })) }, deps());
     const v2 = (saved.body as { application: ApplicationView }).application;
-    const refused = await saveVizzyAnswers(ACME, id, { baseVersion: v2.version, answers: [{ questionId: q1!.id, answer: "Vizzy's words." }, { questionId: q2!.id, answer: "We have 4,310 sign ups." }] }, { db, now: () => NOW });
-    expect(refused).toMatchObject({ ok: false, status: 409, error: "person_answered", questions: [q1!.id] });
-    const unknown = await saveVizzyAnswers(ACME, id, { baseVersion: v2.version, answers: [{ questionId: "aq_zzzzzzzz", answer: "Hi." }] }, { db, now: () => NOW });
+    const partial = await saveVizzyAnswers(ACME, id, { baseVersion: v2.version, answers: [{ questionId: q1!.id, answer: "Vizzy's words." }, { questionId: q2!.id, answer: "We have 4,310 sign ups." }] }, { db, now: () => NOW });
+    expect(partial).toMatchObject({ ok: true, value: { saved: 1, skipped: [{ id: q1!.id, n: 1 }] } });
+    const v3 = await view(id);
+    expect(v3.questions[0]).toMatchObject({ answer: "Our own words.", by: "You" });
+    expect(v3.questions[1]).toMatchObject({ answer: "We have 4,310 sign ups.", by: "Vizzy" });
+    const unknown = await saveVizzyAnswers(ACME, id, { baseVersion: v3.version, answers: [{ questionId: "aq_zzzzzzzz", answer: "Hi." }] }, { db, now: () => NOW });
     expect(unknown).toMatchObject({ ok: false, status: 404, error: "question_not_found" });
-    const replaced = await saveVizzyAnswers(ACME, id, { baseVersion: v2.version, answers: [{ questionId: q1!.id, answer: "Vizzy's words." }], replace: true }, { db, now: () => NOW });
-    expect(replaced.ok && replaced.value.saved).toBe(1);
+    const replaced = await saveVizzyAnswers(ACME, id, { baseVersion: v3.version, answers: [{ questionId: q1!.id, answer: "Vizzy's words." }], replace: true }, { db, now: () => NOW });
+    expect(replaced).toMatchObject({ ok: true, value: { saved: 1, skipped: [] } });
   });
 });
 
@@ -274,6 +293,46 @@ describe("Vizzy", () => {
     expect(after.answered).toBe(2);
   });
 
+  it("saves the answers that leave a person's alone, and says which it left and to ask before replacing them", async () => {
+    const id = await make();
+    const v = await view(id);
+    const [q1, q2] = v.questions;
+    const mine = await applicationSave(ACME, id, { baseVersion: v.version, questions: v.questions.map((q) => ({ id: q.id, q: q.q, answer: q.id === q2!.id ? "Our own words: we're raising £400k." : "" })) }, deps());
+    const v2 = (mine.body as { application: ApplicationView }).application;
+    const r = await answer(id, v2.version, [
+      { questionId: q1!.id, answer: "We help cafés sell more figs." },
+      { questionId: q2!.id, answer: "Vizzy's words." },
+    ]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.skipped).toEqual([{ id: q2!.id, n: 2 }]);
+    // The answer it left isn't Vizzy's, so its warning isn't relayed as one of Vizzy's.
+    expect(r.warnings.filter((w) => w.startsWith("Question 2"))).toEqual([]);
+    expect(r.summary).toContain("Saved 1 answer as version");
+    expect(r.summary).toContain("Left question 2");
+    expect(r.summary).toContain("replace true");
+    expect(r.card.stats).toContainEqual({ label: "saved", value: 1 });
+    expect(r.card.note).toContain("question 2");
+    expect(dashesIn(`${r.summary} ${r.card.note}`)).toEqual([]);
+    const after = await view(id);
+    expect(after.questions[0]).toMatchObject({ answer: "We help cafés sell more figs.", by: "Vizzy" });
+    expect(after.questions[1]).toMatchObject({ answer: "Our own words: we're raising £400k.", by: "You" });
+
+    const none = await answer(id, after.version, [{ questionId: q2!.id, answer: "Vizzy's words." }]);
+    expect(none).toMatchObject({ ok: true, skipped: [{ id: q2!.id, n: 2 }] });
+    if (!none.ok) return;
+    expect(none.summary).toContain("Saved no answers");
+    expect(none.summary).not.toContain("already saved");
+    expect((await view(id)).version).toBe(after.version);
+
+    const replaced = await answer(id, after.version, [{ questionId: q2!.id, answer: "Vizzy's words." }], ACME, { replace: true });
+    expect(replaced).toMatchObject({ ok: true });
+    if (!replaced.ok) return;
+    expect(replaced.skipped).toBeUndefined();
+    expect(replaced.summary).toContain("Saved 1 answer");
+    expect((await view(id)).questions[1]).toMatchObject({ answer: "Vizzy's words.", by: "Vizzy" });
+  });
+
   it("refuses while off, for a member, without the Raise kit, with bad input or an older version", async () => {
     const id = await make();
     const v = await view(id);
@@ -294,6 +353,27 @@ describe("brand search and Copy all", () => {
     expect(src).toMatchObject({ kind: "raise_application", ref: "rap_abcdefghijkl", title: "Spring", url: "/admin/raise/applications/rap_abcdefghijkl" });
     expect(src.parts?.map((p) => p.text)).toEqual(["Why now?\nCafés want it.", "Team?"]);
     expect(allAnswersText([{ q: "Why now?", answer: "Cafés want it." }, { q: "Team?", answer: "" }])).toBe("Why now?\nCafés want it.");
+  });
+});
+
+describe("what the screens and help say", () => {
+  it("promise drafted answers only while Vizzy can answer applications", () => {
+    expect(APPLICATION_WORDS.lead(false)).not.toMatch(/Vizzy|draft/i);
+    expect(APPLICATION_WORDS.lead(true)).toContain("Vizzy");
+    for (const vizzy of [true, false]) {
+      expect(dashesIn(APPLICATION_WORDS.lead(vizzy))).toEqual([]);
+      expect(aiTellsIn(APPLICATION_WORDS.lead(vizzy))).toEqual([]);
+    }
+    expect(HELP_PAGES.find((p) => p.slug === "application-drafts")!.summary).not.toMatch(/Vizzy|drafted/i);
+  });
+
+  it("say a figure that isn't on the deck or in the numbers is flagged, and list the ways to write a limit", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(ApplicationDraftsHelp({ applicationsVizzy: true }) as never).replace(/&#x27;/g, "'");
+    expect(html).not.toContain("Every figure comes from");
+    expect(html).toContain("flagged for you to check");
+    for (const form of ["(500)", "(500 characters)", "(100 words)", "(up to 300 words)"]) expect(html).toContain(form);
+    expect(html).toContain("(2024)");
   });
 });
 

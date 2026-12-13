@@ -340,7 +340,7 @@ export const HELP_PAGES: HelpPage[] = [
     "application-drafts",
     "Application drafts",
     "grow",
-    "Paste an accelerator's or grant's questions, get answers drafted from your deck and numbers, check them and copy each into the form.",
+    "Paste an accelerator's or grant's questions, write and check an answer to each, then copy each one into the form.",
     "raise_applications",
   ),
   page(

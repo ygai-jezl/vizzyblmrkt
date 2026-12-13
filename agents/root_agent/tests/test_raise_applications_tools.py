@@ -120,10 +120,21 @@ def test_a_long_web_address_is_fine_in_an_answer(monkeypatch):
     assert out["status"] == "success" and calls
 
 
+def test_a_save_that_left_a_persons_answer_says_which_and_to_ask_first(monkeypatch):
+    summary = "Saved 1 answer as version 4. Left question 2 as it is: someone on the team wrote it. Ask the founder before sending it again with replace true."
+    _capture(monkeypatch, body={"ok": True, "id": APP, "card": {"stats": [{"label": "version", "value": 4}]}, "summary": summary, "skipped": [{"id": Q2, "n": 2}]})
+    out = rt.answer_raise_application(APP, 3, [{"question_id": Q1, "answer": "We help."}, {"question_id": Q2, "answer": "Ours."}], _ctx(ON))
+    assert out["status"] == "success" and out["version"] == 4
+    assert out["skipped"] == [{"id": Q2, "n": 2}]
+    assert out["message"] == summary
+    # The server no longer refuses the whole batch for a person's answer.
+    assert "person_answered" not in rc._APPLICATIONS_ERRORS
+
+
 def test_refusals_say_what_to_do_next(monkeypatch):
-    _capture(monkeypatch, status=409, body={"error": "person_answered", "issues": [Q1]})
+    _capture(monkeypatch, status=409, body={"error": "stale_version", "issues": ["version now: 5"]})
     out = rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "x"}], _ctx(ON))
-    assert out["code"] == "person_answered" and "replace true" in out["message"]
+    assert out["code"] == "stale_version" and "read it again" in out["message"]
     _capture(monkeypatch, status=503, body={"error": "unavailable"})
     assert "aren't switched on" in rt.get_raise_application(_ctx(ON))["message"]
     _capture(monkeypatch, status=404, body={})

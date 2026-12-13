@@ -5,9 +5,9 @@ import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
 import { indexApplicationAfterSave } from "@/lib/raise/applications/search";
-import { saveVizzyAnswers, type AppStoreDeps } from "@/lib/raise/applications/store";
+import { saveVizzyAnswers, type AppStoreDeps, type SkippedQuestion } from "@/lib/raise/applications/store";
 import { APPLICATION_QUESTION_ID, RAISE_APPLICATION_ID, RAISE_APPLICATION_LIMITS as L, type ApplicationView } from "@/lib/raise/applications/types";
-import { APPLICATION_CARD_WORDS as W } from "@/lib/raise/applications/words";
+import { APPLICATION_CARD_WORDS as W, questionNumbers } from "@/lib/raise/applications/words";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind } from "../types";
 
@@ -15,7 +15,8 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind } fr
  * The `raise_application` canvas kind (RAISE_APPLICATIONS_ENABLED with VIZZY_RAISE_ENABLED): Vizzy
  * saves its answers to an application's questions from the chat, admins only, each marked as Vizzy's
  * on Content › Raise kit › Applications. An answer a person wrote is never replaced unless the founder
- * asked (`replace`). Each saved answer is checked, as on the page, for a figure that isn't in the
+ * asked (`replace`): without it the other answers still save, and the summary, the card and `skipped`
+ * say which questions were left, so Vizzy asks before sending them again. Each saved answer is checked, as on the page, for a figure that isn't in the
  * brand's decks or numbers, the question's limit, a gap left to fill, dashes and AI tells: warnings
  * only, which Vizzy relays. YouGrow never submits anything. The brand comes from the signed token,
  * so another brand's id is simply not found. Nothing is counted as made: the answers are copied out
@@ -42,7 +43,8 @@ export interface RaiseApplicationDeps extends AppStoreDeps, FigureDeps {
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
 
-export function applicationCard(v: ApplicationView): CanvasCard {
+/** The chat's card: how the application stands, and after a save how many answers it saved and which it left. */
+export function applicationCard(v: ApplicationView, save?: { saved: number; skipped: readonly SkippedQuestion[] }): CanvasCard {
   const toCheck = v.questions.filter((q) => q.warnings.length).length;
   return {
     kind: "raise_application",
@@ -50,14 +52,26 @@ export function applicationCard(v: ApplicationView): CanvasCard {
     title: v.name,
     url: applicationHref(v.id),
     stats: [
+      ...(save ? [{ label: W.saved, value: save.saved }] : []),
       { label: W.answered, value: v.answered },
       { label: W.questions, value: v.questions.length },
       { label: "version", value: v.version },
     ],
     warnings: toCheck,
-    note: W.note,
+    note: save?.skipped.length ? W.left(save.saved, save.skipped.map((x) => x.n)) : W.note,
     cta: W.cta,
   };
+}
+
+/** What Vizzy relays after a save: how many it saved, which it left and why, and what to check. */
+export function savedSummary(saved: number, version: number, skipped: readonly SkippedQuestion[], warnings: number): string {
+  const it = skipped.length === 1 ? "it" : "them";
+  const left = skipped.length
+    ? ` Left ${questionNumbers(skipped.map((x) => x.n))} as ${skipped.length === 1 ? "it is" : "they are"}: someone on the team wrote ${it}. Ask the founder before sending ${it} again with replace true.`
+    : "";
+  if (!saved) return skipped.length ? `Saved no answers.${left}` : "Nothing changed: those answers were already saved.";
+  const check = warnings ? `${warnings} thing${warnings === 1 ? "" : "s"} to check.` : "Nothing to check.";
+  return `Saved ${saved} answer${saved === 1 ? "" : "s"} as version ${version}.${left} ${check} The team checks each answer and copies it into the form: YouGrow never submits anything.`;
 }
 
 export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, deps: RaiseApplicationDeps = {}): Promise<CanvasAuthorOutcome> {
@@ -73,16 +87,25 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace }, deps);
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
+  const { saved, skipped } = r.value;
   const view = viewOf(app, ctx, await brandFigures(ctx, deps));
-  if (r.value.saved) indexApplicationAfterSave(ctx, app);
-  const saidFor = new Set(req.answers.map((x) => x.questionId));
-  // What to check in the answers this call saved, for Vizzy to relay: "Question 3: ...".
+  if (saved) indexApplicationAfterSave(ctx, app);
+  const leftIds = new Set(skipped.map((x) => x.id));
+  const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));
+  // What to check in the answers this call saved (not the ones it left), for Vizzy to relay: "Question 3: ...".
   const warnings = view.questions.flatMap((q, i) => (saidFor.has(q.id) ? q.warnings.map((w) => `Question ${i + 1}: ${w.text}`) : []));
-  const summary =
-    r.value.saved === 0
-      ? "Nothing changed: those answers were already saved."
-      : `Saved ${r.value.saved} answer${r.value.saved === 1 ? "" : "s"} as version ${app.version}. ${warnings.length ? `${warnings.length} thing${warnings.length === 1 ? "" : "s"} to check.` : "Nothing to check."} The team checks each answer and copies it into the form: YouGrow never submits anything.`;
-  return { ok: true, id: app.id, status: "draft", url: applicationHref(app.id), summary, warnings, card: applicationCard(view), saved: "none" };
+  const summary = savedSummary(saved, app.version, skipped, warnings.length);
+  return {
+    ok: true,
+    id: app.id,
+    status: "draft",
+    url: applicationHref(app.id),
+    summary,
+    warnings,
+    card: applicationCard(view, { saved, skipped }),
+    saved: "none",
+    ...(skipped.length ? { skipped } : {}),
+  };
 }
 
 export const raiseApplicationCanvasKind: CanvasKind<"raise_application"> = {

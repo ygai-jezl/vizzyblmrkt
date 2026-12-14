@@ -297,7 +297,7 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
     expect(existsSync(s.h.paths.config)).toBe(false);
     expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
     expect(existsSync(s.agPaths.hookFile)).toBe(true);
-    expect(s.out).toContain("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
+    expect(s.out).toContain("From the next Antigravity conversation on, each one is a coding session in Work, with no transcript. The YouGrow plugin's hooks run it, so keep the plugin installed.");
     expect(s.out.join("\n")).not.toContain(s.key);
   });
 

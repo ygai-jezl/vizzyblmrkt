@@ -422,7 +422,7 @@ async function installForAntigravity(o: InstallOptions, d: InstallDeps, k: { url
   writeConfig(d.paths, { v: 1, url: k.url, store, account, installedAt: d.now().toISOString(), version: HOOK_VERSION });
   d.out("");
   d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${d.paths.keyService}`}.`);
-  d.out("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
+  d.out("From the next Antigravity conversation on, each one is a coding session in Work, with no transcript. The YouGrow plugin's hooks run it, so keep the plugin installed.");
   if (moved) d.out(`Conversations already open move to ${k.url} at their next start.`);
   d.out("To stop: npx -y @yougrowai/node work-hook uninstall --for antigravity");
   return 0;

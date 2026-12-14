@@ -172,6 +172,12 @@ describe("saving a deck to Google Slides", () => {
     res = await save();
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "google_refused", message: SLIDES_WORDS.refused });
+    // No answer to the create: the page names the file Google may have made.
+    calls = [];
+    google = (_c, i) => (i === 0 ? { ok: false, code: "timeout", status: null, body: null, retryAfterSec: null } : undefined);
+    res = await save();
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({ error: "google_no_answer", message: 'Google didn\'t answer in time, and may have made an empty file named "Acme pre-seed, version 1". Look in Drive before you save again.' });
     // Only the 401 touched the connection.
     expect(ended).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
     calls = [];

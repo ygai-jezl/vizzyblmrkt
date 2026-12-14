@@ -3,7 +3,7 @@ import type { ConnectorResponse } from "@/lib/connectors/safeFetch";
 import { acmeSlides } from "../testing/view";
 import { loadDeckTheme } from "../theme";
 import { buildDeck, type BuiltDeck, type SlidesRequest } from "./build";
-import { BATCH_MAX, sendDeck, SLIDES_API, type SlidesCall } from "./send";
+import { BATCH_MAX, READ_BACK_FIELDS, sendDeck, SLIDES_API, type SlidesCall } from "./send";
 
 // Saving a built deck through a stub of Google's Slides API: the order of calls, the fields masks,
 // what each refusal means, the picture retry, and that a file Google made is never deleted.
@@ -100,6 +100,10 @@ describe("sending a deck to Google Slides", () => {
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(429)))).toEqual({ ok: false, made: false, why: "busy" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create({ ok: false, code: "busy", status: null, body: null, retryAfterSec: null }))).toEqual({ ok: false, made: false, why: "busy" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(500)))).toEqual({ ok: false, made: false, why: "failed" });
+    // No answer to the create: Google may have made the file, so it isn't nothing made.
+    const noAnswer: ConnectorResponse = { ok: false, code: "timeout", status: null, body: null, retryAfterSec: null };
+    expect(await sendDeck({ title: "T", build: () => deck() }, create(noAnswer))).toEqual({ ok: false, made: false, why: "maybe_made" });
+    expect(await sendDeck({ title: "T", build: () => deck() }, create({ ...noAnswer, code: "network" }))).toEqual({ ok: false, made: false, why: "maybe_made" });
     // A reply with no usable file id makes nothing to point at.
     expect(await sendDeck({ title: "T", build: () => deck() }, create(ok({ presentationId: "../x" })))).toEqual({ ok: false, made: false, why: "failed" });
   });
@@ -155,7 +159,7 @@ describe("sending a deck to Google Slides", () => {
   const timedOut: ConnectorResponse = { ok: false, code: "timeout", status: null, body: null, retryAfterSec: null };
   /** Google's answer to reading the file's element ids back. */
   const elements = (ids: string[]): ConnectorResponse => ok({ slides: [{ objectId: "ygs02", pageElements: ids.map((objectId) => ({ objectId })) }] });
-  const readBack = (c: Seen) => c.method === "GET" && c.url.includes(encodeURIComponent("slides(pageElements(objectId))"));
+  const readBack = (c: Seen) => c.method === "GET" && c.url.includes(`fields=${encodeURIComponent(READ_BACK_FIELDS)}`);
   /** A batch with the brand's name in the logo's place. */
   const named = (c: Seen) => c.url.includes(":batchUpdate") && requestsOf(c).some((q) => (q.insertText as { objectId?: string } | undefined)?.objectId === "ygs02_e01");
 
@@ -209,7 +213,7 @@ describe("sending a deck to Google Slides", () => {
 
   describe("a logo batch Google finishes after the save stopped waiting for it", () => {
     // A made-up Google file: every batch is all or nothing, and an object id it already has refuses the whole batch.
-    async function race(order: "logos_first" | "names_first") {
+    async function race(order: "logos_first" | "names_first" | "both_time_out_logos_land" | "both_time_out_names_land") {
       const theme = await loadDeckTheme({ tenantId: "ten_acme", region: "us", source: "system" } as never, {
         loadTenant: async () => ({ tenantName: "Acme Shops" }) as never,
         logos: async () => [{ id: "lg", tenantId: "ten_acme", filename: "l.png", mimeType: "image/png", title: "L", byteSize: 1, isPrimary: true, createdAt: "2026-01-01T00:00:00.000Z" }] as never,
@@ -233,7 +237,8 @@ describe("sending a deck to Google Slides", () => {
         },
         async (c) => {
           if (c.url.startsWith(`${SLIDES_API}?`)) return ok({ presentationId: FILE, slides: [] });
-          if (readBack(c)) return elements([...file.keys()]);
+          // Google's read back: each element's id, with its image's link when it is a picture.
+          if (readBack(c)) return ok({ slides: [{ objectId: "ygs01", pageElements: [...file].map(([objectId, kind]) => ({ objectId, ...(kind === "createImage" ? { image: { contentUrl: "https://lh3.googleusercontent.test/made-up" } } : {}) })) }] });
           if (c.method === "GET") return ok({ slides: Array.from({ length: 8 }, (_, i) => ({ objectId: `ygs0${i + 1}`, slideProperties: { notesPage: { notesProperties: { speakerNotesObjectId: `n${i}` } } } })) });
           const reqs = requestsOf(c) as SlidesRequest[];
           // The logos time out, and Google keeps working on them.
@@ -242,11 +247,14 @@ describe("sending a deck to Google Slides", () => {
             pending = reqs;
             return timedOut;
           }
+          const names = pending.length > 0 && made(reqs).some(([id]) => logoIds.has(id));
           // Google lands the logo batch before the names arrive, or after.
-          if (order === "logos_first" && pending.length) {
+          if ((order === "logos_first" || order === "both_time_out_logos_land") && names) {
             apply(pending);
             pending = [];
           }
+          // The names time out too, whatever Google did with them.
+          if (order.startsWith("both_time_out") && names) return (apply(reqs), timedOut);
           return apply(reqs);
         },
       );
@@ -261,6 +269,18 @@ describe("sending a deck to Google Slides", () => {
       const { r, corners } = await race("names_first");
       expect(r).toMatchObject({ ok: true, leftOut: { logo: "named" } });
       expect(new Set(corners)).toEqual(new Set(["createShape"]));
+    });
+
+    it("both time out and the late logos land first: the read back sees pictures, so nothing says the name was used", async () => {
+      const { r, corners } = await race("both_time_out_logos_land");
+      expect(new Set(corners)).toEqual(new Set(["createImage"]));
+      expect(r).toMatchObject({ ok: true, leftOut: { logo: null } });
+    });
+
+    it("both time out and the names land first: the read back sees the names' boxes, so the page says the name was used", async () => {
+      const { r, corners } = await race("both_time_out_names_land");
+      expect(new Set(corners)).toEqual(new Set(["createShape"]));
+      expect(r).toMatchObject({ ok: true, leftOut: { logo: "named" } });
     });
 
     it("logos first: the names are refused for the logos' ids, so each corner has the logo only, and nothing says it's missing", async () => {

@@ -30,9 +30,10 @@ export type SlidesCall = (call: { url: string; method: "GET" | "POST"; json?: un
 
 /**
  * Why a save didn't happen: the sign in ended (a 401), the Slides API off on this copy's project,
- * the Drive full, another refusal (a 403), Google busy, or anything else.
+ * the Drive full, another refusal (a 403), Google busy, no answer to the create (it may have made
+ * an empty file), or anything else.
  */
-export type SaveFailure = "sign_in" | "api_off" | "drive_full" | "refused" | "busy" | "failed";
+export type SaveFailure = "sign_in" | "api_off" | "drive_full" | "refused" | "busy" | "maybe_made" | "failed";
 
 /** What a saved copy left out: how many chart pictures, and the logo (the brand's name instead, or nothing). */
 export interface LeftOut {
@@ -81,6 +82,9 @@ const objectIdOf = (q: SlidesRequest): string | null => {
   return typeof first?.objectId === "string" ? first.objectId : null;
 };
 
+/** Reading the file back: each element's id, and whether it is a picture (its image's link only, never the deck's words). */
+export const READ_BACK_FIELDS = "slides(pageElements(objectId,image(contentUrl)))";
+
 /** A call that may have reached Google even though no answer came back. */
 const unsure = (r: ConnectorResponse) => !r.ok && (r.code === "timeout" || r.code === "network");
 
@@ -96,7 +100,9 @@ function chunks<T>(list: readonly T[], size: number): T[][] {
 export async function sendDeck(input: SendInput, call: SlidesCall): Promise<SendResult> {
   const fields = encodeURIComponent("presentationId,pageSize,slides(objectId)");
   const created = await call({ url: `${SLIDES_API}?fields=${fields}`, method: "POST", json: { title: input.title } });
-  if (!created.ok) return { ok: false, made: false, why: failureOf(created) };
+  // No answer to the create (a timeout, or the network lost once it was sent): Google may have made
+  // the file anyway, so the person looks in Drive before saving again, rather than make a second.
+  if (!created.ok) return { ok: false, made: false, why: unsure(created) ? "maybe_made" : failureOf(created) };
   const body = created.body as { presentationId?: unknown; pageSize?: { width?: unknown; height?: unknown }; slides?: Array<{ objectId?: unknown }> } | null;
   const fileId = typeof body?.presentationId === "string" && DRIVE_FILE_ID.test(body.presentationId) ? body.presentationId : null;
   if (!fileId) return { ok: false, made: false, why: "failed" };
@@ -135,27 +141,29 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
 
   // 5. Pictures: Google fetches each from its link as it inserts it, each batch all or nothing.
   // The words and notes are in, so from here nothing fails the save.
-  const inFile = async (): Promise<Set<string> | null> => {
-    const mask = encodeURIComponent("slides(pageElements(objectId))");
+  /** The file's element ids, each with whether it is a picture (a logo's id can hold the logo or the brand's name). */
+  const inFile = async (): Promise<Map<string, boolean> | null> => {
+    const mask = encodeURIComponent(READ_BACK_FIELDS);
     const read = await call({ url: `${SLIDES_API}/${encodeURIComponent(fileId)}?fields=${mask}`, method: "GET" });
     if (!read.ok) return null;
-    const pages = ((read.body as { slides?: unknown[] } | null)?.slides ?? []) as Array<{ pageElements?: Array<{ objectId?: unknown }> }>;
-    return new Set(pages.flatMap((p) => (p.pageElements ?? []).map((e) => e.objectId).filter((id): id is string => typeof id === "string")));
+    const pages = ((read.body as { slides?: unknown[] } | null)?.slides ?? []) as Array<{ pageElements?: Array<{ objectId?: unknown; image?: unknown }> }>;
+    return new Map(pages.flatMap((p) => (p.pageElements ?? []).flatMap((e) => (typeof e.objectId === "string" ? [[e.objectId, !!e.image] as const] : []))));
   };
   /**
    * Send a batch and say what of it isn't in the file: all of it when Google refused it; after a
    * timeout or a lost network, what reading the file back doesn't find (`known` false when the file
    * couldn't be read, so nothing is sent again on top of what may be there).
    */
-  const add = async (requests: SlidesRequest[]): Promise<{ missing: SlidesRequest[]; why: SaveFailure | null; known: boolean; timedOut: boolean; already: boolean }> => {
+  type Added = { missing: SlidesRequest[]; why: SaveFailure | null; known: boolean; timedOut: boolean; already: boolean; have: Map<string, boolean> | null };
+  const add = async (requests: SlidesRequest[]): Promise<Added> => {
     const r = await batch(requests);
-    if (r.ok) return { missing: [], why: null, known: true, timedOut: false, already: false };
+    if (r.ok) return { missing: [], why: null, known: true, timedOut: false, already: false, have: null };
     // Refused for an id the file already has: what holds that id went in on an earlier try.
-    if (alreadyIn(r)) return { missing: [], why: null, known: true, timedOut: false, already: true };
-    if (!unsure(r)) return { missing: requests, why: failureOf(r), known: true, timedOut: false, already: false };
+    if (alreadyIn(r)) return { missing: [], why: null, known: true, timedOut: false, already: true, have: null };
+    if (!unsure(r)) return { missing: requests, why: failureOf(r), known: true, timedOut: false, already: false, have: null };
     const have = await inFile();
-    if (!have) return { missing: requests, why: "failed", known: false, timedOut: true, already: false };
-    return { missing: requests.filter((q) => !have.has(objectIdOf(q) ?? "")), why: "failed", known: true, timedOut: true, already: false };
+    if (!have) return { missing: requests, why: "failed", known: false, timedOut: true, already: false, have: null };
+    return { missing: requests.filter((q) => !have.has(objectIdOf(q) ?? "")), why: "failed", known: true, timedOut: true, already: false, have };
   };
 
   const leftOut: LeftOut = { charts: 0, logo: null };
@@ -176,7 +184,9 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
       const gone = new Set(logos.missing.map(objectIdOf));
       const names = logos.known ? deck.logoFallback.filter((q) => gone.has(objectIdOf(q))) : [];
       const named = names.length ? await add(names) : null;
-      leftOut.logo = named?.already ? null : named && !named.missing.length ? "named" : "missing";
+      // The names timed out too: each logo's id is held by the logo or the name, and the read back says which.
+      const pictures = named?.have ? [...gone].filter((id) => id !== null && named.have!.get(id) === true).length : 0;
+      leftOut.logo = named?.already || (pictures > 0 && pictures === gone.size) ? null : named && !named.missing.length ? "named" : "missing";
     }
   }
   return { ok: true, fileId, url, leftOut };

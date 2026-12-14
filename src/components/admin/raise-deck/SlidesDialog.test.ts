@@ -132,6 +132,7 @@ describe("Save to Google Slides in the help", () => {
       SLIDES_WORDS.apiOff,
       SLIDES_WORDS.busy,
       SLIDES_WORDS.failed,
+      SLIDES_WORDS.maybeMade("Acme pre-seed, version 5"),
       SLIDES_WORDS.rateLimited,
     ];
     const rows = on.slice(on.indexOf('id="slides"'), on.indexOf('id="shop"'));

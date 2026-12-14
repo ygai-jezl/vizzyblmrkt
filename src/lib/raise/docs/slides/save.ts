@@ -74,6 +74,8 @@ const FAILED: Record<SaveFailure, { status: number; error: string; message: stri
   api_off: { status: 503, error: "slides_api_off", message: SLIDES_WORDS.apiOff },
   drive_full: { status: 409, error: "google_drive_full", message: SLIDES_WORDS.driveFull },
   refused: { status: 502, error: "google_refused", message: SLIDES_WORDS.refused },
+  // The message names the file (below).
+  maybe_made: { status: 504, error: "google_no_answer", message: "" },
   busy: { status: 429, error: "google_busy", message: SLIDES_WORDS.busy },
   failed: { status: 502, error: "google_failed", message: SLIDES_WORDS.failed },
 };
@@ -152,7 +154,8 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
     if (result.why === "sign_in") await (deps.signInEnded ?? ((c: TenantContext, id: string) => recordSaveSignInEnded(c, actor, id, { db: deps.db, ...deps.service })))(ctx, target.connectionId).catch(() => undefined);
     if (result.made) return json({ error: "not_filled", message: SLIDES_WORDS.notFilled, url: result.url }, 502);
     const f = FAILED[result.why];
-    return json({ error: f.error, message: f.message }, f.status);
+    const message = result.why === "maybe_made" ? SLIDES_WORDS.maybeMade(SLIDES_WORDS.fileName(doc.title, version.n)) : f.message;
+    return json({ error: f.error, message }, f.status);
   }
   const charted = (built as BuiltDeck | null)?.charted ?? 0;
   const { charts: chartsOut, logo } = result.leftOut;

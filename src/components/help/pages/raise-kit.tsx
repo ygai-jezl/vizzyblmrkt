@@ -533,6 +533,10 @@ export default function RaiseKitHelp({
               [SLIDES_WORDS.refused, "Check the Google account can make files in its Drive. A work account's admin may have turned Google Slides off. Then save again, or connect another Google account."],
               [SLIDES_WORDS.apiOff, "Ask whoever runs your YouGrow to turn on the Google Slides API."],
               [SLIDES_WORDS.busy, "Wait a minute, then save again."],
+              [
+                SLIDES_WORDS.maybeMade("Acme pre-seed, version 5"),
+                "Look for a file with that name in your Drive. If it is there and empty, delete it, then save again. If it isn't, save again.",
+              ],
               [SLIDES_WORDS.failed, "Wait a minute, then save again. If it keeps happening, sign in again on Connected data."],
               [SLIDES_WORDS.rateLimited, "Each brand can save 3 copies a minute and 30 an hour."],
             ]}

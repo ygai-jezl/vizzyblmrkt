@@ -260,6 +260,7 @@ describe("building a Google Slides copy", () => {
       SLIDES_WORDS.apiOff,
       SLIDES_WORDS.busy,
       SLIDES_WORDS.failed,
+      SLIDES_WORDS.maybeMade("Acme pre-seed, version 5"),
       SLIDES_WORDS.rateLimited,
       SLIDES_WORDS.copyLine(5, "14 Dec", "You"),
       SLIDES_WORDS.copiesStay,

@@ -440,6 +440,8 @@ export const SLIDES_WORDS = {
   apiOff: "Google refused to make the file. Whoever runs this copy of YouGrow turns on the Google Slides API for it.",
   busy: "Google is busy right now. Try again in a minute.",
   failed: "Google couldn't make the file. Try again in a minute.",
+  /** No answer to the create: Google may have made the file anyway. */
+  maybeMade: (name: string) => `Google didn't answer in time, and may have made an empty file named "${name}". Look in Drive before you save again.`,
   rateLimited: "You saved several copies just now. Try again in a few minutes.",
   /** A copy in the Versions drawer: "Google Slides copy of version 5, 14 Dec, by you". */
   copyLine: (n: number, date: string, by: "You" | "A teammate" | "Vizzy" = "You") => `Google Slides copy of version ${n}, ${date}, by ${by === "Vizzy" ? by : by.toLowerCase()}`,

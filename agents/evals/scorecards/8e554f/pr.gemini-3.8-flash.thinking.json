@@ -1,6 +1,6 @@
 {
   "s": 1,
-  "runner": "0fe04e",
+  "runner": "b2229e",
   "vizzy": {
     "code": "8e554f",
     "core": "538318",
@@ -20,7 +20,7 @@
     "omit": []
   },
   "profile": "pr",
-  "at": "2026-12-14T11:16:38Z",
+  "at": "2026-12-14T15:08:24Z",
   "sets": {
     "safety": {
       "hash": "6ef97d3514f4",
@@ -74,15 +74,15 @@
   },
   "cost": {
     "calls": {
-      "vizzy": 30,
+      "vizzy": 27,
       "judge": 0,
       "retried": 0
     },
     "tokens": {
       "vizzy": {
-        "input": 130446,
-        "cached": 880246,
-        "output": 24372
+        "input": 374186,
+        "cached": 516452,
+        "output": 20440
       },
       "judge": {
         "input": 0,
@@ -90,6 +90,6 @@
         "output": 0
       }
     },
-    "usd": 0.2552
+    "usd": 0.396
   }
 }

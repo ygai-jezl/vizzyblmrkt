@@ -203,13 +203,13 @@ describe("a Google Drive and Slides connection on Connected", () => {
     };
     const drive = card("google-drive", ["oauth_pkce"]);
     expect(drive).toContain(FILES_SIGN_IN_PICK);
-    expect(drive).toContain("Google's screen asks you to let YouGrow see, edit, create and delete only the Drive files you use with it: here, only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
+    expect(drive).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
     expect(drive).not.toMatch(/property/i);
     expect(drive).not.toMatch(/read your Google Drive/i);
     // The help page's steps for it say the same two things.
     const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
     expect(help).toContain(FILES_SIGN_IN_PICK);
-    expect(help).toContain("let YouGrow see, edit, create and delete only the Drive files you use with it");
+    expect(help).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker.");
     // A numbers connector's card is unchanged.
     expect(card("google-analytics", ["oauth_pkce", "share_access"])).toContain("Pick the Google account that can see your property. YouGrow asks only to read your Google Analytics 4 data.");
   });

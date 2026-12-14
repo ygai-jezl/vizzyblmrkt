@@ -3,6 +3,7 @@ import type { ServiceDeps } from "@/lib/connectors/service";
 import { embedDocuments, isEmbeddingsConfigured } from "@/lib/agents/embeddings";
 import { embeddingBatch, type MeterDeps } from "@/lib/plans/meter";
 import { chunkText, MAX_CHUNKS_PER_SOURCE } from "@/lib/search/text";
+import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
 import { forTenant, verifyOwner, writeKnowledgeChunks, type KnowledgeChunkWrite, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
@@ -155,9 +156,12 @@ export function driveChunks(text: string, as: string): { chunks: DriveChunk[]; w
   return textChunks(clean, as === "text/markdown");
 }
 
-/** A file's name as each chunk's title and the card's: one line, no control characters, capped. */
+/**
+ * A file's name as each chunk's title and the card's: one line, no control characters, and no email
+ * address or link, as the data room keeps a file's name, capped.
+ */
 export function driveTitle(name: string): string {
-  return name.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX) || "A file from Drive";
+  return withoutEmailsOrLinks(name.replace(/[\u0000-\u001f\u007f]+/g, " ")).replace(/\s+/g, " ").trim().slice(0, NAME_MAX) || "A file from Drive";
 }
 
 /** The file as a Drive source keeps it, from what Drive said: never what the browser sent. */

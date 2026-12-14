@@ -439,6 +439,13 @@ describe("cutting a file's text", () => {
     expect(driveTitle("\u0000")).toBe("A file from Drive");
     expect(driveTitle("x".repeat(300))).toHaveLength(200);
   });
+
+  it("takes email addresses and links out of a file's name, as the data room does", () => {
+    expect(driveTitle("Pricing for sam@example.test")).toBe("Pricing for");
+    expect(driveTitle("Notes https://acme.example.test/x and drive.google.com/file/d/abc")).toBe("Notes and");
+    expect(driveTitle("www.example.test")).toBe("A file from Drive");
+    expect(driveTitle("Plan v1.5, e.g. Pro")).toBe("Plan v1.5, e.g. Pro");
+  });
 });
 
 describe("a read still running", () => {

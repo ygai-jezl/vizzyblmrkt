@@ -401,6 +401,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
   const known = knownConnector(conn.connectorId);
   // A files connection names its Google account at sign in and reads no numbers.
   const files = !!known && givesFiles(known);
+  const details = can(actor, "see_details", conn.grants);
   const view: ConnectionView = {
     id: conn.id,
     connectorId: conn.connectorId,
@@ -409,7 +410,8 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
     gives: files ? "files" : "numbers",
-    label: conn.label,
+    // A files connection's label is its signer's Google address: admins only, everyone else sees the tool.
+    label: files && !details ? (known?.name ?? conn.connectorId) : conn.label,
     status: conn.status,
     health: {
       state: shownState(conn, now),
@@ -430,7 +432,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
   // A part that reads nothing shows nothing it collected, to anyone, until the erase.
   const collect = isConnectorsCollectEnabled() && conn.status === "connected" && live ? collectViewOf(conn, now) : null;
   if (collect && view.canReadLive) view.collectedTo = collect.lastDay;
-  if (can(actor, "see_details", conn.grants)) {
+  if (details) {
     view.details = {
       method: conn.method,
       account: conn.account,

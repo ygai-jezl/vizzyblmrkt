@@ -20,6 +20,7 @@ const pickerRoute = await import("./connections/[connectionId]/picker/route");
 const connectionRoute = await import("./connections/[connectionId]/route");
 const checkRoute = await import("./connections/[connectionId]/check/route");
 const grantsRoute = await import("./connections/[connectionId]/grants/route");
+const listRoute = await import("./route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
@@ -225,6 +226,29 @@ describe("signing in to Google Drive and Slides", () => {
     // The same Google account can connect again afterwards.
     await connect();
     expect(connections().filter((c) => c.status === "connected")).toHaveLength(1);
+  });
+
+  it("shows a member the tool's name, never the signer's Google address, in the list and on its own", async () => {
+    const id = await connect();
+    const list = () => listRoute.GET(new Request(`${ORIGIN}/api/admin/connectors`, { headers: { host: "app.yougrow.test" } }));
+    const one = () => connectionRoute.GET(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}`, { headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+    session.getAdminContext.mockResolvedValue(member);
+    const listed = await list();
+    const got = await one();
+    expect(listed.status).toBe(200);
+    expect(got.status).toBe(200);
+    const listedBody = (await listed.json()) as { connections: Array<Record<string, unknown>> };
+    const gotBody = (await got.json()) as Record<string, unknown>;
+    expect(listedBody.connections).toEqual([expect.objectContaining({ id, label: "Google Drive and Slides", gives: "files" })]);
+    expect(gotBody).toMatchObject({ id, label: "Google Drive and Slides" });
+    for (const body of [listedBody, gotBody]) {
+      expect(JSON.stringify(body)).not.toContain("alex@example.com");
+      expect(JSON.stringify(body)).not.toContain(ALEX);
+    }
+    // Its admins still see whose Google account it is.
+    session.getAdminContext.mockResolvedValue(admin);
+    expect(await (await one()).json()).toMatchObject({ label: "alex@example.com", details: { account: ALEX } });
+    expect(JSON.stringify(await (await list()).json())).toContain("alex@example.com");
   });
 
   it("refuses to share a files connection with members or Vizzy, so no grant hands out the signer's address", async () => {

@@ -6,7 +6,10 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
-import { forTenant, getRoomLink } from "@/lib/tenant";
+import { changeDataConnection, forTenant, getRoomLink } from "@/lib/tenant";
+import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
+import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { checkRoomFiles } from "./drive";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { roomAdminChange } from "./api";
@@ -15,9 +18,9 @@ import { ROOM_PAGE_HEADERS, roomGoneHtml } from "./pageHtml";
 import { roomPage, type RoomPageDeps } from "./public";
 import { roomGapReviewItems } from "./review";
 import { roomLinkRequest, roomSendContext, roomSentRequest } from "./sendApi";
-import { roomDocId } from "./store";
-import { ROOM_TOKEN } from "./types";
-import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS } from "./words";
+import { readRoom, roomDocId } from "./store";
+import { ROOM_TOKEN, roomView } from "./types";
+import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_WORDS } from "./words";
 
 /**
  * Data room links (RAISE_ROOM_LINKS_ENABLED, room PR 3): one private room page per investor, Send the
@@ -197,6 +200,131 @@ describe("the investor's room page", () => {
     db.seed("raise_docs", id, { ...room, items: { ...room.items, s_cap_table: { status: "ready", link: "javascript:alert(1)", at: NOW.toISOString() } } });
     const page = await visit(tokenOf(await makeLink()));
     expect(page.html).not.toContain("javascript:");
+  });
+});
+
+describe("the investor's room page with a file picked from Drive", () => {
+  const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
+  const FILE = "1AbCdEfGhIjKlMnOpQrStUv";
+  const DRIVE_LINK = `https://docs.google.com/presentation/d/${FILE}/edit?usp=drivesdk`;
+  /** Drive's answer for the file: its details, or null for Drive's 404. */
+  const drive = (answer: ReturnType<typeof driveFile> | null) => ({ transport: driveTransport(answer ? { [FILE]: answer } : {}), limit: async () => false, log: () => {} });
+  // The room's own limit counts in memory: these picks leave none used for the tests after them.
+  afterEach(() => __resetRateLimitState());
+
+  /** Pick a file for the cap table, mark it Ready, then check it again with Drive answering `then`. */
+  async function picked(then: ReturnType<typeof driveFile> | null) {
+    stubDriveEnv();
+    await seedDriveConnection(ACME, db, { id: CONN, now: NOW });
+    const deps = { db, now: () => NOW, granted: yes, log: () => {}, drive: drive(driveFile(FILE)) };
+    expect((await roomAdminChange(ACME, { op: "pick", id: "s_cap_table", connectionId: CONN, fileId: FILE }, deps)).status).toBe(200);
+    expect((await roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready" }, deps)).status).toBe(200);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => NOW, drive: drive(then) });
+    return tokenOf(await makeLink());
+  }
+
+  it("offers Open for a picked file that opens, and never says its name or who can open it", async () => {
+    const page = await visit(await picked(driveFile(FILE, { name: "Seed deck v7 private", permissions: [{ type: "anyone" }] })));
+    expect(page.html).toContain(`href="${DRIVE_LINK.replace(/&/g, "&amp;")}"`);
+    expect(page.html).toMatch(/>1 of \d+ ready</);
+    expect(page.html).not.toContain("Seed deck v7");
+    expect(page.html).not.toContain("Anyone with the link");
+  });
+
+  it("hides Open for a file in the trash or gone, reading the kept check and never Drive", async () => {
+    const token = await picked(driveFile(FILE, { trashed: true }));
+    const fetched = vi.spyOn(globalThis, "fetch");
+    const page = await visit(token);
+    expect(page.status).toBe(200);
+    expect(page.html).not.toContain(DRIVE_LINK);
+    expect(page.html).toContain("Cap table</span><span class=\"soon\">On its way");
+    // The heading doesn't count it as ready either.
+    expect(page.html).toMatch(/>0 of \d+ ready</);
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockRestore();
+    __resetRateLimitState();
+    db = new FakeFirestore();
+    w = await boardWorld(db, { ctx: ACME });
+    jo = await w.add({ email: "jo@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
+    const gone = await visit(await picked(null));
+    expect(gone.html).not.toContain(DRIVE_LINK);
+    expect(gone.html).toMatch(/>0 of \d+ ready</);
+  });
+
+  it("shows Open again with Drive off, as before Drive", async () => {
+    const token = await picked(driveFile(FILE, { trashed: true }));
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    const page = await visit(token);
+    expect(page.html).toContain("docs.google.com/presentation");
+    expect(page.html).toMatch(/>1 of \d+ ready</);
+  });
+
+  it("Send the room's note and count say what the page says: a trashed or gone file is still on its way", async () => {
+    await picked(driveFile(FILE, { trashed: true }));
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    const page = await visit(tokenOf(send.link!));
+    expect(send.gaps).toContain("Cap table");
+    expect(send.gaps).toHaveLength(send.counted);
+    expect(send.ready).toBe(0);
+    expect(page.html).toContain(ROOM_PAGE_WORDS.title("Acme"));
+    expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
+    expect(ROOM_SEND_WORDS.body(send.firstName, send.link!, send.gaps)).toMatch(/Still on their way: [^\n]*Cap table/);
+  });
+
+  it("the panel's words beside the count say on its way, true for a Missing item and a Ready one whose file can't be opened", async () => {
+    __resetRateLimitState();
+    await picked(driveFile(FILE, { trashed: true }));
+    // Every other item is Ready: the Room tab has nothing Missing.
+    const others = roomView(await readRoom(ACME, db)).items.filter((i) => i.id !== "s_cap_table" && i.status === "missing");
+    for (const i of others) expect((await roomAdminChange(ACME, { op: "item", id: i.id, status: "ready" }, { db, now: () => NOW, granted: yes, log: () => {} })).status).toBe(200);
+    expect(roomView(await readRoom(ACME, db)).items.filter((i) => i.status === "missing")).toEqual([]);
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toEqual(["Cap table"]);
+    expect(send.ready).toBe(send.counted - 1);
+    expect(ROOM_SEND_WORDS.gaps(send.gaps.length)).toBe("1 item is still on its way");
+    expect(ROOM_SEND_WORDS.gaps(3)).toBe("3 items are still on their way");
+    // Review is for the team, from the team's statuses: nothing is Missing, so it has no row. The Room
+    // tab warns about the trashed file on its own line.
+    await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    expect(await roomGapReviewItems(ACME, db, { granted: yes })).toEqual([]);
+  });
+
+  it("Review still names only the team's Missing items, never a Ready one whose file is in the trash", async () => {
+    __resetRateLimitState();
+    await picked(driveFile(FILE, { trashed: true }));
+    await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    const missing = roomView(await readRoom(ACME, db)).items.filter((i) => i.status === "missing").map((i) => i.name);
+    const items = await roomGapReviewItems(ACME, db, { granted: yes });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.detail).toBe(ROOM_REVIEW_WORDS.rowDetail(missing));
+    expect(items[0]!.detail).not.toContain("Cap table");
+  });
+
+  it("Send the room keeps a file last seen in the trash on its way after its connection is disconnected", async () => {
+    await picked(driveFile(FILE, { trashed: true }));
+    await changeDataConnection(ACME, CONN, () => ({ patch: { status: "disconnected" } as never, activity: [] }), db);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => new Date(NOW.getTime() + 60_000), drive: drive(driveFile(FILE)) });
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toContain("Cap table");
+    expect(send.ready).toBe(0);
+    const page = await visit(tokenOf(send.link!));
+    expect(page.html).not.toContain("docs.google.com/presentation");
+    expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
+  });
+
+  it("Send the room counts a picked file that opens as ready, and with Drive off is as before Drive", async () => {
+    await picked(driveFile(FILE));
+    let send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).not.toContain("Cap table");
+    expect(send.ready).toBe(1);
+    const missing = send.gaps;
+    // A trashed file with Drive off: the team's Ready, as on dev.
+    __resetRateLimitState();
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => new Date(NOW.getTime() + 60_000), drive: drive(driveFile(FILE, { trashed: true })) });
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toEqual(missing);
+    expect(send.ready).toBe(1);
   });
 });
 

@@ -41,7 +41,10 @@ describe("the Google Drive and Slides manifest", () => {
   });
 
   it("says what it sees and what it never does, and promises no saving before anything saves", () => {
-    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "never"]);
+    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "read", "never"]);
+    // Who can open a picked file is read by kind only: never who by name or address.
+    expect(manifest.shares[1]).toMatchObject({ what: "Each picked file's sharing setting", needs: ["https://www.googleapis.com/auth/drive.file"] });
+    expect(manifest.shares[1]?.detail).toContain("never who by name");
     expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never browses or searches your Drive");
     const words = [manifest.summary, manifest.disconnect, ...manifest.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : "")), ...manifest.shares.flatMap((s) => [s.what, s.detail ?? "", s.where]), ...manifest.produces.map((p) => p.description)].join(" ");
     expect(words).not.toMatch(/\bsav(e|es|ed|ing)\b|make new files|ones it makes/i);

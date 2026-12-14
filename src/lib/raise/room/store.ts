@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
-import { RoomDocSchema, type RoomDoc } from "./types";
+import { RoomDocSchema, carriedFrom, type RoomDoc, type RoomFile } from "./types";
 
 /**
  * The data room's store (RAISE_ROOM_ENABLED): the brand's one room doc, kind "room" in raise_docs,
@@ -89,4 +89,73 @@ export async function changeRoom(ctx: TenantContext, change: (room: RoomBody) =>
     throw e;
   }
   return out ? { ok: true, room: out } : { ok: false, error: "refused" };
+}
+
+/** One picked file's check to record: the item, the connection and file it was about, and what the check found. */
+export interface RoomCheckWrite {
+  itemId: string;
+  /** The connection it was read with: nothing is written when the file was picked again on another since. */
+  connectionId: string;
+  /** The file checked: nothing is written when the item's file changed since. */
+  fileId: string;
+  check: RoomFile["check"];
+  /**
+   * The read didn't learn everything from Drive (gone, no access, or the connection couldn't be used):
+   * who can open the file, and what Drive last said, come from the check kept when this is written,
+   * never from the copy the round read at its start.
+   */
+  carry?: boolean;
+  /** Drive's name and edit date now, when the check read them. */
+  name?: string;
+  modifiedTime?: string | null;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Picked files' checks, written in one transaction without changing who edited each item or when:
+ * the items' `at` and `by` and the room's updatedAt stay, so a check never makes Vizzy's suggestion
+ * stale or reads as a change someone made. A check whose item went, whose file was dropped or picked
+ * again since (another file, or the same one on another connection), or that is older than the check
+ * kept (a slow round finishing after Check again) is left out, so an older answer never replaces a
+ * newer one. Writes nothing when there is no room, when nothing changed, or when the result wouldn't
+ * read back. Gives how many items' checks it wrote.
+ */
+export async function recordRoomChecks(ctx: TenantContext, writes: readonly RoomCheckWrite[], db?: FirestoreLike): Promise<number> {
+  if (!writes.length) return 0;
+  let wrote = 0;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        throw new Stop("refused");
+      },
+      (current) => {
+        wrote = 0;
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) return null;
+        const items = { ...p.data.items };
+        const changed = new Set<string>();
+        for (const w of writes) {
+          const was = items[w.itemId];
+          if (!was?.file || was.file.fileId !== w.fileId || was.file.connectionId !== w.connectionId) continue;
+          if (Date.parse(w.check.at) < Date.parse(was.file.check.at)) continue;
+          const check = w.carry ? { at: w.check.at, state: w.check.state, ...carriedFrom(was.file.check, w.check.state) } : w.check;
+          const file: RoomFile = { ...was.file, check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
+          if (same(file, was.file)) continue;
+          items[w.itemId] = { ...was, file };
+          changed.add(w.itemId);
+        }
+        if (!changed.size) return null;
+        // Checked against the schema as kept, with the room's own updatedAt.
+        if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
+        wrote = changed.size;
+        return { items } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (e) {
+    if (e instanceof Stop) return 0;
+    throw e;
+  }
+  return wrote;
 }

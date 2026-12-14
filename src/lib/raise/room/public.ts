@@ -13,7 +13,7 @@ import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
 import type { SourceKind } from "./chat/types";
 import { isRoomQuestionsEnabled } from "./chat/flags";
 import { answeredByLabel, handoffName, roomAskNote, sourceLabel } from "./chat/words";
-import { isRaiseRoomLinksEnabled } from "./flags";
+import { isRaiseRoomLinksEnabled, isRoomDriveEnabled } from "./flags";
 import { roomTokenHash, tokenMatchesHash } from "./links";
 import { roomBusyHtml, roomGoneHtml, roomPageHtml } from "./pageHtml";
 import { roomPageView, type RoomAskView } from "./pageView";
@@ -135,7 +135,7 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
   let firm = firmField ? str(values[firmField.key]) : null;
   if (!firm && str(person.companyId)) firm = str((await forTenant(ctx, deps.db).companies.getById(String(person.companyId)).catch(() => null))?.name);
   const name = [str(person.firstName), str(person.lastName)].filter(Boolean).join(" ") || null;
-  const view = roomPageView({ kit: v.room.kit, items: v.room.items, custom: v.room.custom, updatedAt: v.room.updatedAt }, { brand: tenant.tenantName, logo, name, firm });
+  const view = roomPageView({ kit: v.room.kit, items: v.room.items, custom: v.room.custom, updatedAt: v.room.updatedAt }, { brand: tenant.tenantName, logo, name, firm }, { files: isRoomDriveEnabled() });
 
   let ask: RoomAskView | null = null;
   if (open) {

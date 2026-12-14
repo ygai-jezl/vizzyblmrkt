@@ -1,0 +1,140 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { roomView, type RoomFileCheck, type RoomDoc } from "@/lib/raise/room/types";
+import { ROOM_DRIVE_WORDS as DW, agoWords, fileKind } from "@/lib/raise/room/words";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+const { RoomView, pickLabel } = await import("./RoomView");
+
+// The Room tab with Pick from Drive: what an admin and a member see under an item with a picked
+// file, and the Pick from Drive buttons. Made-up brand, people and files.
+
+const NOW = "2026-12-14T12:00:00.000Z";
+const HOUR = 3_600_000;
+const at = (hoursAgo: number) => new Date(Date.parse(NOW) - hoursAgo * HOUR).toISOString();
+
+function roomWith(check: Partial<RoomFileCheck> = {}): Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> {
+  return {
+    kit: "investor",
+    custom: [],
+    updatedAt: at(48),
+    items: {
+      s_cap_table: {
+        status: "ready",
+        link: "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUv/edit",
+        where: "google_drive",
+        at: at(48),
+        by: "usr_admin",
+        file: {
+          connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa",
+          fileId: "1AbCdEfGhIjKlMnOpQrStUv",
+          name: "Seed deck v7",
+          mimeType: "application/vnd.google-apps.presentation",
+          modifiedTime: at(50),
+          check: { at: at(3), state: "ok", anyone: "link", ...check },
+        },
+      },
+    },
+  };
+}
+
+const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const draw = (opts: { check?: Partial<RoomFileCheck>; isAdmin?: boolean; mine?: { id: string; label: string }[]; drive?: boolean } = {}) => {
+  const html = renderToStaticMarkup(
+    createElement(RoomView, {
+      initial: roomView(roomWith(opts.check), undefined, { files: opts.drive !== false }),
+      granted: true,
+      isAdmin: opts.isAdmin ?? true,
+      drive: opts.drive === false ? undefined : { mine: opts.mine ?? [{ id: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" }], now: NOW },
+    }),
+  );
+  return { html, text: textOf(html) };
+};
+
+describe("the Room tab with Pick from Drive", () => {
+  it("shows the file's name, kind and edit date, when it was checked, and its warning", () => {
+    const { text, html } = draw();
+    expect(text).toContain("Seed deck v7 (Google Slides), edited 2 days ago");
+    expect(text).toContain("Checked 3 hours ago.");
+    expect(text).toContain(DW.checkAgain);
+    expect(text).toContain(DW.link);
+    expect(text).toContain(DW.pick);
+    // Never the file's ids.
+    expect(html).not.toContain("dcn_aaaaaaaaaaaaaaaaaaaa\"");
+  });
+
+  it("gives a member the lines but no Check again or Pick from Drive", () => {
+    const { text } = draw({ isAdmin: false, mine: [] });
+    expect(text).toContain("Seed deck v7 (Google Slides)");
+    expect(text).toContain(DW.link);
+    expect(text).not.toContain(DW.checkAgain);
+    expect(text).not.toContain(DW.pick);
+    expect(text).not.toContain(DW.connectOwnLead);
+  });
+
+  it("tells an admin with no Drive connection of their own where to connect one", () => {
+    const { text, html } = draw({ mine: [] });
+    expect(text).not.toContain(DW.pick);
+    expect(text).toContain(`${DW.connectOwnLead} ${DW.connectOwnPage} .`);
+    expect(html).toContain('href="/admin/account/connections/browse"');
+  });
+
+  it("names the account on each button only when there is more than one", () => {
+    expect(pickLabel([{ label: "alex@example.com" }], "alex@example.com")).toBe("Pick from Drive");
+    const { text } = draw({ mine: [{ id: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" }, { id: "dcn_bbbbbbbbbbbbbbbbbbbb", label: "alex@work.example.com" }] });
+    expect(text).toContain("Pick from Drive (alex@example.com)");
+    expect(text).toContain("Pick from Drive (alex@work.example.com)");
+  });
+
+  it("says what each check found", () => {
+    const line = (check: Partial<RoomFileCheck>) => draw({ check }).text;
+    expect(line({ anyone: "public" })).toContain(DW.public);
+    expect(line({ anyone: "domain" })).toContain(DW.domain);
+    expect(line({ anyone: "people" })).toContain(DW.people);
+    expect(line({ state: "trashed" })).toContain(DW.trashed);
+    expect(line({ state: "gone" })).toContain(DW.gone);
+    expect(line({ state: "no_access" })).toContain(DW.noAccess);
+    // Unknown: no line about who can open it.
+    const unknown = line({ anyone: "unknown" });
+    for (const w of [DW.public, DW.link, DW.domain, DW.people]) expect(unknown).not.toContain(w);
+  });
+
+  it("never says Checked when the connection couldn't be used", () => {
+    for (const [state, words] of [
+      ["paused", DW.paused],
+      ["disconnected", DW.disconnected],
+      ["signin_ended", DW.signinEnded],
+    ] as const) {
+      const { text } = draw({ check: { state } });
+      expect(text).toContain(words);
+      expect(text).not.toContain("Checked ");
+    }
+  });
+
+  it("is the room as before with Drive off", () => {
+    const { text } = draw({ drive: false });
+    expect(text).not.toContain("Seed deck v7");
+    expect(text).not.toContain(DW.pick);
+    expect(text).not.toContain(DW.checkAgain);
+  });
+});
+
+describe("the file line's words", () => {
+  it("says how long ago, and what kind of file", () => {
+    const now = Date.parse(NOW);
+    expect(agoWords(at(0), now)).toBe("just now");
+    expect(agoWords(at(0.5), now)).toBe("30 minutes ago");
+    expect(agoWords(at(1), now)).toBe("1 hour ago");
+    expect(agoWords(at(30), now)).toBe("yesterday");
+    expect(agoWords(at(24 * 5), now)).toBe("5 days ago");
+    expect(agoWords(at(24 * 40), now)).toBe("on 4 Nov");
+    expect(agoWords(null, now)).toBe("");
+    expect(fileKind("application/pdf")).toBe("PDF");
+    expect(fileKind("image/png")).toBe("Image");
+    expect(fileKind("application/x-made-up")).toBe("File");
+  });
+});

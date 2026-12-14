@@ -79,6 +79,8 @@ export interface HelpBodyProps {
   roomQuestions?: boolean;
   /** Vizzy reads the data room and suggests changes for an admin to confirm (isRaiseRoomVizzyEnabled()). */
   roomVizzy?: boolean;
+  /** An admin picks a data room item's file from Google Drive, and the room checks it (isRoomDriveEnabled()). */
+  roomDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
   applicationsVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */

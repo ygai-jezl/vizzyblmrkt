@@ -40,7 +40,7 @@ export const googleDriveManifest = {
       method: "oauth_pkce",
       client: "google",
       scopes: [SCOPE],
-      asks: "On Google's screen, allow YouGrow to open only the files you pick with it. It never sees the rest of your Drive.",
+      asks: "Google's screen asks you to let YouGrow see, edit, create and delete only the Drive files you use with it: here, only the files you pick in Google's Picker. It never sees the rest of your Drive.",
     },
   ],
   api: {

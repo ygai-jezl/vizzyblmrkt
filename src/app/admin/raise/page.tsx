@@ -13,7 +13,8 @@ import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
-import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { ownFilesConnections } from "@/lib/connectors/files";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
 import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
@@ -69,17 +70,27 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   }
   if (room && tab === "room") {
     const chatOn = isRoomChatEnabled();
-    const [read, chat, tenant] = await Promise.all([
-      roomRead(ctx)
+    // Pick from Drive: the admin's own Google Drive and Slides connections, the ones they may pick with.
+    const driveOn = isRoomDriveEnabled();
+    const [read, chat, tenant, mine] = await Promise.all([
+      roomRead(ctx, { checkFiles: true })
         .catch(() => null)
         .then((r) => (r?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false }),
       chatOn ? roomChatRead(ctx).then((r) => (r.status === 200 ? (r.body as RoomChatRead) : null)).catch(() => null) : Promise.resolve(null),
       chatOn ? getTenantById(ctx.tenantId).catch(() => null) : Promise.resolve(null),
+      driveOn && ctx.role === "admin" ? ownFilesConnections(ctx, ctx.userId ?? "").catch(() => []) : Promise.resolve([]),
     ]);
     return (
       <div className="max-w-4xl space-y-6">
         <RaiseTabs on="room" updates={updates} room applications={applications} />
-        <RoomView initial={read.room} granted={read.granted} isAdmin={ctx.role === "admin"} suggestions={read.suggestions} vizzy={isRaiseRoomVizzyEnabled()} />
+        <RoomView
+          initial={read.room}
+          granted={read.granted}
+          isAdmin={ctx.role === "admin"}
+          suggestions={read.suggestions}
+          vizzy={isRaiseRoomVizzyEnabled()}
+          drive={driveOn ? { mine, now: new Date().toISOString() } : undefined}
+        />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>
     );

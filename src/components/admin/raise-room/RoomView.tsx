@@ -1,11 +1,27 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
+import { DrivePicker } from "@/components/admin/connectors/DrivePicker";
 import { ROOM_API } from "@/lib/raise/room/paths";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
-import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, ROOM_VIZZY_WORDS as VZ, ROOM_WHERE_WORDS as WH, ROOM_WORDS as W, roomMessage, shortDay } from "@/lib/raise/room/words";
+import {
+  ROOM_DRIVE_WORDS as DW,
+  ROOM_GROUP_WORDS as G,
+  ROOM_KIT_WORDS as K,
+  ROOM_STATUS_WORDS as ST,
+  ROOM_VIZZY_WORDS as VZ,
+  ROOM_WHERE_WORDS as WH,
+  ROOM_WORDS as W,
+  agoWords,
+  checkedByDrive,
+  fileCheckLines,
+  fileLine,
+  roomMessage,
+  shortDay,
+} from "@/lib/raise/room/words";
 
 /**
  * Content › Raise kit › Room (RAISE_ROOM_ENABLED): the brand's data room checklist, grouped, with how
@@ -15,7 +31,23 @@ import { ROOM_GROUP_WORDS as G, ROOM_KIT_WORDS as K, ROOM_STATUS_WORDS as ST, RO
  *
  * With RAISE_ROOM_VIZZY_ENABLED (`vizzy`), a suggestion Vizzy made in a chat waits under its item, with
  * Confirm and Dismiss for admins, and Ask Vizzy what's missing opens the chat.
+ *
+ * With Drive on (`drive`, isRoomDriveEnabled), an admin who signed in to a Google Drive and Slides
+ * connection picks a file for an item in Google's Picker; the server keeps what Drive says. Under an
+ * item with a picked file: its name, kind and edit date, when it was last checked (Check again for
+ * admins), and what the check found (who can open it, the trash, or gone).
  */
+
+/** Pick from Drive on the Room tab: the admin's own Google Drive and Slides connections, and the server's time for "3 hours ago". */
+export interface RoomDrive {
+  mine: { id: string; label: string }[];
+  now: string;
+}
+
+/** The label of a Pick from Drive button: the address only when the admin has more than one connection to pick with. */
+export function pickLabel(mine: readonly { label: string }[], label: string): string {
+  return mine.length > 1 ? DW.pickFrom(label) : DW.pick;
+}
 
 type Draft = { status: RoomStatus; link: string; where: RoomWhere | ""; note: string };
 
@@ -74,6 +106,7 @@ export function RoomView({
   isAdmin,
   suggestions: initialSuggestions,
   vizzy = false,
+  drive,
 }: {
   initial: Room;
   granted: boolean;
@@ -82,6 +115,8 @@ export function RoomView({
   suggestions?: WaitingRoomChange[];
   /** RAISE_ROOM_VIZZY_ENABLED is on. */
   vizzy?: boolean;
+  /** Pick from Drive (isRoomDriveEnabled): absent with Drive off. */
+  drive?: RoomDrive;
 }) {
   const shell = useShell();
   const [room, setRoom] = useState(initial);
@@ -94,6 +129,9 @@ export function RoomView({
   const [addName, setAddName] = useState("");
   const [addGroup, setAddGroup] = useState<RoomGroup>("other");
   const canEdit = isAdmin && granted;
+  // "3 hours ago" from the server's time first, so the page reads the same before and after it loads; the browser's after a change.
+  const [nowMs, setNowMs] = useState(() => Date.parse(drive?.now ?? "") || 0);
+  const mine = drive?.mine ?? [];
 
   // Vizzy saved a room suggestion in the chat: read the room and what waits again (its card's link
   // only changes the hash, so nothing reloads by itself).
@@ -126,6 +164,7 @@ export function RoomView({
     if (r.suggestions) setSuggestions(r.suggestions);
     if (r.ok && r.room) {
       setRoom(r.room);
+      setNowMs(Date.now());
       return true;
     }
     setError({ text: roomMessage(r.error), itemId });
@@ -224,7 +263,20 @@ export function RoomView({
                         {W.edit}
                       </button>
                     ) : null}
+                    {canEdit && drive && editing !== item.id
+                      ? mine.map((c) => (
+                          <DrivePicker
+                            key={c.id}
+                            connectionId={c.id}
+                            label={pickLabel(mine, c.label)}
+                            disabled={busy}
+                            onPicked={(files) => void change({ op: "pick", id: item.id, connectionId: c.id, fileId: files[0]!.fileId }, item.id)}
+                            onError={(text) => setError({ text, itemId: item.id })}
+                          />
+                        ))
+                      : null}
                   </div>
+                  {drive && item.file ? <FileLines file={item.file} nowMs={nowMs} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "check", id: item.id }, item.id)} /> : null}
                   {(() => {
                     const s = waiting.get(item.id);
                     if (!s) return null;
@@ -381,6 +433,15 @@ export function RoomView({
         <p className="text-xs text-neutral-500">{W.memberNote}</p>
       ) : null}
 
+      {canEdit && drive && !mine.length ? (
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          {DW.connectOwnLead}{" "}
+          <Link href="/admin/account/connections/browse" className="text-blue-700 underline dark:text-blue-300">
+            {DW.connectOwnPage}
+          </Link>
+          .
+        </p>
+      ) : null}
       <p className="text-xs text-neutral-500">{W.filesStay}</p>
       {errorAt(error, null) ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">
@@ -388,5 +449,29 @@ export function RoomView({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** Under an item with a picked file: its name, kind and edit date, the last check, and what it found. */
+function FileLines({ file, nowMs, busy, canCheck, onCheck }: { file: NonNullable<RoomItemView["file"]>; nowMs: number; busy: boolean; canCheck: boolean; onCheck: () => void }) {
+  const lines = fileCheckLines(file.check);
+  return (
+    <div className="mt-1 space-y-0.5 text-xs">
+      <p className="text-neutral-700 dark:text-neutral-300">{fileLine(file, nowMs)}</p>
+      <p className="flex flex-wrap items-center gap-x-2 text-neutral-500">
+        {checkedByDrive(file.check) ? <span>{DW.checked(agoWords(file.check.at, nowMs))}</span> : null}
+        {canCheck ? (
+          <button type="button" className="text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy} onClick={onCheck}>
+            {DW.checkAgain}
+          </button>
+        ) : null}
+      </p>
+      {lines.map((line) => (
+        <p key={line.text} className={line.warning ? "text-amber-800 dark:text-amber-300" : "text-neutral-600 dark:text-neutral-400"}>
+          {line.warning ? <span aria-hidden="true">⚠ </span> : null}
+          {line.text}
+        </p>
+      ))}
+    </div>
   );
 }

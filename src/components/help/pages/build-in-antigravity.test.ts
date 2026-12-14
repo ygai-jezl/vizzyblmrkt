@@ -9,7 +9,7 @@ import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS } from "@/lib/sites/words";
 import { WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_READY, ANTIGRAVITY_REMOVE_LINES, KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { antigravityHookLine, HOOK_UNINSTALL_ANTIGRAVITY_LINE } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
@@ -41,12 +41,11 @@ describe("Build your page in Antigravity", () => {
 
   it("walks the sheet's four steps in the sheet's own words, with the idea's name filled in", () => {
     const text = md(BuildInAntigravityHelp({ ideaWords: true }));
-    for (const words of [W.button, W.installTitle, W.installText, W.connectTitle, W.makeKey, W.shownOnce, W.address, W.keyOpens, W.keySites, W.keyWork, W.askTitle, W.liveTitle, W.canTitle, W.cantTitle]) {
+    for (const words of [W.button, W.keyTitle, W.setupTitle, W.makeKey, W.shownOnce, W.workTick, W.recordTick, W.keyOpens, W.keySites, W.keyWork, W.askTitle, W.liveTitle, W.canTitle, W.cantTitle, ANTIGRAVITY_READY]) {
       expect(text, words).toContain(words);
     }
     expect(text).toContain("Build the page for my YouGrow idea “Spring seed box”");
     expect(text).toContain("Make a key for Fernhill Plants.");
-    expect(text).toContain("agy plugin install https://");
     expect(text).toContain('<yg-waitlist page-key="ygp_..."></yg-waitlist>');
     for (const c of W.can) expect(text).toContain(c.replace("{one}", "idea"));
     for (const c of W.cant) expect(text).toContain(c);
@@ -84,13 +83,28 @@ describe("Build your page in Antigravity", () => {
     }
   });
 
-  it("says the key opens Sites, Work only when ticked, and that the plugin always uses https", () => {
+  it("says the key opens Sites, Work only when ticked, with recording under Work", () => {
     const text = md(BuildInAntigravityHelp({ ideaWords: true }));
-    const connect = text.slice(text.indexOf("## Connect your brand"), text.indexOf("## Ask for the page"));
-    expect(connect).toContain(`Tick **${W.workTick}** first`);
-    expect(connect).toContain(W.httpsOnly);
-    expect(connect).toContain("over plain http");
-    expect(connect).not.toMatch(/Sites\*\* and \*\*Work\*\* ticked/);
+    const key = text.slice(text.indexOf("## Make your key"), text.indexOf("## Set up Antigravity"));
+    expect(key).toContain(`Tick **${W.workTick}** first`);
+    expect(key).toContain(`**${W.recordTick}** then shows`);
+    expect(key).not.toMatch(/Sites\*\* and \*\*Work\*\* ticked/);
+  });
+
+  it("shows the one terminal block: the plugin, both servers with the key from the prompt, https except this computer, nothing to fill in", () => {
+    const text = md(BuildInAntigravityHelp({ ideaWords: true }));
+    const setup = text.slice(text.indexOf("## Set up Antigravity"), text.indexOf("## Ask for the page"));
+    expect(setup).toContain("agy plugin install https://github.com/your-org/yougrow/tree/main/plugins/yougrow");
+    expect(setup).toContain('agy mcp add --header "Authorization: Bearer $YOUGROW_WORK_KEY" yougrow-sites https://your-yougrow-address/api/mcp/sites');
+    expect(setup).toContain("yougrow-work https://your-yougrow-address/api/mcp/work");
+    expect(setup).toContain("read -rs YOUGROW_WORK_KEY");
+    expect(setup).toContain("~/.gemini/config/mcp_config.json");
+    expect(setup).toContain("https for every address except your own computer");
+    expect(setup).toContain(`**${KEYS_PAGE_COPY.copy}**`);
+    expect(setup).not.toContain("without https://");
+    expect(setup).not.toMatch(/ygw_[a-z2-7]/);
+    expect(setup).toContain("Git Bash on Windows");
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(setup, line).toContain(line);
   });
 
   it("says how to record these chats in Work, with the one line, and quotes why Work may not be recording", () => {
@@ -98,6 +112,7 @@ describe("Build your page in Antigravity", () => {
     const work = text.slice(text.indexOf("## Record these chats in Work"), text.indexOf("## Check it worked"));
     expect(work).toContain("npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity");
     expect(work).toContain(`**${SESSION_COPY.record}**`);
+    expect(work).toContain(`**${W.recordTick}** is on unless you untick it`);
     expect(work).toContain("with no transcript");
     expect(text.slice(text.indexOf("## If you see a message"))).toContain(`"${STOPPED_LINES.sites_off}"`);
   });
@@ -133,6 +148,8 @@ describe("Work keys with the Sites tools on", () => {
     const on = md(WorkKeysHelp({ ideaWords: true, sitesKeys: true }));
     expect(on).toContain(antigravityHookLine("https://your-yougrow-address"));
     expect(on).toContain(HOOK_UNINSTALL_ANTIGRAVITY_LINE);
+    // Stopping the hook leaves the servers and their key in Antigravity: the page says how to take them off.
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(on, line).toContain(`\`${line}\``);
     expect(on).toContain("### Record Antigravity conversations");
     expect(on).toContain(`"${STOPPED_LINES.sites_off}"`);
     const off = md(WorkKeysHelp({ ideaWords: true, sitesKeys: false }));

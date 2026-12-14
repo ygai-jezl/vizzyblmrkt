@@ -10,8 +10,9 @@ import { readFaq, type FaqQuestion } from "@/lib/raise/said/faq";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
+import { isRoomDriveEnabled } from "../flags";
 import { readRoom } from "../store";
-import { roomView } from "../types";
+import { readyForInvestors, roomView } from "../types";
 import { ROOM_PAGE_WORDS, ROOM_STATUS_WORDS } from "../words";
 import { BRAND_LINE_KEYS, type BrandLineKey, type SourceKind } from "./types";
 
@@ -162,9 +163,10 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
   const approved = faq.filter(approvedAnswer);
   for (const q of approved) add({ kind: "faq", context: q.q, faqId: q.id, lines: [q.answer!] });
 
-  const view = roomView(room);
+  // As the investor's room page says it: with Drive on, a file Drive last said is in the trash or gone is on its way, even while the connection can't be used.
+  const view = roomView(room, undefined, { files: isRoomDriveEnabled() });
   const items = view.items.filter((i) => i.status !== "not_needed");
-  if (items.length) add({ kind: "room", lines: items.map((i) => `${i.name}: ${i.status === "ready" ? ROOM_STATUS_WORDS.ready : ROOM_PAGE_WORDS.onItsWay}`) });
+  if (items.length) add({ kind: "room", lines: items.map((i) => `${i.name}: ${readyForInvestors(i) ? ROOM_STATUS_WORDS.ready : ROOM_PAGE_WORDS.onItsWay}`) });
 
   let brandLines = 0;
   if (map?.state === "ok") {

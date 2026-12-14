@@ -48,20 +48,33 @@ describe("the Google Drive and Slides manifest", () => {
     expect(manifest.api.limits.source).toBeUndefined();
   });
 
-  it("says what it sees, the new Slides files it writes, and what it never does", () => {
-    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "write", "never"]);
+  it("says what it sees, each picked file's sharing setting by kind, the new Slides files it writes, and what it never does", () => {
+    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "read", "write", "never"]);
+    // Who can open a picked file is read by kind only: never who by name or address.
+    expect(manifest.shares[1]).toMatchObject({ what: "Each picked file's sharing setting", needs: ["https://www.googleapis.com/auth/drive.file"] });
+    expect(manifest.shares[1]?.detail).toContain("never who by name");
     const write = manifest.shares.find((s) => s.direction === "write")!;
     expect(write.what).toBe("New Google Slides files, when you press Save to Google Slides on a deck");
     expect(write.where).toContain("never changes or deletes the file afterwards");
     expect(write.needs).toEqual(["https://www.googleapis.com/auth/drive.file"]);
-    expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never deletes, moves or shares a file");
+    const never = manifest.shares.find((s) => s.direction === "never")?.where;
+    expect(never).toContain("never browses or searches your Drive");
+    expect(never).toContain("never deletes, moves or shares a file");
+  });
+
+  it("promises no saving while Save to Google Slides is off", () => {
+    const off = withSaving(manifest, false);
+    expect(off.shares.map((s) => s.direction)).toEqual(["read", "read", "never"]);
+    const words = [off.summary, off.disconnect, ...off.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : "")), ...off.shares.flatMap((s) => [s.what, s.detail ?? "", s.where]), ...off.produces.map((p) => p.description)].join(" ");
+    expect(words).not.toMatch(/\bsav(e|es|ed|ing)\b|make new files|ones it makes/i);
   });
 
   it("says what Google's screen asks in Google's own terms, as an instruction: the files you pick, and the Slides files it makes only while saving is on", () => {
     const asksOf = (m: typeof manifest) => m.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
     const off = withSaving(manifest, false);
     const on = withSaving(manifest, true);
-    // Off: dev's 5a manifest exactly (e57d5199f), api included: its words, two hosts, 15 seconds, no save, no write line.
+    // Off: dev's manifest exactly (582852e0c, with the data room's sharing line), api included: its
+    // words, two hosts, 15 seconds, no save, no write line. What neither side changed is spread.
     expect(off).toEqual({
       ...manifest,
       uses: ["files.pick"],
@@ -70,16 +83,41 @@ describe("the Google Drive and Slides manifest", () => {
     });
     expect(Object.keys(off)).not.toContain("whileSaving");
     expect(off.api).toEqual({ hosts: ["www.googleapis.com", "oauth2.googleapis.com"], limits: { connection: { perMinute: 30, perHour: 600 }, brand: { perMinute: 60, perHour: 1200 } }, timeoutMs: 15_000, maxBytes: 512 * 1024 });
-    expect(off.shares.map((s) => s.what)).toEqual(["The files you pick in Google's Picker", "The rest of your Drive"]);
+    expect(off.shares).toEqual([
+      {
+        what: "The files you pick in Google's Picker",
+        detail: "their name, type, link and when they were last edited",
+        direction: "read",
+        where: "Each file is one you chose in the Picker; YouGrow never lists the rest of your Drive.",
+        needs: ["https://www.googleapis.com/auth/drive.file"],
+      },
+      {
+        what: "Each picked file's sharing setting",
+        detail: "whether anyone with the link, anyone at your organisation or anyone on the internet can open it, never who by name",
+        direction: "read",
+        where: "Shown under a file you pick for the data room, so you know who can open it. YouGrow never changes who can open a file.",
+        needs: ["https://www.googleapis.com/auth/drive.file"],
+      },
+      {
+        what: "The rest of your Drive",
+        direction: "never",
+        where: "YouGrow never browses or searches your Drive, and never deletes, moves or shares a file. Your Google password never reaches YouGrow.",
+        // The parser's default for a line that needs no scope.
+        needs: [],
+      },
+    ]);
     expect(off.summary).toBe("Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick.");
     expect(asksOf(off)).toBe("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
+    expect(off.disconnect).toBe(
+      "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and files picked for the data room stay listed there, without checks. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+    );
     expect(off.uses).toEqual(["files.pick"]);
-    expect(off.shares.map((s) => s.direction)).toEqual(["read", "never"]);
-    // On: the Slides files it makes too, with the write line.
+    // On: the Slides files it makes too, with the write line after both reads.
     expect(on.summary).toBe("Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.");
     expect(asksOf(on)).toBe("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.");
     expect(on.uses).toEqual(["files.pick", "files.save"]);
-    expect(on.shares.map((s) => s.direction)).toEqual(["read", "write", "never"]);
+    expect(on.shares.map((s) => s.direction)).toEqual(["read", "read", "write", "never"]);
+    expect(on.disconnect).toBe(off.disconnect);
     for (const asks of [asksOf(off), asksOf(on)]) {
       // Google's consent line for drive.file: see, edit, create and delete only the files used with the app.
       expect(asks).toMatch(/^On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it/);

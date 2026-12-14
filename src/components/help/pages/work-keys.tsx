@@ -10,7 +10,7 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_REMOVE_LINES, connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -190,10 +190,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         <>
           <H3>{WORK_KEY_APP_LABEL.antigravity}</H3>
           <P>
-            An {WORK_KEY_APP_LABEL.antigravity} key connects the YouGrow plugin, which brings both servers. A server the key doesn&apos;t
-            open lists no tools there and says why, so a key with only {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The
-            plugin asks for your address without https:// and always uses https, so it connects to copies served over https. Its lines
-            and what it can do are in <Open href="/help/build-in-antigravity#install">Build your page in Antigravity</Open>.
+            An {WORK_KEY_APP_LABEL.antigravity} key&apos;s lines are one block: they install the YouGrow plugin and add both servers to
+            Antigravity with <C>agy mcp add</C>, with the key in Antigravity&apos;s own settings, so there&apos;s nothing to fill in
+            inside Antigravity. A server the key doesn&apos;t open lists no tools there and says why, so a key with only{" "}
+            {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The lines use https for every address except your own
+            computer&apos;s. What they do and what the editor can do are in{" "}
+            <Open href="/help/build-in-antigravity#setup">Build your page in Antigravity</Open>.
           </P>
         </>
       ) : null}
@@ -429,7 +431,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             <strong>{SESSION_COPY.record}</strong> on, the {WORK_KEY_APP_LABEL.antigravity} lines end with one more line:{" "}
             <C>{antigravityHookLine("https://your-yougrow-address")}</C>. It checks the key with Work, asks first, and keeps the
             key in your system keychain, or a private file where there is none, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
-            hooks run it once the plugin is on (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
+            hooks run it (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
           </P>
           <UL>
             <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>
@@ -447,8 +449,15 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             <li>Work records Antigravity conversations only while your copy of YouGrow has the Sites tools on.</li>
           </UL>
           <P>
-            To take it off your computer, with its key: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays, and
-            the plugin keeps working for Sites.
+            To stop recording, with the key the hook keeps: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays,
+            and the YouGrow tools keep working in Antigravity. To take those off too, with their key:{" "}
+            {ANTIGRAVITY_REMOVE_LINES.map((l, i) => (
+              <span key={l}>
+                {i > 0 ? ", " : ""}
+                <C>{l}</C>
+              </span>
+            ))}
+            .
           </P>
         </>
       ) : null}

@@ -51,7 +51,7 @@ interface SiteEntry {
 }
 
 /** Every reason string in a Google error body. */
-function googleReasons(body: unknown): string[] {
+export function googleReasons(body: unknown): string[] {
   const error = (body as { error?: unknown } | null)?.error;
   if (!error || typeof error !== "object") return [];
   const e = error as { status?: unknown; errors?: unknown; details?: unknown };

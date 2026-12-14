@@ -64,6 +64,13 @@ export const googleDriveManifest = {
       needs: [SCOPE],
     },
     {
+      what: "Each picked file's sharing setting",
+      detail: "whether anyone with the link, anyone at your organisation or anyone on the internet can open it, never who by name",
+      direction: "read",
+      where: "Shown under a file you pick for the data room, so you know who can open it. YouGrow never changes who can open a file.",
+      needs: [SCOPE],
+    },
+    {
       what: "New Google Slides files, when you press Save to Google Slides on a deck",
       detail: "the deck's slides, words, tables, chart pictures and speaker notes, in a new file named after the deck and its version",
       direction: "write",
@@ -98,5 +105,5 @@ export const googleDriveManifest = {
     asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
   },
   hooks: {},
-  disconnect: "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+  disconnect: "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and files picked for the data room stay listed there, without checks. To end access at Google too, remove YouGrow from your Google account's third party connections.",
 } satisfies ConnectorManifestInput;

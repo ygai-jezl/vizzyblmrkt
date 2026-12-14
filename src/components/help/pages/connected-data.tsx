@@ -4,6 +4,8 @@ import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
@@ -19,7 +21,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect, slidesExport }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -134,6 +136,17 @@ function ConnectorSection({ c, collect, slidesExport }: { c: ConnectorHelp; coll
               YouGrow never changes or deletes it afterwards. See <Open href="/help/raise-kit#slides">Save to Google Slides</Open>.
             </P>
           ) : null}
+          {roomDrive ? (
+            <>
+              <H3>In your data room</H3>
+              <P>
+                On Content › Raise kit › Room, press <strong>{ROOM_DRIVE_WORDS.pick}</strong> on an item to pick its file. YouGrow keeps
+                the file&apos;s name, kind, link and edit date, and checks again whether it is in the trash and who can open it: anyone,
+                anyone with the link, people at your organisation, or only people you add, never who by name. YouGrow never changes who
+                can open a file. See <Open href="/help/data-room#drive-checks">Data room</Open>.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
       <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
@@ -157,8 +170,11 @@ function ConnectorSection({ c, collect, slidesExport }: { c: ConnectorHelp; coll
  * (CONNECTORS_SEARCH_TEXT_ENABLED, ADR-0013), and `connectorSignals` whether collected numbers
  * suggest what to write (CONNECTOR_SIGNALS_ENABLED). `sharing` is whether organisations share
  * connections (CONNECTORS_SHARING_ENABLED): then a part your organisation gives your brand, as the
- * brand's own Connected view shows it, has its own section. The How to drawer passes what the
- * server said.
+ * brand's own Connected view shows it, has its own section. `roomDrive` is whether a data room
+ * item's file can be picked from Google Drive (isRoomDriveEnabled): then the Drive section says what
+ * the room keeps and checks. `slidesExport` is whether Save to Google Slides is on
+ * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
+ * line. The How to drawer passes what the server said.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -168,6 +184,7 @@ export default function ConnectedDataHelp({
   sharing = isConnectorsSharingEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
+  roomDrive = isRoomDriveEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words only while it is offered.
   const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
@@ -250,7 +267,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} />
       ))}
 
       {google.length ? (

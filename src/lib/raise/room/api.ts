@@ -4,10 +4,13 @@ import type { AdminGate } from "@/lib/connect/admin";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { DRIVE_FILE_ID, ownFilesConnections, pickedFileMeta, type DriveFileWhy } from "@/lib/connectors/files";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled } from "./flags";
-import { changeRoom, readRoom, readRoomChecked } from "./store";
+import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
+import { checkRoomFiles, checkStaleInBackground, roomFileOf, type RoomDriveDeps } from "./drive";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "./flags";
+import { changeRoom, readRoom, readRoomChecked, type RoomState } from "./store";
 import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
 import { forgetRoomReview } from "./vizzy";
 import {
@@ -35,6 +38,12 @@ import {
  * and links. When an item's "where it lives" is set, one log line, `raise_room_where`, says which
  * tool from the fixed list, never the link, so the team that runs this copy can see which file
  * connector to build first.
+ *
+ * Pick from Drive (isRoomDriveEnabled): `pick` takes a file id from Google's Picker, on a Google
+ * Drive and Slides connection the admin signed in to, asks Drive for the file and keeps what Drive
+ * said, never what the browser sent. The item's link becomes the file's link and where it lives
+ * Google Drive; its status stays. `check` checks an item's file again. Pasting another link, or
+ * setting where it lives to another tool, drops the file; clearing where it lives keeps it.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -62,11 +71,17 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("remove"), id: z.string().regex(CUSTOM_ITEM_ID) }).strict(),
   /** Vizzy's suggestion for an item (RAISE_ROOM_VIZZY_ENABLED): confirm it, or dismiss it. */
   z.object({ op: z.literal("suggestion"), id: z.string().min(1).max(128), decision: z.enum(["confirm", "dismiss"]) }).strict(),
+  /** A file picked in Google's Picker for an item (isRoomDriveEnabled): only its id and the connection; the rest comes from Drive. */
+  z.object({ op: z.literal("pick"), id: ItemId, connectionId: z.string().regex(DATA_CONNECTION_ID_RE), fileId: z.string().regex(DRIVE_FILE_ID) }).strict(),
+  /** Check an item's picked file again (isRoomDriveEnabled). */
+  z.object({ op: z.literal("check"), id: ItemId }).strict(),
 ]);
 
-export interface RoomDeps {
+export interface RoomDeps extends Omit<RoomDriveDeps, "db" | "now"> {
   db?: FirestoreLike;
   now?: () => Date;
+  /** Runs the background check after the response (tests pass their own). */
+  schedule?: (task: () => Promise<unknown>) => void;
   /** The Raise kit grant (tests pass their own). */
   granted?: (ctx: TenantContext) => Promise<boolean>;
   log?: RoomLog;
@@ -109,11 +124,38 @@ async function waitingFor(ctx: TenantContext, granted: boolean, deps: RoomDeps):
   return { suggestions: await openRoomSuggestions(ctx, { db: deps.db, now: deps.now }).catch(() => []) };
 }
 
-/** The room as the tab shows it, whether the brand's plan includes the Raise kit, and Vizzy's suggestions waiting. */
-export async function roomRead(ctx: TenantContext, deps: RoomDeps = {}): Promise<ApiResult> {
+/** The room as the tab shows it: a picked file's name and check only with Drive on. */
+export const roomTabView = (room: RoomState | null): RoomView => roomView(room, undefined, { files: isRoomDriveEnabled() });
+
+/**
+ * The room as the tab shows it, whether the brand's plan includes the Raise kit, and Vizzy's
+ * suggestions waiting. `checkFiles`: the Room tab is opening, so picked files not checked for 6 hours
+ * are checked after the response (with the grant and Drive on).
+ */
+export async function roomRead(ctx: TenantContext, deps: RoomDeps & { checkFiles?: boolean } = {}): Promise<ApiResult> {
   const [room, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
-  return { status: 200, body: { room: roomView(room), granted, ...(await waitingFor(ctx, granted, deps)) } satisfies RoomRead };
+  if (deps.checkFiles && granted) checkStaleInBackground(ctx, room, deps);
+  return { status: 200, body: { room: roomTabView(room), granted, ...(await waitingFor(ctx, granted, deps)) } satisfies RoomRead };
 }
+
+/** What a file Drive couldn't read means for a pick or Check again. */
+const DRIVE_REFUSED: Record<DriveFileWhy, ApiResult> = {
+  gone: { status: 409, body: { error: "file_gone" } },
+  no_access: { status: 409, body: { error: "file_no_access" } },
+  paused: { status: 409, body: { error: "drive_paused" } },
+  disconnected: { status: 409, body: { error: "drive_disconnected" } },
+  signin_ended: { status: 409, body: { error: "drive_signin_ended" } },
+  vault_unconfigured: { status: 503, body: { error: "drive_vault_unconfigured" } },
+  signin_unconfigured: { status: 503, body: { error: "drive_signin_unconfigured" } },
+  held: { status: 503, body: { error: "drive_held" } },
+  later: { status: 503, body: { error: "drive_later" } },
+  busy: { status: 503, body: { error: "drive_later" } },
+  off: { status: 404, body: { error: "not_found" } },
+  bad_file: { status: 400, body: { error: "invalid_input" } },
+};
+
+/** Drive's connector settings for a call (the connectors' transport, limits and log), with the room's store. */
+const driveDeps = (deps: RoomDeps): RoomDriveDeps => ({ db: deps.db, now: deps.now, drive: deps.drive, limited: deps.limited });
 
 const DECIDE_STATUS: Record<DecideRoomError, number> = { not_found: 404, suggestion_stale: 409, suggestion_gone: 409, room_unreadable: 409, no_user: 403 };
 
@@ -137,6 +179,8 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
   const body = parsed.data;
   // Vizzy's suggestions are gone with their switch off: the op is as unknown as the item would be.
   if (body.op === "suggestion" && !isRaiseRoomVizzyEnabled()) return { status: 404, body: { error: "not_found" } };
+  // Pick from Drive and Check again are gone with Drive off.
+  if ((body.op === "pick" || body.op === "check") && !isRoomDriveEnabled()) return { status: 404, body: { error: "not_found" } };
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await isRateLimited(`tenant:${ctx.tenantId}`, ROOM_LIMIT, { db: deps.db })) return { status: 429, body: { error: "rate_limited" } };
   if (body.op === "suggestion") {
@@ -147,11 +191,13 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
       // The room as it is now comes back with a refusal too, so the tab shows what changed it.
       // A room that doesn't read sends none, so the tab keeps what it shows rather than an empty room.
       const now = await readRoomChecked(ctx, deps.db).catch(() => null);
-      const room = now?.ok ? { room: roomView(now.room), granted: true } : {};
+      const room = now?.ok ? { room: roomTabView(now.room), granted: true } : {};
       return { status: DECIDE_STATUS[r.error], body: { error: r.error, ...room, ...(await waitingFor(ctx, true, deps)) } };
     }
-    return { status: 200, body: { room: roomView(r.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
+    return { status: 200, body: { room: roomTabView(r.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
   }
+  if (body.op === "pick") return pickFile(ctx, body, deps);
+  if (body.op === "check") return checkAgain(ctx, body.id, deps);
 
   // Check what the words allow before the write, so a refused link or an empty name writes nothing.
   let link: string | undefined;
@@ -183,8 +229,13 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
           if (!knownItem(body.id, r.custom)) return refuse("not_found");
           const was = r.items[body.id] ?? { at };
           whereWas = was.where;
+          // Another link, or another tool, drops the picked file: what it says would no longer be about
+          // the link. Only clearing where it lives keeps it, with its link, its checks and the investor
+          // page's trash rule.
+          const dropFile = !!was.file && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (!!body.where && body.where !== "google_drive"));
           const next: RoomItemState = {
             ...was,
+            ...(dropFile ? { file: undefined } : {}),
             ...(body.status ? { status: body.status } : {}),
             ...(body.link !== undefined ? { link: link ?? "" } : {}),
             ...(body.where !== undefined ? { where: body.where ?? undefined } : {}),
@@ -229,5 +280,61 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
     return { status: 400, body: { error: "invalid_input" } };
   }
   if (body.op === "item" && body.where && body.where !== whereWas) logRoomWhere(body.where, deps.log);
-  return { status: 200, body: { room: roomView(changed.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
+  return { status: 200, body: { room: roomTabView(changed.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
+}
+
+/**
+ * A file picked in Google's Picker, for one item: only on a connection this admin signed in to. The
+ * server asks Drive for the file and keeps what Drive said (its name, kind, link and edit date, and
+ * the first check), never what the browser sent. The item's link becomes Drive's link for the file,
+ * where it lives Google Drive, and its status stays as it was.
+ */
+async function pickFile(ctx: TenantContext, body: { id: string; connectionId: string; fileId: string }, deps: RoomDeps): Promise<ApiResult> {
+  const uid = ctx.userId ?? "";
+  const own = await ownFilesConnections(ctx, uid, { db: deps.db });
+  if (!own.some((c) => c.id === body.connectionId)) return { status: 403, body: { error: "not_signer" } };
+  const known = await readRoomChecked(ctx, deps.db);
+  if (!known.ok) return { status: 409, body: { error: "room_unreadable" } };
+  if (!knownItem(body.id, known.room?.custom ?? [])) return { status: 404, body: { error: "not_found" } };
+  const now = deps.now?.() ?? new Date();
+  const read = await pickedFileMeta(ctx, body.connectionId, body.fileId, uid, { ...deps.drive, db: deps.db, now });
+  if (!read.ok) return DRIVE_REFUSED[read.why];
+  const link = read.file.webViewLink ? roomLink(read.file.webViewLink) : null;
+  if (!link) return { status: 409, body: { error: "file_no_link" } };
+  const at = now.toISOString();
+  const file = roomFileOf(body.connectionId, read.file, at);
+  let whereWas: RoomWhere | undefined;
+  let missing = false;
+  const changed = await changeRoom(
+    ctx,
+    (r) => {
+      if (!knownItem(body.id, r.custom)) {
+        missing = true;
+        return null;
+      }
+      const was = r.items[body.id] ?? { at };
+      whereWas = was.where;
+      const items = { ...r.items, [body.id]: { ...was, link, where: "google_drive" as const, file, at, ...(uid ? { by: uid } : {}) } };
+      return { ...r, items };
+    },
+    at,
+    deps.db,
+  );
+  if (missing) return { status: 404, body: { error: "not_found" } };
+  if (!changed.ok) return changed.error === "unreadable" ? { status: 409, body: { error: "room_unreadable" } } : { status: 400, body: { error: "invalid_input" } };
+  if (whereWas !== "google_drive") logRoomWhere("google_drive", deps.log);
+  return { status: 200, body: { room: roomTabView(changed.room), granted: true, ...(await waitingFor(ctx, true, deps)) } satisfies RoomRead };
+}
+
+/** Check one item's picked file again, now: any admin, on the connection it was picked with. */
+async function checkAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): Promise<ApiResult> {
+  const room = await readRoomChecked(ctx, deps.db);
+  if (!room.ok) return { status: 409, body: { error: "room_unreadable" } };
+  if (!room.room?.items[itemId]?.file) return { status: 409, body: { error: "no_file" } };
+  const round = await checkRoomFiles(ctx, [itemId], ctx.userId ?? "", driveDeps(deps));
+  if (round.stopped === "off") return { status: 404, body: { error: "not_found" } };
+  if (round.stopped === "vault_unconfigured" || round.stopped === "signin_unconfigured") return DRIVE_REFUSED[round.stopped];
+  if (round.held) return DRIVE_REFUSED.held;
+  if (round.stopped === "busy" || round.later) return DRIVE_REFUSED.later;
+  return roomRead(ctx, deps);
 }

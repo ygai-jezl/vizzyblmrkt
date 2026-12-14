@@ -496,9 +496,10 @@ chat is recorded twice.
 ### Antigravity conversations
 
 From 0.7.0, `work-hook` records Antigravity conversations too, through the
-YouGrow plugin for Antigravity. Make an Antigravity key on **Work keys** with
-Work ticked and Record coding sessions on, turn the YouGrow plugin on in
-Antigravity, then run the same block with `--for antigravity` on its last line:
+YouGrow plugin for Antigravity. Make an Antigravity key with Work ticked and
+recording on, on **Work keys** or from **Build in Antigravity**. Its lines are
+one block: they install the plugin, add YouGrow's two servers with
+`agy mcp add`, and end with `--for antigravity`:
 
 ```sh
 npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example --for antigravity

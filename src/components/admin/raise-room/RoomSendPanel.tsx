@@ -11,7 +11,7 @@ import { ROOM_CHAT_WORDS } from "@/lib/raise/room/chat/words";
 
 /**
  * Send the room on a person (RAISE_ROOM_LINKS_ENABLED): their own room link (make it, copy it,
- * switch it off or make a new one), a short note with the link and what is still missing (Open in
+ * switch it off or make a new one), a short note with the link and what is still on its way (Open in
  * Gmail, the mail app, or Copy; YouGrow never sends it), and I sent it, which sets Room shared and
  * Last touch to today. Admins only: the page passes this only for an admin.
  */

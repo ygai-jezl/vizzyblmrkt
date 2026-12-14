@@ -428,6 +428,8 @@ export const SLIDES_WORDS = {
   logoNamed: "Google couldn't add your logo, so the slides use your brand's name.",
   logoMissing: "Saved without your logo: Google couldn't add it or your brand's name.",
   webpLogo: "Slides can't show a WebP logo, so the slides use your brand's name.",
+  /** This copy can't hand Google picture links (not https, or no key to seal them). */
+  logoOff: "This copy of YouGrow can't send pictures to Google, so the slides use your brand's name instead of your logo.",
   fontSwap: (from: string, to: string) => `Slides doesn't have ${from}, so the slides use ${to}.`,
   notFilled: "Google made the file but couldn't fill it. Open it in Drive to delete it, then try again.",
   signInRefused: "Google ended the sign in for this connection. Press Reconnect on it in Connected data, then save again.",

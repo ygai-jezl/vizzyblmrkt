@@ -252,6 +252,7 @@ describe("building a Google Slides copy", () => {
       SLIDES_WORDS.driveFull,
       SLIDES_WORDS.refused,
       SLIDES_WORDS.webpLogo,
+      SLIDES_WORDS.logoOff,
       SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"),
       SLIDES_WORDS.notFilled,
       SLIDES_WORDS.signInRefused,

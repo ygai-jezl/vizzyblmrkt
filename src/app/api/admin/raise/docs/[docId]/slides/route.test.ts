@@ -234,6 +234,23 @@ describe("saving a deck to Google Slides", () => {
     expect(ended).toEqual([]);
   });
 
+  it("says the slides use the brand's name when this copy can't send Google its PNG logo", async () => {
+    const http = { ...withLogo(), origin: "http://localhost:3002" };
+    const body = (await (await save({ version: 1 }, http)).json()) as { notes: string[] };
+    expect(body.notes).toEqual([SLIDES_WORDS.logoOff, SLIDES_WORDS.noPictures]);
+    expect(JSON.stringify(calls)).not.toContain("createImage");
+    // With no key to seal links, the same.
+    calls = [];
+    vi.stubEnv("CONNECTORS_VAULT_KEY", "");
+    const noKey = (await (await save({ version: 1 }, withLogo())).json()) as { notes: string[] };
+    expect(noKey.notes).toContain(SLIDES_WORDS.logoOff);
+    // With no logo, no logo line.
+    calls = [];
+    vi.stubEnv("CONNECTORS_VAULT_KEY", "slides-route-test-root-0123456789abcdef");
+    const plain = (await (await save({ version: 1 }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
+    expect(plain.notes).not.toContain(SLIDES_WORDS.logoOff);
+  });
+
   it("uses the brand's name for a WebP logo, and says so", async () => {
     const logo = { id: "lg_1", tenantId: "ten_acme", filename: "made-up.webp", mimeType: "image/webp", title: "Logo", byteSize: 10, isPrimary: true, createdAt: NOW.toISOString() };
     const body = (await (await save({ version: 1 }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [logo], fonts: async () => [] } }))).json()) as { notes: string[] };

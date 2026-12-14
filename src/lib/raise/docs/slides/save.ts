@@ -116,6 +116,8 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   const pictures = origin.startsWith("https://") && canSealChartTokens();
   const webp = !!theme.logoUrl && /\.webp$/i.test(theme.logoUrl);
   if (webp) notes.push(SLIDES_WORDS.webpLogo);
+  // A PNG or JPG logo this copy can't hand Google: the corner has the brand's name instead, and the page says so.
+  else if (theme.logoUrl && !pictures) notes.push(SLIDES_WORDS.logoOff);
   const logoUrl = pictures && theme.logoUrl && !webp ? `${origin}${theme.logoUrl}` : null;
   const chartUrl = pictures
     ? (slide: { id: string }, block: { id: string }, size: { width: number; height: number }) =>

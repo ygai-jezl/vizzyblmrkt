@@ -48,6 +48,13 @@ export const SITES_WRITE_WORDS = {
   ],
 } as const;
 
+/** What any Sites tool can answer when the call itself goes wrong. */
+export const SITES_CALL_WORDS = {
+  invalidInput: "Something in that isn't what this tool takes. Check the arguments and try again.",
+  keyFailed: "YouGrow couldn't make the page key just now. Try again in a minute.",
+  failed: "YouGrow couldn't do that just now. Try again in a minute.",
+} as const;
+
 /** Where sign ups work, for the kit's answer. */
 export function onSitesLine(sites: readonly string[]): string {
   return sites.length === 1 ? `Sign ups work only on ${sites[0]}, the brand's verified site.` : `Sign ups work only on the brand's verified sites: ${sites.join(", ")}.`;

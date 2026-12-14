@@ -4,8 +4,9 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
-import { isSitesLooksEnabled } from "@/lib/sites/flags";
-import { PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled } from "@/lib/sites/flags";
+import { SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
+import { EDITOR_DOOR_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
 const SNIPPET = `<script src="https://YOUR-YOUGROW/sites.js" defer></script>
 <yg-waitlist key="ygp_..."></yg-waitlist>`;
@@ -14,6 +15,8 @@ const MORE_PARTS = `<yg-count key="ygp_..."></yg-count>
 <yg-leaderboard key="ygp_..."></yg-leaderboard>
 <yg-status key="ygp_..."></yg-status>
 <yg-share key="ygp_..."></yg-share>`;
+
+const REACT = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
 const STYLE = `yg-waitlist {
   --yg-accent: #1f6f43;
@@ -31,6 +34,8 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const sending = place("sending");
   // The brand's look gives the parts their button colours (SITES_LOOKS_ENABLED); read on the server only.
   const looks = isSitesLooksEnabled();
+  // Build in Antigravity on the same tab (SITES_EDITOR_DOOR_ENABLED); read on the server only.
+  const editor = isSitesEditorDoorEnabled();
   return (
     <article>
       <H1>Put your waitlist on any page</H1>
@@ -98,6 +103,14 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
         When someone confirms their email, the link brings them back to the page they signed up on, showing their place and share link.
         Their share link points at that page too.
       </P>
+      <P>In React and Next.js, write page-key in place of key. {SITES_WRITE_WORDS.reactKey}</P>
+      <Code title="React">{REACT}</Code>
+      {editor ? (
+        <P>
+          Building the page with an AI editor? Press <strong>{EDITOR_DOOR_WORDS.button}</strong> on the same tab: the steps are in{" "}
+          <Open href="/help/build-in-antigravity">Build your page in Antigravity</Open>.
+        </P>
+      ) : null}
 
       <H2 id="domain">Verify your domain</H2>
       <P>

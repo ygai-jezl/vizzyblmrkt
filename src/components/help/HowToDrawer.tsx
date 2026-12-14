@@ -65,6 +65,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     workQuickEdit: shell?.workQuickEdit ?? false,
     workKeys: shell?.workKeys ?? false,
     workDelivery: shell?.workDelivery ?? false,
+    sitesKeys: shell?.sitesKeys ?? false,
     ideas: shell?.ideas ?? false,
     ideaWords: shell?.ideaWords ?? false,
     onboarding: shell?.onboarding ?? false,

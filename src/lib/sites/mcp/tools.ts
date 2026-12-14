@@ -6,7 +6,7 @@ import type { PageReader } from "../pageCheck";
 import type { KeyAccess, KeyToolDeps } from "@/lib/work/keyTools";
 import type { WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
-import { SITES_TOOL_NOTE } from "./words";
+import { SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
 
 /**
  * The Sites tools (slice 4): what YouGrow's Sites server offers an AI editor such as Antigravity,
@@ -61,7 +61,7 @@ const invalid = (error: z.ZodError): SitesRefusal => ({
   ok: false,
   status: 400,
   error: "invalid_input",
-  message: "Something in that isn't what this tool takes. Check the arguments and try again.",
+  message: SITES_CALL_WORDS.invalidInput,
   issues: error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
 });
 

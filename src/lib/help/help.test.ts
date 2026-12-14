@@ -103,6 +103,9 @@ vi.hoisted(() => {
   process.env.SITES_PAGE_KEYS_ENABLED = "true";
   process.env.SITES_PAGES_ENABLED = "true";
   process.env.SITES_LOOKS_ENABLED = "true";
+  // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
+  process.env.SITES_MCP_ENABLED = "true";
+  process.env.SITES_EDITOR_DOOR_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -2406,7 +2409,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    // Antigravity's lines are on Build in Antigravity, with the Sites tools (slice 4).
+    // Antigravity's lines are on Build your page in Antigravity: Work keys links there (slice 4).
     for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);

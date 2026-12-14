@@ -7,7 +7,7 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { isSitesMcpEnabled } from "../flags";
 import { runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
 import { SITES_TOOLS } from "./catalog";
-import { SITES_INSTRUCTIONS } from "./words";
+import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
 
 /**
  * POST /api/mcp/sites: YouGrow's Sites server for an AI editor (slice 4, SITES_MCP_ENABLED), in
@@ -52,7 +52,7 @@ function asMcpTool(t: SitesTool): McpServerTool {
 
 function failed(tool: string, err: unknown): SitesAnswer {
   console.error(JSON.stringify({ severity: "ERROR", message: "[sites_mcp] tool failed", tool, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
-  return { ok: false, status: 500, error: "internal", message: "YouGrow couldn't do that just now. Try again in a minute." };
+  return { ok: false, status: 500, error: "internal", message: SITES_CALL_WORDS.failed };
 }
 
 function refusalText(r: Extract<SitesAnswer, { ok: false }>): string {

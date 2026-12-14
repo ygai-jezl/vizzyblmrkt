@@ -10,7 +10,7 @@ import { currentPageKey, makePageKey } from "../pageKeys";
 import { PAGE_STATUS_WORDS, panelWords, YOUR_PAGES_ERRORS } from "../words";
 import { ideaOf } from "./reads";
 import { sitesDone, sitesRefuse, sitesTool, type SitesCall, type SitesTool } from "./tools";
-import { onSitesLine, SITES_READ_WORDS, SITES_WRITE_WORDS as W } from "./words";
+import { onSitesLine, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS as W } from "./words";
 
 /**
  * The Sites write tools (slice 4): get_page_kit, the code that puts an idea's waitlist on a page in
@@ -113,7 +113,7 @@ const getPageKit = sitesTool({
         key = r.key;
         made = true;
       } else key = await currentPageKey(call.ctx, c.id, { db });
-      if (!key) return sitesRefuse(503, "unavailable", "YouGrow couldn't make the page key just now. Try again in a minute.");
+      if (!key) return sitesRefuse(503, "unavailable", SITES_CALL_WORDS.keyFailed);
     }
     const look = isSitesLooksEnabled() && brandLookKey(call.brand) ? lookLinks(call.brand.id, call.origin) : null;
     const sites = pageOrigins(call.brand.allowedOrigins ?? [], [platformOrigin(), call.origin]);

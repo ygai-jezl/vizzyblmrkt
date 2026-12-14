@@ -525,6 +525,7 @@ export default function RaiseKitHelp({
               [SLIDES_WORDS.saveFirst, "Choose Save changes, then save to Google Slides again."],
               [SLIDES_WORDS.connectFirst, "Choose Connect Google Drive and Slides, sign in with your Google account and allow it, then come back to the deck."],
               [SLIDES_WORDS.notSigner, "Connect your own Google account from Browse on Connected data, or ask the admin who signed in to save it."],
+              [SLIDES_WORDS.accountsChanged, `Nothing was saved. Reload the page, read ${SLIDES_WORDS.title} for the Google account it names, then save again.`],
               [SLIDES_WORDS.noPictures, "Add the charts in Slides, or ask whoever runs your YouGrow to check it runs on a public https address."],
               [SLIDES_WORDS.chartsSome(1), "Add that chart in Slides, or save again in a minute for a new copy with every chart."],
               [SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), "Change the font in Slides if you have it there, or keep the one Slides chose."],

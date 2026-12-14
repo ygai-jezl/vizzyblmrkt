@@ -22,6 +22,8 @@ export interface SlidesDialogState {
   needs: number;
   /** The Google account a save goes to, when its address is known. */
   account?: string | null;
+  /** The connection the save goes to, sent with it: the route refuses the save if it changed. */
+  connectionId?: string | null;
 }
 
 /**
@@ -33,6 +35,7 @@ export function slidesDialogLines(s: SlidesDialogState): { lines: string[]; canS
   if (s.state === "connect") return { lines: [SLIDES_WORDS.connectFirst], canSave: false, connect: true };
   if (s.state === "not_signer") return { lines: [SLIDES_WORDS.notSigner], canSave: false, connect: false };
   if (s.dirty) return { lines: [SLIDES_WORDS.saveFirst], canSave: false, connect: false };
+  if (!s.connectionId) return { lines: [SLIDES_WORDS.accountsChanged], canSave: false, connect: false };
   return {
     lines: [
       ...(showsUkReminder(s.audience) ? [UK_PROMOTION_REMINDER] : []),
@@ -46,7 +49,7 @@ export function slidesDialogLines(s: SlidesDialogState): { lines: string[]; canS
 }
 
 /** Before you save to Google Slides. Admins only: the studio shows the button only to them. */
-export function SlidesDialog({ open, busy, onSave, onCancel, ...state }: SlidesDialogState & { open: boolean; busy: boolean; onSave: () => void; onCancel: () => void }) {
+export function SlidesDialog({ open, busy, onSave, onCancel, ...state }: SlidesDialogState & { open: boolean; busy: boolean; onSave: (connectionId: string) => void; onCancel: () => void }) {
   const { lines, canSave, connect } = slidesDialogLines(state);
   return (
     <Modal open={open} onClose={onCancel} title={SLIDES_WORDS.title}>
@@ -67,7 +70,7 @@ export function SlidesDialog({ open, busy, onSave, onCancel, ...state }: SlidesD
             </Link>
           ) : null}
           {canSave ? (
-            <button type="button" disabled={busy} onClick={onSave} className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:border-white dark:bg-white dark:text-neutral-900">
+            <button type="button" disabled={busy} onClick={() => state.connectionId && onSave(state.connectionId)} className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:border-white dark:bg-white dark:text-neutral-900">
               {SLIDES_WORDS.save}
             </button>
           ) : null}

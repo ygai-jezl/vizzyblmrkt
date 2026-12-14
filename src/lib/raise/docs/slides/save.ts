@@ -12,6 +12,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { platformOrigin } from "@/lib/platform/origin";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
+import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { byLabel, canUseRaiseKit, overLimit, type ApiDeps } from "../adminApi";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { isRaiseSlidesExportEnabled } from "../flags";
@@ -29,8 +30,8 @@ import { sendDeck, type SaveFailure, type SlidesCall } from "./send";
  * new Slides file in the Drive of the admin who signed in to the brand's Google Drive connection,
  * then its link kept on the deck. Checked in this order: the same origin, the switch, signed in, an
  * admin, the brand's plan (the Raise kit's grant, as for the deck: no credits), the brand's limit,
- * the version they see is the current one, a connection they signed in to, its token. YouGrow never
- * changes or deletes the file afterwards.
+ * the version they see is the current one, a connection they signed in to and the same one the page
+ * named (connectionId), its token. YouGrow never changes or deletes the file afterwards.
  */
 
 /** A save is a handful of Slides writes, and Google allows 60 a minute for each person: a few a minute per brand. */
@@ -67,7 +68,8 @@ export interface SlidesDeps extends ApiDeps {
   now?: () => Date;
 }
 
-const Body = z.object({ version: z.number().int().min(1) }).strict();
+/** The version the page shows, and the connection its dialog named: only the deck page saves. */
+const Body = z.object({ version: z.number().int().min(1), connectionId: z.string().regex(DATA_CONNECTION_ID_RE) }).strict();
 
 const FAILED: Record<SaveFailure, { status: number; error: string; message: string }> = {
   sign_in: { status: 409, error: "google_sign_in", message: SLIDES_WORDS.signInRefused },
@@ -101,6 +103,8 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   const target = await (deps.saveTarget ?? ((c: TenantContext) => saveTargetFor(c, actor, { db: deps.db, ...deps.service })))(ctx);
   if (target.state === "none") return json({ error: "no_connection", message: SLIDES_WORDS.connectFirst }, 409);
   if (target.state === "not_signer") return json({ error: "not_signer", message: SLIDES_WORDS.notSigner }, 403);
+  // The dialog named one Google account; an account connected since (in another tab) would get the file.
+  if (target.connectionId !== parsed.data.connectionId) return json({ error: "accounts_changed", message: SLIDES_WORDS.accountsChanged }, 409);
   const access = await (deps.saveAccess ?? ((c: TenantContext, id: string) => filesSaveAccess(c, actor, id, { db: deps.db, ...deps.service })))(ctx, target.connectionId);
   if (!access.ok) return json({ error: access.error, ...(access.message ? { message: access.message } : {}) }, access.status);
 

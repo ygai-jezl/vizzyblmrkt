@@ -77,7 +77,7 @@ export interface SlidesSaved {
   message?: string;
   url?: string;
 }
-export const saveToSlides = (id: string, version: number) => call<SlidesSaved>(`${one(id)}/slides`, post({ version }));
+export const saveToSlides = (id: string, version: number, connectionId: string) => call<SlidesSaved>(`${one(id)}/slides`, post({ version, connectionId }));
 
 /** Download data: the export route sends the deck as a file. */
 export const exportHref = (id: string) => `${one(id)}/export`;

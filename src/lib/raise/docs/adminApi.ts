@@ -198,9 +198,10 @@ export interface DeckView {
   /**
    * RAISE_SLIDES_EXPORT_ENABLED, for an admin: ready when they signed in to a Google Drive connection,
    * not_signer when the brand's is someone else's, connect when it has none; null when off or a member.
-   * account is the Google account a ready save goes to, when Google named its address.
+   * A ready one names the admin's own connection a save goes to (sent back with the save, which is
+   * refused if it changed) and its Google account, when Google named its address.
    */
-  slidesSave: { state: "ready" | "not_signer" | "connect"; account?: string | null } | null;
+  slidesSave: { state: "ready"; connectionId: string; account: string | null } | { state: "not_signer" | "connect" } | null;
 }
 
 export interface LookView {
@@ -331,7 +332,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     slidesSave:
       slidesOn && granted && target
         ? target.state === "ready"
-          ? { state: "ready", account: target.label }
+          ? { state: "ready", connectionId: target.connectionId, account: target.label }
           : { state: target.state === "not_signer" ? "not_signer" : "connect" }
         : null,
   };

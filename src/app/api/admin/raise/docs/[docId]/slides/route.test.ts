@@ -16,10 +16,14 @@ const { deckView } = await import("@/lib/raise/docs/adminApi");
 const { RAISE_MESSAGES, SLIDES_WORDS } = await import("@/lib/raise/docs/words");
 const { ACME, ACME_MEMBER, FERNHILL, NOW } = await import("@/lib/raise/docs/testing/fixtures");
 const { acmeSlides } = await import("@/lib/raise/docs/testing/view");
+const { createDataConnection } = await import("@/lib/tenant");
+const { healthyAt } = await import("@/lib/connectors/health");
 type ConnectorResponse = import("@/lib/connectors/safeFetch").ConnectorResponse;
 type SlidesDeps = import("@/lib/raise/docs/slides/save").SlidesDeps;
 
 const FILE = "made-up-presentation-0001";
+/** The admin's own Drive connection, as the deck page names it and the save route finds it. */
+const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
 const ORIGIN = "https://app.yougrow.test";
 const ok = (body: unknown): ConnectorResponse => ({ ok: true, status: 200, body });
 // As connectorFetch names each status.
@@ -62,7 +66,7 @@ function deps(over: Partial<SlidesDeps> = {}): SlidesDeps {
     db,
     granted: async () => true,
     limited: async () => false,
-    saveTarget: async () => ({ state: "ready", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" }),
+    saveTarget: async () => ({ state: "ready", connectionId: CONN, label: "alex@example.com" }),
     saveAccess: async () => access,
     signInEnded: async (_c, id) => void ended.push(id),
     isGoogleFont: async () => false,
@@ -80,8 +84,8 @@ function deps(over: Partial<SlidesDeps> = {}): SlidesDeps {
     ...over,
   };
 }
-const req = (headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/admin/raise/docs/x/slides`, { method: "POST", headers: { "content-type": "application/json", host: "app.yougrow.test", ...headers }, body: JSON.stringify({ version: 1 }) });
-const save = (body: unknown = { version: 1 }, d: SlidesDeps = deps(), ctx = ACME) => saveSlidesFromRequest(ctx, req(), docId, body, d);
+const req = (headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/admin/raise/docs/x/slides`, { method: "POST", headers: { "content-type": "application/json", host: "app.yougrow.test", ...headers }, body: JSON.stringify({ version: 1, connectionId: CONN }) });
+const save = (body: unknown = { version: 1, connectionId: CONN }, d: SlidesDeps = deps(), ctx = ACME) => saveSlidesFromRequest(ctx, req(), docId, body, d);
 const post = (headers: Record<string, string> = {}) => route.POST(req(headers), { params: Promise.resolve({ docId }) });
 
 describe("the Save to Google Slides route", () => {
@@ -127,14 +131,14 @@ describe("saving a deck to Google Slides", () => {
   });
 
   it("refuses a brand without the Raise kit, over its limit, another brand's deck and a version that isn't the current one", async () => {
-    expect((await save({ version: 1 }, deps({ granted: async () => false }))).status).toBe(403);
-    const limited = await save({ version: 1 }, deps({ limited: async () => true }));
+    expect((await save({ version: 1, connectionId: CONN }, deps({ granted: async () => false }))).status).toBe(403);
+    const limited = await save({ version: 1, connectionId: CONN }, deps({ limited: async () => true }));
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({ error: "rate_limited", message: SLIDES_WORDS.rateLimited });
-    expect((await save({ version: 1 }, deps(), FERNHILL)).status).toBe(404);
+    expect((await save({ version: 1, connectionId: CONN }, deps(), FERNHILL)).status).toBe(404);
     const slides = acmeSlides().map((s, i) => (i === 1 ? { ...s, headline: "Changed" } : s));
     expect((await saveRaiseVersion(ACME, docId, { baseVersion: 1, slides, by: "usr_admin" }, { db })).ok).toBe(true);
-    const stale = await save({ version: 1 });
+    const stale = await save({ version: 1, connectionId: CONN });
     expect(stale.status).toBe(409);
     // Someone saved a newer version: the studio's own words for that, not Save your changes first.
     expect(await stale.json()).toEqual({ error: "stale_version", version: 2, message: RAISE_MESSAGES.stale });
@@ -143,15 +147,65 @@ describe("saving a deck to Google Slides", () => {
   });
 
   it("says to connect first with no connection, and refuses an admin who didn't sign in to it", async () => {
-    const none = await save({ version: 1 }, deps({ saveTarget: async () => ({ state: "none" }) }));
+    const none = await save({ version: 1, connectionId: CONN }, deps({ saveTarget: async () => ({ state: "none" }) }));
     expect(none.status).toBe(409);
     expect(await none.json()).toEqual({ error: "no_connection", message: SLIDES_WORDS.connectFirst });
-    const other = await save({ version: 1 }, deps({ saveTarget: async () => ({ state: "not_signer" }) }));
+    const other = await save({ version: 1, connectionId: CONN }, deps({ saveTarget: async () => ({ state: "not_signer" }) }));
     expect(other.status).toBe(403);
     expect(await other.json()).toEqual({ error: "not_signer", message: SLIDES_WORDS.notSigner });
-    const paused = await save({ version: 1 }, deps({ saveAccess: async () => ({ ok: false, status: 409, error: "paused", message: "Paused." }) }));
+    const paused = await save({ version: 1, connectionId: CONN }, deps({ saveAccess: async () => ({ ok: false, status: 409, error: "paused", message: "Paused." }) }));
     expect(paused.status).toBe(409);
     expect(calls).toEqual([]);
+  });
+
+  it("saves only to the connection the page named: another one gets 409 with no Google call and nothing written", async () => {
+    const saveAccess = vi.fn(async () => access);
+    // An account connected in another tab since the page opened: the save would go to its Drive.
+    const changed = await save({ version: 1, connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb" }, deps({ saveAccess }));
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "accounts_changed", message: SLIDES_WORDS.accountsChanged });
+    expect(saveAccess).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports ?? []).toEqual([]);
+    // The one it named saves.
+    expect((await save({ version: 1, connectionId: CONN }, deps({ saveAccess }))).status).toBe(200);
+    expect(saveAccess).toHaveBeenCalledWith(ACME, CONN);
+  });
+
+  it("needs the connection's id in the body, in its own shape, and nothing else", async () => {
+    for (const body of [{ version: 1 }, { version: 1, connectionId: "" }, { version: 1, connectionId: "alex@example.com" }, { version: 1, connectionId: CONN, extra: true }]) {
+      expect((await save(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses another admin's connection id, with the real lookup: 409 beside your own, 403 when you have none", async () => {
+    // Drive is offered only with a sign in client set up on this copy.
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
+    vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", ORIGIN);
+    const at = "2026-12-01T09:00:00.000Z";
+    const drive = (id: string, ownerUid: string, label: string) =>
+      createDataConnection(
+        ACME,
+        { id, connectorId: "google-drive", method: "oauth_pkce", label, account: `${ownerUid}-google`, ownerUid, grants: [], secrets: {}, tokenExpiresAt: null, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null },
+        [{ kind: "connected", by: ownerUid, at }],
+        db,
+      );
+    const teammates = "dcn_cccccccccccccccccccc";
+    await drive(teammates, "usr_admin2", "sam@example.com");
+    const saveAccess = vi.fn(async () => access);
+    const real = { saveTarget: undefined, saveAccess };
+    const none = await save({ version: 1, connectionId: teammates }, deps(real));
+    expect(none.status).toBe(403);
+    expect(await none.json()).toEqual({ error: "not_signer", message: SLIDES_WORDS.notSigner });
+    await drive(CONN, "usr_admin", "alex@example.com");
+    const beside = await save({ version: 1, connectionId: teammates }, deps(real));
+    expect(beside.status).toBe(409);
+    expect(await beside.json()).toEqual({ error: "accounts_changed", message: SLIDES_WORDS.accountsChanged });
+    expect(saveAccess).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports ?? []).toEqual([]);
   });
 
   it("passes on what Google said: an ended sign in, the Slides API off, a full Drive, another refusal, busy", async () => {
@@ -160,7 +214,7 @@ describe("saving a deck to Google Slides", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "google_sign_in", message: SLIDES_WORDS.signInRefused });
     // A 401 marks the connection's sign in as ended, so its card shows Reconnect.
-    expect(ended).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    expect(ended).toEqual([CONN]);
     expect(SLIDES_WORDS.signInRefused).toContain("Press Reconnect");
     calls = [];
     google = (_c, i) => (i === 0 ? refused(403, { error: { errors: [{ reason: "storageQuotaExceeded" }] } }) : undefined);
@@ -179,7 +233,7 @@ describe("saving a deck to Google Slides", () => {
     expect(res.status).toBe(504);
     expect(await res.json()).toEqual({ error: "google_no_answer", message: 'Google didn\'t answer in time, and may have made an empty file named "Acme pre-seed, version 1". Look in Drive before you save again.' });
     // Only the 401 touched the connection.
-    expect(ended).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    expect(ended).toEqual([CONN]);
     calls = [];
     google = (_c, i) => (i === 0 ? refused(403, { error: { details: [{ reason: "SERVICE_DISABLED" }] } }) : undefined);
     res = await save();
@@ -194,7 +248,7 @@ describe("saving a deck to Google Slides", () => {
   });
 
   it("still answers saved with the link when the deck's line can't be written, and says the copy isn't listed", async () => {
-    const res = await save({ version: 1 }, deps({ record: async () => Promise.reject(new Error("made-up database outage")) }));
+    const res = await save({ version: 1, connectionId: CONN }, deps({ record: async () => Promise.reject(new Error("made-up database outage")) }));
     const body = (await res.json()) as { saved: { url: string; message: string }; notes: string[]; copies?: unknown };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.saved).toMatchObject({ url: `https://docs.google.com/presentation/d/${FILE}/edit`, message: "Saved version 1 to Google Slides." });
@@ -203,7 +257,7 @@ describe("saving a deck to Google Slides", () => {
     expect(body).not.toHaveProperty("copies");
     // A deck deleted meanwhile is the same.
     calls = [];
-    const gone = (await (await save({ version: 1 }, deps({ record: async () => ({ ok: false, status: 404, error: "not_found" }) }))).json()) as { notes: string[] };
+    const gone = (await (await save({ version: 1, connectionId: CONN }, deps({ record: async () => ({ ok: false, status: 404, error: "not_found" }) }))).json()) as { notes: string[] };
     expect(gone.notes).toContain(SLIDES_WORDS.notListed);
   });
 
@@ -223,7 +277,7 @@ describe("saving a deck to Google Slides", () => {
     expect(body.notes).toContain(SLIDES_WORDS.noPictures);
     google = () => undefined;
     calls = [];
-    body = (await (await save({ version: 1 }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
+    body = (await (await save({ version: 1, connectionId: CONN }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
     expect(body.notes).toContain(SLIDES_WORDS.noPictures);
     expect(JSON.stringify(calls)).not.toContain("createImage");
   });
@@ -235,7 +289,7 @@ describe("saving a deck to Google Slides", () => {
 
   it("keeps the chart when Google refuses the logo, uses the brand's name there, and says so", async () => {
     google = (c) => (logoBatch(c) ? refused(400, { error: { message: "The provided image is too large." } }) : undefined);
-    const res = await save({ version: 1 }, withLogo());
+    const res = await save({ version: 1, connectionId: CONN }, withLogo());
     const body = (await res.json()) as { notes: string[] };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.notes).toEqual([SLIDES_WORDS.logoNamed]);
@@ -252,7 +306,7 @@ describe("saving a deck to Google Slides", () => {
       const names = reqs.some((q) => q.createShape?.objectId && logoIds.has(q.createShape.objectId));
       return pictureBatch(c) || names ? refused(429) : undefined;
     };
-    const res = await save({ version: 1 }, withLogo());
+    const res = await save({ version: 1, connectionId: CONN }, withLogo());
     const body = (await res.json()) as { saved: { url: string }; notes: string[] };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.notes).toEqual([SLIDES_WORDS.noPictures, SLIDES_WORDS.logoMissing]);
@@ -262,29 +316,29 @@ describe("saving a deck to Google Slides", () => {
 
   it("says the slides use the brand's name when this copy can't send Google its PNG logo", async () => {
     const http = { ...withLogo(), origin: "http://localhost:3002" };
-    const body = (await (await save({ version: 1 }, http)).json()) as { notes: string[] };
+    const body = (await (await save({ version: 1, connectionId: CONN }, http)).json()) as { notes: string[] };
     expect(body.notes).toEqual([SLIDES_WORDS.logoOff, SLIDES_WORDS.noPictures]);
     expect(JSON.stringify(calls)).not.toContain("createImage");
     // With no key to seal links, the same.
     calls = [];
     vi.stubEnv("CONNECTORS_VAULT_KEY", "");
-    const noKey = (await (await save({ version: 1 }, withLogo())).json()) as { notes: string[] };
+    const noKey = (await (await save({ version: 1, connectionId: CONN }, withLogo())).json()) as { notes: string[] };
     expect(noKey.notes).toContain(SLIDES_WORDS.logoOff);
     // With no logo, no logo line.
     calls = [];
     vi.stubEnv("CONNECTORS_VAULT_KEY", "slides-route-test-root-0123456789abcdef");
-    const plain = (await (await save({ version: 1 }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
+    const plain = (await (await save({ version: 1, connectionId: CONN }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
     expect(plain.notes).not.toContain(SLIDES_WORDS.logoOff);
   });
 
   it("uses the brand's name for a WebP logo, and says so", async () => {
     const logo = { id: "lg_1", tenantId: "ten_acme", filename: "made-up.webp", mimeType: "image/webp", title: "Logo", byteSize: 10, isPrimary: true, createdAt: NOW.toISOString() };
-    const body = (await (await save({ version: 1 }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [logo], fonts: async () => [] } }))).json()) as { notes: string[] };
+    const body = (await (await save({ version: 1, connectionId: CONN }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [logo], fonts: async () => [] } }))).json()) as { notes: string[] };
     expect(body.notes).toEqual([SLIDES_WORDS.webpLogo]);
     expect(JSON.stringify(calls)).not.toContain("made-up.webp");
     const png = { ...logo, filename: "made-up.png", mimeType: "image/png" };
     calls = [];
-    await save({ version: 1 }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [png], fonts: async () => [] } }));
+    await save({ version: 1, connectionId: CONN }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [png], fonts: async () => [] } }));
     expect(JSON.stringify(calls)).toContain(`${ORIGIN}/api/brand-logo/ten_acme/made-up.png`);
   });
 
@@ -301,13 +355,13 @@ describe("the deck page's Save to Google Slides state", () => {
   const theme = { loadTenant: async () => null, logos: async () => [], fonts: async () => [] };
   const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none", granted = true, label: string | null = "alex@example.com") => {
     const doc = (await readRaiseDoc(ACME, docId, { db }))!;
-    return (await deckView(ctx, doc, { db, theme, granted: async () => granted, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label } : { state }) })).slidesSave;
+    return (await deckView(ctx, doc, { db, theme, granted: async () => granted, saveTarget: async () => (state === "ready" ? { state, connectionId: CONN, label } : { state }) })).slidesSave;
   };
 
   it("tells an admin whether they can save, must connect, or aren't the signer, and tells a member nothing", async () => {
     // Ready names the Google account the save goes to, when Google named its address.
-    expect(await view(ACME, "ready")).toEqual({ state: "ready", account: "alex@example.com" });
-    expect(await view(ACME, "ready", true, null)).toEqual({ state: "ready", account: null });
+    expect(await view(ACME, "ready")).toEqual({ state: "ready", connectionId: CONN, account: "alex@example.com" });
+    expect(await view(ACME, "ready", true, null)).toEqual({ state: "ready", connectionId: CONN, account: null });
     expect(await view(ACME, "not_signer")).toEqual({ state: "not_signer" });
     expect(await view(ACME, "none")).toEqual({ state: "connect" });
     expect(await view(ACME_MEMBER, "ready")).toBeNull();

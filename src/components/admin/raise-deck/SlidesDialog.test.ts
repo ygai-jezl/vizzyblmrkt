@@ -15,7 +15,8 @@ const { VersionsDrawer } = await import("./VersionsDrawer");
 const { DeckStudio } = await import("./DeckStudio");
 
 const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
-const base = { state: "ready" as const, dirty: false, audience: "investor" as const, title: "Acme pre-seed", version: 5, needs: 0 };
+const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
+const base = { state: "ready" as const, dirty: false, audience: "investor" as const, title: "Acme pre-seed", version: 5, needs: 0, connectionId: CONN };
 
 describe("Save to Google Slides: what the dialog says", () => {
   it("puts the UK reminder first on an investor deck, then what each save makes", () => {
@@ -72,8 +73,26 @@ describe("Save to Google Slides on the deck page", () => {
 
   it("shows the button only when the view offers it (admins, switch on)", () => {
     expect(studio()).not.toContain(SLIDES_WORDS.button);
-    expect(studio({ slidesSave: { state: "ready" } })).toContain(SLIDES_WORDS.button);
+    expect(studio({ slidesSave: { state: "ready", connectionId: CONN, account: "alex@example.com" } })).toContain(SLIDES_WORDS.button);
     expect(studio({ slidesSave: { state: "connect" } })).toContain(SLIDES_WORDS.button);
+  });
+
+  it("hands Save the connection it names, and offers no Save without one", () => {
+    // Walk the dialog's elements (no browser here) to the Save button and press it.
+    type El = { type: unknown; props: { children?: unknown; onClick?: () => void } };
+    const find = (node: unknown, text: string): El | null => {
+      if (Array.isArray(node)) return node.map((n) => find(n, text)).find(Boolean) ?? null;
+      if (!node || typeof node !== "object" || !("props" in node)) return null;
+      const el = node as El;
+      if (el.type === "button" && el.props.children === text) return el;
+      return find(el.props.children, text);
+    };
+    const onSave = vi.fn();
+    const props = { open: true, busy: false, onSave, onCancel: () => {} };
+    find(SlidesDialog({ ...base, ...props }), SLIDES_WORDS.save)!.props.onClick!();
+    expect(onSave).toHaveBeenCalledWith(CONN);
+    expect(find(SlidesDialog({ ...base, ...props, connectionId: null }), SLIDES_WORDS.save)).toBeNull();
+    expect(slidesDialogLines({ ...base, connectionId: null })).toEqual({ lines: [SLIDES_WORDS.accountsChanged], canSave: false, connect: false });
   });
 
   it("renders the Google account's line under the line on each save", () => {
@@ -139,6 +158,7 @@ describe("Save to Google Slides in the help", () => {
       SLIDES_WORDS.saveFirst,
       SLIDES_WORDS.connectFirst,
       SLIDES_WORDS.notSigner,
+      SLIDES_WORDS.accountsChanged,
       SLIDES_WORDS.noPictures,
       SLIDES_WORDS.chartsSome(1),
       SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"),

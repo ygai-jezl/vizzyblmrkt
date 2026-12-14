@@ -424,6 +424,8 @@ export const SLIDES_WORDS = {
   connectFirst: "Connect Google Drive and Slides first. Each save makes a new file in your Drive.",
   connect: "Connect Google Drive and Slides",
   notSigner: "Only the admin who signed in to this Google account can save to its Drive.",
+  /** The page named one Google account, and the save would now go to another (one connected in another tab). */
+  accountsChanged: "Your Google accounts changed since this page opened. Reload the page and save again.",
   noPictures: "Saved without the chart pictures: Google couldn't fetch them from this copy of YouGrow.",
   /** Some charts in, some left out. */
   chartsSome: (n: number) => `Saved without ${n === 1 ? "1 chart picture" : `${n} chart pictures`}: Google couldn't add ${n === 1 ? "it" : "them"}.`,

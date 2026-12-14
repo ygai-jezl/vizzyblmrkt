@@ -114,11 +114,11 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   }, []);
 
   // Save to Google Slides: the saved version, never unsaved changes (the dialog says so first).
-  async function saveSlides() {
+  async function saveSlides(connectionId: string) {
     if (dirty) return;
     setBusy("slides");
     setMessage(null);
-    const r = await saveToSlides(view.id, view.version);
+    const r = await saveToSlides(view.id, view.version, connectionId);
     setBusy(null);
     setPanel(null);
     const saved = r.ok ? r.data.saved : undefined;
@@ -129,8 +129,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
       return;
     }
     // A newer version saved meanwhile: the studio's own words for that, whatever the reply says.
-  const text = r.data.error === "stale_version" ? messageFor(r.data.error) : (r.data.message ?? messageFor(r.data.error));
-  setMessage({ tone: "error", text, ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
+    const text = r.data.error === "stale_version" ? messageFor(r.data.error) : (r.data.message ?? messageFor(r.data.error));
+    setMessage({ tone: "error", text, ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
   }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.
@@ -637,14 +637,15 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           open={panel === "slides"}
           busy={busy === "slides"}
           state={view.slidesSave.state}
-          account={view.slidesSave.account ?? null}
+          account={view.slidesSave.state === "ready" ? view.slidesSave.account : null}
+          connectionId={view.slidesSave.state === "ready" ? view.slidesSave.connectionId : null}
           dirty={dirty}
           audience={view.audience}
           title={view.title}
           version={view.version}
           needs={needsCount(view.slides)}
           onCancel={() => setPanel(null)}
-          onSave={() => void saveSlides()}
+          onSave={(connectionId) => void saveSlides(connectionId)}
         />
       ) : null}
       <UkReminderDialog

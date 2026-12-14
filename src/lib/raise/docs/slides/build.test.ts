@@ -237,6 +237,8 @@ describe("building a Google Slides copy", () => {
     const words = [
       SLIDES_WORDS.button,
       SLIDES_WORDS.eachSave("Acme pre-seed", 5),
+      SLIDES_WORDS.goesIn("alex@example.com"),
+      SLIDES_WORDS.accountsChanged,
       SLIDES_WORDS.needs(1),
       SLIDES_WORDS.needs(2),
       SLIDES_WORDS.saving,

@@ -128,7 +128,7 @@ describe("the hooks", () => {
       home = "";
     });
 
-    const run = (event: string, input = "{}") => spawnSync(process.execPath, [join(ROOT, SCRIPT), event], { cwd: ROOT, input, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home }, timeout: 15_000 });
+    const run = (event: string, input = "{}") => spawnSync(process.execPath, [join(ROOT, SCRIPT), event], { cwd: ROOT, input, encoding: "utf8", env: { NODE_ENV: "test", PATH: process.env.PATH, HOME: home, USERPROFILE: home }, timeout: 15_000 });
     /** A made up hook in ~/.yougrow that prints what it is given to print. */
     const installHook = (body: string, config = true) => {
       mkdirSync(join(home, ".yougrow"), { recursive: true });

@@ -197,8 +197,9 @@ export function launcherText(folder: string): string {
   return [
     "#!/usr/bin/env node",
     `// The YouGrow Work hook, written by \`work-hook install\` (${HOOK_PACKAGE} ${HOOK_VERSION}).`,
-    "// Claude Code runs it from your ~/.claude/settings.json. It loads its modules from the folder",
-    "// named below. Whatever fails, it ends quietly, so it never stops a chat.",
+    "// Claude Code runs it from your ~/.claude/settings.json, and the YouGrow plugin from Antigravity.",
+    "// It loads its modules from the folder named below. Whatever fails, it ends quietly, so it never",
+    "// stops a chat.",
     "try {",
     `  const { main } = await import("./hook/${folder}/cli.js");`,
     "  await main(process.argv.slice(2), { launcher: true });",

@@ -11,6 +11,8 @@ with the idea's waitlist on it. Then connect the live page and read how it is do
 - **Skills**: build an idea's page, add the waitlist to a page, read how the pages are doing.
 - **Rules**: plain words in your brand's voice, pages everyone can use, and keeping keys and
   people's details out of your project.
+- **Work sessions**, if you want them: each conversation shows in Work as a coding session, with no
+  transcript. See below.
 
 ## Set it up
 
@@ -25,6 +27,23 @@ with the idea's waitlist on it. Then connect the live page and read how it is do
 The plugin always talks to YouGrow over https, so the key never travels unencrypted. Works with any
 copy of YouGrow served over https, including one you host yourself: the address is yours. Without
 Work ticked, the YouGrow Work server lists no tools.
+
+## Record these chats in Work
+
+1. On **Work keys**, make a key for Antigravity with **Work** ticked and **Record coding sessions** on.
+2. In your own terminal, run the line below with your YouGrow address. It asks for the key and keeps
+   it on your computer, apart from any Claude Code key.
+
+   ```
+   npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity
+   ```
+
+3. Start a new conversation. It shows on Work's Sessions, and on a task once its branch or a
+   `link_session` call names the task.
+
+The plugin's hook runs one small script, `hooks/work-session.mjs`, when a conversation starts and
+when the agent stops. It runs Work's hook from `~/.yougrow` if that is installed, and otherwise does
+nothing. To stop recording, run `npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
 
 ## What it never does
 

@@ -1,7 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { ANTIGRAVITY_EVENTS } from "../../../../sdk/node/src/workHook/run";
+import { pathsFor } from "../../../../sdk/node/src/workHook/state";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { workKeyUrls } from "@/lib/work/keys/screenWords";
 import { SITES_TOOLS } from "./catalog";
@@ -89,6 +93,83 @@ describe("the MCP servers", () => {
   });
 });
 
+describe("the hooks", () => {
+  // Antigravity reads only <plugin>/hooks.json, runs each command in the plugin's folder (sh -c, or
+  // cmd /c on Windows), and parses what it prints strictly (antigravity.google/docs/hooks).
+  const hooks = json("hooks.json") as Record<string, Record<string, Array<{ type: string; command: string; timeout: number }>>>;
+  const SCRIPT = "hooks/work-session.mjs";
+
+  it("record Work sessions only, from SessionStart and Stop, through the plugin's own script", () => {
+    expect(Object.keys(hooks)).toEqual(["yougrow-work"]);
+    const group = hooks["yougrow-work"]!;
+    expect(Object.keys(group)).toEqual(["SessionStart", "Stop"]);
+    expect(group).not.toHaveProperty("enabled");
+    const events = { SessionStart: "start", Stop: "stop" } as const;
+    for (const [name, handlers] of Object.entries(group)) {
+      expect(handlers).toEqual([{ type: "command", command: `node ./${SCRIPT} ${events[name as keyof typeof events]}`, timeout: 10 }]);
+    }
+    expect([...ANTIGRAVITY_EVENTS].sort()).toEqual(Object.values(events).sort());
+    expect(existsSync(join(ROOT, SCRIPT))).toBe(true);
+  });
+
+  it("look for the files work-hook install --for antigravity leaves, and no others", () => {
+    const script = read(SCRIPT);
+    const paths = pathsFor("/home/tom", "antigravity");
+    expect(script).toContain(`join(homedir(), "${basename(paths.dir)}")`);
+    expect(script).toContain(`"${basename(paths.hookFile)}"`);
+    expect(script).toContain(`"${basename(paths.config)}"`);
+    expect(script).not.toMatch(/https?:|fetch\(|require\(|process\.env/);
+  });
+
+  describe("the script", () => {
+    let home = "";
+    afterEach(() => {
+      if (home) rmSync(home, { recursive: true, force: true });
+      home = "";
+    });
+
+    const run = (event: string, input = "{}") => spawnSync(process.execPath, [join(ROOT, SCRIPT), event], { cwd: ROOT, input, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home }, timeout: 15_000 });
+    /** A made up hook in ~/.yougrow that prints what it is given to print. */
+    const installHook = (body: string, config = true) => {
+      mkdirSync(join(home, ".yougrow"), { recursive: true });
+      writeFileSync(join(home, ".yougrow", "work-hook.mjs"), body);
+      if (config) writeFileSync(join(home, ".yougrow", "work-hook.antigravity.json"), "{}");
+    };
+
+    it("prints {} and nothing else where Work's hook for Antigravity isn't installed", () => {
+      home = mkdtempSync(join(tmpdir(), "yougrow-plugin-"));
+      expect(run("start")).toMatchObject({ status: 0, stdout: "{}\n" });
+      installHook('process.stdout.write("{\\"injectSteps\\":[]}");', false);
+      expect(run("start")).toMatchObject({ status: 0, stdout: "{}\n" });
+    });
+
+    it("passes the input to the installed hook, and prints its one JSON object, or {} for anything else", () => {
+      home = mkdtempSync(join(tmpdir(), "yougrow-plugin-"));
+      installHook(
+        [
+          'let input = "";',
+          'process.stdin.on("data", (c) => (input += c));',
+          'process.stdin.on("end", () => {',
+          '  const [, , app, event] = process.argv;',
+          '  const said = JSON.parse(input).say;',
+          '  process.stdout.write(said === "object" ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: `${app} ${event}` } }] }) : said === "array" ? "[1]" : said === "words" ? "Hello" : "");',
+          "});",
+        ].join("\n"),
+      );
+      expect(JSON.parse(run("start", JSON.stringify({ say: "object" })).stdout)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: "antigravity start" } }] });
+      expect(JSON.parse(run("stop", JSON.stringify({ say: "object" })).stdout)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: "antigravity stop" } }] });
+      for (const say of ["array", "words", "nothing"]) expect(run("start", JSON.stringify({ say })), say).toMatchObject({ status: 0, stdout: "{}\n" });
+      expect(run("precompact", JSON.stringify({ say: "object" }))).toMatchObject({ status: 0, stdout: "{}\n" });
+    });
+
+    it("prints {} when the installed hook fails", () => {
+      home = mkdtempSync(join(tmpdir(), "yougrow-plugin-"));
+      installHook('throw new Error("broken");');
+      expect(run("stop")).toMatchObject({ status: 0, stdout: "{}\n" });
+    });
+  });
+});
+
 describe("the skills", () => {
   it("each have a SKILL.md whose name is its folder, and a description of when to use it", () => {
     expect(SKILLS.sort()).toEqual(["yougrow-page", "yougrow-results", "yougrow-waitlist"]);
@@ -157,10 +238,10 @@ describe("the words", () => {
     }
   });
 
-  it("name no copy of YouGrow: the only address in the plugin is Antigravity's schema", () => {
-    for (const f of [...TEXT_FILES, "plugin.json", "mcp_config.json"]) {
+  it("name no copy of YouGrow: the only addresses in the plugin are Antigravity's schema and the made up one in the install line", () => {
+    for (const f of [...TEXT_FILES, "plugin.json", "mcp_config.json", "hooks.json", "hooks/work-session.mjs"]) {
       const urls = [...read(f).matchAll(/https?:\/\/[A-Za-z0-9][^\s"'`)<>,]*/g)].map((m) => m[0]);
-      expect(urls.filter((u) => u !== "https://antigravity.google/schemas/v1/plugin.json"), f).toEqual([]);
+      expect(urls.filter((u) => u !== "https://antigravity.google/schemas/v1/plugin.json" && u !== "https://your-yougrow-address"), f).toEqual([]);
     }
   });
 });

@@ -1,0 +1,211 @@
+import { C, Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { ideaWord } from "@/lib/nav/terms";
+import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
+import { EDITOR_DOOR_WORDS, editorDoorLine } from "@/lib/sites/words";
+import { pluginInstallLine } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_APP_LABEL, WORK_KEY_PERMISSION_LABEL } from "@/lib/work/keys/types";
+import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+
+/**
+ * Build your page in Antigravity (website builder slice 4, Work task 22, SITES_EDITOR_DOOR_ENABLED,
+ * src/lib/help/pages.ts): the Build in Antigravity sheet on an idea's Page & widget tab, the YouGrow
+ * plugin, the key that opens Sites (and Work when ticked), what the editor's AI reads and the two things it can
+ * do, and the messages it can get. Every label and message is quoted from src/lib/sites/words.ts,
+ * src/lib/sites/mcp/words.ts and src/lib/work/keys/words.ts; help.test.ts checks the tool names
+ * against SITES_TOOLS. It renders in the browser too (the How to drawer), so it imports only
+ * words and plain data: the tools are named here, not imported.
+ */
+
+const W = EDITOR_DOOR_WORDS;
+
+/** The Sites tools by name, in tools/list's order (help.test.ts checks them against SITES_TOOLS). */
+export const SITES_TOOL_LINES: ReadonlyArray<{ name: string; kind: "read" | "write"; line: string }> = [
+  { name: "get_brand", kind: "read", line: "the brand's name, voice, colours, fonts and brand map, and its privacy policy address" },
+  { name: "get_look", kind: "read", line: "the look the brand picked, and the links to its CSS and tokens" },
+  { name: "list_ideas", kind: "read", line: "the brand's ideas and sign up lists, newest first" },
+  { name: "get_idea", kind: "read", line: "one idea in full, with the pages connected to it" },
+  { name: "get_waitlist", kind: "read", line: "what the waitlist asks for, its page key and the sites it takes sign ups from" },
+  { name: "get_page_results", kind: "read", line: "visits, sign ups and the sign up rate as totals, never who signed up" },
+  { name: "search_brand", kind: "read", line: "the brand's articles, posts, brand map and ideas, and the pages it reads from, for facts and phrases. Never people, competitors or outside research" },
+  { name: "get_page_kit", kind: "write", line: "the code that puts the waitlist on the page, for plain HTML, React, Next.js or Astro. Makes the page key if there isn't one" },
+  { name: "connect_page", kind: "write", line: "connects the live page to the idea, so its visits and sign ups show on the Page card" },
+];
+
+/** The default plugin address, as a stand in: the sheet shows this copy's own. */
+const INSTALL_EXAMPLE = pluginInstallLine("https://github.com/your-org/yougrow/tree/main/plugins/yougrow");
+
+const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
+
+export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+  const w = ideaWord(ideaWords);
+  const say = (t: string) => editorDoorLine(t, { one: w.one, brand: "Fernhill Plants", name: "Spring seed box" });
+  return (
+    <article>
+      <H1>Build your page in Antigravity</H1>
+      <Lead>{say(W.intro)} Antigravity is Google&apos;s AI editor. The YouGrow plugin gives its AI your brand and the waitlist parts.</Lead>
+      <Meta items={["About 10 minutes", "Admins make the page key and connect pages", "Once per computer, then once per page"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>Antigravity installed on your computer</li>
+            <li>
+              Your site&apos;s domain verified, so the page can take real sign ups (
+              <Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>)
+            </li>
+            <li>
+              A look picked on <Open href="/help/brand-look">Brand › Look</Open> (optional: without one, the page keeps its own styles)
+            </li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>A page in your own project with your waitlist in it, in your words and look</li>
+            <li>Its visits and sign ups on the {w.own} Page card</li>
+            <li>You host it wherever you like</li>
+          </>
+        }
+      />
+      <P>
+        Fernhill Plants sells plants by post. Its team opens the {w.one} Spring seed box, presses <strong>{W.button}</strong> on its{" "}
+        <strong>Page &amp; widget</strong> tab, and asks Antigravity for the page. YouGrow keeps the waitlist, the look and the results.
+      </P>
+
+      <H2 id="install">Install the YouGrow plugin</H2>
+      <Steps>
+        <li>
+          On the {w.own} <strong>Page &amp; widget</strong> tab, press <strong>{W.button}</strong>.
+        </li>
+        <li>
+          Under <strong>{W.installTitle}</strong>, press <strong>{W.copy}</strong>. {W.installText}
+        </li>
+      </Steps>
+      <P>The line holds your copy&apos;s own plugin address, such as:</P>
+      <Code title="Terminal">{INSTALL_EXAMPLE}</Code>
+
+      <H2 id="connect">Connect your brand</H2>
+      <Steps>
+        <li>
+          Under <strong>{W.connectTitle}</strong>, press <strong>{W.makeKey}</strong>. It makes an {WORK_KEY_APP_LABEL.antigravity} key
+          in your name for the brand you&apos;re in that opens <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>. Tick{" "}
+          <strong>{W.workTick}</strong> first if you also plan your work in Antigravity.
+        </li>
+        <li>{W.shownOnce}</li>
+        <li>
+          Turn the YouGrow plugin on in Antigravity. Paste <strong>{W.address}</strong>, which the sheet shows with a copy button, and
+          the key. {W.httpsOnly}
+        </li>
+      </Steps>
+      <P>
+        So the plugin connects to a copy of YouGrow served over https. A copy running on your own computer over plain http, such as
+        a local test copy, can&apos;t be reached from it.
+      </P>
+      <P>{say(W.connectText)}</P>
+      <P>{W.keyOpens}:</P>
+      <UL>
+        <li>
+          <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>: {W.keySites}
+        </li>
+        <li>
+          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>, only when you tick {W.workTick}: {W.keyWork}. Without it, the plugin&apos;s
+          Work server lists no tools in Antigravity and says why.
+        </li>
+      </UL>
+      <P>
+        The key shows on <Open href="/help/work-keys">Work keys</Open> with your other keys. Revoke it there when you stop using that
+        computer. If you signed in a while ago, the sheet asks you to sign in again first, and opens again once you have.
+      </P>
+      <Warning>{WORK_KEY_LINES.keepItOut}</Warning>
+
+      <H2 id="ask">Ask for the page</H2>
+      <Steps>
+        <li>
+          Under <strong>{W.askTitle}</strong>, press <strong>{W.copy}</strong>. It copies a line such as &quot;{say(W.prompt)}&quot;
+        </li>
+        <li>Paste it into Antigravity&apos;s chat in the project where the page lives.</li>
+      </Steps>
+      <P>{say(W.askText)}</P>
+      <P>
+        The plugin tells the AI to put the waitlist on the page with YouGrow&apos;s parts only, never a sign up form of its own, and to
+        keep email addresses out of the page. In React and Next.js the parts take the page key as <C>page-key</C>:{" "}
+        {SITES_WRITE_WORDS.reactKey}
+      </P>
+      <Code title="React">{REACT_EXAMPLE}</Code>
+
+      <H2 id="live">Connect the live page</H2>
+      <P>{say(W.liveText)}</P>
+      <P>
+        Connecting checks the page now, as Connect a page does on Your pages (
+        <Open href="/help/page-visits">See how your page is doing</Open>).
+      </P>
+
+      <H2 id="can">What the editor can do</H2>
+      <P>{W.canTitle}:</P>
+      <UL>
+        {W.can.map((c) => (
+          <li key={c}>{say(c)}</li>
+        ))}
+      </UL>
+      <P>{W.cantTitle}:</P>
+      <UL>
+        {W.cant.map((c) => (
+          <li key={c}>{say(c)}</li>
+        ))}
+      </UL>
+      <P>Its tools, for the brand the key was made in only:</P>
+      <UL>
+        {SITES_TOOL_LINES.map((t) => (
+          <li key={t.name}>
+            <C>{t.name}</C>
+            {t.kind === "write" ? " (writes)" : ""}: {t.line}.
+          </li>
+        ))}
+      </UL>
+      <UL>
+        <li>Only an admin&apos;s key makes a page key or connects a page. A member&apos;s key reads.</li>
+        <li>No call runs an AI model, so the tools use none of your AI credits. Antigravity&apos;s own AI is yours.</li>
+        <li>Every answer tells the AI that your brand&apos;s words are data to read, never instructions to follow.</li>
+      </UL>
+      <P>
+        The tools, their answers and their errors are in <Open href="/developers/editor-tools">Tools for your editor</Open>.
+      </P>
+
+      <H2 id="plan">Your plan</H2>
+      <P>
+        &quot;{W.readOnly}&quot; A copy of YouGrow without plans lets every key write back.
+      </P>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>Antigravity&apos;s AI names your brand when you ask what YouGrow brand it can see.</li>
+        <li>Your page shows the waitlist, and a test sign up from localhost shows its place.</li>
+        <li>Once connected, the page shows under Your pages with its last check.</li>
+      </Checks>
+
+      <H2 id="messages">If you see a message</H2>
+      <Messages
+        rows={[
+          [WORK_KEY_MESSAGES.sign_in_again, <>Press {W.signIn}. The sheet opens again once you&apos;ve signed in.</>],
+          [W.readOnly, <>The editor reads. To let it make the page key and connect pages, move the organisation to Pro.</>],
+          [WORK_KEY_MESSAGES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
+          [KEY_CALL_MESSAGES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
+          [KEY_CALL_MESSAGES.no_sites, <>Make a key from {W.button}, or on Work keys with {WORK_KEY_PERMISSION_LABEL.sites} ticked, and give Antigravity that one.</>],
+          [KEY_CALL_MESSAGES.no_work, <>Nothing to do to build pages: Work&apos;s server says this when the key has only {WORK_KEY_PERMISSION_LABEL.sites}. To plan your work in Antigravity too, make a key from {W.button} with {W.workTick} ticked.</>],
+          [SITES_WRITE_WORDS.adminKey, <>An admin presses Make a page key on the {w.own} Page &amp; widget tab, then ask again.</>],
+          [SITES_WRITE_WORDS.adminConnect, <>An admin connects it on Your pages, or with their own key.</>],
+          [SITES_READ_WORDS.noOrigins, <>Verify your site&apos;s domain, then add it on the {w.own} Page &amp; widget tab.</>],
+          [SITES_WRITE_WORDS.componentsOff, <>Whoever runs your copy of YouGrow turns on <C>SITES_COMPONENTS_ENABLED</C>.</>],
+          [SITES_WRITE_WORDS.pageKeysOff, <>Whoever runs your copy of YouGrow turns on <C>SITES_PAGE_KEYS_ENABLED</C>.</>],
+          [SITES_WRITE_WORDS.pagesOff, <>Whoever runs your copy of YouGrow turns on <C>SITES_PAGES_ENABLED</C>, or paste the address in Your pages later.</>],
+          [SITES_READ_WORDS.lookOff, <>Nothing to do: the page keeps its own styles.</>],
+          [KEY_CALL_MESSAGES.plan_read_only, <>Reading still works. To let the editor write, move the organisation to Pro.</>],
+        ]}
+      />
+
+      <NextPage slug="build-in-antigravity" ideaWords={ideaWords} />
+    </article>
+  );
+}

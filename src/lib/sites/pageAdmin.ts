@@ -57,12 +57,17 @@ export function pageView(page: LaunchPage, nowMs: number) {
   };
 }
 
-async function runCheck(ctx: TenantContext, campaignId: string, url: string, deps: PageAdminDeps) {
-  const [tenant, key] = await Promise.all([
-    getTenantById(ctx.tenantId, deps.db).catch(() => null),
+/** For connectPageFor: the brand's verified origins when the caller already read the brand. */
+export interface ConnectPageDeps extends PageAdminDeps {
+  allowedOrigins?: readonly string[];
+}
+
+async function runCheck(ctx: TenantContext, campaignId: string, url: string, deps: ConnectPageDeps) {
+  const [allowedOrigins, key] = await Promise.all([
+    deps.allowedOrigins ?? getTenantById(ctx.tenantId, deps.db).then((t) => t?.allowedOrigins ?? [], () => []),
     forTenant(ctx, deps.db).pageKeys.getById(campaignId).catch(() => null),
   ]);
-  return checkPage({ url, campaignId, pageKeyId: key?.keyId ?? null, allowedOrigins: tenant?.allowedOrigins ?? [] }, deps.read ?? readPage);
+  return checkPage({ url, campaignId, pageKeyId: key?.keyId ?? null, allowedOrigins }, deps.read ?? readPage);
 }
 
 const limited = (ctx: TenantContext, nowMs: number) => fixedWindowExceeded(`sites_page_check:${ctx.tenantId}`, nowMs, CHECKS_PER_MINUTE);
@@ -78,22 +83,37 @@ export async function handleListPages(req: Request, campaignId: string, deps: Pa
 
 const ConnectSchema = z.object({ url: z.string().trim().min(1).max(2000) }).strict();
 
+export type ConnectPageError = "invalid_address" | "https_only" | "too_many_checks" | "too_many_pages";
+export type ConnectPageResult = { ok: true; page: LaunchPage } | { ok: false; error: ConnectPageError };
+
+const CONNECT_STATUS: Record<ConnectPageError, number> = { invalid_address: 400, https_only: 400, too_many_checks: 429, too_many_pages: 409 };
+
+/**
+ * Connect a page to a launch by its address, checked now: the address rules (https only), the
+ * brand's check limit, the check, then the page list's cap. The caller has checked the person and
+ * that the launch is this brand's and not a link only list. Shared by Connect a page and the Sites
+ * tools' connect_page.
+ */
+export async function connectPageFor(ctx: TenantContext, campaignId: string, address: string, deps: ConnectPageDeps = {}): Promise<ConnectPageResult> {
+  const raw = /^[a-z][a-z0-9+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+  const url = normalizePageUrl(raw);
+  if (!url) return { ok: false, error: "invalid_address" };
+  if (!url.startsWith("https://")) return { ok: false, error: "https_only" };
+  if (limited(ctx, deps.nowMs ?? Date.now())) return { ok: false, error: "too_many_checks" };
+  const result = await runCheck(ctx, campaignId, url, deps);
+  const out = await connectPage(ctx, campaignId, url, result, deps);
+  return out.ok ? { ok: true, page: out.page } : { ok: false, error: out.error };
+}
+
 /** POST: Connect a page by its address, checked now. */
 export async function handleConnectPage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
   const g = await gate(req, campaignId, true, deps);
   if (!g.ok) return g.response;
   const parsed = ConnectSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json(400, { error: "invalid_input" });
-  const raw = /^[a-z][a-z0-9+.-]*:\/\//i.test(parsed.data.url) ? parsed.data.url : `https://${parsed.data.url}`;
-  const url = normalizePageUrl(raw);
-  if (!url) return json(400, { error: "invalid_address" });
-  if (!url.startsWith("https://")) return json(400, { error: "https_only" });
-  const nowMs = deps.nowMs ?? Date.now();
-  if (limited(g.ctx, nowMs)) return json(429, { error: "too_many_checks" });
-  const result = await runCheck(g.ctx, campaignId, url, deps);
-  const out = await connectPage(g.ctx, campaignId, url, result, deps);
-  if (!out.ok) return json(409, { error: out.error });
-  return json(201, { page: pageView(out.page, nowMs) });
+  const out = await connectPageFor(g.ctx, campaignId, parsed.data.url, deps);
+  if (!out.ok) return json(CONNECT_STATUS[out.error], { error: out.error });
+  return json(201, { page: pageView(out.page, deps.nowMs ?? Date.now()) });
 }
 
 /** POST …/pages/[pageId]: Check again. */

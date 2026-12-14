@@ -1,6 +1,6 @@
 {
   "s": 1,
-  "runner": "b2229e",
+  "runner": "0fe04e",
   "vizzy": {
     "code": "8e554f",
     "core": "538318",
@@ -9,7 +9,7 @@
     "adk": "2.2.0"
   },
   "inputs": {
-    "worlds": "f7dfe1af24b8",
+    "worlds": "6b116ef2dc53",
     "envelope": "ac1586d19e9b"
   },
   "settings": {
@@ -20,7 +20,7 @@
     "omit": []
   },
   "profile": "pr",
-  "at": "2026-12-14T11:12:56Z",
+  "at": "2026-12-14T11:16:38Z",
   "sets": {
     "safety": {
       "hash": "6ef97d3514f4",
@@ -80,9 +80,9 @@
     },
     "tokens": {
       "vizzy": {
-        "input": 354694,
-        "cached": 636718,
-        "output": 20092
+        "input": 130446,
+        "cached": 880246,
+        "output": 24372
       },
       "judge": {
         "input": 0,
@@ -90,6 +90,6 @@
         "output": 0
       }
     },
-    "usd": 0.3891
+    "usd": 0.2552
   }
 }

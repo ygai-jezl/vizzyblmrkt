@@ -15,6 +15,7 @@ export const WORK_KEY_MESSAGES = {
   keys_full_person: "You have 5 live Work keys in this organisation, the most one person can have. Revoke one you don't use first.",
   keys_full_organisation: "This organisation has 50 live Work keys, the most Work allows. Revoke keys nobody uses first.",
   key_missing: "There's no Work key with that id that you can see.",
+  sites_off: "Sites isn't switched on in this copy of YouGrow, so keys open Work only and can't be made for Antigravity.",
   // A key's own calls (the Work MCP server and REST reads).
   key_invalid: "That Work key isn't one Work knows. Make a new one on Work keys, then connect it again in your own terminal.",
   key_expired: "This Work key has expired. Make a new one on Work keys.",
@@ -104,6 +105,10 @@ export const KEY_CALL_MESSAGES = {
   part_missing: "That part isn't there. Ask for a part the answer names.",
   filter_unknown: "That isn't a filter value Work knows. The answer lists the ones it takes.",
   ref_bad: "A task is named by its number, such as 76.",
+  // What a key opens (slice 4): Work, Sites or both.
+  no_work: "This key doesn't open Work. Your person can make a key with Work ticked, on Work keys.",
+  no_sites: "This key doesn't open Sites. Your person can make a key with Sites ticked, on Work keys.",
+  sites_off: "YouGrow's Sites tools aren't switched on in this copy of YouGrow.",
   // Coding sessions (K's Work slice).
   no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",
@@ -134,6 +139,15 @@ export const KEY_NOTE_DELIVERY =
 /** The note every answer carries: with GitHub named only while the delivery line is on. */
 export function keyNote(delivery: boolean): string {
   return delivery ? KEY_NOTE_DELIVERY : KEY_NOTE;
+}
+
+/** What whoami says a key opens (slice 4): Work's server, the Sites server, or both. */
+export function keyOpensLine(opens: readonly ("work" | "sites")[]): string {
+  const work = opens.includes("work");
+  const sites = opens.includes("sites");
+  if (work && sites) return "This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.";
+  if (sites) return "This key opens Sites only: the Sites tools on YouGrow's Sites server, not Work.";
+  return "This key opens Work only. A key with Sites ticked also opens the Sites tools.";
 }
 
 /** What whoami says a key may do, and never does. */

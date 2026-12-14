@@ -1,0 +1,13 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "yougrow",
+  "displayName": "YouGrow",
+  "version": "0.1.0",
+  "description": "Build a page for one of your YouGrow ideas in your own project, with your brand's voice and look and its waitlist, then connect the live page and read how it is doing.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Build the page for one of my YouGrow ideas",
+    "Add my YouGrow waitlist to this page",
+    "How are my idea's pages doing?"
+  ]
+}

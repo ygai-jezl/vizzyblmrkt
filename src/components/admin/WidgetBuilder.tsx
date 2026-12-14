@@ -31,7 +31,8 @@ import { ShareSection } from "@/components/waitlist/ShareSection";
 import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SiteFormPanel } from "./SiteFormPanel";
 import { PageKeyPanel } from "./PageKeyPanel";
-import { PANEL_WORDS } from "@/lib/sites/words";
+import { BuildInAntigravity, type EditorDoor } from "./BuildInAntigravity";
+import { EDITOR_DOOR_WORDS, PANEL_WORDS } from "@/lib/sites/words";
 
 interface CampaignOption {
   id: string;
@@ -140,7 +141,7 @@ export function WidgetBuilder({
    * Offer "Any page" (SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED, read on the server): the
    * launch's page key and the snippet for a page the brand hosts. Absent = no such choice.
    */
-  anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean };
+  anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; editor?: EditorDoor & { open?: boolean } };
   /** The launch's languages (PAGE_LANGUAGES_ENABLED): the snippet can say which its page is in. */
   languages?: Array<{ code: string; name: string }>;
 }) {
@@ -474,7 +475,7 @@ function DesignTab({
   siteForm?: { canEdit: boolean; campaignId: string };
   onAnyPage: boolean;
   setOnAnyPage: (on: boolean) => void;
-  anyPage?: { canEdit: boolean; campaignId: string; domains: { label: string; href: string }; pages?: boolean };
+  anyPage?: { canEdit: boolean; campaignId: string; domains: { label: string; href: string }; pages?: boolean; editor?: EditorDoor & { open?: boolean } };
   mode: PreviewMode;
   setMode: (m: PreviewMode) => void;
   branding: BrandingDraft;
@@ -493,6 +494,8 @@ function DesignTab({
 }) {
   const w = ideaWord(useWords().ideas);
   const [copied, setCopied] = useState<"snippet" | "link" | null>(null);
+  // Build in Antigravity (SITES_EDITOR_DOOR_ENABLED): open at once when a fresh sign in came back to it.
+  const [editorOpen, setEditorOpen] = useState(anyPage?.editor?.open === true);
   const isHosted = surface === "hosted";
   const description = isHosted
     ? "Your standalone YouGrow.ai waitlist page — the full experience hosted at /waitlist."
@@ -555,6 +558,12 @@ function DesignTab({
           {PANEL_WORDS.pill}
         </button>
       ) : null}
+      {anyPage?.editor ? (
+        <button type="button" onClick={() => setEditorOpen(true)} className="rounded-md border border-dashed border-neutral-400 px-3 py-1.5 text-sm dark:border-neutral-600">
+          {EDITOR_DOOR_WORDS.button}
+        </button>
+      ) : null}
+      {anyPage?.editor && editorOpen ? <BuildInAntigravity open={editorOpen} onClose={() => setEditorOpen(false)} door={anyPage.editor} ideaWord={w.one} /> : null}
     </div>
   );
 

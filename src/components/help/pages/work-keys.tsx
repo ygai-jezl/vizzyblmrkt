@@ -1,6 +1,7 @@
 import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
@@ -16,6 +17,7 @@ import {
   WORK_KEY_CALL_LIMITS,
   WORK_KEY_EXPIRY_DAYS,
   WORK_KEY_LIMITS,
+  WORK_KEY_PERMISSION_LABEL,
   WORK_KEY_REVOKE_LABEL,
   WORK_KEY_REVOKE_WHY,
   WORK_KEY_SCAN_PATTERN,
@@ -55,7 +57,7 @@ const orWords = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "
 const URLS = workKeyUrls("");
 const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URLS);
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled() }: HelpBodyProps = {}) {
   const claude = lines("claude_code");
   const cursor = lines("cursor");
   const other = lines("mcp_other");
@@ -110,8 +112,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         <li>
           Press <strong>{KEYS_PAGE_COPY.make}</strong>. Give it a <strong>{KEYS_PAGE_COPY.name}</strong>, such as Laptop, and
           pick the <strong>{KEYS_PAGE_COPY.app}</strong>: {WORK_KEY_APP_LABEL.claude_code}, {WORK_KEY_APP_LABEL.cursor},{" "}
+          {sitesKeys ? `${WORK_KEY_APP_LABEL.antigravity}, ` : ""}
           {WORK_KEY_APP_LABEL.mcp_other} or {KEYS_PAGE_COPY.scriptApp}.
         </li>
+        {sitesKeys ? (
+          <li>
+            Tick what the key opens under <strong>{KEYS_PAGE_COPY.opens}</strong>: <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>{" "}
+            ({KEYS_PAGE_COPY.opensWork.replace(/^Work: /, "")}), <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong> (
+            {KEYS_PAGE_COPY.opensSites.replace(/^Sites: /, "")}), or both. An {WORK_KEY_APP_LABEL.antigravity} key starts with{" "}
+            {WORK_KEY_PERMISSION_LABEL.sites} only, since building a page needs no more: tick {WORK_KEY_PERMISSION_LABEL.work} too if you
+            also plan your work in {WORK_KEY_APP_LABEL.antigravity}. The other apps start with {WORK_KEY_PERMISSION_LABEL.work} only. Keys
+            made before this open {WORK_KEY_PERMISSION_LABEL.work} only.
+          </li>
+        ) : null}
         <li>
           Pick the <strong>{KEYS_PAGE_COPY.access}</strong>: {WORK_KEY_ACCESS_LABEL.read_write} or{" "}
           {WORK_KEY_ACCESS_LABEL.read}. Then pick how long it lasts under <strong>{KEYS_PAGE_COPY.expires}</strong>:{" "}
@@ -172,6 +185,17 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <P>{script.intro}</P>
       <Code title="Terminal">{script.lines.join("\n")}</Code>
       <P>{script.note}</P>
+      {sitesKeys ? (
+        <>
+          <H3>{WORK_KEY_APP_LABEL.antigravity}</H3>
+          <P>
+            An {WORK_KEY_APP_LABEL.antigravity} key connects the YouGrow plugin, which brings both servers. A server the key doesn&apos;t
+            open lists no tools there and says why, so a key with only {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The
+            plugin asks for your address without https:// and always uses https, so it connects to copies served over https. Its lines
+            and what it can do are in <Open href="/help/build-in-antigravity#install">Build your page in Antigravity</Open>.
+          </P>
+        </>
+      ) : null}
       <P>
         Then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
         and when it expires. The tools, the reads for scripts and their errors are in{" "}
@@ -238,6 +262,13 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           out of a task unless the agent asks for them, and then they come back quoted.
         </li>
         <li>No call runs an AI model, so keys use none of your AI credits.</li>
+        {sitesKeys ? (
+          <li>
+            A key with {WORK_KEY_PERMISSION_LABEL.sites} ticked also opens YouGrow&apos;s tools for building a page in your own AI
+            editor, and only those of the brand you made it in. What they read and the two things they can do are in{" "}
+            <Open href="/help/build-in-antigravity#can">Build your page in Antigravity</Open>.
+          </li>
+        ) : null}
       </UL>
 
       <H2 id="plans">Plans and approvals</H2>
@@ -637,6 +668,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [WORK_KEY_MESSAGES.account_disabled, "Whoever runs your copy of YouGrow turns the account back on, or a teammate makes a key of their own."],
           [WORK_KEY_MESSAGES.brand_unavailable, "Make a key in a brand you can open, or ask whoever runs your copy of YouGrow about the brand."],
           [KEY_CALL_MESSAGES.work_off, <>Whoever runs your copy of YouGrow turns on <C>WORK_KEYS_ENABLED</C>.</>],
+          ...(sitesKeys
+            ? ([
+                [KEY_CALL_MESSAGES.no_work, `Make a key with ${WORK_KEY_PERMISSION_LABEL.work} ticked on Work keys, and connect it in place of this one.`],
+                [KEY_CALL_MESSAGES.no_sites, `Make a key with ${WORK_KEY_PERMISSION_LABEL.sites} ticked on Work keys, and connect it in place of this one.`],
+              ] as Array<[string, string]>)
+            : []),
           [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],

@@ -5,7 +5,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS, editorDoorLine } from "@/lib/sites/words";
-import { pluginInstallLine } from "@/lib/work/keys/screenWords";
+import { ADDRESS_PLACEHOLDER, ANTIGRAVITY_READY, connectLines, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_PERMISSION_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
@@ -14,8 +14,9 @@ import { SESSION_COPY } from "@/lib/work/sessions/view";
 
 /**
  * Build your page in Antigravity (website builder slice 4, Work task 22, SITES_EDITOR_DOOR_ENABLED,
- * src/lib/help/pages.ts): the Build in Antigravity sheet on an idea's Page & widget tab, the YouGrow
- * plugin, the key that opens Sites (and Work when ticked), what the editor's AI reads and the two things it can
+ * src/lib/help/pages.ts): the Build in Antigravity sheet on an idea's Page & widget tab, the key that
+ * opens Sites (and Work when ticked, recording the chats unless unticked), the one terminal block that
+ * installs the plugin and adds YouGrow's servers, what the editor's AI reads and the two things it can
  * do, recording its chats in Work (from SDK 0.7.0), and the messages it can get. Every label and message is quoted from src/lib/sites/words.ts,
  * src/lib/sites/mcp/words.ts and src/lib/work/keys/words.ts; help.test.ts checks the tool names
  * against SITES_TOOLS. It renders in the browser too (the How to drawer), so it imports only
@@ -37,8 +38,12 @@ export const SITES_TOOL_LINES: ReadonlyArray<{ name: string; kind: "read" | "wri
   { name: "connect_page", kind: "write", line: "connects the live page to the idea, so its visits and sign ups show on the Page card" },
 ];
 
-/** The default plugin address, as a stand in: the sheet shows this copy's own. */
-const INSTALL_EXAMPLE = pluginInstallLine("https://github.com/your-org/yougrow/tree/main/plugins/yougrow");
+/** The sheet's terminal block with stand in addresses: the sheet shows this copy's own. */
+const SETUP_EXAMPLE = connectLines(
+  "antigravity",
+  { ...workKeyUrls(ADDRESS_PLACEHOLDER), plugin: "https://github.com/your-org/yougrow/tree/main/plugins/yougrow" },
+  { records: false },
+).lines.join("\n");
 
 const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
@@ -77,43 +82,27 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
         <strong>Page &amp; widget</strong> tab, and asks Antigravity for the page. YouGrow keeps the waitlist, the look and the results.
       </P>
 
-      <H2 id="install">Install the YouGrow plugin</H2>
+      <H2 id="key">Make your key</H2>
       <Steps>
         <li>
           On the {w.own} <strong>Page &amp; widget</strong> tab, press <strong>{W.button}</strong>.
         </li>
         <li>
-          Under <strong>{W.installTitle}</strong>, press <strong>{W.copy}</strong>. {W.installText}
-        </li>
-      </Steps>
-      <P>The line holds your copy&apos;s own plugin address, such as:</P>
-      <Code title="Terminal">{INSTALL_EXAMPLE}</Code>
-
-      <H2 id="connect">Connect your brand</H2>
-      <Steps>
-        <li>
-          Under <strong>{W.connectTitle}</strong>, press <strong>{W.makeKey}</strong>. It makes an {WORK_KEY_APP_LABEL.antigravity} key
-          in your name for the brand you&apos;re in that opens <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>. Tick{" "}
-          <strong>{W.workTick}</strong> first if you also plan your work in Antigravity.
+          Under <strong>{W.keyTitle}</strong>, press <strong>{W.makeKey}</strong>. It makes an {WORK_KEY_APP_LABEL.antigravity} key in
+          your name for the brand you&apos;re in that opens <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>. Tick{" "}
+          <strong>{W.workTick}</strong> first if you also plan your work in Antigravity: <strong>{W.recordTick}</strong> then shows
+          under it, already on (<Open href="/help/build-in-antigravity#work">Record these chats in Work</Open>).
         </li>
         <li>{W.shownOnce}</li>
-        <li>
-          Turn the YouGrow plugin on in Antigravity. Paste <strong>{W.address}</strong>, which the sheet shows with a copy button, and
-          the key. {W.httpsOnly}
-        </li>
       </Steps>
-      <P>
-        So the plugin connects to a copy of YouGrow served over https. A copy running on your own computer over plain http, such as
-        a local test copy, can&apos;t be reached from it.
-      </P>
-      <P>{say(W.connectText)}</P>
+      <P>{say(W.keyText)}</P>
       <P>{W.keyOpens}:</P>
       <UL>
         <li>
           <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>: {W.keySites}
         </li>
         <li>
-          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>, only when you tick {W.workTick}: {W.keyWork}. Without it, the plugin&apos;s
+          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>, only when you tick {W.workTick}: {W.keyWork}. Without it, YouGrow&apos;s
           Work server lists no tools in Antigravity and says why.
         </li>
       </UL>
@@ -122,6 +111,30 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
         computer. If you signed in a while ago, the sheet asks you to sign in again first, and opens again once you have.
       </P>
       <Warning>{WORK_KEY_LINES.keepItOut}</Warning>
+
+      <H2 id="setup">Set up Antigravity</H2>
+      <Steps>
+        <li>
+          Under <strong>{W.setupTitle}</strong>, press <strong>{KEYS_PAGE_COPY.copy}</strong> on the lines.
+        </li>
+        <li>
+          Paste them all at once in a terminal on the computer where Antigravity is installed. When it asks for your Work key, paste
+          the key and press Enter.
+        </li>
+        <li>{ANTIGRAVITY_READY}</li>
+      </Steps>
+      <P>The lines hold your copy&apos;s own addresses, such as:</P>
+      <Code title="Terminal">{SETUP_EXAMPLE}</Code>
+      <P>
+        They install the YouGrow plugin (its skills, rules and hooks), then add YouGrow&apos;s two servers, <C>yougrow-sites</C> and{" "}
+        <C>yougrow-work</C>, with <C>agy mcp add</C>. The key goes in Antigravity&apos;s own settings,{" "}
+        <C>~/.gemini/config/mcp_config.json</C>, a file only you can read, which the Antigravity app, IDE and CLI share. Antigravity
+        sends it only to your YouGrow.
+      </P>
+      <P>
+        The lines use https for every address except your own computer&apos;s, so the key never travels unencrypted to another machine,
+        and a test copy on your computer works too. For a new key, run its lines again: <C>agy mcp add</C> replaces the old one.
+      </P>
 
       <H2 id="ask">Ask for the page</H2>
       <Steps>
@@ -188,17 +201,18 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
       </P>
       <Steps>
         <li>
-          On <Open href="/help/work-keys#make-a-key">Work keys</Open>, make an {WORK_KEY_APP_LABEL.antigravity} key with{" "}
-          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong> ticked and <strong>{SESSION_COPY.record}</strong> on, and use it for the
-          plugin.
+          In {W.button}, tick <strong>{W.workTick}</strong>. <strong>{W.recordTick}</strong> is on unless you untick it. On{" "}
+          <Open href="/help/work-keys#make-a-key">Work keys</Open>, an {WORK_KEY_APP_LABEL.antigravity} key with{" "}
+          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong> ticked and <strong>{SESSION_COPY.record}</strong> on does the same.
         </li>
-        <li>Run its lines in your own terminal. They end with the one that records your conversations:</li>
+        <li>The key&apos;s lines then end with the one that records your conversations:</li>
       </Steps>
       <Code title="Terminal">{antigravityHookLine("https://your-yougrow-address")}</Code>
       <P>
         From the next conversation on, Work shows each one as a session, with no transcript. The plugin&apos;s hook runs a small
-        script when a conversation starts and when the agent stops; on a computer without that line it does nothing. What
-        a session holds is in <Open href="/help/work-keys#sessions">Coding sessions</Open>.
+        script when a conversation starts and when the agent stops; on a computer without that line it does nothing. A key your
+        brand&apos;s plan connects read only doesn&apos;t record, and its lines leave that line out. What a session holds is in{" "}
+        <Open href="/help/work-keys#sessions">Coding sessions</Open>.
       </P>
 
       <H2 id="check">Check it worked</H2>

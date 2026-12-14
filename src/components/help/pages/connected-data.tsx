@@ -5,7 +5,7 @@ import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activi
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -514,6 +514,7 @@ export default function ConnectedDataHelp({
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
                 [DRIVE_COPY.notYours, "Google's Picker shows the whole Drive of the account it opens on, so only the admin who signed in opens it. Connect your own Google account from Browse."],
                 [PICKER_NOT_YOURS, "The same: connect your own Google account from Browse, then pick your files on that connection."],
+                [FILES_GRANTS_MESSAGE, "Only admins use Google Drive and Slides, and Vizzy never reads it, so there is no one to share it with."],
                 [DRIVE_COPY.didntLoad, "Something stopped Google's script from loading, such as a blocker in your browser. Allow apis.google.com, then press the button again."],
               ] satisfies Array<[string, string]>)
             : []),

@@ -19,10 +19,11 @@ const callbackRoute = await import("./callback/route");
 const pickerRoute = await import("./connections/[connectionId]/picker/route");
 const connectionRoute = await import("./connections/[connectionId]/route");
 const checkRoute = await import("./connections/[connectionId]/check/route");
+const grantsRoute = await import("./connections/[connectionId]/grants/route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
-const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE } = await import("@/lib/connectors/messages");
+const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE } = await import("@/lib/connectors/messages");
 const { getForActor } = await import("@/lib/connectors/service");
 
 const ORIGIN = "https://app.yougrow.test";
@@ -194,6 +195,26 @@ describe("signing in to Google Drive and Slides", () => {
     // The same Google account can connect again afterwards.
     await connect();
     expect(connections().filter((c) => c.status === "connected")).toHaveLength(1);
+  });
+
+  it("refuses to share a files connection with members or Vizzy, so no grant hands out the signer's address", async () => {
+    const id = await connect();
+    for (const grants of [[{ to: "agent:vizzy", can: "read" }], [{ to: "members", can: "read" }], []]) {
+      const res = await grantsRoute.PUT(
+        new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/grants`, { method: "PUT", headers: { host: "app.yougrow.test", "content-type": "application/json" }, body: JSON.stringify({ grants }) }),
+        { params: Promise.resolve({ connectionId: id }) },
+      );
+      expect(res.status, JSON.stringify(grants)).toBe(400);
+      expect(await res.json()).toEqual({ error: "method_not_supported", message: FILES_GRANTS_MESSAGE });
+    }
+    expect(db.raw("data_connections", id)).toMatchObject({ grants: [] });
+    // A member still gets 403, as for any connection.
+    session.getAdminContext.mockResolvedValueOnce(member);
+    const asMember = await grantsRoute.PUT(
+      new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/grants`, { method: "PUT", headers: { host: "app.yougrow.test", "content-type": "application/json" }, body: JSON.stringify({ grants: [] }) }),
+      { params: Promise.resolve({ connectionId: id }) },
+    );
+    expect(asMember.status).toBe(403);
   });
 
   it("says the files permission was left unticked when Google didn't grant drive.file", async () => {

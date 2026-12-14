@@ -121,6 +121,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
  * and lost access is dated by `since`, when the failures began.
  */
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
+/** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
+export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't change: only admins use it.";
 export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
 
 export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {

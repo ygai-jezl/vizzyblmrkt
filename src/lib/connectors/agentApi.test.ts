@@ -19,7 +19,7 @@ const VIZZY: ConnectionGrant[] = [{ to: "agent:vizzy", can: "read" }];
 let db: FakeFirestore;
 async function seed(
   id: string,
-  over: { connectorId?: string; account?: string; grants?: ConnectionGrant[]; status?: "connected" | "disconnected"; pausedAt?: string | null; health?: DataConnection["health"] } = {},
+  over: { connectorId?: string; account?: string; label?: string; grants?: ConnectionGrant[]; status?: "connected" | "disconnected"; pausedAt?: string | null; health?: DataConnection["health"] } = {},
 ) {
   await createDataConnection(
     A,
@@ -27,7 +27,7 @@ async function seed(
       id,
       connectorId: over.connectorId ?? "search-console",
       method: "share_access",
-      label: "Our site",
+      label: over.label ?? "Our site",
       account: over.account ?? "sc-domain:example.com",
       ownerUid: "usr_admin",
       grants: over.grants ?? VIZZY,
@@ -85,9 +85,13 @@ describe("list_connections", () => {
 
   it("lists a Google Drive and Slides connection with no streams, saying it gives files, not numbers", async () => {
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
-    await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { connectorId: "google-drive", account: "alex@example.com", grants: [...VIZZY, { to: "members", can: "read" }] });
+    // Even with a grant to Vizzy (written before the server refused them), its label is the signer's Google address.
+    await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { connectorId: "google-drive", account: "01234567890123456789", label: "alex@example.com", grants: [...VIZZY, { to: "members", can: "read" }] });
     const r = await agentConnections(A, forAdmin, { db, now: NOW });
-    expect((r.body.connections as unknown[])[0]).toMatchObject({ connector: "Google Drive and Slides", gives: "files", canRead: false, cannotReadBecause: FILES_NOT_NUMBERS, streams: [] });
+    const listed = (r.body.connections as Array<Record<string, unknown>>)[0]!;
+    expect(listed).toMatchObject({ connector: "Google Drive and Slides", gives: "files", canRead: false, cannotReadBecause: FILES_NOT_NUMBERS, streams: [] });
+    expect(listed).not.toHaveProperty("label");
+    expect(JSON.stringify(r.body)).not.toContain("alex@example.com");
     // With this copy's Google client set, so the connector is on: refused before its token is opened.
     vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
     vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");

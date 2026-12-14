@@ -19,7 +19,7 @@ import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, sha
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { connectorMessage, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
@@ -1306,6 +1306,9 @@ async function manage(
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
   if (!can(actor, action, conn.grants)) return refuse(403, "forbidden");
+  // A files connection is for admins only: no grant gives a member or Vizzy its Google address.
+  const known = knownConnector(conn.connectorId);
+  if (action === "change_grants" && known && givesFiles(known)) return refuse(400, "method_not_supported", FILES_GRANTS_MESSAGE);
   const now = nowOf(deps);
   const at = now.toISOString();
   const r = await changeDataConnection(ctx, id, (cur) => plan(cur, at), deps.db);

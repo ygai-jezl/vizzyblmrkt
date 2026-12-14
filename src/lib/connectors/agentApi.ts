@@ -75,7 +75,8 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
     return {
       id: c.id,
       connector: m?.name ?? c.connectorId,
-      label: c.label,
+      // A files connection's label is the signer's Google address: Vizzy never gets it.
+      ...(files ? {} : { label: c.label }),
       health: state,
       // Vizzy reads this, so it reads connected data: a turned down token names its tool and Vizzy.
       problem: c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null, files }) : null,

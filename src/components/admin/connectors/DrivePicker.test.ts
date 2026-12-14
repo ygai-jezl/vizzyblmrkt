@@ -14,6 +14,7 @@ const { connectedActions } = await import("./connectedActions");
 const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, FILES_SIGN_IN_PICK, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
+const { FILES_UNLOCKS } = await import("@/lib/connectors/helpText");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
 const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, bannerWords, confirmDisconnectWords, connectionWords, healthLine, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
@@ -238,8 +239,10 @@ describe("a Google Drive and Slides connection on Connected", () => {
 
   it("claims no check: trying the Picker names what was picked, and YouGrow opens nothing", () => {
     // Nothing asks Drive for the file after a pick, so no line says YouGrow checked it or can open it.
-    const lines = [CARD_BUTTONS.pick, DRIVE_COPY.lead, DRIVE_COPY.picked(["Pitch deck"]), LISTING_COPY.filesConnectedBanner];
-    for (const l of lines) expect(l).not.toMatch(/\bcheck|can open|YouGrow opens/i);
+    const lines = [CARD_BUTTONS.pick, DRIVE_COPY.lead, DRIVE_COPY.picked(["Pitch deck"]), LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesLimit, FILES_UNLOCKS];
+    for (const l of lines) expect(l).not.toMatch(/\bcheck|can open|YouGrow opens|for YouGrow to/i);
+    expect(LISTING_COPY.filesLimit).toBe("YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.");
+    expect(FILES_UNLOCKS).toBe("Picking your own Google Docs, Slides and Sheets in Google's Picker");
     expect(CARD_BUTTONS.pick).toBe("Try Google's Picker");
     expect(DRIVE_COPY.lead).toContain("YouGrow doesn't open it and keeps nothing");
     expect(DRIVE_COPY.picked(["Pitch deck"])).toBe("You picked Pitch deck in Google's Picker. Nothing was kept.");
@@ -248,7 +251,8 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain(`Press ${CARD_BUTTONS.pick}`);
     expect(help).toContain("Google's Picker opens on your Google account's files. Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.");
     expect(help).toContain("This shows Google's Picker opens on that Google account's files, and names what you picked. YouGrow doesn't open the file here and keeps nothing.");
-    expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing/);
+    expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing|for YouGrow to open/);
+    expect(help).toContain(FILES_UNLOCKS);
   });
 
   it("says Resume lets a paused Drive card pick files again, while a numbers card keeps its words", () => {

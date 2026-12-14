@@ -31,7 +31,7 @@ export const googleDriveManifest = {
   // Google's product icon from gstatic.com (public/marks/NOTICE.md).
   icon: { light: "/marks/connectors/google-drive/icon.png", owner: "Google LLC" },
   home: "https://drive.google.com/",
-  summary: "Pick files from your Drive for YouGrow to use. It sees only the files you pick.",
+  summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick.",
   category: "files",
   publisher: "yougrow",
   switch: "CONNECTOR_GOOGLE_DRIVE_ENABLED",

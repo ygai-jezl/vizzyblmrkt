@@ -149,6 +149,9 @@ export function filesGrantsLine(names: readonly string[]): string {
   return `${which} ${names.length > 1 ? "are" : "is"} the exception: only the admin who last signed in to its Google account opens its Picker, since the Picker shows that account's whole Drive. Members and Vizzy never use it.`;
 }
 
+/** What a files connector unlocks, on the help page's list: picking, never YouGrow opening a file. */
+export const FILES_UNLOCKS = "Picking your own Google Docs, Slides and Sheets in Google's Picker";
+
 /**
  * Signing in with Google, for every connector that can (Connectors 1b). Google's own rules,
  * from developers.google.com/identity/protocols/oauth2: at most 100 live sign ins per Google

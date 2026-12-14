@@ -376,8 +376,9 @@ needs the identities project above, and `npm run selfhost` keeps the switch off.
 - Without `CONNECTORS_IDENTITIES_PROJECT`, share access isn't offered and Sign in with Google still
   works.
 
-**Google Drive and Slides.** `CONNECTOR_GOOGLE_DRIVE_ENABLED` lets an admin sign in with Google so
-people can pick their own files in Google's Picker for YouGrow to use. It uses the same Google sign
+**Google Drive and Slides.** `CONNECTOR_GOOGLE_DRIVE_ENABLED` lets an admin sign in with Google and
+try Google's Picker on their own files: the card names the file they pick, and YouGrow doesn't open
+it or keep it. It uses the same Google sign
 in client and project as Search Console above, and asks for one permission,
 `https://www.googleapis.com/auth/drive.file`: YouGrow sees only the files someone picks in the
 Picker, never the rest of anyone's Drive. Google classes it as non

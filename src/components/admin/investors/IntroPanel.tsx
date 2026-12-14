@@ -64,10 +64,11 @@ function fromKept(k: RaiseIntroDraft | null, c: IntroContext, can: (ch: Channel)
   };
 }
 
-type Save = null | "saving" | "saved" | "failed" | "replaced";
+type Save = null | "saving" | "saved" | "failed" | "replaced" | "unkept";
 type SaveBody = { personId: string; draftId: string; rev: number; channel: Channel; subject: string; body: string; privacyLine: string | null };
 
-const SAVE_WORDS: Record<Exclude<Save, null>, string> = { saving: W.saving, saved: W.saved, failed: W.notSaved, replaced: W.draftReplaced };
+const SAVE_WORDS: Record<Exclude<Save, null>, string> = { saving: W.saving, saved: W.saved, failed: W.notSaved, replaced: W.draftReplaced, unkept: W.draftNotKept };
+const SAVE_PROBLEM: ReadonlySet<Save> = new Set<Save>(["failed", "replaced", "unkept"]);
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
@@ -83,13 +84,13 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
   const [draft, setDraft] = useState<Draft | null>(kept);
   const [sent, setSent] = useState<RaiseIntroSent[]>(initial.sent);
-  const [save, setSave] = useState<Save>(kept ? "saved" : null);
+  const [save, setSave] = useState<Save>(kept?.id ? "saved" : null);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
   // Each save's count, higher than the last (a reload starts above the old ones), so the server drops a late older save.
-  const rev = useRef(0);
+  const rev = useRef(initial.draft?.rev ?? 0);
   // Set before anything waits, so a second click can't start the same thing twice.
   const acting = useRef(false);
   const [busy, setBusy] = useState<null | "draft" | "copy" | "sent">(null);
@@ -108,9 +109,9 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       if (!body) return;
       pending.current = null;
       setSave("saving");
-      const r = await post<{ at?: string }>(DRAFT_PATH, body, "PUT");
-      // Newer words are waiting: their save says how it went.
-      if (!pending.current) setSave(r.ok ? "saved" : r.data.error === "draft_replaced" ? "replaced" : "failed");
+      const r = await post<{ at?: string; older?: boolean }>(DRAFT_PATH, body, "PUT");
+      // Newer words are waiting: their save says how it went. Older: newer words were saved elsewhere.
+      if (!pending.current) setSave(r.ok && !r.data.older ? "saved" : r.data.older || r.data.error === "draft_replaced" ? "replaced" : "failed");
     });
     return chain.current;
   }
@@ -163,7 +164,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       dropPending();
       setDraft({ ...r.data, id: r.data.draftId ?? null });
       // Drafting kept these words on their record, or says it couldn't (they live in this tab only).
-      setSave(initial.keep ? (r.data.kept === false ? "failed" : "saved") : null);
+      setSave(initial.keep ? (r.data.kept === false ? "unkept" : "saved") : null);
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
 
@@ -310,7 +311,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
             <textarea value={draft.body} readOnly={busy !== null} maxLength={RAISE_INTRO_KEEP.body} onBlur={() => (initial.keep && pending.current ? void flush() : undefined)} onChange={(e) => edit({ ...draft, body: e.target.value })} rows={channel === "email" ? 8 : 5} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
           </label>
           {initial.keep && save ? (
-            <p role={save === "failed" || save === "replaced" ? "alert" : "status"} className={`text-xs ${save === "failed" || save === "replaced" ? "text-red-700 dark:text-red-400" : "text-neutral-400"}`}>
+            <p role={SAVE_PROBLEM.has(save) ? "alert" : "status"} className={`text-xs ${SAVE_PROBLEM.has(save) ? "text-red-700 dark:text-red-400" : "text-neutral-400"}`}>
               {SAVE_WORDS[save]}
             </p>
           ) : null}

@@ -12,7 +12,7 @@ import { keepOffered, keptOf, saveDraftRequest, wasEdited } from "./kept";
 import { sentRequest } from "./sent";
 import { reasonsOn } from "./testing/env";
 import { setFieldValues } from "@/lib/audience/fields";
-import { agentPersonFields } from "@/lib/audience/agentFields";
+import { agentPersonFields, introducerName } from "@/lib/audience/agentFields";
 
 /** Keeping intros (RAISE_INTRO_KEEP_ENABLED): the draft as typed, I sent it's words beside Vizzy's, and I sent it with no deck. */
 
@@ -195,5 +195,31 @@ describe("Vizzy's read of a warm intro", () => {
     const body = (await agentPersonFields(w.ctx, jo, db)).body as { intro: { draft: { subject: string; text: string } } };
     expect(body.intro.draft).toMatchObject({ subject: "[name] [name] at Meadow", text: "Hi [name], could you introduce me to [name]?" });
     expect(JSON.stringify(body.intro)).not.toMatch(/Alex|Mbeki|Okafor/);
+  });
+
+  it("takes out only the introducer's name, so the rest of the intro reads as written", async () => {
+    const { w, jo } = await world();
+    const route = w.rf.byPreset["raise.route_in"]!.key;
+    expect((await setFieldValues(w.ctx, { object: "person", recordId: jo, changes: { [route]: "Intro via Sam Lee, our angel investor" }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
+    await keepOffered(w.ctx, jo, { channel: "email", subject: "An intro to Meadow", body: "Hi Sam, would you be happy to introduce me to investors at Meadow?", privacyLine: null, drafted: true }, deps());
+    const body = (await agentPersonFields(w.ctx, jo, db)).body as { intro: { draft: { subject: string; text: string } } };
+    expect(body.intro.draft).toMatchObject({ subject: "An intro to Meadow", text: "Hi [name], would you be happy to introduce me to investors at Meadow?" });
+  });
+
+  it("is for an admin's chat only, as the Intro panel is", async () => {
+    const { w, jo } = await world();
+    await keepOffered(w.ctx, jo, OFFERED, deps());
+    expect((await agentPersonFields(w.ctx, jo, db)).body).toHaveProperty("intro");
+    expect((await agentPersonFields({ ...w.ctx, role: "member" }, jo, db)).body).not.toHaveProperty("intro");
+  });
+});
+
+describe("introducerName", () => {
+  it("keeps the capitalised words of a Route in note that aren't how or the firm", () => {
+    expect(introducerName("Intro via Sam Lee")).toBe("Sam Lee");
+    expect(introducerName("Sam Lee, our angel investor")).toBe("Sam Lee");
+    expect(introducerName("Meadow Ventures partner Sam", "Meadow Ventures")).toBe("Sam");
+    expect(introducerName("ask our angel")).toBe("");
+    expect(introducerName("Zoë O’Neill")).toBe("Zoë O’Neill");
   });
 });

@@ -125,7 +125,7 @@ export async function saveDraftRequest(ctx: TenantContext, raw: unknown, deps: K
   const at = (deps.now?.() ?? new Date()).toISOString();
   // Set inside the transaction, which may run more than once: the last run's outcome stands.
   const r: { outcome: "not_found" | "replaced" | "older" | "saved"; at: string } = { outcome: "not_found", at };
-  await forTenant(ctx, deps.db).contacts.claim(personId, (c) => {
+  const written = await forTenant(ctx, deps.db).contacts.claim(personId, (c) => {
     const kept = keptOf(c);
     const d = kept.draft;
     if (!d || d.id !== draftId || d.channel !== channel) {
@@ -139,6 +139,8 @@ export async function saveDraftRequest(ctx: TenantContext, raw: unknown, deps: K
     Object.assign(r, { outcome: "saved", at });
     return { raiseIntro: { ...kept, draft: { ...d, subject, body: text, privacyLine, rev, at, by: ctx.userId ?? null } } };
   });
+  // A retry that found them gone (erased between attempts) wrote nothing, whatever an earlier attempt planned.
+  if (r.outcome === "saved" && !written) return { status: 404, body: { error: "not_found" } };
   if (r.outcome === "saved") return { status: 200, body: { ok: true, at } };
   if (r.outcome === "older") return { status: 200, body: { ok: true, at: r.at, older: true } };
   if (r.outcome === "replaced") return { status: 409, body: { error: "draft_replaced" } };
@@ -161,7 +163,7 @@ export async function keepSent(
   const subject = w.channel === "email" ? w.subject : "";
   const out: { entry: RaiseIntroSent | null } = { entry: null };
   try {
-    await forTenant(ctx, deps.db).contacts.claim(personId, (c) => {
+    const written = await forTenant(ctx, deps.db).contacts.claim(personId, (c) => {
       const kept = keptOf(c);
       const draft = kept.draft && w.draftId && kept.draft.id === w.draftId && kept.draft.channel === w.channel ? kept.draft : null;
       const offered = draft?.offered ?? null;
@@ -181,7 +183,7 @@ export async function keepSent(
       out.entry = entry;
       return { raiseIntro: { draft: null, sent: [...kept.sent, entry].slice(-RAISE_INTRO_KEEP.sent) } };
     });
-    return out.entry;
+    return written ? out.entry : null;
   } catch (err) {
     console.warn(`[raise] sent intro for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return null;

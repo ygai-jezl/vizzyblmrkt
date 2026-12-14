@@ -87,7 +87,7 @@ export const VIZZY_INTROS_SENT = 5;
  * Keeping intros (RAISE_INTRO_KEEP_ENABLED): the intro being drafted to them and the newest
  * intros sent, newest first, each scrubbed of their name and address, and of whoever their Route in
  * names (a warm intro is written to that person), then cut to VIZZY_INTRO_CHARS (marked `cut`).
- * Null when nothing is kept or keeping is off.
+ * Null when nothing is kept or keeping is off. Read for an admin's chat only (agentPersonFields).
  */
 export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string) {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -109,6 +109,21 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
       .slice(0, VIZZY_INTROS_SENT)
       .map((s) => ({ ...view(s), day: s.at.slice(0, 10), changedVizzysDraft: s.drafted ? s.edited : null })),
   };
+}
+
+/** Words in a Route in note that say how, not who. */
+const NOT_A_NAME = new Set("intro introduction via through from our my their his her angel angels investor investors partner partners friend friends colleague founder ceo cto the and at of with mr mrs ms dr".split(" "));
+
+/**
+ * The introducer's name in a Route in note, for taking out of a warm intro: its capitalised words,
+ * less those that say how ("Intro via", "our angel investor") and those in their firm, so the
+ * scrubber takes the person out and leaves "introduce", "investor" or the fund's name alone. Pure.
+ */
+export function introducerName(routeIn: string, firm = ""): string {
+  const firmWords = new Set(firm.toLowerCase().match(/[\p{L}'’]+/gu) ?? []);
+  return (routeIn.match(/[\p{L}'’]+/gu) ?? [])
+    .filter((w) => /^\p{Lu}/u.test(w) && !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase()))
+    .join(" ");
 }
 
 const INTRO_NOTE =
@@ -146,11 +161,16 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   });
   const shown = new Set(fields.map((f) => f.id));
   const waiting = [...new Set(open.flatMap((a) => a.fieldIds))].filter((id) => shown.has(id));
-  // A warm intro greets the introducer Route in names: their name goes too, whether or not Vizzy may read that field.
-  const routeKey = raiseFieldsOf(list.items).byPreset["raise.route_in"]?.key;
-  const routeIn = routeKey && typeof values[routeKey] === "string" ? (values[routeKey] as string) : "";
-  const introducer = routeIn ? identityScrubber({ name: routeIn }) : null;
-  const intro = vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub);
+  // Intros are for admins, as on the Intro panel. A warm intro greets the introducer Route in names:
+  // their name goes too, whether or not Vizzy may read that field.
+  const rf = raiseFieldsOf(list.items);
+  const text = (preset: "raise.route_in" | "raise.firm") => {
+    const key = rf.byPreset[preset]?.key;
+    return key && typeof values[key] === "string" ? (values[key] as string) : "";
+  };
+  const name = introducerName(text("raise.route_in"), text("raise.firm"));
+  const introducer = name ? identityScrubber({ name }) : null;
+  const intro = ctx.role === "admin" ? vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub) : null;
   return {
     status: 200,
     body: {

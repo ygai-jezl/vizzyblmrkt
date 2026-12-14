@@ -266,7 +266,10 @@ export const ANTIGRAVITY_EVENTS: readonly HookEventName[] = ["start", "stop"];
 
 /**
  * One Antigravity event, installed only: its start, and its stop once the agent is fully idle
- * (a Stop while background work runs, or a subagent's conversation, sends nothing).
+ * (a Stop while background work runs, or a subagent's conversation, sends nothing). Antigravity
+ * never says a conversation closed, so each such stop also sends the end: the session waits for
+ * its person, as a Claude Code chat does once it ends, and a later stop still adds its turns and
+ * commits.
  */
 async function runAntigravityEvent(event: HookEventName, d: RunDeps): Promise<void> {
   if (!ANTIGRAVITY_EVENTS.includes(event)) return;
@@ -275,7 +278,9 @@ async function runAntigravityEvent(event: HookEventName, d: RunDeps): Promise<vo
   const input = parseAntigravityInput(await d.readInput());
   if (!input) return;
   if (event === "start") return await onStart(input, c, d);
-  if (input.fullyIdle) return await onStop(input, c, d);
+  if (!input.fullyIdle) return;
+  await onStop(input, c, d);
+  await onEnd({ ...input, reason: "other" }, c, d);
 }
 
 /** Run one hook event. Never throws: Claude Code's chat goes on whatever happens here. */
@@ -428,7 +433,9 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
   // The turn is over: the chat waits for its person. Antigravity runs no hook when its person writes
   // again, so its chats send no status: a waiting one would stay while the agent works.
   let s = set(d, id, (cur) => ({ ...cur, turns: cur.turns + 1, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd, statusDue: d.app === "antigravity" ? null : { ...WAITING, at: now } }));
-  if (s.lastStopAt !== null && now - s.lastStopAt < STOP_EVERY_MS) {
+  // Antigravity's stops come only when its agent is fully idle and end the session each time, so
+  // every one goes: none is left for a later stop to carry.
+  if (d.app !== "antigravity" && s.lastStopAt !== null && now - s.lastStopAt < STOP_EVERY_MS) {
     // The stop isn't due: the status goes on its own.
     await sendStatus(c, d, id);
   } else {
@@ -500,7 +507,7 @@ async function onEnd(input: HookInput, c: Connection, d: RunDeps): Promise<void>
   set(d, id, (cur) => ({ ...cur, statusDue: null, statusSent: null }));
   const a = await post(c, endEvent(id, input.reason), END_TIMEOUT_MS, d);
   const after = ok(a) ? set(d, id, (cur) => withAnswer(cur, a.body, bindingOf(c))) : lost(a) ? letGo(d, id) : s;
-  if (waiting(after)) d.spawnFlush();
+  if (d.app !== "antigravity" && waiting(after)) d.spawnFlush();
 }
 
 // --- What a chat is doing now -------------------------------------------------------------------

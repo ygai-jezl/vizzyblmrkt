@@ -32,14 +32,14 @@ Work ticked, the YouGrow Work server lists no tools.
 
 1. On **Work keys**, make a key for Antigravity with **Work** ticked and **Record coding sessions** on.
 2. In your own terminal, run the line below with your YouGrow address. It asks for the key and keeps
-   it on your computer, apart from any Claude Code key.
+   it in your system keychain, or a private file where there is none, apart from any Claude Code key.
 
    ```
    npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity
    ```
 
-3. Start a new conversation. It shows on Work's Sessions, and on a task once its branch or a
-   `link_session` call names the task.
+3. Start a new conversation. It shows on Work's Today, Doing when it starts and Waiting each time
+   the agent stops, and lands on a task once its branch or a `link_session` call names the task.
 
 The plugin's hook runs one small script, `hooks/work-session.mjs`, when a conversation starts and
 when the agent stops. It runs Work's hook from `~/.yougrow` if that is installed, and otherwise does

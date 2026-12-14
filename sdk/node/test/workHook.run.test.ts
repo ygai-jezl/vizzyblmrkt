@@ -599,7 +599,7 @@ describe("Antigravity conversations, through the YouGrow plugin's hooks (website
     home = h;
     const paths = pathsFor(h.home, "antigravity");
     if (o.config !== false) {
-      writeConfig(paths, { v: 1, url: COPY, store: "file", account: "antigravity.app.hearth.example", installedAt: "2026-12-14T09:00:00.000Z", version: "0.7.0" });
+      writeConfig(paths, { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-12-14T09:00:00.000Z", version: "0.7.0" });
       writeFileAtomic(paths.keyFile, `${madeUpWorkKey()}\n`);
     }
     const deps = (input: Record<string, unknown>, a: (r: Sent) => ReturnType<typeof started> = () => started(), run: RunDeps["run"] = noGit) => {
@@ -647,7 +647,7 @@ describe("Antigravity conversations, through the YouGrow plugin's hooks (website
     expect(paths.sessions).toBe(join(h.home, ".yougrow", "sessions-antigravity"));
   });
 
-  it("sends the stop only once the agent is fully idle, with no status and no transcript", async () => {
+  it("sends the stop and the end only once the agent is fully idle, with no status and no transcript", async () => {
     const { deps } = antigravity();
     await runHookEvent("start", "installed", deps({}).d);
     const busy = deps({ hookEventName: "Stop", fullyIdle: false });
@@ -655,10 +655,16 @@ describe("Antigravity conversations, through the YouGrow plugin's hooks (website
     expect(busy.sent).toEqual([]);
     const idle = deps({ hookEventName: "Stop", fullyIdle: true, terminationReason: "done" });
     await runHookEvent("stop", "installed", idle.d);
-    expect(idle.sent.map((s) => [s.method, s.json?.event])).toEqual([["POST", "stop"]]);
+    // Antigravity has no SessionEnd: each idle stop ends the session, so it waits for its person.
+    expect(idle.sent.map((s) => [s.method, s.json?.event])).toEqual([["POST", "stop"], ["POST", "end"]]);
     expect(idle.sent[0]!.json).not.toHaveProperty("status");
+    expect(idle.sent[1]!.json).toEqual({ v: 1, event: "end", agentSessionId: CONVERSATION, reason: "other" });
     expect(idle.printed).toEqual([]);
     expect(idle.flushes).toEqual([]);
+    // The next turn's stop, within the minute, still goes, so its commits are never left behind.
+    const again = deps({ hookEventName: "Stop", fullyIdle: true });
+    await runHookEvent("stop", "installed", again.d);
+    expect(again.sent.map((s) => s.json?.event)).toEqual(["stop", "end"]);
   });
 
   it("sends nothing for a subagent's conversation, a bad id, another event, or without its own install", async () => {

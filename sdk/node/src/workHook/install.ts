@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { forgetKey, isWorkKey, KEY_SERVICE, readSavedKey, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
+import { forgetKey, isWorkKey, readSavedKey, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
 import { copyOrigin, type Requester } from "./run.js";
 import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, pathsFor, readConfig, writeConfig, writeFileAtomic, type HookApp, type HookEnv, type HookPaths, type KeyStoreKind } from "./state.js";
 
@@ -251,14 +251,20 @@ function keyLines(url: string, app: HookApp = "claude_code"): string[] {
   ];
 }
 
+/**
+ * After a new key is saved, forget the one an earlier install saved elsewhere: another store, or
+ * another copy's account. The private file holds one key, so a key just saved there replaces the
+ * old one and nothing is forgotten.
+ */
+async function forgetOld(before: { store: KeyStoreKind; account: string } | null, store: KeyStoreKind, account: string, d: InstallDeps): Promise<void> {
+  if (!before || (before.store === store && before.account === account) || (before.store === "file" && store === "file")) return;
+  await forgetKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run }).catch(() => null);
+}
+
 /** The app's name as Work's whoami says it (WORK_KEY_APP_LABEL in the app). */
 const APP_LABEL: Record<HookApp, string> = { claude_code: "Claude Code", antigravity: "Antigravity" };
 
-/** The account an Antigravity key is saved under: apart from the Claude Code key for the same copy. */
-export function accountFor(url: string, app: HookApp): string {
-  const host = new URL(url).host;
-  return app === "antigravity" ? `antigravity.${host}` : host;
-}
+
 const USAGE = "Usage: npx -y @yougrowai/node work-hook install https://your.copy.example [--yes] [--key-store file]";
 
 /** What Work's whoami says about recording, read loosely: the hook works whatever it says. */
@@ -359,7 +365,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   }
 
   placeHook(d.paths, d.hookSource);
-  const account = accountFor(url, "claude_code");
+  const account = new URL(url).host;
   const store = await saveKey({ account, key, platform: d.platform, ...(o.keyStore ? { only: o.keyStore } : {}) }, { paths: d.paths, run: d.run });
   if (!store) {
     d.out("The key couldn't be saved on this computer, so the hooks weren't added.");
@@ -368,14 +374,14 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   const before = readConfig(d.paths);
   // Another copy, or a key given in this terminal: chats already open start new sessions with it.
   const moved = !!before && (copyOrigin(before.url) !== url || !!given);
-  if (before && (before.store !== store || before.account !== account)) await forgetKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run }).catch(() => null);
+  await forgetOld(before, store, account, d);
   writeConfig(d.paths, { v: 1, url, store, account, installedAt: now.toISOString(), version: HOOK_VERSION });
 
   if (read.exists) writeKeepingMode(backup, read.text, read.mode);
   writeKeepingMode(read.file, `${JSON.stringify(merged.settings, null, 2)}\n`, read.exists ? read.mode : 0o600);
 
   d.out("");
-  d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${KEY_SERVICE}`}.`);
+  d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${d.paths.keyService}`}.`);
   d.out("Claude Code picks the hooks up by itself, in every folder you trust. Each chat from now on is a coding session in Work.");
   if (moved) d.out(`Chats already open move to ${url} at their next turn, each as a new coding session.`);
   d.out("To stop: npx -y @yougrowai/node work-hook uninstall");
@@ -403,7 +409,8 @@ async function installForAntigravity(o: InstallOptions, d: InstallDeps, k: { url
     }
   }
   placeHook(d.paths, d.hookSource);
-  const account = accountFor(k.url, "antigravity");
+  // The copy's host, as for Claude Code: its own keychain service (paths.keyService) keeps the two apart.
+  const account = new URL(k.url).host;
   const store = await saveKey({ account, key: k.key, platform: d.platform, ...(o.keyStore ? { only: o.keyStore } : {}) }, { paths: d.paths, run: d.run });
   if (!store) {
     d.out("The key couldn't be saved on this computer, so nothing was installed.");
@@ -411,10 +418,10 @@ async function installForAntigravity(o: InstallOptions, d: InstallDeps, k: { url
   }
   const before = readConfig(d.paths);
   const moved = !!before && (copyOrigin(before.url) !== k.url || k.given);
-  if (before && (before.store !== store || before.account !== account)) await forgetKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run }).catch(() => null);
+  await forgetOld(before, store, account, d);
   writeConfig(d.paths, { v: 1, url: k.url, store, account, installedAt: d.now().toISOString(), version: HOOK_VERSION });
   d.out("");
-  d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${KEY_SERVICE}`}.`);
+  d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${d.paths.keyService}`}.`);
   d.out("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
   if (moved) d.out(`Conversations already open move to ${k.url} at their next start.`);
   d.out("To stop: npx -y @yougrowai/node work-hook uninstall --for antigravity");

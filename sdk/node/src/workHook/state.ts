@@ -51,6 +51,12 @@ export interface HookPaths {
   sessions: string;
   flushLock: string;
   notice: string;
+  /**
+   * The keychain service the key is saved under: Claude Code's `yougrow-work`, or from 0.7.0
+   * `yougrow-work-antigravity`, so the two apps' keys for one copy, both under the copy's host,
+   * never share an entry.
+   */
+  keyService: string;
 }
 
 /** The apps the hook records: Claude Code, and from 0.7.0 Antigravity. */
@@ -70,6 +76,7 @@ export function pathsFor(home: string = os.homedir(), app: HookApp = "claude_cod
     sessions: path.join(dir, app === "antigravity" ? "sessions-antigravity" : "sessions"),
     flushLock: path.join(dir, `flush${own}.lock`),
     notice: path.join(dir, `notice${own}.txt`),
+    keyService: app === "antigravity" ? "yougrow-work-antigravity" : "yougrow-work",
   };
 }
 

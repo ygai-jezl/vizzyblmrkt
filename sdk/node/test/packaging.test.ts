@@ -347,6 +347,7 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
         ["/api/v2/work/me", true, null],
         ["/api/v2/work/sessions/events", true, "start"],
         ["/api/v2/work/sessions/events", true, "stop"],
+        ["/api/v2/work/sessions/events", true, "end"],
       ]);
     } finally {
       server.close();

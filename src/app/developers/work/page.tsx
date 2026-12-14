@@ -221,8 +221,8 @@ export default function WorkDocs() {
         <P>
           An Antigravity key with Work and <strong>{SESSION_COPY.record}</strong> ticked records each Antigravity conversation
           the same way, from SDK 0.7.0: <C>{antigravityHookLine(origin)}</C> saves the key apart from any Claude Code key and
-          changes no settings file, and the YouGrow plugin&apos;s hooks send <C>start</C> on SessionStart and <C>stop</C> on a Stop
-          with the agent fully idle. A subagent&apos;s conversation sends nothing. Its sessions keep no transcript, summary, name or
+          changes no settings file, and the YouGrow plugin&apos;s hooks send <C>start</C> on SessionStart, and <C>stop</C> then{" "}
+          <C>end</C> on each Stop with the agent fully idle, as Antigravity has no SessionEnd. A subagent&apos;s conversation sends nothing. Its sessions keep no transcript, summary, name or
           status.
         </P>
       ) : null}

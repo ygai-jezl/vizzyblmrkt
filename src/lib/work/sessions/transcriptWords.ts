@@ -230,6 +230,6 @@ export function hookAlertTitle(alert: HookAlert, keyName: string, day: string): 
 }
 
 /** The card's detail: the line that updates it, run in the person's own terminal. */
-export function hookAlertDetail(origin: string | null): string {
-  return `Update it in your own terminal: ${hookUpdateLine(origin)}`;
+export function hookAlertDetail(origin: string | null, o: { antigravity?: boolean } = {}): string {
+  return `Update it in your own terminal: ${o.antigravity ? antigravityHookLine(origin) : hookUpdateLine(origin)}`;
 }

@@ -343,8 +343,8 @@ async function withStoppedLine(response: Response): Promise<Response> {
 
 /**
  * POST /api/v2/work/sessions/events: one of the hook's events (start, stop, compact or end) for a
- * person's Claude Code chat, or from website builder slice 4 their Antigravity conversation (start
- * and stop, while SITES_MCP_ENABLED is on), through their Work key (plan section 6b). It answers the session, its
+ * person's Claude Code chat, or from website builder slice 4 their Antigravity conversation (its hook
+ * sends start, stop and end; only while SITES_MCP_ENABLED is on), through their Work key (plan section 6b). It answers the session, its
  * task, the lines the model reads first, the facts PreCompact prints, and where the transcript
  * stands; or a refusal with the line the hook shows when Work isn't recording.
  */

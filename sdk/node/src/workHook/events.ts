@@ -23,9 +23,9 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  *
  * From 0.7.0, Antigravity's conversations too, through the YouGrow plugin's hooks.json
  * (`parseAntigravityInput`): its SessionStart sends `start`, and its Stop with the agent fully idle
- * sends `stop`. A subagent's conversation (its rootConversationId isn't its own) sends nothing:
- * the conversation that started it is the session. No transcript, summary or end: Antigravity's
- * transcript format isn't documented, and it has no SessionEnd.
+ * sends `stop` then `end`, as Antigravity has no SessionEnd. A subagent's conversation (its
+ * rootConversationId isn't its own) sends nothing: the conversation that started it is the session.
+ * No transcript, summary, name or status: Antigravity's transcript format isn't documented.
  */
 
 export const EVENT_VERSION = 1;

@@ -428,12 +428,16 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             For an {WORK_KEY_APP_LABEL.antigravity} key with {WORK_KEY_PERMISSION_LABEL.work} ticked and{" "}
             <strong>{SESSION_COPY.record}</strong> on, the {WORK_KEY_APP_LABEL.antigravity} lines end with one more line:{" "}
             <C>{antigravityHookLine("https://your-yougrow-address")}</C>. It checks the key with Work, asks first, and keeps the
-            key in your system keychain, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
+            key in your system keychain, or a private file where there is none, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
             hooks run it once the plugin is on (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
           </P>
           <UL>
             <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>
-            <li>When the agent stops with nothing left running, at most once a minute, it sends the number of turns and the new commits.</li>
+            <li>
+              When the agent stops with nothing left running, it sends the number of turns and the new commits, and the session
+              waits for you. Antigravity never says a conversation closed, so on Today it shows Doing when it starts and Waiting
+              each time the agent stops, until a closing note or Close ends it.
+            </li>
             <li>
               It keeps no transcript, summary or chat name, and says nothing about what the chat is doing now: Antigravity runs no
               hook when you write again. A subagent&apos;s conversation counts as part of the one that started it.

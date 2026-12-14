@@ -261,7 +261,7 @@ export const MCP_REPLACE_NOTE =
 
 /** What the Antigravity lines' npx line does, for a key that records coding sessions. */
 export const ANTIGRAVITY_HOOK_NOTE =
-  "The npx line saves the key for the YouGrow plugin's hooks, which record each Antigravity conversation on this computer as a coding session, with no transcript. It checks the key with Work, asks first, changes no settings file, and keeps the key in your system keychain, apart from any Claude Code key.";
+  "The npx line saves the key for the YouGrow plugin's hooks, which record each Antigravity conversation on this computer as a coding session, with no transcript. It checks the key with Work, asks first, changes no settings file, and keeps the key in your system keychain, or a private file where there is none, apart from any Claude Code key.";
 
 /** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =

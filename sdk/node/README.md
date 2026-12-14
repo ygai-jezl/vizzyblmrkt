@@ -505,16 +505,17 @@ npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example --for 
 ```
 
 - It checks the key is an Antigravity key, asks first, and saves it apart from
-  any Claude Code key: its own keychain entry, or `~/.yougrow/work-key.antigravity`,
-  and its own `~/.yougrow/work-hook.antigravity.json`.
+  any Claude Code key: under its own keychain service, `yougrow-work-antigravity`,
+  or in `~/.yougrow/work-key.antigravity`, with its own
+  `~/.yougrow/work-hook.antigravity.json`.
 - It changes no settings file. The plugin's `hooks.json` runs
   `work-hook antigravity start` on `SessionStart` and `work-hook antigravity stop`
   on `Stop`, through the launcher in `~/.yougrow`; without this install they
   print `{}` and send nothing.
 - A start sends what a Claude Code start sends, from the conversation's first
-  workspace folder. A stop goes only once the agent is fully idle, at most once
-  a minute, with the turns and the new commits. A subagent's conversation sends
-  nothing.
+  workspace folder. Each `Stop` with the agent fully idle sends a stop, with the
+  turns and the new commits, then an end, so the session waits for its person:
+  Antigravity has no `SessionEnd`. A subagent's conversation sends nothing.
 - No transcript, summary, chat name or status: Antigravity's transcript format
   isn't documented, and it runs no hook when its person writes again. Every
   event prints exactly one JSON object, as Antigravity reads hook output

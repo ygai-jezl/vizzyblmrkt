@@ -5,7 +5,7 @@ import { crc32 as zlibCrc32 } from "node:zlib";
 import { newWorkKey } from "../../../src/lib/work/keys/token";
 import { hookEntries, install, launcherText, mergeSettings, uninstall, userSettingsFile, type InstallDeps } from "../src/workHook/install.js";
 import { crc32, isWorkKey, readKey, saveKey } from "../src/workHook/keychain.js";
-import { pathsFor, readConfig } from "../src/workHook/state.js";
+import { pathsFor, readConfig, writeConfig } from "../src/workHook/state.js";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, tempHome, type RunCall, type TempHome } from "./workHook.helpers";
 
 /**
@@ -55,6 +55,11 @@ function setup(o: { me?: ReturnType<typeof answer>; say?: boolean | null; env?: 
   };
   const settings = join(h.home, ".claude", "settings.json");
   return { h, d, key, out, asked, sent: work.sent, calls: runner.calls, settings };
+}
+
+/** An earlier install's config, as if it saved its key elsewhere. */
+function writeConfigFor(h: TempHome, o: { store: "keychain" | "file"; account: string }) {
+  writeConfig(h.paths, { v: 1, url: COPY, store: o.store, account: o.account, installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.2" });
 }
 
 const mine = { model: "opus", env: { EDITOR: "vim" }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./check.sh" }] }] } };
@@ -290,7 +295,7 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
     expect(s.agPaths.keyFile).toBe(join(s.h.home, ".yougrow", "work-key.antigravity"));
     expect(existsSync(s.h.paths.keyFile)).toBe(false);
     expect(existsSync(s.h.paths.config)).toBe(false);
-    expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "antigravity.app.hearth.example", version: "0.7.0" });
+    expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
     expect(existsSync(s.agPaths.hookFile)).toBe(true);
     expect(s.out).toContain("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
     expect(s.out.join("\n")).not.toContain(s.key);
@@ -313,6 +318,38 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
     const s = forAntigravity({ env: { YOUGROW_WORK_KEY: "" } });
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(2);
     expect(s.out).toContain(`  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY} --for antigravity`);
+  });
+
+  it("keeps an Antigravity key under its own keychain service, so the Claude Code key for the same copy stays", async () => {
+    const stored = new Map<string, string>();
+    const runner = fakeRunner((c: RunCall) => {
+      if (c.file === "/usr/bin/security" && c.args[0] === "-i") {
+        const m = /-s (\S+) -a (\S+) -w (\S+)/.exec(c.input ?? "");
+        if (m) stored.set(`${m[1]} ${m[2]}`, m[3]!);
+        return { code: 0, stdout: "" };
+      }
+      if (c.file === "/usr/bin/security" && c.args[0] === "find-generic-password") {
+        const k = `${c.args[2]} ${c.args[4]}`;
+        return { code: stored.has(k) ? 0 : 44, stdout: `${stored.get(k) ?? ""}\n` };
+      }
+      if (c.file === "/usr/bin/security" && c.args[0] === "delete-generic-password") {
+        stored.delete(`${c.args[2]} ${c.args[4]}`);
+        return { code: 0, stdout: "" };
+      }
+      return { code: 1, stdout: "" };
+    });
+    const claude = setup({ platform: "darwin", runner });
+    expect(await install({ url: COPY, yes: true, keyStore: null }, claude.d)).toBe(0);
+    const agKey = madeUpWorkKey();
+    const ag = { ...claude.d, app: "antigravity" as const, paths: pathsFor(claude.h.home, "antigravity"), env: { YOUGROW_WORK_KEY: agKey }, request: fakeWork(() => AG_ME).request };
+    expect(await install({ url: COPY, yes: true, keyStore: null }, ag)).toBe(0);
+    expect(stored.get("yougrow-work app.hearth.example")).toBe(claude.key);
+    expect(stored.get("yougrow-work-antigravity app.hearth.example")).toBe(agKey);
+    expect(claude.out.some((l) => l.startsWith("Done. The key is in ") && l.endsWith(", under yougrow-work-antigravity."))).toBe(true);
+    expect(claude.out.some((l) => l.startsWith("Done. The key is in ") && l.endsWith(", under yougrow-work."))).toBe(true);
+    expect(await uninstall({ yes: true }, ag)).toBe(0);
+    expect(stored.get("yougrow-work app.hearth.example")).toBe(claude.key);
+    expect(stored.has("yougrow-work-antigravity app.hearth.example")).toBe(false);
   });
 
   it("each uninstall keeps the launcher while the other app's hook still uses it", async () => {
@@ -365,6 +402,24 @@ describe("the key on this computer", () => {
     expect(runner.calls[0]!.input).toContain(s.key);
     expect(existsSync(s.h.paths.keyFile)).toBe(false);
     expect(await readKey({ store: "keychain", account: "app.hearth.example", env: {} }, deps)).toBe(s.key);
+  });
+
+  it("keeps the new key when a reinstall moves to another copy, or from the keychain to the private file", async () => {
+    // File to file, for another copy: the one private file now holds the new key.
+    const s = setup();
+    expect(await install({ url: COPY, yes: true, keyStore: "file" }, s.d)).toBe(0);
+    const next = madeUpWorkKey();
+    s.d.env = { YOUGROW_WORK_KEY: next };
+    expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: "file" }, s.d)).toBe(0);
+    expect(readConfig(s.h.paths)).toMatchObject({ store: "file", account: "app.lumen.example" });
+    expect(readFileSync(s.h.paths.keyFile, "utf8").trim()).toBe(next);
+
+    // Keychain to file: the keychain's entry goes, the file stays.
+    const k = setup({ platform: "darwin" });
+    writeConfigFor(k.h, { store: "keychain", account: "app.hearth.example" });
+    expect(await install({ url: COPY, yes: true, keyStore: "file" }, k.d)).toBe(0);
+    expect(k.calls.some((c) => c.args[0] === "delete-generic-password")).toBe(true);
+    expect(readFileSync(k.h.paths.keyFile, "utf8").trim()).toBe(k.key);
   });
 
   it("falls back to the private file when the keyring doesn't keep the key, and uses Secret Service on its standard input", async () => {

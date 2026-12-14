@@ -112,18 +112,25 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
 }
 
 /** Words in a Route in note that say how, not who. */
-const NOT_A_NAME = new Set("intro introduction via through from our my their his her angel angels investor investors partner partners friend friends colleague founder ceo cto the and at of with mr mrs ms dr".split(" "));
+const NOT_A_NAME = new Set(
+  "intro introduction introducer warm via through from our my their his her angel angels investor investors partner partners friend friends colleague colleagues founder cofounder ceo cto board member advisor adviser mentor mutual contact connection former ex the and at of with mr mrs ms dr".split(" "),
+);
 
 /**
- * The introducer's name in a Route in note, for taking out of a warm intro: its capitalised words,
- * less those that say how ("Intro via", "our angel investor") and those in their firm, so the
- * scrubber takes the person out and leaves "introduce", "investor" or the fund's name alone. Pure.
+ * The introducer's name in a Route in note, for taking out of a warm intro: its words that read as a
+ * name (capitalised, or in a script with no capitals), less those that say how ("Intro via", "our
+ * angel investor") and those in their firm, so the scrubber takes the person out and leaves
+ * "introduce", "investor" or the fund's name alone. A note typed all in small letters has no
+ * capitals to go by, so every word not saying how counts. Pure.
  */
 export function introducerName(routeIn: string, firm = ""): string {
-  const firmWords = new Set(firm.toLowerCase().match(/[\p{L}'’]+/gu) ?? []);
-  return (routeIn.match(/[\p{L}'’]+/gu) ?? [])
-    .filter((w) => /^\p{Lu}/u.test(w) && !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase()))
-    .join(" ");
+  const firmWords = new Set(firm.toLowerCase().match(/[\p{L}\p{M}'’]+/gu) ?? []);
+  const words = (routeIn.match(/[\p{L}\p{M}'’]+/gu) ?? []).filter((w) => !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase()));
+  const caseless = (w: string) => w.toLowerCase() === w.toUpperCase();
+  const named = words.filter((w) => /^\p{Lu}/u.test(w) || caseless(w));
+  // No capitals anywhere ("via sam lee"): nothing tells a name apart, so keep them all.
+  const anyCapital = words.some((w) => /\p{Lu}/u.test(w));
+  return (anyCapital ? named : words).join(" ");
 }
 
 const INTRO_NOTE =

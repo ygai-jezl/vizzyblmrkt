@@ -219,7 +219,14 @@ describe("introducerName", () => {
     expect(introducerName("Intro via Sam Lee")).toBe("Sam Lee");
     expect(introducerName("Sam Lee, our angel investor")).toBe("Sam Lee");
     expect(introducerName("Meadow Ventures partner Sam", "Meadow Ventures")).toBe("Sam");
-    expect(introducerName("ask our angel")).toBe("");
+    expect(introducerName("ask our angel")).toBe("ask");
     expect(introducerName("Zoë O’Neill")).toBe("Zoë O’Neill");
+    expect(introducerName("Board member Sam Lee, warm intro")).toBe("Sam Lee");
+  });
+
+  it("counts every word as a name when the note has no capitals, or is in a script without them", () => {
+    expect(introducerName("via sam lee")).toBe("sam lee");
+    expect(introducerName("عبر سامي خليل")).toBe("عبر سامي خليل");
+    expect(introducerName("Intro via राहुल शर्मा")).toBe("राहुल शर्मा");
   });
 });

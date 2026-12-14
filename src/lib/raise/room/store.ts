@@ -91,9 +91,11 @@ export async function changeRoom(ctx: TenantContext, change: (room: RoomBody) =>
   return out ? { ok: true, room: out } : { ok: false, error: "refused" };
 }
 
-/** One picked file's check to record: the item, the file it was about, and what the check found. */
+/** One picked file's check to record: the item, the connection and file it was about, and what the check found. */
 export interface RoomCheckWrite {
   itemId: string;
+  /** The connection it was read with: nothing is written when the file was picked again on another since. */
+  connectionId: string;
   /** The file checked: nothing is written when the item's file changed since. */
   fileId: string;
   check: RoomFile["check"];
@@ -107,9 +109,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * Picked files' checks, written in one transaction without changing who edited each item or when:
  * the items' `at` and `by` and the room's updatedAt stay, so a check never makes Vizzy's suggestion
- * stale or reads as a change someone made. A check whose item went, or whose file was picked again
- * or dropped since, is left out. Writes nothing when there is no room, when nothing changed, or when
- * the result wouldn't read back. True when something was written.
+ * stale or reads as a change someone made. A check whose item went, whose file was dropped or picked
+ * again since (another file, or the same one on another connection), or that is older than the check
+ * kept (a slow round finishing after Check again) is left out, so an older answer never replaces a
+ * newer one. Writes nothing when there is no room, when nothing changed, or when the result wouldn't
+ * read back. True when something was written.
  */
 export async function recordRoomChecks(ctx: TenantContext, writes: readonly RoomCheckWrite[], db?: FirestoreLike): Promise<boolean> {
   if (!writes.length) return false;
@@ -127,7 +131,8 @@ export async function recordRoomChecks(ctx: TenantContext, writes: readonly Room
         const items = { ...p.data.items };
         for (const w of writes) {
           const was = items[w.itemId];
-          if (!was?.file || was.file.fileId !== w.fileId) continue;
+          if (!was?.file || was.file.fileId !== w.fileId || was.file.connectionId !== w.connectionId) continue;
+          if (Date.parse(w.check.at) < Date.parse(was.file.check.at)) continue;
           const file: RoomFile = { ...was.file, check: w.check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
           if (!same(file, was.file)) items[w.itemId] = { ...was, file };
         }

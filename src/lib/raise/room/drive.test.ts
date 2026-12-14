@@ -461,13 +461,64 @@ describe("what investors are told is ready", () => {
 });
 
 describe("recording checks", () => {
+  const trashedAt = (at: Date) => ({ at: at.toISOString(), state: "trashed" as const, anyone: "people" as const });
+
   it("writes nothing with no room, or for a file picked again since", async () => {
-    const check = { at: NOW.toISOString(), state: "trashed" as const, anyone: "people" as const };
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", fileId: FILE, check }], db)).toBe(false);
+    const check = trashedAt(NOW);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check }], db)).toBe(false);
     expect(await readRoom(ACME, db)).toBeNull();
     await ok(pick());
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", fileId: "1SomeOtherFile0000", check }], db)).toBe(false);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: "1SomeOtherFile0000", check }], db)).toBe(false);
     expect((await stored()).items.s_cap_table!.file!.check.state).toBe("ok");
+  });
+
+  it("never writes a check read with another connection, even a newer one, or one older than the check kept", async () => {
+    await ok(pick());
+    const later = new Date(NOW.getTime() + HOUR);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: OTHER_CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(false);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(new Date(NOW.getTime() - HOUR)) }], db)).toBe(false);
+    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "ok", at: NOW.toISOString() });
+    // The same connection's newer check is written.
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(true);
+  });
+
+  /** A background round whose Drive answer waits until `release`, so something else can happen meanwhile. */
+  function slowRound(answer: Parameters<typeof driveTransport>[0], at: Date) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const drive = driveTransport(answer);
+    const slow = vi.fn(async (url: string, init?: RequestInit) => {
+      await gate;
+      return drive(url, init);
+    });
+    const done = checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => at, drive: { transport: slow, limit: async () => false, log: () => {} } });
+    return { release, done };
+  }
+
+  it("a slow round never puts back trash after the founder restored the file and pressed Check again", async () => {
+    await ok(pick());
+    const t1 = new Date(NOW.getTime() + 7 * HOUR);
+    const round = slowRound({ [FILE]: driveFile(FILE, { trashed: true }) }, t1);
+    // The founder restores it in Drive and presses Check again a minute later.
+    clock = new Date(t1.getTime() + 60_000);
+    freshDrive();
+    expect(item(await ok(roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps())), "s_cap_table").file!.check.state).toBe("ok");
+    round.release();
+    expect((await round.done).recorded).toBe(0);
+    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "ok", at: clock.toISOString() });
+  });
+
+  it("a slow round never marks gone a file another admin picked again on their own connection", async () => {
+    await ok(pick());
+    await seedDriveConnection(ACME, db, { id: OTHER_CONN, now: NOW, ownerUid: "usr_second_admin", label: "sam@example.com", tokenValidMs: 30 * 24 * HOUR });
+    const t1 = new Date(NOW.getTime() + 7 * HOUR);
+    const round = slowRound({}, t1);
+    clock = new Date(t1.getTime() + 60_000);
+    freshDrive();
+    await ok(pick({ connectionId: OTHER_CONN }, { ...ACME, userId: "usr_second_admin" }));
+    round.release();
+    expect((await round.done).recorded).toBe(0);
+    expect((await stored()).items.s_cap_table!.file).toMatchObject({ connectionId: OTHER_CONN, check: { state: "ok" } });
   });
 
   it("knows the same kinds of sharing the connector reads", () => {

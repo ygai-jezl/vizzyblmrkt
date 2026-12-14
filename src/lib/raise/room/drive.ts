@@ -121,7 +121,7 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
       round.later += 1;
       continue;
     }
-    writes.push({ itemId: id, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });
+    writes.push({ itemId: id, connectionId: file.connectionId, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });
   }
   if (await recordRoomChecks(ctx, writes, deps.db)) round.recorded = writes.length;
   return round;

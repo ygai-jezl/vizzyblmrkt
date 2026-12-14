@@ -219,6 +219,42 @@ describe("purgeDataConnection", () => {
     expect(db.raw(DATA_CONNECTIONS, ID)?.status).toBe("connected");
     expect(db.dump(DATA_CONNECTION_ACTIVITY)).toHaveLength(1);
   });
+
+  describe("skips a record that changed after the purge's first step", () => {
+    const T2 = "2026-11-21T12:30:00.000Z";
+    const signedInAgain = () => changeDataConnection(A, ID, () => ({ patch: { status: "connected", disconnectedAt: null, ownerUid: "usr_late" }, activity: [{ kind: "connected", by: "usr_late", at: T2 }] }), db);
+    let stopped: { status: "connected" | "disconnected"; updatedAt: string };
+    beforeEach(async () => {
+      await createDataConnection(A, fresh(), [{ kind: "connected", by: "usr_admin", at: T0 }], db);
+      // The purge's first step: marked disconnected, with no row and no new updatedAt.
+      const r = await changeDataConnection(A, ID, () => ({ patch: { status: "disconnected", disconnectedAt: T1 }, activity: [] }), db);
+      if (!r.ok) throw new Error("first step");
+      stopped = { status: r.connection.status, updatedAt: r.connection.updatedAt };
+    });
+    const rows = () => db.dump(DATA_CONNECTION_ACTIVITY).map((x) => [x.kind, x.by]);
+
+    it("purges it when nothing changed since", async () => {
+      expect(await purgeDataConnection(A, ID, "purge:ops", T1, db, { since: stopped })).toMatchObject({ found: true, activityDeleted: 1, secretsDeleted: 1 });
+      expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ secrets: {}, status: "disconnected" });
+    });
+
+    it("signed in again before it starts: nothing is removed, not even a row", async () => {
+      await signedInAgain();
+      expect(await purgeDataConnection(A, ID, "purge:ops", T1, db, { since: stopped })).toEqual({ found: true, changed: true, activityDeleted: 0, secretsDeleted: 0, recentDeleted: 0 });
+      expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ status: "connected", ownerUid: "usr_late", secrets: { token: { encKeyId: "00112233aabbccdd" } }, updatedAt: T2 });
+      expect(rows()).toEqual([["connected", "usr_admin"], ["connected", "usr_late"]]);
+    });
+
+    it("signed in again between its activity delete and its commit: the record and the sign in's row stay", async () => {
+      db.onBeforeCommit = async () => {
+        await signedInAgain();
+      };
+      const counts = await purgeDataConnection(A, ID, "purge:ops", T1, db, { since: stopped });
+      expect(counts).toEqual({ found: true, changed: true, activityDeleted: 1, secretsDeleted: 0, recentDeleted: 0 });
+      expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ status: "connected", ownerUid: "usr_late", secrets: { token: { encKeyId: "00112233aabbccdd" } } });
+      expect(rows()).toEqual([["connected", "usr_late"]]);
+    });
+  });
 });
 
 describe("forTenant's view of connected data", () => {

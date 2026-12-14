@@ -254,7 +254,7 @@ export async function purgeConnections(
     // Stopped first, in one change: marked disconnected with everything it collected pending, so a
     // collect run, a look for suggestions or a search sweep that starts now writes nothing, and one
     // already going marks what it wrote for the lane to erase (Disconnect's order).
-    await changeDataConnection(
+    const stopped = await changeDataConnection(
       ctx,
       c.id,
       (cur) => ({ patch: { status: "disconnected", disconnectedAt: cur.disconnectedAt ?? at, collect: { ...(cur.collect ?? freshCollect()), erasePending: pendingWith(cur.collect?.erasePending ?? null, "all"), nextAt: null } }, activity: [] }),
@@ -265,10 +265,19 @@ export async function purgeConnections(
     const erased = await eraseConnectionData(ctx, c.id, "all", { by, now: opts.now, db: opts.db, record: false, searchIndex: opts.searchIndex, lastTry: true });
     const snapshotsDeleted = erased.snapshots;
     const searchRemoved = erased.search === "skipped" ? null : erased.search === "removed";
-    const counts = await purgeDataConnection(ctx, c.id, by, at, opts.db, forgetSigner(c));
+    // Only the record as it was stopped: a sign in since (a files connection's id is fixed by its
+    // Google account, so Sign in from Browse lands on this record) skips it, and nothing of that
+    // sign in is revoked or deleted. The purge says to run it again.
+    const since = stopped.ok ? stopped.connection : c;
+    const counts = await purgeDataConnection(ctx, c.id, by, at, opts.db, { forget: forgetSigner(c), since: { status: since.status, updatedAt: since.updatedAt } });
+    const erasedCounts = { snapshotsDeleted, signalsDeleted: erased.signals, suggestionsDeclined: erased.declined, questionsWithdrawn: erased.withdrawn, searchRemoved };
+    if (counts.changed) {
+      report.removed.push({ connectionId: c.id, ...counts, revoked: false, addressDeleted: null, ...erasedCounts });
+      continue;
+    }
     const revoked = signIn ? await revokeGoogleToken(signIn, { transport: opts.transport, log: opts.log }) : false;
     const addressDeleted = sa ? await deleteConnectionAddress(ctx, c.id, sa, by, { db: opts.db, ...share }) : null;
-    report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), addressDeleted, snapshotsDeleted, signalsDeleted: erased.signals, suggestionsDeclined: erased.declined, questionsWithdrawn: erased.withdrawn, searchRemoved });
+    report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), addressDeleted, ...erasedCounts });
   }
   if (!("skipped" in found)) {
     report.orphans = [];
@@ -294,6 +303,7 @@ export function purgeLines(r: PurgeReport): string[] {
     const hadSearches = r.items.find((i) => i.connectionId === x.connectionId)?.searchEntry;
     const searches = x.searchRemoved === false ? ", Google searches NOT removed from brand search (run again)" : x.searchRemoved && hadSearches !== false ? ", Google searches removed from brand search" : "";
     if (r.addressesOnly) lines.push(`${r.tenantId}: ${x.connectionId}${address}`);
+    else if (x.changed) lines.push(`${r.tenantId}: ${x.connectionId} skipped: changed while purging; run the purge again${x.snapshotsDeleted || x.signalsDeleted ? ` (${x.snapshotsDeleted} collected snapshots and ${x.signalsDeleted} suggestions were removed first)` : ""}`);
     else lines.push(`${r.tenantId}: ${x.connectionId} purged: ${x.secretsDeleted} secrets, ${x.recentDeleted} recent, ${x.activityDeleted} activity rows, ${x.snapshotsDeleted} collected snapshots and ${x.signalsDeleted} suggestions removed${x.suggestionsDeclined ? ` (${x.suggestionsDeclined} open, declined)` : ""}${x.questionsWithdrawn ? `, ${x.questionsWithdrawn} proposed brand map questions withdrawn` : ""}${searches}${x.revoked ? ", sign in revoked at Google" : x.revokeSkipped ? ", sign in NOT revoked at Google (its organisation's shared sign in may use the same Google account)" : ""}${address}`);
   }
   for (const o of r.orphans) {

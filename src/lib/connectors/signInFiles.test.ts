@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
+import { GOOGLE_REVOKE_URL } from "./google";
+import { purgeConnections, purgeLines } from "./purge";
 import { finishSignIn, startSignIn, type FinishedSignIn } from "./signIn";
 import { filesConnectionId, newDataConnectionId } from "./service";
 
@@ -128,5 +130,62 @@ describe("two admins signing in to one Google account", { timeout: 20_000 }, () 
     const [made, again] = a.ok && a.reconnected ? [b, a] : [a, b];
     const last = again === a ? "usr_admin" : "usr_admin2";
     await expectOne(made, again, last);
+  });
+});
+
+// The operator purge stops a connection first, erases what it collected, then empties the record.
+// With the id fixed by the Google account, a sign in from Browse in between connects that same
+// record again, and the purge must leave it alone rather than wipe it while its admin is told
+// Connected.
+describe("a purge racing a sign in for the same Google account", { timeout: 20_000 }, () => {
+  /** Run `fn` just before the nth transaction commit from now (the fake runs one hook per commit). */
+  function beforeCommit(n: number, fn: () => Promise<void>) {
+    db.onBeforeCommit = n <= 1 ? fn : async () => beforeCommit(n - 1, fn);
+  }
+  const revokes = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith(GOOGLE_REVOKE_URL));
+  const rowsBy = async (uid: string) => db.dump("data_connection_activity").filter((r) => r.connectionId === ID && r.by === uid).map((r) => r.kind);
+
+  beforeEach(() => vi.stubEnv("CONNECTOR_GOOGLE_REVOKE_ENABLED", "true"));
+
+  it("lands after the purge stopped it, while its data is erased: the purge skips it, says to run again, and revokes nothing", async () => {
+    await (await begin("usr_admin"))();
+    const second = await begin("usr_admin2");
+    let during: FinishedSignIn | null = null;
+    // The purge's commits: 1 stops it, 2 clears what it had pending to erase, 3 empties it.
+    beforeCommit(2, async () => {
+      during = await second();
+    });
+    const r = await purgeConnections(ctx, { apply: true, by: "ops", connectionId: ID, db });
+    expect(during).toMatchObject({ ok: true, connectionId: ID, reconnected: false });
+    expect(r.removed).toMatchObject([{ connectionId: ID, found: true, changed: true, activityDeleted: 0, secretsDeleted: 0, revoked: false }]);
+    expect(purgeLines(r).join("\n")).toContain(`${ID} skipped: changed while purging; run the purge again`);
+    expect(revokes()).toHaveLength(0);
+    const [c] = await records();
+    expect(c).toMatchObject({ id: ID, status: "connected", ownerUid: "usr_admin2", account: ALEX, label: "alex@example.com" });
+    expect(Object.keys(c!.secrets).sort()).toEqual(["access", "refresh"]);
+    expect(await rowsBy("usr_admin")).toEqual(["connected"]);
+    expect(await rowsBy("usr_admin2")).toEqual(["connected"]);
+
+    // Run again, it purges what is there now.
+    const again = await purgeConnections(ctx, { apply: true, by: "ops", connectionId: ID, db, log: () => {} });
+    expect(again.removed).toMatchObject([{ connectionId: ID, found: true, secretsDeleted: 2 }]);
+    expect(again.removed[0]!.changed).toBeUndefined();
+    expect(revokes()).toHaveLength(1);
+    expect(await records()).toMatchObject([{ id: ID, status: "disconnected", account: "", secrets: {} }]);
+  });
+
+  it("lands inside the purge's last step: the purge skips it, and the sign in and its row stay", async () => {
+    await (await begin("usr_admin"))();
+    const second = await begin("usr_admin2");
+    let during: FinishedSignIn | null = null;
+    beforeCommit(3, async () => {
+      during = await second();
+    });
+    const r = await purgeConnections(ctx, { apply: true, by: "ops", connectionId: ID, db });
+    expect(during).toMatchObject({ ok: true, connectionId: ID, reconnected: false });
+    expect(r.removed).toMatchObject([{ connectionId: ID, changed: true, secretsDeleted: 0, revoked: false }]);
+    expect(revokes()).toHaveLength(0);
+    expect(await records()).toMatchObject([{ id: ID, status: "connected", ownerUid: "usr_admin2", account: ALEX }]);
+    expect(await rowsBy("usr_admin2")).toEqual(["connected"]);
   });
 });

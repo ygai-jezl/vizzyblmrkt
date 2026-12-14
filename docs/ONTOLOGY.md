@@ -657,7 +657,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -2687,7 +2687,7 @@ No line says this yet.
   - `src/lib/i18n/translate.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), look again by 2027-05-01. Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.
   - `src/app/api/admin/agent/chat/route.ts`
-- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
+- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, but the next deck or intro learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
   - `src/lib/raise/said/intro.ts`

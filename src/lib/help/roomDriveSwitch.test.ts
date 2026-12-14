@@ -44,7 +44,7 @@ describe("the data room's Drive help switch", () => {
     // A file in the trash: Drive offers only Restore and Delete forever, so the fix says what the tab says.
     expect(on).toContain("Its owner can restore it and change its sharing, or delete it forever. Then press Check again.");
     expect(on).not.toContain("change its sharing in Drive or delete it forever");
-    for (const m of ["not_signer", "file_gone", "file_no_access", "file_no_link", "drive_paused", "drive_disconnected", "drive_signin_ended", "drive_held", "drive_later", "no_file"]) expect(on).toContain(M[m]!);
+    for (const m of ["not_signer", "file_gone", "file_no_access", "file_no_link", "drive_paused", "drive_disconnected", "drive_signin_ended", "drive_vault_unconfigured", "drive_signin_unconfigured", "drive_held", "drive_later", "no_file"]) expect(on).toContain(M[m]!);
     // The busy line is true for Google's limit and YouGrow's own; a connection held after failures has its own row.
     expect(on).not.toContain("Google asked YouGrow to slow down. Nothing was changed.");
     expect(on).toContain("within YouGrow's own limits");

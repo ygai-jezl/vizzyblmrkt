@@ -51,7 +51,7 @@ export function checkOf(read: DriveFileRead, was: RoomFileCheck | null, at: stri
     case "signin_ended":
       return { at, state: read.why, ...carriedFrom(was, read.why) };
     default:
-      // held, later, busy, off, bad_file: nothing to record.
+      // held, later, busy, off, unconfigured, bad_file: nothing to record.
       return null;
   }
 }
@@ -86,13 +86,14 @@ const CONNECTION_STATES = new Set(["paused", "disconnected", "signin_ended", "he
  * What a round did: how many checks it wrote (not one left out as older, or for a file picked again
  * meanwhile), how many files Drive asked to try later, how many were on a connection paused for a
  * while after failures (nothing recorded for either), and whether it stopped early, because Drive is
- * off on this copy or our own limits for a connection were reached.
+ * off on this copy, our own limits for a connection were reached, or this copy is missing its vault
+ * key or Google client settings.
  */
 export interface RoomCheckRound {
   recorded: number;
   later: number;
   held: number;
-  stopped: "off" | "busy" | null;
+  stopped: "off" | "busy" | "vault_unconfigured" | "signin_unconfigured" | null;
 }
 
 /**
@@ -121,9 +122,9 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
     if (!kept && !read.ok && CONNECTION_STATES.has(read.why)) byConnection.set(file.connectionId, { read, at });
     // Drive is off now: nothing is written, and the rest wouldn't read either.
     if (!read.ok && read.why === "off") return { ...round, stopped: "off" };
-    // Our own limits for this connection: stop the round, keeping what was read.
-    if (!read.ok && read.why === "busy") {
-      round.stopped = "busy";
+    // Our own limits for this connection, or this copy's settings incomplete: stop the round, keeping what was read.
+    if (!read.ok && (read.why === "busy" || read.why === "vault_unconfigured" || read.why === "signin_unconfigured")) {
+      round.stopped = read.why;
       break;
     }
     const check = checkOf(read, file.check, at);

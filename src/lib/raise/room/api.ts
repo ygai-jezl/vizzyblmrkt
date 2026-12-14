@@ -145,6 +145,8 @@ const DRIVE_REFUSED: Record<DriveFileWhy, ApiResult> = {
   paused: { status: 409, body: { error: "drive_paused" } },
   disconnected: { status: 409, body: { error: "drive_disconnected" } },
   signin_ended: { status: 409, body: { error: "drive_signin_ended" } },
+  vault_unconfigured: { status: 503, body: { error: "drive_vault_unconfigured" } },
+  signin_unconfigured: { status: 503, body: { error: "drive_signin_unconfigured" } },
   held: { status: 503, body: { error: "drive_held" } },
   later: { status: 503, body: { error: "drive_later" } },
   busy: { status: 503, body: { error: "drive_later" } },
@@ -331,6 +333,7 @@ async function checkAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): P
   if (!room.room?.items[itemId]?.file) return { status: 409, body: { error: "no_file" } };
   const round = await checkRoomFiles(ctx, [itemId], ctx.userId ?? "", driveDeps(deps));
   if (round.stopped === "off") return { status: 404, body: { error: "not_found" } };
+  if (round.stopped === "vault_unconfigured" || round.stopped === "signin_unconfigured") return DRIVE_REFUSED[round.stopped];
   if (round.held) return DRIVE_REFUSED.held;
   if (round.stopped === "busy" || round.later) return DRIVE_REFUSED.later;
   return roomRead(ctx, deps);

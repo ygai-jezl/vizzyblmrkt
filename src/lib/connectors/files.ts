@@ -64,9 +64,11 @@ export interface DriveFileMeta {
  * while after failed calls or Google asking to slow down, up to an hour, and starts again by
  * itself), off (Google Drive and Slides is off on this copy), later (a rate limit or Google being
  * slow: try again later), busy (our own limits for this connection), signin_ended (Google ended the
- * sign in; the connection says so), bad_file (an id that isn't one).
+ * sign in; the connection says so), vault_unconfigured or signin_unconfigured (this copy is missing
+ * its key to seal tokens, or its Google client settings: signing in again won't help), bad_file (an
+ * id that isn't one).
  */
-export type DriveFileWhy = "gone" | "no_access" | "paused" | "disconnected" | "held" | "off" | "later" | "busy" | "signin_ended" | "bad_file";
+export type DriveFileWhy = "gone" | "no_access" | "paused" | "disconnected" | "held" | "off" | "later" | "busy" | "signin_ended" | "vault_unconfigured" | "signin_unconfigured" | "bad_file";
 export type DriveFileRead = { ok: true; file: DriveFileMeta } | { ok: false; why: DriveFileWhy };
 
 /** A Google Drive and Slides connection: a files connector, signed in with Google, the brand's own. */
@@ -134,7 +136,9 @@ async function opened(ctx: TenantContext, connectionId: string, by: string, deps
   if (kept.code === "busy") return { ok: false, why: "busy" };
   if (kept.code === "disconnected") return { ok: false, why: "disconnected" };
   if (kept.code === "paused") return { ok: false, why: "paused" };
-  if (kept.code === "signin_refused" || kept.code === "secret_unopenable" || kept.code === "vault_unconfigured" || kept.code === "signin_unconfigured") return { ok: false, why: "signin_ended" };
+  // This copy's own settings are incomplete: the connectors' own reasons, never "sign in again".
+  if (kept.code === "vault_unconfigured" || kept.code === "signin_unconfigured") return { ok: false, why: kept.code };
+  if (kept.code === "signin_refused" || kept.code === "secret_unopenable") return { ok: false, why: "signin_ended" };
   return { ok: false, why: "later" };
 }
 

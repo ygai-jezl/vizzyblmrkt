@@ -11,6 +11,7 @@ import { readRoom, recordRoomChecks, roomDocId } from "./store";
 import { ROOM_FILE_ANYONE, carriedFrom, readyForInvestors, type RoomItemView } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
 import { ROOM_DRIVE_WORDS, ROOM_MESSAGES, fileCheckLines, shortDay } from "./words";
+import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
 import { DRIVE_SHARING, pickedFileMeta } from "@/lib/connectors/files";
 import { readRoomPack } from "./chat/pack";
 import { roomPageView } from "./pageView";
@@ -265,6 +266,21 @@ describe("checking a picked file again", () => {
     const before = await stored();
     expect(await checkAgain()).toEqual({ status: 503, body: { error: "drive_later" } });
     expect(await stored()).toEqual(before);
+  });
+
+  it("says this copy's settings are incomplete, not to sign in again, and records nothing", async () => {
+    const before = await stored();
+    for (const why of ["vault_unconfigured", "signin_unconfigured"] as const) {
+      // The token keeper's answer when this copy lacks its vault key or its Google client settings.
+      vi.mocked(pickedFileMeta).mockResolvedValueOnce({ ok: false, why });
+      expect(await checkAgain()).toEqual({ status: 503, body: { error: `drive_${why}` } });
+      expect(await stored()).toEqual(before);
+    }
+    expect(ROOM_MESSAGES.drive_signin_unconfigured).toBe(CONNECTOR_ERRORS.signin_unconfigured);
+    expect(ROOM_MESSAGES.drive_vault_unconfigured).toBe(CONNECTOR_ERRORS.vault_unconfigured);
+    // A round stops there: the next file would get the same answer.
+    vi.mocked(pickedFileMeta).mockResolvedValueOnce({ ok: false, why: "signin_unconfigured" });
+    expect(await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } })).toEqual({ recorded: 0, later: 0, held: 0, stopped: "signin_unconfigured" });
   });
 
   it("says a connection held after failures starts again by itself, and our own limit is the busy line too", async () => {

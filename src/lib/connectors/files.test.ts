@@ -4,6 +4,17 @@ import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenan
 import { driveFileOf, ownFilesConnections, pickedFileMeta, sharingOf } from "./files";
 import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "./testing/drive";
 
+// The token keeper's answer, overridden for a refusal the real keeper can't give on a test machine.
+const tokenAnswer = vi.hoisted(() => ({ code: null as string | null }));
+vi.mock("./service", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./service")>();
+  return {
+    ...real,
+    connectionToken: (...args: Parameters<typeof real.connectionToken>) =>
+      tokenAnswer.code ? Promise.resolve({ ok: false as const, code: tokenAnswer.code as never, retryAfterSec: null, recorded: false }) : real.connectionToken(...args),
+  };
+});
+
 // One picked file's details from Drive, on the brand's own Google Drive and Slides connection.
 // Google is never called: a stub transport answers files.get by file id. Every account is made up.
 
@@ -19,6 +30,7 @@ const deps = () => ({ db, transport, limit: async () => false, log: () => {}, no
 const load = async (ctx = A, id = ID) => forTenant(ctx, db).dataConnections.getById(id);
 
 beforeEach(async () => {
+  tokenAnswer.code = null;
   db = new FakeFirestore();
   stubDriveEnv();
   transport = driveTransport({ [FILE]: driveFile(FILE) });
@@ -80,6 +92,29 @@ describe("pickedFileMeta", () => {
     transport = driveTransport({ [FILE]: driveFile(FILE) });
     expect(await pickedFileMeta(A, ID, FILE, "usr_admin", deps())).toEqual({ ok: false, why: "held" });
     expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("says this copy has no vault key, not that Google ended the sign in, and leaves the connection alone", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    const before = await load();
+    tokenAnswer.code = "vault_unconfigured";
+    expect(await pickedFileMeta(A, ID, FILE, "usr_admin", deps())).toEqual({ ok: false, why: "vault_unconfigured" });
+    expect(transport).not.toHaveBeenCalled();
+    expect((await load())!.health).toEqual(before!.health);
+  });
+
+  it("says this copy has no Google sign in settings, not that Google ended the sign in", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    const before = await load();
+    tokenAnswer.code = "signin_unconfigured";
+    expect(await pickedFileMeta(A, ID, FILE, "usr_admin", deps())).toEqual({ ok: false, why: "signin_unconfigured" });
+    expect(transport).not.toHaveBeenCalled();
+    expect((await load())!.health).toEqual(before!.health);
+    expect(db.dump("data_connection_activity").map((a) => a.kind)).toEqual(["connected"]);
+    // With no Google client at all, Google Drive and Slides is off on this copy before any token is asked for.
+    tokenAnswer.code = null;
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "");
+    expect(await pickedFileMeta(A, ID, FILE, "usr_admin", deps())).toEqual({ ok: false, why: "off" });
   });
 
   it("marks the connection only when Google ended the sign in (a 401)", async () => {

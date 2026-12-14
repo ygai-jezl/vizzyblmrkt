@@ -1,3 +1,4 @@
+import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
 import type { RoomFileCheck, RoomFileView, RoomGroup, RoomKit, RoomStatus, RoomWhere } from "./types";
 
 /**
@@ -88,6 +89,9 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   drive_paused: "Drive checks are paused for this connection. Resume it in Settings › Connections › Connected, then try again.",
   drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connections › Browse.",
   drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connections › Connected, then try again.",
+  // This copy's own settings, in the connectors' own words.
+  drive_vault_unconfigured: CONNECTOR_ERRORS.vault_unconfigured,
+  drive_signin_unconfigured: CONNECTOR_ERRORS.signin_unconfigured,
   drive_held: "Drive checks on this connection are paused for a while after calls failed. They start again by themselves within an hour, so try again then.",
   drive_later: "Drive can't be checked just now: too many requests, or Google is slow to answer. Try again in a minute.",
 };

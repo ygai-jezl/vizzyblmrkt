@@ -213,6 +213,8 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
                 [ROOM_MESSAGES.drive_paused!, "An admin paused the connection. Resume it, then pick or check again."],
                 [ROOM_MESSAGES.drive_disconnected!, "The Google account was disconnected. Connect it again, then pick the file again."],
                 [ROOM_MESSAGES.drive_signin_ended!, "Google ended the sign in, for example after a password change. Sign in again on the connection's card."],
+                [ROOM_MESSAGES.drive_vault_unconfigured!, "This copy of YouGrow is missing a setting it needs to keep sign ins safe. Whoever runs it adds it, then press Check again. Nothing was changed."],
+                [ROOM_MESSAGES.drive_signin_unconfigured!, "This copy of YouGrow is missing its Google sign in settings. Signing in again won't help: whoever runs it sets them up. Nothing was changed."],
                 [
                   ROOM_MESSAGES.drive_held!,
                   "Calls on that Google connection failed several times, or Google asked YouGrow to slow down, so YouGrow waits up to an hour before calling again. The connection shows Paused on Settings › Connections › Connected until then. Nothing was changed.",

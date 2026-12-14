@@ -12,6 +12,7 @@ import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import { createList } from "@/lib/lists/definitions";
 import { closeListDraftWithShortlist, draftList, readListDraft } from "@/lib/lists/drafts";
+import { createListRequest } from "@/lib/lists/adminApi";
 import { addFromCard, listReviewItems, proposeListEntries, readAddCard } from "@/lib/lists/proposals";
 import { resolveFirmPeople } from "@/lib/lists/sources";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
@@ -329,7 +330,7 @@ describe("a shortlist card", () => {
 });
 
 describe("a new shortlist list", () => {
-  it("fills in New list with one stage, and once saved puts the add card in Review and says so", async () => {
+  it("fills in New list with one stage, and once saved makes the add card the save opens on the list", async () => {
     const d = await authorListDraft({ ctx, input: { kind: "list_draft", action: "save_draft", name: "Shortlist: seed, health", holds: "people", addFirms: [firms.meadow, firms.harbour] }, made: null } as never, { db, nowMs: T0 });
     if (!d.ok) throw new Error(JSON.stringify(d));
     expect(d.summary).toContain(SHORTLIST_WORDS.draftNote);
@@ -338,9 +339,33 @@ describe("a new shortlist list", () => {
     expect(draft!.stages!.map((s) => s.label)).toEqual(["Shortlisted"]);
     expect(SHORTLIST_STAGES).toHaveLength(1);
     const list = await shortlistList();
-    expect(await closeListDraftWithShortlist(admin, d.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.cardWaiting(3) });
+    const saved = await closeListDraftWithShortlist(admin, d.id, list.key, { db, nowMs: T0 });
+    expect(saved).toEqual({ closed: true, notice: SHORTLIST_WORDS.cardWaiting(3), cardId: expect.any(String) });
+    // The card the save opens as the list's Add box: this list, its 3 people.
+    const card = await readAddCard(admin, saved.cardId!, { db, nowMs: T0 });
+    expect(card?.view).toMatchObject({ listId: list.key, count: 3 });
+    // It waits in Review too, for an admin who closes the box.
     const items = await listReviewItems(ctx, db);
     expect(items.map((i) => i.title)).toContain("Add 3 people to Shortlist: seed, health at Invited");
+  });
+
+  it("answers the form's save with the card, so the form opens the new list on its Add box", async () => {
+    const d = await draftList(ctx, { name: "Shortlist: seed, health", addFirms: [firms.meadow, firms.harbour] }, { db, nowMs: T0 });
+    if (!d.ok) throw new Error(d.error);
+    const draft = (await readListDraft(ctx, d.action.id, { db, nowMs: T0 }))!;
+    const deps = { db, loadTenant: async () => null, now: () => new Date(T0) };
+    const r = await createListRequest(admin, { template: "blank", name: draft.name!, object: "person", stages: draft.stages!, draftId: d.action.id }, deps);
+    expect(r.status).toBe(200);
+    const body = r.body as { list: { key: string }; message: string; addCard?: string };
+    expect(body.message).toContain(SHORTLIST_WORDS.cardWaiting(3));
+    const card = await readAddCard(admin, body.addCard!, { db, nowMs: T0 });
+    expect(card?.view).toMatchObject({ listId: body.list.key, count: 3 });
+    // A form with no firms answers with no card: the save opens the list as before.
+    const plain = await draftList(ctx, { name: "Design partners" }, { db, nowMs: T0 });
+    if (!plain.ok) throw new Error(plain.error);
+    const r2 = await createListRequest(admin, { template: "blank", name: "Design partners", object: "person", draftId: plain.action.id }, deps);
+    expect(r2.status).toBe(200);
+    expect(r2.body).not.toHaveProperty("addCard");
   });
 
   it("keeps only firms that are the brand's, and refuses a list of none", async () => {
@@ -355,11 +380,11 @@ describe("a new shortlist list", () => {
     // Quiet Fund's one person has left Everyone since.
     db.seed("contacts", deterministicContactId("ten_A", "di@quietfund.test"), { ...(db.raw("contacts", deterministicContactId("ten_A", "di@quietfund.test")) as object), memberOf: [] });
     const list = await shortlistList();
-    expect(await closeListDraftWithShortlist(admin, d.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.notAdded });
+    expect(await closeListDraftWithShortlist(admin, d.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.notAdded, cardId: null });
     const d2 = await draftList(ctx, { name: "Shortlist", addFirms: [firms.meadow] }, { db, nowMs: T0 });
     if (!d2.ok) throw new Error(d2.error);
     grant.raiseKit = false;
-    expect(await closeListDraftWithShortlist(admin, d2.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.off });
+    expect(await closeListDraftWithShortlist(admin, d2.action.id, list.key, { db, nowMs: T0 })).toEqual({ closed: true, notice: SHORTLIST_WORDS.off, cardId: null });
   });
 
   it("keeps no firms while it is off, without the Raise kit, on a change to a list, or on a company list", async () => {
@@ -387,6 +412,7 @@ describe("the words", () => {
     }
     expect(firmsLine(["Meadow Seed Fund", "Harbour Health"], 6)).toBe("People at Meadow Seed Fund, Harbour Health and 4 more firms");
     expect(firmsLine(["Meadow Seed Fund"], 1)).toBe("People at Meadow Seed Fund");
-    expect(SHORTLIST_WORDS.cardWaiting(1)).toBe("A card to add 1 person at the firms Vizzy shortlisted waits in Review.");
+    expect(SHORTLIST_WORDS.cardWaiting(1)).toBe("1 person at the firms Vizzy shortlisted is ready to add.");
+    expect(SHORTLIST_WORDS.cardWaiting(12)).toBe("12 people at the firms Vizzy shortlisted are ready to add.");
   });
 });

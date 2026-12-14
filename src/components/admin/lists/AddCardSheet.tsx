@@ -7,9 +7,10 @@ import { Modal } from "../email/Modal";
 import { decideCard, errorWords, loadCard, type AddCard } from "./listsApi";
 
 /**
- * An add card Vizzy put in Review (LISTS_VIZZY_ENABLED), opened on its list (?add=): the list, the
+ * One of Vizzy's add cards (LISTS_VIZZY_ENABLED), opened on its list: straight after saving a list
+ * Vizzy filled in, from the list's own "Vizzy suggested" line, or from Review (?add=). The list, the
  * stage, how many and where they are from. Add finds them again now and adds them; Dismiss adds
- * nobody. Joining a list never adds consent, and no email goes to a list.
+ * nobody; closing it decides nothing. Joining a list never adds consent, and no email goes to a list.
  */
 export function AddCardSheet({ id, onClose, onAdded }: { id: string; onClose: () => void; onAdded: () => void }) {
   const [card, setCard] = useState<AddCard | null>(null);
@@ -43,6 +44,7 @@ export function AddCardSheet({ id, onClose, onAdded }: { id: string; onClose: ()
             <p className="font-medium">{LIST_REVIEW.addTitle(card.count, card.object, card.list, card.stage)}</p>
             {card.from ? <p className="text-neutral-600 dark:text-neutral-400">{card.from}</p> : null}
             <p className="text-xs text-neutral-500">{LIST_MESSAGES.consent}</p>
+            <p className="text-xs text-neutral-500">{LIST_REVIEW.later}</p>
             <div className="flex justify-end gap-2">
               <Button disabled={busy} onClick={() => void decide("dismiss")}>
                 {LIST_WORDS.dismiss}

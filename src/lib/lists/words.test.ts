@@ -41,6 +41,8 @@ describe("lists' words", () => {
     expect(LIST_WORDS.count("company", 23)).toBe("Companies · 23");
     expect(addedText("person", 12, 2)).toBe("Added 12 people. 2 were already in this list.");
     expect(LIST_REVIEW.addTitle(14, "person", "Design partners", "Asked")).toBe("Add 14 people to Design partners at Asked");
+    expect(LIST_REVIEW.waiting(12, "person", "Shortlisted")).toBe("Vizzy suggested adding 12 people at Shortlisted.");
+    expect(LIST_REVIEW.waiting(1, "company", "")).toBe("Vizzy suggested adding 1 company.");
     expect(planLine("Pro", null)).toBe("Pro: no limit on lists");
     expect(listErrorText("stale")).toBe(LIST_MESSAGES.stale);
     expect(listErrorText("nonsense")).toBe(LIST_MESSAGES.failed);

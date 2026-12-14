@@ -37,9 +37,9 @@ const people = (n: number) => (n === 1 ? "1 person" : `${n.toLocaleString("en-GB
 
 export const SHORTLIST_WORDS = {
   /** What a list draft with firms says it will do once saved. */
-  draftNote: "Once you save it, a card to add the people at the firms Vizzy shortlisted waits in Review.",
-  /** After the save: the card is there. */
-  cardWaiting: (n: number) => `A card to add ${people(n)} at the firms Vizzy shortlisted waits in Review.`,
+  draftNote: "Once you save it, the list opens with the people at the firms Vizzy shortlisted, ready for you to add.",
+  /** After the save: the card is there, and the save opens it on the new list. */
+  cardWaiting: (n: number) => `${people(n)} at the firms Vizzy shortlisted ${n === 1 ? "is" : "are"} ready to add.`,
   /** After the save: the firms have nobody left to add. */
   notAdded: "No card was made for Vizzy's shortlist: its firms have nobody left to add. Ask Vizzy for a shortlist again.",
   /** After the save: the brand no longer has it. */

@@ -276,6 +276,11 @@ export const LIST_REVIEW = {
   sectionAddDescription: "People and companies Vizzy proposed adding to a list, or moving in one. Nobody is added or moved until an admin says so.",
   added: (count: number, object: RecordFieldObject) => `Added ${n(count)} ${recordNoun(object, count)}.`,
   gone: "This card is no longer waiting: it was added, dismissed or ran out of time.",
+  /** On the list's page: one of Vizzy's add cards for this list, still open. */
+  waiting: (count: number, object: RecordFieldObject, stage: string) => `Vizzy suggested adding ${n(count)} ${recordNoun(object, count)}${stage ? ` at ${stage}` : ""}.`,
+  waitingAction: "Review and add",
+  /** In the Add box: closing it decides nothing. */
+  later: "Close this to decide later. It waits on this list for up to 7 days.",
 } as const;
 
 // --- Vizzy -----------------------------------------------------------------------------------

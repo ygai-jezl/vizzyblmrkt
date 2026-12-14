@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LIST_ERRORS, LIST_MESSAGES, LIST_WORDS } from "@/lib/lists/words";
+import { LIST_ERRORS, LIST_MESSAGES, LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import type { ListDefinition } from "@/lib/types/list";
 import { Banner, Button } from "../connect/ui";
 import { PasteListSheet } from "../crm/PasteListSheet";
@@ -79,6 +79,18 @@ export function ListPage({
     setVersion((v) => v + 1);
   };
   const stageCounts = Object.fromEntries(counts.stages.map((s) => [s.id, s.count]));
+  // The box decides or is closed: either way it no longer belongs in the address, and the list's
+  // "Vizzy suggested" lines are read again.
+  const closeCard = () => {
+    setCard(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("add")) {
+      url.searchParams.delete("add");
+      window.history.replaceState(null, "", url);
+    }
+    load();
+  };
+  const waiting = canChange ? (data.waiting ?? []).filter((w) => w.id !== card) : [];
 
   return (
     <div className="space-y-4">
@@ -116,6 +128,17 @@ export function ListPage({
         </div>
       </div>
       {!canChange ? <p className="text-xs text-neutral-500">{LIST_MESSAGES.adminsOnly}</p> : null}
+      {waiting.map((w) => (
+        <div
+          key={w.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+        >
+          <span>{LIST_REVIEW.waiting(w.count, list.object, w.stage)}</span>
+          <Button tone="primary" onClick={() => setCard(w.id)}>
+            {LIST_REVIEW.waitingAction}
+          </Button>
+        </div>
+      ))}
       {view === "settings" && canChange ? (
         <ListSettings
           key={`settings:${list.version}:${settingsDraft?.id ?? ""}`}
@@ -160,7 +183,7 @@ export function ListPage({
           }
         />
       ) : null}
-      {card ? <AddCardSheet id={card} onClose={() => setCard(null)} onAdded={refresh} /> : null}
+      {card ? <AddCardSheet key={card} id={card} onClose={closeCard} onAdded={refresh} /> : null}
       {pasting ? <PasteListSheet open batchId={null} target={{ listId: list.key, stage: pasting.stage, name: list.label }} onClose={() => setPasting(null)} onAdded={refresh} /> : null}
     </div>
   );

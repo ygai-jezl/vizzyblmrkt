@@ -29,7 +29,7 @@ const FIND_SHOWN = 20;
 import { ListSourceSchema, resolveSource } from "./sources";
 import { closeListDraft, closeListDraftWithShortlist, dismissListDraft, readListDraft } from "./drafts";
 import { SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
-import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, readAddCard } from "./proposals";
+import { addFromCard, decideMove, dismissCard, moveSuggestionsFor, openAddCardsFor, readAddCard } from "./proposals";
 import { isAtRateLimit } from "@/lib/tenant/rateLimit";
 import { isListsVizzyEnabled } from "./flags";
 import { LIST_ERRORS } from "./words";
@@ -157,22 +157,33 @@ export async function createListRequest(ctx: TenantContext, raw: unknown, deps: 
   );
   if (!r.ok && r.error === "lists_limit") return atLimit(ctx, deps);
   if (r.ok && body.data.draftId) {
-    // A shortlist's draft (investors that fit) says whether its card followed, in the save's message.
-    const closed = await closeListDraftWithShortlist(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => ({ closed: false, notice: SHORTLIST_WORDS.notAdded }));
-    if (closed.notice) return { status: 200, body: { list: r.list, message: `${r.message} ${closed.notice}` } };
+    // A shortlist's draft (investors that fit) says whether its card followed, in the save's message,
+    // and names the card (`addCard`) so the form opens the new list with its Add box.
+    const closed = await closeListDraftWithShortlist(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => ({ closed: false, notice: SHORTLIST_WORDS.notAdded, cardId: null }));
+    if (closed.notice) return { status: 200, body: { list: r.list, message: `${r.message} ${closed.notice}`, ...(closed.cardId ? { addCard: closed.cardId } : {}) } };
   }
   return saved(r);
 }
 
 // --- One list ----------------------------------------------------------------------------------
 
-/** One list: its definition, its counts and the team (for team member fields). Another brand's list is 404. */
+/**
+ * One list: its definition, its counts and the team (for team member fields). Another brand's list
+ * is 404. For admins, with LISTS_VIZZY_ENABLED, `waiting` is Vizzy's open add cards for this list
+ * (counts and the stage only), so the list itself offers them without a trip to Review.
+ */
 export async function getListRequest(ctx: TenantContext, listId: string, deps: ListsDeps = {}): Promise<ApiResult> {
   if (await limited([[memberKey(ctx), LIMITS.reads]], deps.db)) return LIMITED;
   const list = await readableList(ctx, listId, deps.db);
   if (!list) return NOT_FOUND;
-  const [counts, people] = await Promise.all([listCounts(ctx, list, { now: deps.now?.(), db: deps.db }), team(ctx, deps.db)]);
-  return { status: 200, body: { list, counts, team: people, canChange: isAdmin(ctx) } };
+  const vizzy = isAdmin(ctx) && isListsVizzyEnabled() && !list.archivedAt;
+  const nowMs = deps.now?.().getTime();
+  const [counts, people, waiting] = await Promise.all([
+    listCounts(ctx, list, { now: deps.now?.(), db: deps.db }),
+    team(ctx, deps.db),
+    vizzy ? openAddCardsFor(ctx, list, { db: deps.db, nowMs }).catch(() => []) : Promise.resolve(null),
+  ]);
+  return { status: 200, body: { list, counts, team: people, canChange: isAdmin(ctx), ...(waiting ? { waiting } : {}) } };
 }
 
 const ChangeBody = z

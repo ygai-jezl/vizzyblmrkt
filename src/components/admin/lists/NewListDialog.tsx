@@ -9,7 +9,7 @@ import { LIST_LIMITS, type ListTemplateKey } from "@/lib/types/list";
 import type { RecordFieldObject } from "@/lib/types/recordField";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Modal } from "../email/Modal";
-import { createList, dismissDraft, errorWords, listHref, type IndexAnswer, type ListDraft } from "./listsApi";
+import { addHref, createList, dismissDraft, errorWords, listHref, type IndexAnswer, type ListDraft } from "./listsApi";
 
 /**
  * New list (piece E): five starting points, and Investors, which opens Set up for raising so there
@@ -52,7 +52,8 @@ export function NewListDialog({
     setBusy(false);
     if (!r.ok) return setError(errorWords(r.data));
     onClose();
-    router.push(listHref(r.data.list.key));
+    // A shortlist's card opens straight away on the new list as its Add box: no trip to Review.
+    router.push(r.data.addCard ? addHref(r.data.list.key, r.data.addCard) : listHref(r.data.list.key));
   }
 
   return (

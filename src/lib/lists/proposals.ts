@@ -27,7 +27,8 @@ import { LIST_REVIEW, recordNoun } from "./words";
  *   view, a team view by name, an idea's sign-ups, a product's people, another list's stage, or,
  *   with RAISE_SHORTLIST_ENABLED, the people at firms Vizzy shortlisted, by the firms' ids), never a
  *   list of people. The server counts them when Vizzy proposes and finds them again when an
- *   admin adds, from one card in Review ("Add 14 people to Design partners at Asked").
+ *   admin adds, from one card ("Add 14 people to Design partners at Asked") that opens on its list
+ *   as the Add box, which the list's page offers too, and that waits in Review.
  * - `list_entry.suggest`: move the person in view to another stage of a list they are in, shown
  *   among their page's Vizzy suggestions and in Review; an admin confirms, dismisses or undoes it,
  *   each through the entries' one writer with the decision in the same commit.
@@ -294,6 +295,28 @@ export async function readAddCard(ctx: TenantContext, id: string, deps: { db?: F
     list,
     view: { id: a.id, rev: a.rev, expiresAt: a.expiresAt, listId: list.key, list: list.label, stage: stage?.label ?? "", object: list.object, count: p.data.count, from: deps.named ? await namedSourceLine(ctx, p.data, deps.db) : sourceLine(p.data) },
   };
+}
+
+/** An open add card as its list's page offers it: counts and the stage only, never who. */
+export interface WaitingAdd {
+  id: AgentActionId;
+  count: number;
+  stage: string;
+}
+
+/**
+ * The open add cards for one list, newest first, for its page to offer (admins open one as its Add
+ * box, the same one Review opens). The newest 20 of the brand's open adds, as Review reads them: no
+ * person is read, the box names them when it opens.
+ */
+export async function openAddCardsFor(ctx: TenantContext, list: ListDefinition, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<WaitingAdd[]> {
+  const now = new Date(deps.nowMs ?? Date.now()).toISOString();
+  const open = await listOpenAgentActions(ctx, { action: LIST_ADD_ACTION, limit: 20, now, db: deps.db });
+  return open.flatMap((a) => {
+    const p = AddProposalSchema.safeParse(a.proposal);
+    if (!p.success || p.data.listId !== list.key) return [];
+    return [{ id: a.id, count: p.data.count, stage: list.stage.options.find((s) => s.id === p.data.stage)?.label ?? "" }];
+  });
 }
 
 export type CardDecision = { ok: true; added: number; already: number } | { ok: true; dismissed: true } | { ok: false; error: "card_gone" | "changed" | "stage_gone" | ProposeError };

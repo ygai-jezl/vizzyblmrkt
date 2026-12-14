@@ -9,8 +9,8 @@ import { sealConnectorSecret } from "../vault";
 /**
  * A made-up Google Drive and Slides connection for tests of the features that read a picked file:
  * signed in with Google, its tokens sealed as the sign in seals them, and a Drive stub answering
- * files.get by file id through the connectors' transport, so nothing reaches Google. Every account
- * and file is made up.
+ * files.get and files.export by file id through the connectors' transport, so nothing reaches
+ * Google. Every account and file is made up.
  */
 
 export const DRIVE_TEST_VAULT_KEY = "drive-files-test-vault-root-0123456789ab";
@@ -78,9 +78,23 @@ export function driveFile(fileId: string, over: Partial<{ name: string; mimeType
   };
 }
 
-/** A Drive transport stub: files.get answers from `files` by id (a Response for a failure), 404 for anything else. */
-export function driveTransport(files: Record<string, ReturnType<typeof driveFile> | (() => Response)>) {
+/** What a file's export answers: its text, or a function of the format asked for giving the text or a Response. */
+export type DriveExportAnswer = string | ((as: string) => string | Response);
+
+/**
+ * A Drive transport stub: files.get answers from `files` by id (a Response for a failure), and
+ * files.export from `exports` by id, as text of the format asked for; 404 for anything else.
+ */
+export function driveTransport(files: Record<string, ReturnType<typeof driveFile> | (() => Response)>, exports: Record<string, DriveExportAnswer> = {}) {
   return vi.fn(async (url: string, _init?: RequestInit) => {
+    const ex = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^/?]+)\/export\?mimeType=([^&]+)$/.exec(url);
+    if (ex) {
+      const answer = exports[decodeURIComponent(ex[1]!)];
+      if (answer === undefined) return driveError(404, "notFound");
+      const as = decodeURIComponent(ex[2]!);
+      const out = typeof answer === "function" ? answer(as) : answer;
+      return typeof out === "string" ? new Response(out, { status: 200, headers: { "content-type": `${as}; charset=utf-8` } }) : out;
+    }
     const m = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^?]+)\?/.exec(url);
     if (!m) return json({}, 404);
     const f = files[decodeURIComponent(m[1]!)];

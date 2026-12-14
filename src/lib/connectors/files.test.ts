@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
-import { driveFileOf, ownFilesConnections, pickedFileMeta, sharingOf } from "./files";
+import { connectedFilesConnectionIds, DRIVE_TEXT_EXPORTS, driveFileOf, exportPickedFile, ownFilesConnections, pickedFileMeta, sharingOf, withoutInlineImages } from "./files";
 import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "./testing/drive";
 
 // The token keeper's answer, overridden for a refusal the real keeper can't give on a test machine.
@@ -180,5 +180,109 @@ describe("ownFilesConnections", () => {
     expect(await ownFilesConnections(A, "", { db })).toEqual([]);
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
     expect(await ownFilesConnections(A, "usr_admin", { db })).toEqual([]);
+  });
+});
+
+describe("connectedFilesConnectionIds", () => {
+  it("lists the brand's connected Drive connections, paused or not, whoever signed in", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    await seedDriveConnection(A, db, { id: "dcn_bbbbbbbbbbbbbbbbbbbb", now: NOW, ownerUid: "usr_other", label: "sam@example.com" });
+    await seedDriveConnection(A, db, { id: "dcn_cccccccccccccccccccc", now: NOW, pausedAt: NOW.toISOString() });
+    await seedDriveConnection(A, db, { id: "dcn_dddddddddddddddddddd", now: NOW, status: "disconnected" });
+    await seedDriveConnection(B, db, { id: "dcn_eeeeeeeeeeeeeeeeeeee", now: NOW });
+    expect((await connectedFilesConnectionIds(A, { db })).sort()).toEqual([ID, "dcn_bbbbbbbbbbbbbbbbbbbb", "dcn_cccccccccccccccccccc"]);
+  });
+});
+
+describe("exportPickedFile", () => {
+  const DOC = "application/vnd.google-apps.document";
+  const SLIDES = "application/vnd.google-apps.presentation";
+  const SHEET = "application/vnd.google-apps.spreadsheet";
+  const asked = () => transport.mock.calls.map((c) => decodeURIComponent(String(c[0])).replace(/^.*\/export\?mimeType=/, ""));
+
+  it("reads a Doc as Markdown, a Slides deck as plain text and a Sheet as CSV, with the connection's token", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    transport = driveTransport({}, { [FILE]: (as) => `# Plans\r\n\r\nRead as ${as}\r\n` });
+    expect(await exportPickedFile(A, ID, FILE, DOC, "usr_admin", deps())).toEqual({ ok: true, text: "# Plans\n\nRead as text/markdown", as: "text/markdown" });
+    expect(await exportPickedFile(A, ID, FILE, SLIDES, "usr_admin", deps())).toMatchObject({ ok: true, as: "text/plain" });
+    expect(await exportPickedFile(A, ID, FILE, SHEET, "usr_admin", deps())).toMatchObject({ ok: true, as: "text/csv" });
+    expect(asked()).toEqual(["text/markdown", "text/plain", "text/csv"]);
+    expect(Object.keys(DRIVE_TEXT_EXPORTS)).toEqual([DOC, SLIDES, SHEET]);
+    const init = transport.mock.calls[0]![1] as RequestInit;
+    expect(init.headers).toMatchObject({ authorization: "Bearer made-up-drive-access", accept: "text/markdown" });
+    expect(String(transport.mock.calls[0]![0])).toBe(`https://www.googleapis.com/drive/v3/files/${FILE}/export?mimeType=text%2Fmarkdown`);
+  });
+
+  it("refuses any other kind of file without asking Drive", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    for (const kind of ["application/pdf", "application/vnd.google-apps.form", "image/png"]) {
+      expect(await exportPickedFile(A, ID, FILE, kind, "usr_admin", deps())).toEqual({ ok: false, why: "not_google_file" });
+    }
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("calls a file with no text empty, once a Doc's pictures are taken out", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    transport = driveTransport({}, { [FILE]: "  \n\n", "1PictureOnlyDoc000": "![][image1]\n\n[image1]: <data:image/png;base64,iVBORw0KGgo=>\n" });
+    expect(await exportPickedFile(A, ID, FILE, SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "empty" });
+    expect(await exportPickedFile(A, ID, "1PictureOnlyDoc000", DOC, "usr_admin", deps())).toEqual({ ok: false, why: "empty" });
+  });
+
+  it("reads a Doc again as plain text when its Markdown is over the cap, and calls it too large when that is too", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    const big = "x".repeat(512 * 1024 + 1);
+    transport = driveTransport({}, { [FILE]: (as) => (as === "text/markdown" ? big : "Plans\n\nPro costs 9 dollars."), "1BigEverywhere0000": big });
+    expect(await exportPickedFile(A, ID, FILE, DOC, "usr_admin", deps())).toEqual({ ok: true, text: "Plans\n\nPro costs 9 dollars.", as: "text/plain" });
+    expect(await exportPickedFile(A, ID, "1BigEverywhere0000", DOC, "usr_admin", deps())).toEqual({ ok: false, why: "too_large" });
+    expect(await exportPickedFile(A, ID, "1BigEverywhere0000", SHEET, "usr_admin", deps())).toEqual({ ok: false, why: "too_large" });
+    expect(asked()).toEqual(["text/markdown", "text/plain", "text/markdown", "text/plain", "text/csv"]);
+  });
+
+  it("calls Google's own export limit too large, and never marks the connection for it", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    transport = driveTransport({}, { [FILE]: () => driveError(403, "exportSizeLimitExceeded") });
+    expect(await exportPickedFile(A, ID, FILE, SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "too_large" });
+    expect((await load())!.health.state).toBe("ok");
+  });
+
+  it("reads Drive's failures as the file's, as a details read does, and only a 401 marks the connection", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    transport = driveTransport(
+      {},
+      { [FILE]: () => driveError(403, "appNotAuthorizedToFile"), "1RateLimitedFile00": () => driveError(403, "userRateLimitExceeded"), "1EndedSignIn000000": () => driveError(401, "authError") },
+    );
+    expect(await exportPickedFile(A, ID, FILE, SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "no_access" });
+    expect(await exportPickedFile(A, ID, "1RateLimitedFile00", SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "later" });
+    expect(await exportPickedFile(A, ID, "1MissingFileId0000", SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "gone" });
+    expect((await load())!.health.state).toBe("ok");
+    expect(await exportPickedFile(A, ID, "1EndedSignIn000000", SLIDES, "usr_admin", deps())).toEqual({ ok: false, why: "signin_ended" });
+    expect((await load())!.health.lastErrorCode).toBe("signin_refused");
+  });
+
+  it("calls nothing for a disconnected or another brand's connection, a bad id, or our own limits", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW, status: "disconnected" });
+    expect(await exportPickedFile(A, ID, FILE, DOC, "usr_admin", deps())).toEqual({ ok: false, why: "disconnected" });
+    await seedDriveConnection(B, db, { id: "dcn_bbbbbbbbbbbbbbbbbbbb", now: NOW });
+    expect(await exportPickedFile(A, "dcn_bbbbbbbbbbbbbbbbbbbb", FILE, DOC, "usr_admin", deps())).toEqual({ ok: false, why: "disconnected" });
+    await seedDriveConnection(A, db, { id: "dcn_cccccccccccccccccccc", now: NOW });
+    expect(await exportPickedFile(A, "dcn_cccccccccccccccccccc", "../about?x", DOC, "usr_admin", deps())).toEqual({ ok: false, why: "bad_file" });
+    expect(await exportPickedFile(A, "dcn_cccccccccccccccccccc", FILE, DOC, "usr_admin", { ...deps(), limit: async () => true })).toEqual({ ok: false, why: "busy" });
+    expect(transport).not.toHaveBeenCalled();
+  });
+});
+
+describe("withoutInlineImages", () => {
+  it("takes out pictures Google wrote as data addresses, and keeps the words and real links", () => {
+    const md = [
+      "# Plans",
+      "",
+      "![][image1]",
+      "",
+      "See [our pricing](https://acme.example.test/pricing) and ![a chart](data:image/png;base64,AAAA).",
+      "",
+      "[image1]: <data:image/png;base64,iVBORw0KGgo=>",
+      "[docs]: https://acme.example.test/docs",
+    ].join("\n");
+    expect(withoutInlineImages(md)).toBe(["# Plans", "", "See [our pricing](https://acme.example.test/pricing) and .", "", "[docs]: https://acme.example.test/docs"].join("\n"));
   });
 });

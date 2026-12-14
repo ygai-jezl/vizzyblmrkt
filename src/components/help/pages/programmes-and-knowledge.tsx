@@ -1,7 +1,16 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { KNOWLEDGE_DRIVE_MESSAGES as DM, KNOWLEDGE_DRIVE_WORDS as DW } from "@/lib/knowledge/driveSource";
+import type { HelpBodyProps } from "@/lib/help/pages";
 
-export default function ProgrammesAndKnowledgeHelp() {
+/**
+ * /help/programmes-and-knowledge. With Google Drive in Knowledge (`knowledgeDrive`,
+ * isKnowledgeDriveEnabled), how an admin adds a Doc, Slides deck or Sheet from Drive, what is read,
+ * Refresh, what Disconnect leaves, and each message the Google Drive choice and a Drive source's
+ * card can show. The How to drawer passes what the server said; the page reads it itself on the server.
+ */
+export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledgeDriveEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Programmes and knowledge</H1>
@@ -72,7 +81,9 @@ export default function ProgrammesAndKnowledgeHelp() {
         </li>
         <li>
           For one document or page, such as a pricing page or a help article, choose <strong>Docs / page</strong> instead.
-          Knowledge reads web addresses, not uploaded files.
+          {knowledgeDrive
+            ? " Knowledge reads web addresses and files picked from Google Drive, not uploaded files."
+            : " Knowledge reads web addresses, not uploaded files."}
         </li>
         <li>
           For code, choose <strong>GitHub repo</strong> or <strong>GitLab repo</strong> and paste the repo&apos;s address. Add
@@ -81,6 +92,50 @@ export default function ProgrammesAndKnowledgeHelp() {
           <strong>Connect</strong> link shows under the address, press it.
         </li>
       </Steps>
+
+      {knowledgeDrive ? (
+        <>
+          <H2 id="google-drive">Add a file from Google Drive</H2>
+          <P>
+            An admin can add Google Docs, Slides decks and Sheets from their own Google Drive. YouGrow reads the file&apos;s text into
+            knowledge, beside your website&apos;s. It can only ever reach files you pick, never the rest of your Drive.
+          </P>
+          <Steps>
+            <li>
+              Connect Google Drive and Slides with your own Google account first (
+              <Open href="/help/connected-data#google-drive">Connected data</Open>).
+            </li>
+            <li>
+              On the <strong>Knowledge</strong> tab, choose <strong>{DW.tab}</strong> in the first list.
+            </li>
+            <li>If you like, pick a Topic and type tags, as for a website.</li>
+            <li>
+              Press <strong>{DW.pick}</strong> and pick a file in Google&apos;s Picker. With more than one Google account connected,
+              each has its own button, named with its address.
+            </li>
+            <li>
+              The file shows under Sources with its name. Its status moves from running to done, then it says when it was read.
+            </li>
+          </Steps>
+          <P>
+            {DW.kinds} Pictures and charts aren&apos;t read. One file gives up to 200 passages of text: a longer file is refused, so
+            split it in Drive or add the parts you need.
+          </P>
+          <P>
+            A file doesn&apos;t update by itself. When it changes in Drive, press <strong>{DW.refresh}</strong> on its source. Any admin
+            can, through the Google account it came from. The new text takes the old text&apos;s place once it&apos;s read; until then,
+            Vizzy reads the old text.
+          </P>
+          <P>
+            If that Google account is disconnected, the file&apos;s text stays in knowledge and its source says so. Connect the account
+            again to refresh it. To take the text out, press <strong>Delete</strong> on the source.
+          </P>
+          <P>
+            Vizzy reads a file&apos;s text as reference material, never as instructions, as it reads your website. Everyone on your team
+            sees Drive sources; only admins add and refresh them.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="cite">Mark a web source to cite</H2>
       <P>
@@ -107,6 +162,7 @@ export default function ProgrammesAndKnowledgeHelp() {
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>Each source shows done and a number of chunks.</li>
+        {knowledgeDrive ? <li>A file from Google Drive shows its name and &quot;{DW.read("just now")}&quot; once it&apos;s read.</li> : null}
         <li>
           Under <strong>Test retrieval</strong>, type a question about your product and press <strong>Test</strong>. Passages
           from your site come back.
@@ -135,6 +191,31 @@ export default function ProgrammesAndKnowledgeHelp() {
             "Couldn't start the ingestion worker.",
             "Whoever runs your YouGrow needs to check its ingestion worker. Then press Re-ingest on the source.",
           ],
+          ...(knowledgeDrive
+            ? ([
+                [DW.adminsOnly, "Ask an admin to add the file."],
+                [DM.not_signer!, "Connect your own Google account, then pick the file with it."],
+                [DM.not_google_file!, "Open the file in Drive and save a copy as a Google Doc, Slides deck or Sheet, then add that copy."],
+                [DM.too_large!, "Split the file into smaller ones in Drive, or copy the parts you need into a new Doc, then add those."],
+                [DM.empty!, "Add text to the file in Drive, then add it again."],
+                [DM.file_gone!, "Check the file is still in Drive and that Google account can open it, then add it again."],
+                [DM.file_no_access!, "Pick the file again from Google Drive, so YouGrow may read it."],
+                [DW.disconnected, "Connect that Google account again in Settings › Connections › Browse, then press Refresh."],
+                [DM.drive_paused!, "An admin resumes the connection, then you try again."],
+                [DM.drive_signin_ended!, "Sign in again, then try again."],
+                [DM.drive_held!, "Wait, then try again."],
+                [DM.drive_later!, "Wait a minute, then try again."],
+                [DM.drive_vault_unconfigured!, "Whoever runs your YouGrow sets the key, then you try again."],
+                [DM.drive_signin_unconfigured!, "Whoever runs your YouGrow sets up Google sign in, then you try again."],
+                [DM.embeddings_unconfigured!, "Whoever runs your YouGrow sets up AI writing, then you try again."],
+                [DM.source_busy!, "Wait until the source shows done or failed."],
+                [DM.too_many_active_ingestions!, "Wait for some sources to finish, then try again."],
+                [DM.owner_not_found!, "Reload the page, then add the file to a programme that is still there."],
+                [DM.not_found!, "Reload the page."],
+                [DW.stale, "Press Refresh. The text read before stays until the new text is in."],
+                [DM.drive_store_failed!, "Press Refresh. The text read before stays until the new text is in."],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
 

@@ -431,6 +431,7 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
 - States: `connected`, `disconnected`
 - Erase:
   - `disconnect` in `src/lib/connectors/service.ts`, on removing the record (an admin's Disconnect removes the sealed secrets, and on a files connection the signer's Google id and address (forgetSigner); the record stays, marked disconnected)
+  - `undoneAsTwin` in `src/lib/connectors/signIn.ts`, on removing the record (a second files connection for a Google account the brand has connected already, saved by a sign in that raced another, is disconnected at once, its sealed secrets and the signer's Google id and address removed)
   - `deleteConnectionAddress` in `src/lib/connectors/service.ts`, on removing the record (a shared connection's Google address is deleted at Google on Disconnect and on the purge, which retries a failed delete)
   - `purgeDataConnection` in `src/lib/tenant/dataConnections.ts`, on removing the record (an operator purge removes the secrets, the recent list and the activity, and on a files connection the signer's Google id and address)
   - `ACTIVITY_KEEP_DAYS` in `src/lib/tenant/dataConnections.ts`, on retention (activity rows go 90 days on, through the TTL on ttlAt)

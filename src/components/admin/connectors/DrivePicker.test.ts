@@ -70,7 +70,7 @@ function find(node: ReactNode, match: (el: ReactElement<ElProps>) => boolean): R
 }
 
 describe("a Google Drive and Slides connection on Connected", () => {
-  it("offers Pick a file to check, and no property to pick and no readers to choose", () => {
+  it("offers Try Google's Picker, and no property to pick and no readers to choose", () => {
     const text = draw();
     expect(text).toContain(DRIVE_COPY.pick);
     expect(text).toContain(DRIVE_COPY.lead);
@@ -130,7 +130,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
   });
 
   it("names the buttons the reader may have, exactly as the card shows them", () => {
-    // The signer has Pick a file to check, another admin Sign in again to pick files, and a connection that needs attention Reconnect.
+    // The signer has Try Google's Picker, another admin Sign in again to pick files, and a connection that needs attention Reconnect.
     expect([DRIVE_COPY.pick, DRIVE_COPY.signInAgain, CONNECTED_COPY.reconnect]).toEqual([CARD_BUTTONS.pick, CARD_BUTTONS.signInAgain, CARD_BUTTONS.reconnect]);
     expect(PICKER_NOT_YOURS).toContain(`press ${CARD_BUTTONS.signInAgain} on the connection`);
     expect(FILES_ACCOUNT_MESSAGE).toContain(`Press ${CARD_BUTTONS.reconnect} and sign in`);
@@ -233,6 +233,22 @@ describe("a Google Drive and Slides connection on Connected", () => {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);
     }
-    expect(DRIVE_COPY.picked(["A", "B"])).toBe("Picked A, B. YouGrow can open them now.");
+    expect(DRIVE_COPY.picked(["A", "B"])).toBe("You picked A, B in Google's Picker. Nothing was kept.");
   });
+
+  it("claims no check: trying the Picker names what was picked, and YouGrow opens nothing", () => {
+    // Nothing asks Drive for the file after a pick, so no line says YouGrow checked it or can open it.
+    const lines = [CARD_BUTTONS.pick, DRIVE_COPY.lead, DRIVE_COPY.picked(["Pitch deck"]), LISTING_COPY.filesConnectedBanner];
+    for (const l of lines) expect(l).not.toMatch(/\bcheck|can open|YouGrow opens/i);
+    expect(CARD_BUTTONS.pick).toBe("Try Google's Picker");
+    expect(DRIVE_COPY.lead).toContain("YouGrow doesn't open it and keeps nothing");
+    expect(DRIVE_COPY.picked(["Pitch deck"])).toBe("You picked Pitch deck in Google's Picker. Nothing was kept.");
+    expect(LISTING_COPY.filesConnectedBanner).toContain(`Press ${CARD_BUTTONS.pick} on Connected`);
+    const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
+    expect(help).toContain(`Press ${CARD_BUTTONS.pick}`);
+    expect(help).toContain("Google's Picker opens on your Google account's files. Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.");
+    expect(help).toContain("This shows Google's Picker opens on that Google account's files, and names what you picked. YouGrow doesn't open the file here and keeps nothing.");
+    expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing/);
+  });
+
 });

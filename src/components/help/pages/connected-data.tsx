@@ -120,7 +120,8 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             address YouGrow kept.
           </P>
           <P>
-            Picking a file is how YouGrow gets to open it. It can open only the files you pick, never the rest of your Drive. The check keeps nothing.
+            This shows Google&apos;s Picker opens on that Google account&apos;s files, and names what you picked. YouGrow doesn&apos;t
+            open the file here and keeps nothing. It can only ever reach files you pick, never the rest of your Drive.
           </P>
         </>
       ) : null}

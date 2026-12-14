@@ -198,7 +198,7 @@ export const LISTING_COPY = {
   choose: "Choose a property",
   connectedBanner: "Connected. Choose who can read it on Connected.",
   reconnectedBanner: "Signed in again. The property it reads, who can read it and its history all stay.",
-  filesConnectedBanner: "Connected. Pick a file on Connected to check YouGrow can open it.",
+  filesConnectedBanner: "Connected. Press Try Google's Picker on Connected to see it open on your files.",
   filesReconnectedBanner: "Signed in again with the same Google account, so you pick its files now. Its history stays.",
   filesReconnectedPausedBanner: "Signed in again with the same Google account. It's paused, so press Resume on Connected to pick its files. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
@@ -449,16 +449,19 @@ export function listedNoteOf(listing: Pick<ConnectorListing, "shares">): string 
 
 // --- Connected -----------------------------------------------------------------------------------
 
-/** Google Drive and Slides on its connection's card: pick a file to check, nothing kept. */
+/**
+ * Google Drive and Slides on its connection's card: try Google's Picker. It shows the Picker opens on
+ * the account's files and names what was picked; YouGrow opens nothing and keeps nothing here.
+ */
 export const DRIVE_COPY = {
-  lead: "Pick a file in Google's Picker to check YouGrow can open it. Nothing is kept.",
+  lead: "Try Google's Picker here: it opens on this Google account's files, and the card names the file you pick. YouGrow doesn't open it and keeps nothing.",
   pick: CARD_BUTTONS.pick,
   opening: "Opening Google's Picker…",
   didntLoad: "Google's Picker didn't load. Check your connection and try again.",
   notYours: "Only the admin who last signed in to this Google account picks its files. Sign in again with it to pick them yourself, or connect your own Google account on Browse.",
   signInAgain: CARD_BUTTONS.signInAgain,
   openingGoogle: "Opening Google…",
-  picked: (names: readonly string[]) => `Picked ${names.join(", ")}. YouGrow can open ${names.length > 1 ? "them" : "it"} now.`,
+  picked: (names: readonly string[]) => `You picked ${names.join(", ")} in Google's Picker. Nothing was kept.`,
 } as const;
 
 export const CONNECTED_COPY = {

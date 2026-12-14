@@ -143,7 +143,11 @@ export function DrivePicker({ connectionId, mimeTypes = [], multiSelect = false,
   );
 }
 
-/** Pick a file to check, on a Google Drive and Slides connection's card: shows what was picked, keeps nothing. */
+/**
+ * Try Google's Picker, on a Google Drive and Slides connection's card: names what was picked, and
+ * neither opens it nor keeps anything. Reading a picked file from Drive comes with the features that
+ * use one.
+ */
 export function DrivePickCheck({ connectionId, disabled = false }: { connectionId: string; disabled?: boolean }) {
   const [picked, setPicked] = useState<PickedFile[]>([]);
   const [error, setError] = useState<string | null>(null);

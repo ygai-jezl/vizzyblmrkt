@@ -498,7 +498,7 @@ function ManageCard({
   const line = healthLine(c, now);
   const sa = !part && c.details?.method === "share_access" && c.details.serviceAccount && !c.details.serviceAccount.deletedAt ? c.details.serviceAccount.email : null;
   // A files connection names its Google account at sign in: no property to pick, no readers to
-  // choose, and a Picker to check it instead.
+  // choose, and Google's Picker to try instead.
   const files = c.gives === "files";
   const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
   const any = busy !== null;

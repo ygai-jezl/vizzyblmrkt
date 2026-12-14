@@ -128,9 +128,9 @@ export const FILES_SIGN_IN_PICK = "Pick the Google account whose files you want 
 /**
  * The buttons a connection's card offers, by the words on them, so a message that points to one names
  * it exactly: Reconnect on a connection that needs attention, and on a Google Drive and Slides card
- * Pick a file to check for its signer and Sign in again to pick files for any other admin.
+ * Try Google's Picker for its signer and Sign in again to pick files for any other admin.
  */
-export const CARD_BUTTONS = { reconnect: "Reconnect", pick: "Pick a file to check", signInAgain: "Sign in again to pick files" } as const;
+export const CARD_BUTTONS = { reconnect: "Reconnect", pick: "Try Google's Picker", signInAgain: "Sign in again to pick files" } as const;
 // Written out in full, as the help pages quote them; a test keeps each in step with CARD_BUTTONS.
 export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
 

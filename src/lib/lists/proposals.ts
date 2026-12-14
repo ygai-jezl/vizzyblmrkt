@@ -306,12 +306,13 @@ export interface WaitingAdd {
 
 /**
  * The open add cards for one list, newest first, for its page to offer (admins open one as its Add
- * box, the same one Review opens). The newest 20 of the brand's open adds, as Review reads them: no
+ * box, the same one Review opens). Read from the newest 50 of the brand's open adds, more than
+ * Review's 20, by the same query (a card's proposal isn't indexed, so there is no read by list): no
  * person is read, the box names them when it opens.
  */
 export async function openAddCardsFor(ctx: TenantContext, list: ListDefinition, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<WaitingAdd[]> {
   const now = new Date(deps.nowMs ?? Date.now()).toISOString();
-  const open = await listOpenAgentActions(ctx, { action: LIST_ADD_ACTION, limit: 20, now, db: deps.db });
+  const open = await listOpenAgentActions(ctx, { action: LIST_ADD_ACTION, limit: 50, now, db: deps.db });
   return open.flatMap((a) => {
     const p = AddProposalSchema.safeParse(a.proposal);
     if (!p.success || p.data.listId !== list.key) return [];

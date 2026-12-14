@@ -366,6 +366,15 @@ describe("a new shortlist list", () => {
     const r2 = await createListRequest(admin, { template: "blank", name: "Design partners", object: "person", draftId: plain.action.id }, deps);
     expect(r2.status).toBe(200);
     expect(r2.body).not.toHaveProperty("addCard");
+    expect(r2.body).not.toHaveProperty("notice");
+    // Firms with nobody left: no card, and the notice alone, for the form to show before it opens the list.
+    const quiet = await draftList(ctx, { name: "Shortlist: quiet", addFirms: [firms.quiet] }, { db, nowMs: T0 });
+    if (!quiet.ok) throw new Error(quiet.error);
+    db.seed("contacts", deterministicContactId("ten_A", "di@quietfund.test"), { ...(db.raw("contacts", deterministicContactId("ten_A", "di@quietfund.test")) as object), memberOf: [] });
+    const r3 = await createListRequest(admin, { template: "blank", name: "Shortlist: quiet", object: "person", draftId: quiet.action.id }, deps);
+    expect(r3.status).toBe(200);
+    expect(r3.body).toMatchObject({ notice: SHORTLIST_WORDS.notAdded });
+    expect(r3.body).not.toHaveProperty("addCard");
   });
 
   it("keeps only firms that are the brand's, and refuses a list of none", async () => {

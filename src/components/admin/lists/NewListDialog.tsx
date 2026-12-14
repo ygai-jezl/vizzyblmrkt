@@ -40,6 +40,8 @@ export function NewListDialog({
   const [object, setObject] = useState<RecordFieldObject>(draft?.object ?? "person");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Saved, with why no card followed (a shortlist whose firms have nobody left, or the Raise kit gone). */
+  const [saved, setSaved] = useState<{ key: string; label: string; notice: string } | null>(null);
   const atLimit = room && !room.ok ? room : null;
   const picked = LIST_TEMPLATES.find((t) => t.key === template)!;
 
@@ -51,9 +53,32 @@ export function NewListDialog({
     const r = await createList({ template: draft ? "blank" : template, name: name.trim() || undefined, description: purpose.trim() || null, ...(fromDraft ?? (picked.object ? {} : { object })) });
     setBusy(false);
     if (!r.ok) return setError(errorWords(r.data));
+    // Made, but no card followed: say why here, then open the list.
+    if (r.data.notice && !r.data.addCard) return setSaved({ key: r.data.list.key, label: r.data.list.label, notice: r.data.notice });
     onClose();
     // A shortlist's card opens straight away on the new list as its Add box: no trip to Review.
     router.push(r.data.addCard ? addHref(r.data.list.key, r.data.addCard) : listHref(r.data.list.key));
+  }
+
+  const openSaved = () => {
+    if (!saved) return;
+    onClose();
+    router.push(listHref(saved.key));
+  };
+
+  if (saved) {
+    return (
+      <Modal open onClose={openSaved} title={LIST_WORDS.newList}>
+        <div className="space-y-4 text-sm">
+          <Banner tone="info">{saved.notice}</Banner>
+          <div className="flex justify-end">
+            <Button tone="primary" onClick={openSaved}>
+              {LIST_WORDS.openList(saved.label)}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    );
   }
 
   return (

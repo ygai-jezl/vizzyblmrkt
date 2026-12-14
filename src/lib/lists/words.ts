@@ -280,7 +280,7 @@ export const LIST_REVIEW = {
   waiting: (count: number, object: RecordFieldObject, stage: string) => `Vizzy suggested adding ${n(count)} ${recordNoun(object, count)}${stage ? ` at ${stage}` : ""}.`,
   waitingAction: "Review and add",
   /** In the Add box: closing it decides nothing. */
-  later: "Close this to decide later. It waits on this list for up to 7 days.",
+  later: "Closing this decides nothing. Vizzy's cards wait up to 7 days.",
 } as const;
 
 // --- Vizzy -----------------------------------------------------------------------------------

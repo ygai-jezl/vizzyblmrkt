@@ -52,6 +52,8 @@ export function ListPage({
   /** The version List settings just saved, so the form opened again on it says "Saved.". */
   const [savedVersion, setSavedVersion] = useState<number | null>(null);
   const [card, setCard] = useState<string | null>(addCardId);
+  /** Cards dismissed here, kept off the "Vizzy suggested" lines until the list is read again. */
+  const [dismissed, setDismissed] = useState<string[]>([]);
 
   useEffect(() => {
     if (!draftId) return;
@@ -90,7 +92,7 @@ export function ListPage({
     }
     load();
   };
-  const waiting = canChange ? (data.waiting ?? []).filter((w) => w.id !== card) : [];
+  const waiting = canChange ? (data.waiting ?? []).filter((w) => w.id !== card && !dismissed.includes(w.id)) : [];
 
   return (
     <div className="space-y-4">
@@ -183,7 +185,7 @@ export function ListPage({
           }
         />
       ) : null}
-      {card ? <AddCardSheet key={card} id={card} onClose={closeCard} onAdded={refresh} /> : null}
+      {card ? <AddCardSheet key={card} id={card} onClose={closeCard} onAdded={refresh} onDismissed={() => setDismissed((d) => [...d, card])} /> : null}
       {pasting ? <PasteListSheet open batchId={null} target={{ listId: list.key, stage: pasting.stage, name: list.label }} onClose={() => setPasting(null)} onAdded={refresh} /> : null}
     </div>
   );

@@ -160,7 +160,8 @@ export async function createListRequest(ctx: TenantContext, raw: unknown, deps: 
     // A shortlist's draft (investors that fit) says whether its card followed, in the save's message,
     // and names the card (`addCard`) so the form opens the new list with its Add box.
     const closed = await closeListDraftWithShortlist(ctx, body.data.draftId, r.list.key, { db: deps.db }).catch(() => ({ closed: false, notice: SHORTLIST_WORDS.notAdded, cardId: null }));
-    if (closed.notice) return { status: 200, body: { list: r.list, message: `${r.message} ${closed.notice}`, ...(closed.cardId ? { addCard: closed.cardId } : {}) } };
+    // No card (nobody left at those firms, or the Raise kit went): `notice` alone, for the form to show before it opens the list.
+    if (closed.notice) return { status: 200, body: { list: r.list, message: `${r.message} ${closed.notice}`, ...(closed.cardId ? { addCard: closed.cardId } : { notice: closed.notice }) } };
   }
   return saved(r);
 }

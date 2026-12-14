@@ -159,7 +159,7 @@ const at = (listId: string) => `/api/admin/lists/${encodeURIComponent(listId)}`;
 
 export const loadIndex = () => api<IndexAnswer>("/api/admin/lists");
 export const createList = (body: { template: ListTemplateKey; name?: string; description?: string | null; object?: RecordFieldObject; stages?: unknown[]; fields?: unknown[]; draftId?: string }) =>
-  api<{ list: ListDefinition; message: string; addCard?: string; error?: string }>("/api/admin/lists", json("POST", body));
+  api<{ list: ListDefinition; message: string; addCard?: string; notice?: string; error?: string }>("/api/admin/lists", json("POST", body));
 export const loadList = (listId: string) => api<ListAnswer>(at(listId));
 export const saveList = (listId: string, body: Record<string, unknown>) => api<{ list: ListDefinition; message: string; error?: string }>(at(listId), json("PATCH", body));
 export const loadBoard = (listId: string) => api<BoardAnswer>(`${at(listId)}/board`);

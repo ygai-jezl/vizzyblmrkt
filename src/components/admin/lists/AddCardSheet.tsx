@@ -12,7 +12,7 @@ import { decideCard, errorWords, loadCard, type AddCard } from "./listsApi";
  * stage, how many and where they are from. Add finds them again now and adds them; Dismiss adds
  * nobody; closing it decides nothing. Joining a list never adds consent, and no email goes to a list.
  */
-export function AddCardSheet({ id, onClose, onAdded }: { id: string; onClose: () => void; onAdded: () => void }) {
+export function AddCardSheet({ id, onClose, onAdded, onDismissed }: { id: string; onClose: () => void; onAdded: () => void; onDismissed?: () => void }) {
   const [card, setCard] = useState<AddCard | null>(null);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,10 @@ export function AddCardSheet({ id, onClose, onAdded }: { id: string; onClose: ()
     if (action === "add") {
       setMsg({ tone: "ok", text: LIST_REVIEW.added(r.data.added ?? 0, card.object) });
       onAdded();
-    } else onClose();
+    } else {
+      onDismissed?.();
+      onClose();
+    }
     setCard(null);
   }
 

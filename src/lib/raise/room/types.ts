@@ -272,12 +272,21 @@ export function opensFile(item: Pick<RoomItemView, "status" | "link">): boolean 
   return item.status === "ready" && !!item.link;
 }
 
-/** A picked file the last check found in the trash or gone: no investor could open it. */
+/**
+ * A picked file the last check found in the trash or gone: the investor page offers no Open for it,
+ * and it doesn't count as ready there or in Ask the room. Someone who already has the link may still
+ * open a trashed file until Drive deletes it forever, so the Room tab says so.
+ */
 export const fileCantOpen = (file: RoomFileView | null | undefined) => !!file && (file.check.state === "trashed" || file.check.state === "gone");
 
 /** Whether an investor's room page offers Open: as opensFile, but never for a file the last check found in the trash or gone. */
 export function pageOpens(item: Pick<RoomItemView, "status" | "link" | "file">): boolean {
   return opensFile(item) && !fileCantOpen(item.file);
+}
+
+/** Whether an investor, or Ask the room, counts an item as ready: Ready, and not a file the last check found in the trash or gone. */
+export function readyForInvestors(item: Pick<RoomItemView, "status" | "file">): boolean {
+  return item.status === "ready" && !fileCantOpen(item.file);
 }
 
 /** An item has been filled in when it is Ready or Not needed, or has a link or a note. Missing is where every item starts. */

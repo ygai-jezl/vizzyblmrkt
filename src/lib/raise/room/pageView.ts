@@ -1,6 +1,6 @@
 import type { ThreadItem } from "./chat/types";
 import { ROOM_GROUP_WORDS } from "./words";
-import { pageOpens, roomLink, roomView, type RoomDoc, type RoomGroup } from "./types";
+import { pageOpens, readyForInvestors, roomLink, roomView, type RoomDoc, type RoomGroup } from "./types";
 
 /**
  * What an investor's room page shows (RAISE_ROOM_LINKS_ENABLED), from the brand's room as it is now.
@@ -8,8 +8,8 @@ import { pageOpens, roomLink, roomView, type RoomDoc, type RoomGroup } from "./t
  *
  * Shows: the brand, who it was shared with, "N of M ready", and each section's items. A Ready item
  * with a link shows Open (pageOpens); every other item that counts shows "On its way". With Drive on
- * (`files`), a Ready item whose picked file the last check found in the trash or gone shows no Open:
- * the page reads the kept check and never calls Drive. Never: items marked Not needed, hidden items,
+ * (`files`), a Ready item whose picked file the last check found in the trash or gone shows no Open
+ * and doesn't count as ready: the page reads the kept check and never calls Drive. Never: items marked Not needed, hidden items,
  * notes, where a file lives, a picked file's name or check, who changed what, or anything about other
  * investors or the board.
  */
@@ -64,7 +64,9 @@ export function roomPageView(
 ): RoomPageView {
   const v = roomView(room, undefined, { files: opts.files === true });
   const sections: RoomPageSection[] = [];
+  let ready = 0;
   for (const item of v.items) {
+    if (readyForInvestors(item)) ready += 1;
     if (item.status === "not_needed") continue;
     // The link is checked again as it is shown: only an https address the room would keep now.
     const shown: RoomPageItem = { name: item.name, link: pageOpens(item) && item.link ? roomLink(item.link) : null };
@@ -72,5 +74,5 @@ export function roomPageView(
     if (last && last.group === item.group) last.items.push(shown);
     else sections.push({ group: item.group, title: ROOM_GROUP_WORDS[item.group], items: [shown] });
   }
-  return { brand: who.brand, logo: who.logo, name: who.name, firm: who.firm, ready: v.ready, counted: v.counted, sections };
+  return { brand: who.brand, logo: who.logo, name: who.name, firm: who.firm, ready, counted: v.counted, sections };
 }

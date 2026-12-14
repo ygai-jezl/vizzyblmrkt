@@ -226,6 +226,7 @@ describe("the investor's room page with a file picked from Drive", () => {
   it("offers Open for a picked file that opens, and never says its name or who can open it", async () => {
     const page = await visit(await picked(driveFile(FILE, { name: "Seed deck v7 private", permissions: [{ type: "anyone" }] })));
     expect(page.html).toContain(`href="${DRIVE_LINK.replace(/&/g, "&amp;")}"`);
+    expect(page.html).toMatch(/>1 of \d+ ready</);
     expect(page.html).not.toContain("Seed deck v7");
     expect(page.html).not.toContain("Anyone with the link");
   });
@@ -237,6 +238,8 @@ describe("the investor's room page with a file picked from Drive", () => {
     expect(page.status).toBe(200);
     expect(page.html).not.toContain(DRIVE_LINK);
     expect(page.html).toContain("Cap table</span><span class=\"soon\">On its way");
+    // The heading doesn't count it as ready either.
+    expect(page.html).toMatch(/>0 of \d+ ready</);
     expect(fetched).not.toHaveBeenCalled();
     fetched.mockRestore();
     __resetRateLimitState();
@@ -245,12 +248,15 @@ describe("the investor's room page with a file picked from Drive", () => {
     jo = await w.add({ email: "jo@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
     const gone = await visit(await picked(null));
     expect(gone.html).not.toContain(DRIVE_LINK);
+    expect(gone.html).toMatch(/>0 of \d+ ready</);
   });
 
   it("shows Open again with Drive off, as before Drive", async () => {
     const token = await picked(driveFile(FILE, { trashed: true }));
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
-    expect((await visit(token)).html).toContain("docs.google.com/presentation");
+    const page = await visit(token);
+    expect(page.html).toContain("docs.google.com/presentation");
+    expect(page.html).toMatch(/>1 of \d+ ready</);
   });
 });
 

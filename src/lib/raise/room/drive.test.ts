@@ -11,7 +11,15 @@ import { readRoom, recordRoomChecks, roomDocId } from "./store";
 import { ROOM_FILE_ANYONE, type RoomItemView } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
 import { ROOM_DRIVE_WORDS } from "./words";
-import { DRIVE_SHARING } from "@/lib/connectors/files";
+import { DRIVE_SHARING, pickedFileMeta } from "@/lib/connectors/files";
+import { readRoomPack } from "./chat/pack";
+import { roomPageView } from "./pageView";
+
+// The real Drive read, counted: a round asks a connection that can't be used once, not once per file.
+vi.mock("@/lib/connectors/files", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/connectors/files")>();
+  return { ...real, pickedFileMeta: vi.fn(real.pickedFileMeta) };
+});
 
 // Pick from Drive in the data room: the server keeps what Drive says about a picked file, checks it
 // again, and records each check without changing who edited the item or when. Google is never
@@ -113,6 +121,10 @@ describe("picking a file from Drive", () => {
   it("refuses a paused or disconnected connection as not one to pick with", async () => {
     await seedDriveConnection(ACME, db, { id: OTHER_CONN, now: NOW, pausedAt: NOW.toISOString() });
     expect((await pick({ connectionId: OTHER_CONN })).body).toEqual({ error: "not_signer" });
+    const GONE_CONN = "dcn_cccccccccccccccccccc";
+    await seedDriveConnection(ACME, db, { id: GONE_CONN, now: NOW, status: "disconnected" });
+    expect((await pick({ connectionId: GONE_CONN })).body).toEqual({ error: "not_signer" });
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("is gone with Drive off, and the room reads as before", async () => {
@@ -330,12 +342,38 @@ describe("the background check when the Room tab opens", () => {
     expect(round).toEqual({ recorded: 1, later: 0, stopped: "busy" });
   });
 
-  it("asks a paused connection once per round", async () => {
-    await pickAll(["s_cap_table", "s_forecast", "s_debts"], () => 7);
+  const THREE = ["s_cap_table", "s_forecast", "s_debts"];
+  const round = () => checkRoomFiles(ACME, THREE, "usr_admin", { db, now: () => NOW, drive: { transport, limit: async () => false, log: () => {} } });
+  const states = async () => THREE.map((id) => stored().then((r) => r.items[id]!.file!.check.state));
+
+  it("asks a paused connection once per round, and records it for every file on it", async () => {
+    await pickAll(THREE, () => 7);
+    await patchConnection({ pausedAt: NOW.toISOString(), pausedBy: "usr_admin" });
+    vi.mocked(pickedFileMeta).mockClear();
+    expect((await round()).recorded).toBe(3);
+    expect(pickedFileMeta).toHaveBeenCalledTimes(1);
+    expect(await Promise.all(await states())).toEqual(["paused", "paused", "paused"]);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("asks Google once per round when it ended the connection's sign in, and marks the connection once", async () => {
+    await pickAll(THREE, () => 7);
+    freshDrive({ [FILE]: () => driveError(401, "authError") });
+    vi.mocked(pickedFileMeta).mockClear();
+    expect((await round()).recorded).toBe(3);
+    expect(pickedFileMeta).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await Promise.all(await states())).toEqual(["signin_ended", "signin_ended", "signin_ended"]);
+    expect(db.dump("data_connection_activity").filter((a) => a.kind === "failed")).toHaveLength(1);
+  });
+
+  it("asks a disconnected connection once per round", async () => {
+    await pickAll(THREE, () => 7);
     await patchConnection({ status: "disconnected" });
-    const round = await checkRoomFiles(ACME, ["s_cap_table", "s_forecast", "s_debts"], "usr_admin", { db, now: () => NOW, drive: { transport, limit: async () => false, log: () => {} } });
-    expect(round.recorded).toBe(3);
-    expect(Object.values((await stored()).items).map((s) => s.file?.check.state)).toEqual(["disconnected", "disconnected", "disconnected"]);
+    vi.mocked(pickedFileMeta).mockClear();
+    expect((await round()).recorded).toBe(3);
+    expect(pickedFileMeta).toHaveBeenCalledTimes(1);
+    expect(await Promise.all(await states())).toEqual(["disconnected", "disconnected", "disconnected"]);
   });
 });
 
@@ -375,6 +413,50 @@ describe("Vizzy's read of a picked file", () => {
     await ok(pick());
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
     expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toBeNull();
+  });
+});
+
+describe("what investors are told is ready", () => {
+  const who = { brand: "Acme", logo: null, name: null, firm: null };
+  const page = async () => roomPageView(await stored(), who, { files: isRoomDriveEnabled() });
+  const capOnPage = async () => (await page()).sections.flatMap((s) => s.items).find((i) => i.name === "Cap table")!;
+  const askLines = async () => (await readRoomPack(ACME, { personId: null, lines: [], deckId: null, brand: "Acme" }, { db })).sources.find((s) => s.kind === "room")!.lines;
+  const checkAgainWith = async (answer: Parameters<typeof driveTransport>[0]) => {
+    freshDrive(answer);
+    await ok(roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps()));
+  };
+
+  beforeEach(async () => {
+    await ok(pick());
+    await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready" }, deps()));
+    await ok(roomAdminChange(ACME, { op: "item", id: "s_forecast", status: "ready", link: "https://drive.example.test/forecast" }, deps()));
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+  });
+
+  it("counts a picked file that opens as ready", async () => {
+    expect((await page()).ready).toBe(2);
+    expect((await capOnPage()).link).toBe(LINK);
+    expect(await askLines()).toEqual(expect.arrayContaining(["Cap table: Ready", "Forecast or model: Ready"]));
+  });
+
+  it("leaves a file in the trash or gone out of ready on the investor page and in Ask the room", async () => {
+    const answers: Array<Parameters<typeof driveTransport>[0]> = [{ [FILE]: driveFile(FILE, { trashed: true }) }, {}];
+    for (const answer of answers) {
+      await checkAgainWith(answer);
+      expect((await page()).ready).toBe(1);
+      expect((await capOnPage()).link).toBeNull();
+      expect(await askLines()).toEqual(expect.arrayContaining(["Cap table: On its way", "Forecast or model: Ready"]));
+    }
+    // The Room tab still counts what the team marked.
+    expect((await ok(roomRead(ACME, deps()))).ready).toBe(2);
+  });
+
+  it("is as before Drive with Drive off", async () => {
+    await checkAgainWith({ [FILE]: driveFile(FILE, { trashed: true }) });
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    expect((await page()).ready).toBe(2);
+    expect((await capOnPage()).link).toBe(LINK);
+    expect(await askLines()).toEqual(expect.arrayContaining(["Cap table: Ready"]));
   });
 });
 

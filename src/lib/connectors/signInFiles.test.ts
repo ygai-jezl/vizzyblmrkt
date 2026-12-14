@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
+import { finishSignIn, startSignIn, type FinishedSignIn } from "./signIn";
+import { filesConnectionId, newDataConnectionId } from "./service";
+
+// One Google Drive and Slides connection per brand and Google account, however two admins' sign
+// ins for it interleave: its id is fixed by the brand, the connector and the Google account, and
+// each finish claims that one record in one transaction. Google is never called: the global fetch
+// is a stub. Every account is made up.
+const SCOPE = "https://www.googleapis.com/auth/drive.file";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)";
+const ALEX = "01234567890123456789";
+const ctx = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" } as unknown as TenantContext;
+const headers = new Headers({ host: "app.yougrow.test" });
+const ID = filesConnectionId("ten_A", "google-drive", ALEX);
+
+const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+let db: FakeFirestore;
+/** Runs when Google's about.get is asked, before it answers: a test's hold or hook. */
+let onAbout: () => Promise<void> | void;
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  onAbout = () => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL) => {
+      if (String(url) === TOKEN_URL) return answer({ access_token: "made-up-access", refresh_token: "made-up-refresh", expires_in: 3599, scope: SCOPE, token_type: "Bearer" });
+      if (String(url) === ABOUT_URL) {
+        await onAbout();
+        return answer({ user: { emailAddress: "alex@example.com", permissionId: ALEX } });
+      }
+      return answer({}, 404);
+    }),
+  );
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "drive-files-test-vault-root-0123456789ab");
+  vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
+  vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
+  vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", "https://app.yougrow.test");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+/** Start a sign in as this admin, and give back how to finish it. */
+async function begin(uid: string): Promise<() => Promise<FinishedSignIn>> {
+  const actor = { kind: "human" as const, uid, role: "admin" as const };
+  const s = await startSignIn(ctx, actor, "google-drive", {}, headers, { db });
+  if (!s.ok) throw new Error(`start refused: ${JSON.stringify(s)}`);
+  const state = new URL(s.value.url).searchParams.get("state")!;
+  const input = { query: new URLSearchParams({ state, code: "made-up-code" }), cookieHeader: `${s.value.cookie.name}=${s.value.cookie.value}`, headers };
+  // A random id offered for a new connection: a files connection never uses it.
+  return () => finishSignIn(ctx, actor, input, { db, newId: newDataConnectionId });
+}
+
+/** Every Drive record the brand has, connected or not. */
+const records = () => forTenant(ctx, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"]], limit: 10 });
+
+/** One connected record, on the fixed id, owned by `last`; one finish made it and the other signed in again on it. */
+async function expectOne(made: FinishedSignIn, again: FinishedSignIn, last: string) {
+  expect(made).toMatchObject({ ok: true, connectionId: ID, reconnected: false });
+  expect(again).toMatchObject({ ok: true, connectionId: ID, reconnected: true });
+  const all = await records();
+  expect(all.map((c) => [c.id, c.status, c.ownerUid])).toEqual([[ID, "connected", last]]);
+  expect(all[0]!.health.state).toBe("ok");
+  expect(Object.keys(all[0]!.secrets).sort()).toEqual(["access", "refresh"]);
+}
+
+describe("a files connection's id", () => {
+  it("is fixed by the brand, the connector and the Google account, as a hash in a random id's form, with no Google id in it", () => {
+    expect(ID).toMatch(DATA_CONNECTION_ID_RE);
+    expect(ID).not.toContain(ALEX);
+    expect(ID).not.toContain("ten_A");
+    expect(filesConnectionId("ten_A", "google-drive", ALEX)).toBe(ID);
+    expect(new Set([ID, filesConnectionId("ten_B", "google-drive", ALEX), filesConnectionId("ten_A", "google-drive", "98765432109876543210"), filesConnectionId("ten_A", "other-files", ALEX)]).size).toBe(4);
+    // A numbers connector's id stays random.
+    expect(newDataConnectionId()).toMatch(DATA_CONNECTION_ID_RE);
+    expect(newDataConnectionId()).not.toBe(newDataConnectionId());
+  });
+});
+
+// The first sign in of a run opens the vault and loads the handlers, which takes seconds on a busy machine.
+describe("two admins signing in to one Google account", { timeout: 20_000 }, () => {
+  it("one after the other: the first makes it, the second signs in again on it and picks its files", async () => {
+    const first = await begin("usr_admin");
+    const second = await begin("usr_admin2");
+    const made = await first();
+    const again = await second();
+    await expectOne(made, again, "usr_admin2");
+  });
+
+  it("slow first: the second finishes whole between the first's read and its commit, and the first, finishing last, signs in again", async () => {
+    const first = await begin("usr_admin");
+    const second = await begin("usr_admin2");
+    let secondDone: FinishedSignIn | null = null;
+    // When Google answers the first finish, its next transaction is its claim: the second runs whole
+    // after that claim read the record as missing and before it commits.
+    onAbout = () => {
+      onAbout = () => {};
+      db.onBeforeCommit = async () => {
+        secondDone = await second();
+      };
+    };
+    const firstDone = await first();
+    expect(secondDone).not.toBeNull();
+    await expectOne(secondDone!, firstDone, "usr_admin");
+  });
+
+  it("together: both read the record as missing, one commits, and the other, finishing last, signs in again", async () => {
+    const first = await begin("usr_admin");
+    const second = await begin("usr_admin2");
+    // Both wait at Google's about.get until both are there, so both claim at once.
+    let arrived = 0;
+    let release!: () => void;
+    const together = new Promise<void>((resolve) => (release = resolve));
+    onAbout = async () => {
+      if (++arrived === 2) release();
+      await together;
+    };
+    const [a, b] = await Promise.all([first(), second()]);
+    expect([a, b].filter((r) => r.ok && r.reconnected)).toHaveLength(1);
+    const [made, again] = a.ok && a.reconnected ? [b, a] : [a, b];
+    const last = again === a ? "usr_admin" : "usr_admin2";
+    await expectOne(made, again, last);
+  });
+});

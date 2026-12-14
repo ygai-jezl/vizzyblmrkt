@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { changeDataConnection, createDataConnection, endPart, forTenant, isRateLimited, type ActivityWrite, type ChangePlan, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -50,12 +50,25 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 /** The most connections a list reads for one brand. */
 const LIST_LIMIT = 200;
 
-/** `dcn_` and 20 random base32 characters. */
-export function newDataConnectionId(): string {
-  const bytes = randomBytes(20);
+/** `dcn_` and 20 base32 characters, from 20 bytes. */
+function idOf(bytes: Uint8Array): string {
   let out = "dcn_";
   for (let i = 0; i < 20; i++) out += BASE32[bytes[i]! & 31];
   return out;
+}
+
+/** `dcn_` and 20 random base32 characters. */
+export function newDataConnectionId(): string {
+  return idOf(randomBytes(20));
+}
+
+/**
+ * A files connection's id (Google Drive and Slides), fixed by its brand, connector and Google
+ * account, so a brand can never hold two for one Google account: every sign in for it claims this
+ * one document. A hash, in the same form as a random id, so the Google id itself is never in it.
+ */
+export function filesConnectionId(tenantId: string, connectorId: string, account: string): string {
+  return idOf(createHash("sha256").update(`yougrow:files-connection:v1\n${tenantId}\n${connectorId}\n${account}`).digest());
 }
 
 function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, message?: string): ServiceResult<never> {

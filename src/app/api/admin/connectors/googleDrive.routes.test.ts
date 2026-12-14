@@ -14,22 +14,15 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   getDb: () => store.db,
 }));
 
-// The tenant layer as it is, with two holds a test can set: one before a connection is created (to
-// order two sign in finishes), and a failure for the next change (to see a tidy that throws).
-const tenantHooks = vi.hoisted(() => ({ beforeCreate: null as null | (() => Promise<void>), failChange: null as null | Error }));
+// The tenant layer as it is, with a failure a test can set for the next claim of a files connection.
+const tenantHooks = vi.hoisted(() => ({ failClaim: null as null | Error }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/tenant")>();
   return {
     ...real,
-    createDataConnection: async (...args: Parameters<typeof real.createDataConnection>) => {
-      const hold = tenantHooks.beforeCreate;
-      tenantHooks.beforeCreate = null;
-      if (hold) await hold();
-      return real.createDataConnection(...args);
-    },
-    changeDataConnection: async (...args: Parameters<typeof real.changeDataConnection>) => {
-      if (tenantHooks.failChange) throw tenantHooks.failChange;
-      return real.changeDataConnection(...args);
+    claimDataConnection: async (...args: Parameters<typeof real.claimDataConnection>) => {
+      if (tenantHooks.failClaim) throw tenantHooks.failClaim;
+      return real.claimDataConnection(...args);
     },
   };
 });
@@ -38,14 +31,15 @@ const startRoute = await import("./[connectorId]/start/route");
 const callbackRoute = await import("./callback/route");
 const pickerRoute = await import("./connections/[connectionId]/picker/route");
 const connectionRoute = await import("./connections/[connectionId]/route");
+const pauseRoute = await import("./connections/[connectionId]/pause/route");
 const checkRoute = await import("./connections/[connectionId]/check/route");
 const grantsRoute = await import("./connections/[connectionId]/grants/route");
 const listRoute = await import("./route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
-const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, SAME_GOOGLE_ACCOUNT } = await import("@/lib/connectors/messages");
-const { getForActor } = await import("@/lib/connectors/service");
+const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE } = await import("@/lib/connectors/messages");
+const { getForActor, filesConnectionId } = await import("@/lib/connectors/service");
 
 const ORIGIN = "https://app.yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -72,8 +66,7 @@ const logged: string[] = [];
 beforeEach(() => {
   vi.clearAllMocks();
   __resetRateLimitState();
-  tenantHooks.beforeCreate = null;
-  tenantHooks.failChange = null;
+  tenantHooks.failClaim = null;
   logged.length = 0;
   db = new FakeFirestore();
   store.db = db;
@@ -154,6 +147,10 @@ describe("signing in to Google Drive and Slides", () => {
   it("connects one Google account once per brand, known by its id whatever its address says: a second sign in signs that one in again", async () => {
     address = "Alex@Example.com";
     const id = await connect();
+    // Its id is fixed by the brand, the connector and the Google account, and holds no Google id.
+    expect(id).toBe(filesConnectionId("ten_A", "google-drive", ALEX));
+    expect(id).toMatch(/^dcn_[a-z2-7]{20}$/);
+    expect(id).not.toContain(ALEX);
     address = "alex@example.com";
     session.getAdminContext.mockResolvedValue(admin2);
     const s = await start();
@@ -165,112 +162,15 @@ describe("signing in to Google Drive and Slides", () => {
     session.getAdminContext.mockResolvedValue(admin);
     address = "sam@example.com";
     googleId = SAM;
-    await connect();
+    const sams = await connect();
+    expect(sams).toBe(filesConnectionId("ten_A", "google-drive", SAM));
+    expect(sams).not.toBe(id);
     expect(connections()).toHaveLength(2);
   });
 
-  it("keeps one of two finishes for one Google account that both passed the check, the smaller id, and signs the other in on it", async () => {
-    const first = await start();
-    const second = await start();
-    // Both finishes wait at Google's about.get until both are there, so both check before either saves.
-    let arrived = 0;
-    let release!: () => void;
-    const together = new Promise<void>((resolve) => (release = resolve));
-    fetchMock.mockImplementation(async (url: string | URL) => {
-      if (String(url) === TOKEN_URL) return tokenAnswer();
-      if (String(url) === ABOUT_URL) {
-        if (++arrived === 2) release();
-        await together;
-        return answer({ user: { emailAddress: address, permissionId: googleId } });
-      }
-      return answer({}, 404);
-    });
-    const finished = await Promise.all([callback({ state: first.state, code: "made-up-code" }, first.cookie), callback({ state: second.state, code: "made-up-code" }, second.cookie)]);
-    const outcomes = finished.map((res) => Object.fromEntries(where(res).searchParams));
-    // Both were saved: the check after saving caught the second, not the one before.
-    const saved = await forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"]], limit: 10 });
-    expect(saved).toHaveLength(2);
-    const [kept, undone] = [...saved].sort((a, b) => (a.id < b.id ? -1 : 1));
-    expect(kept).toMatchObject({ status: "connected", account: ALEX, label: "alex@example.com" });
-    // Each sign in ends on the kept one: one saved it, the other signed in again on it.
-    expect(outcomes.map((o) => [o.status, o.connection, o.reconnected ?? "0"]).sort()).toEqual([
-      ["connected", kept!.id, "0"],
-      ["connected", kept!.id, "1"],
-    ]);
-    expect(undone).toMatchObject({ status: "disconnected", account: "", label: "Google Drive and Slides", secrets: {} });
-    expect((db.raw("data_connections", undone!.id) as { recent: Array<{ kind: string; code: string | null }> }).recent[0]).toMatchObject({ kind: "disconnected", code: SAME_GOOGLE_ACCOUNT });
-    expect(JSON.stringify(db.raw("data_connections", undone!.id))).not.toMatch(new RegExp(`alex@example\\.com|${ALEX}`));
-    expect((await pick(kept!.id)).status).toBe(200);
-  });
-
-  /**
-   * The first finish passes the check and is held just before it saves; the second, started later,
-   * checks, saves and looks again while it is alone, so it stays. The first then saves: its record is
-   * the older, but it keeps the smaller id and undoes the other, whichever that is.
-   */
-  async function slowFirst(beforeRelease: () => void = () => {}) {
-    const first = await start();
-    const second = await start();
-    let reached!: () => void;
-    let release!: () => void;
-    const atSave = new Promise<void>((resolve) => (reached = resolve));
-    tenantHooks.beforeCreate = () => {
-      reached();
-      return new Promise<void>((resolve) => (release = resolve));
-    };
-    const slow = callback({ state: first.state, code: "made-up-code" }, first.cookie);
-    await atSave;
-    // So the second finish's clock reads later and the first one's record is the older.
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const fast = Object.fromEntries(where(await callback({ state: second.state, code: "made-up-code" }, second.cookie)).searchParams);
-    expect(fast.status).toBe("connected");
-    beforeRelease();
-    release();
-    const late = await slow;
-    const all = await forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"]], limit: 10 });
-    expect(all).toHaveLength(2);
-    const fastRecord = all.find((c) => c.id === fast.connection)!;
-    const slowRecord = all.find((c) => c.id !== fast.connection)!;
-    expect(slowRecord.createdAt < fastRecord.createdAt).toBe(true);
-    return { late, fastRecord, slowRecord };
-  }
-
-  it("keeps one when the finish that started first saves last, after the other looked again alone", async () => {
-    const { late, fastRecord, slowRecord } = await slowFirst();
-    const keeper = fastRecord.id < slowRecord.id ? fastRecord : slowRecord;
-    const live = await forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"], ["status", "==", "connected"]], limit: 10 });
-    expect(live.map((c) => c.id)).toEqual([keeper.id]);
-    const answered = Object.fromEntries(where(late).searchParams);
-    // The late one saved the keeper, or its own record went and it signed in again on the keeper.
-    expect(answered).toEqual(keeper === slowRecord ? { status: "connected", connection: keeper.id } : { status: "connected", connection: keeper.id, reconnected: "1" });
-    expect(db.raw("data_connections", keeper.id)).toMatchObject({ status: "connected", health: { state: "ok" } });
-    const gone = keeper === slowRecord ? fastRecord : slowRecord;
-    expect(db.raw("data_connections", gone.id)).toMatchObject({ status: "disconnected", account: "", label: "Google Drive and Slides", secrets: {} });
-  });
-
-  it("answers try again after the save when keeping one fails, logs only the code, and the next sign in tidies up", async () => {
-    const { late } = await slowFirst(() => {
-      tenantHooks.failChange = Object.assign(new Error(`made-up failure for alex@example.com, ${ALEX}`), { code: "unavailable" });
-    });
-    expect(late.status).toBeLessThan(400);
-    expect(where(late).searchParams.get("reason")).toBe("save_unfinished");
-    const said = logged.filter((l) => l.includes("keeping one connection per Google account"));
-    expect(said).toEqual(["[connectors] keeping one connection per Google account didn't finish (unavailable); the next sign in for that account tries again"]);
-    expect(logged.join("\n")).not.toMatch(new RegExp(`made-up failure|alex@example\\.com|${ALEX}`));
-    const live = () => forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"], ["status", "==", "connected"]], limit: 10 });
-    expect(await live()).toHaveLength(2);
-    // The next sign in for that Google account signs in again on the kept one, and leaves one.
-    tenantHooks.failChange = null;
-    const next = await start();
-    const answered = Object.fromEntries(where(await callback({ state: next.state, code: "made-up-code" }, next.cookie)).searchParams);
-    const left = await live();
-    expect(left).toHaveLength(1);
-    expect(answered).toEqual({ status: "connected", connection: left[0]!.id, reconnected: "1" });
-    expect((await pick(left[0]!.id)).status).toBe(200);
-  });
-
-  /** A connection for Alex's Google account, signed in by usr_admin2 some days ago, now working or broken. */
-  async function seedDrive(id: string, broken: boolean) {
+  /** Alex's Google account's connection, signed in by usr_admin2 some days ago, now working or broken. */
+  async function seedDrive(broken: boolean): Promise<string> {
+    const id = filesConnectionId("ten_A", "google-drive", ALEX);
     const at = "2026-12-01T09:00:00.000Z";
     const health = broken ? { ...healthyAt(new Date(at)), state: "broken" as const, lastErrorCode: "token_refused" as const, failures: 3, since: at } : healthyAt(new Date(at));
     await createDataConnection(
@@ -279,34 +179,57 @@ describe("signing in to Google Drive and Slides", () => {
       [{ kind: "connected", by: "usr_admin2", at }],
       db,
     );
+    return id;
   }
-  const liveDrive = () => forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"], ["status", "==", "connected"]], limit: 10 });
-
-  it("lands a sign in again on the kept one when two were left behind, mending it even when its own sign in broke", async () => {
-    // A working connection, then a twin a failed tidy left, with the smaller id, whose sign in broke since.
-    const id = await connect();
-    const twin = "dcn_22222222222222222222";
-    await seedDrive(twin, true);
-    // The working one's signer presses Sign in again on it.
-    const s = await start({ connectionId: id });
-    expect(Object.fromEntries(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams)).toEqual({ status: "connected", connection: twin, reconnected: "1" });
-    // One healthy connection, owned by whoever signed in, with the new sign in sealed under its own id.
-    expect((await liveDrive()).map((c) => c.id)).toEqual([twin]);
-    expect(db.raw("data_connections", twin)).toMatchObject({ ownerUid: "usr_admin", health: { state: "ok", lastErrorCode: null, failures: 0 } });
-    expect((await pick(twin)).status).toBe(200);
-    expect(db.raw("data_connections", id)).toMatchObject({ status: "disconnected", account: "", label: "Google Drive and Slides", secrets: {} });
-  });
+  const sameId = (connection: string) => expect(connection).toBe(filesConnectionId("ten_A", "google-drive", ALEX));
 
   it("reconnects a broken connection when its Google account signs in from Browse, never saving a second", async () => {
     // Google apps in testing end sign ins after 7 days: the card shows Reconnect, but an admin may start from Browse.
-    const broken = "dcn_bbbbbbbbbbbbbbbbbbbb";
-    await seedDrive(broken, true);
+    const broken = await seedDrive(true);
     const s = await start();
     expect(Object.fromEntries(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams)).toEqual({ status: "connected", connection: broken, reconnected: "1" });
     expect(connections()).toHaveLength(1);
     expect(db.raw("data_connections", broken)).toMatchObject({ status: "connected", ownerUid: "usr_admin", label: "alex@example.com", health: { state: "ok", lastErrorCode: null } });
     expect((db.raw("data_connections", broken) as { recent: Array<{ kind: string; code: string | null; by: string }> }).recent[0]).toMatchObject({ kind: "connected", code: "signed_in_again", by: "usr_admin" });
     expect((await pick(broken)).status).toBe(200);
+  });
+
+  it("connects a disconnected one again in place, with the new sign in, signer and address", async () => {
+    const id = await connect();
+    sameId(id);
+    const off = await connectionRoute.DELETE(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}`, { method: "DELETE", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+    expect(off.status).toBe(200);
+    expect(db.raw("data_connections", id)).toMatchObject({ status: "disconnected", account: "", secrets: {} });
+    session.getAdminContext.mockResolvedValue(admin2);
+    address = "alex.new@example.com";
+    const s = await start();
+    expect(Object.fromEntries(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams)).toEqual({ status: "connected", connection: id });
+    expect(connections()).toHaveLength(1);
+    expect(db.raw("data_connections", id)).toMatchObject({ status: "connected", disconnectedAt: null, account: ALEX, label: "alex.new@example.com", ownerUid: "usr_admin2", health: { state: "ok" } });
+    expect((await pick(id)).status).toBe(200);
+  });
+
+  it("keeps a paused one paused when its Google account signs in again: pausing is an admin's choice", async () => {
+    const id = await connect();
+    const paused = await pauseRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/pause`, { method: "POST", headers: { host: "app.yougrow.test", "content-type": "application/json" }, body: JSON.stringify({ paused: true }) }), { params: Promise.resolve({ connectionId: id }) });
+    expect(paused.status).toBe(200);
+    session.getAdminContext.mockResolvedValue(admin2);
+    const s = await start();
+    expect(Object.fromEntries(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams)).toEqual({ status: "connected", connection: id, reconnected: "1" });
+    expect(db.raw("data_connections", id)).toMatchObject({ status: "connected", ownerUid: "usr_admin2", pausedBy: "usr_admin", pausedAt: expect.any(String) });
+    // Pick waits for Resume, as the Listing's words say.
+    expect((await pick(id)).status).toBe(409);
+  });
+
+  it("saves nothing when the claim fails, says so plainly, and logs only the code", async () => {
+    tenantHooks.failClaim = Object.assign(new Error(`made-up failure for alex@example.com, ${ALEX}`), { code: "unavailable" });
+    const s = await start();
+    const res = await callback({ state: s.state, code: "made-up-code" }, s.cookie);
+    expect(res.status).toBeLessThan(400);
+    expect(where(res).searchParams.get("reason")).toBe("save_failed");
+    expect(connections()).toEqual([]);
+    expect(logged.filter((l) => l.includes("files connection's sign in"))).toEqual(["[connectors] saving a files connection's sign in didn't go through (unavailable)"]);
+    expect(logged.join("\n")).not.toMatch(new RegExp(`made-up failure|alex@example\\.com|${ALEX}`));
   });
 
   it("signs in again only as the same Google account, in its own words", async () => {

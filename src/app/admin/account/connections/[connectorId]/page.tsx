@@ -44,7 +44,7 @@ export default async function ConnectorListingPage({ params, searchParams }: Par
       connections={connections}
       isAdmin={screen.isAdmin}
       chat={screen.chat}
-      banner={listingBanner({ status, reason: one(sp.reason), reconnected: one(sp.reconnected) === "1", files: listingGivesFiles(listing) })}
+      banner={listingBanner({ status, reason: one(sp.reason), reconnected: one(sp.reconnected) === "1", files: listingGivesFiles(listing), paused: Boolean(back?.details?.pausedAt) })}
       replace={screen.isAdmin ? replaceableOf(connections, connectorId, one(sp.reconnect)) : null}
       organisation={organisation?.shareable ? organisation : null}
     />

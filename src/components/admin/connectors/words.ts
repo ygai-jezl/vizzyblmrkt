@@ -1,5 +1,5 @@
 import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CARD_BUTTONS, CONNECTOR_ERRORS, SAME_GOOGLE_ACCOUNT, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
@@ -198,6 +198,7 @@ export const LISTING_COPY = {
   reconnectedBanner: "Signed in again. The property it reads, who can read it and its history all stay.",
   filesConnectedBanner: "Connected. Pick a file on Connected to check YouGrow can open it.",
   filesReconnectedBanner: "Signed in again with the same Google account, so you pick its files now. Its history stays.",
+  filesReconnectedPausedBanner: "Signed in again with the same Google account. It's paused, so press Resume on Connected to pick its files. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
   filesYouNeed: "A Google account with the files you want YouGrow to use.",
@@ -850,7 +851,6 @@ export function activityWords(
       if (e.code === "left") return `${name} ended: ${part?.brand ?? "this brand"} left ${org}`;
       if (e.code === "part_ended") return `${name} taken back by ${org}`;
       if (e.code === "stopped_using") return `Stopped using ${name}`;
-      if (e.code === SAME_GOOGLE_ACCOUNT) return "A second connection for the same Google account was closed.";
       if (part && e.code === "disconnected") return `${name} ended: ${org} disconnected it`;
       return `${name} disconnected`;
     case "cleanup_failed":

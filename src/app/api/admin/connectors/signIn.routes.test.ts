@@ -294,6 +294,18 @@ describe("finishing a sign in", () => {
     expect(connections()).toHaveLength(1);
   });
 
+  it("gives each new sign in of a numbers connector its own random id: only a files connection's id is fixed", async () => {
+    const ids: string[] = [];
+    for (const code of ["c1", "c2"]) {
+      const s = await start();
+      ids.push(where(await callback({ state: s.state, code }, s.cookie)).searchParams.get("connection")!);
+    }
+    expect(ids[0]).toMatch(/^dcn_[a-z2-7]{20}$/);
+    expect(ids[1]).toMatch(/^dcn_[a-z2-7]{20}$/);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(connections()).toHaveLength(2);
+  });
+
   it("refuses to sign in again for a connection of another brand", async () => {
     const s = await start();
     const id = where(await callback({ state: s.state, code: "c" }, s.cookie)).searchParams.get("connection")!;

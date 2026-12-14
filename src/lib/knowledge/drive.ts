@@ -356,11 +356,12 @@ export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket
       await ours({ status: "failed", lastError: "drive_store_failed", finishedAt: finishedAt() });
       return failed;
     }
-    // Replaced, or the source deleted, while it embedded: nothing is written.
+    // Replaced, or the source deleted, while it embedded: nothing is written. The write checks again,
+    // in the same transaction as the chunks, so one that loses the race in between writes nothing too.
     const still = await repo.getById(ticket.id);
     if (!still || still.startedAt !== mark) return still ? refused(409, "source_busy") : refused(404, "not_found");
     const rows: KnowledgeChunkWrite[] = chunks.map((c, i) => ({ title: file.name, heading: c.heading, content: c.content, tokenCount: Math.ceil(c.content.length / 4), embedding: vectors[i]! }));
-    const written = await (deps.write ?? writeKnowledgeChunks)(ctx, ticket.ownerKind, ticket.ownerId, {
+    const stored = await (deps.write ?? writeKnowledgeChunks)(ctx, ticket.ownerKind, ticket.ownerId, {
       ticketId: ticket.id,
       source: "google_drive",
       sourceUri: ticket.sourceUri,
@@ -368,9 +369,11 @@ export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket
       tags: withCiteTag(still.tags, false),
       chunks: rows,
       now: deps.now?.() ?? new Date(),
+      run: { startedAt: mark },
     });
-    await ours({ status: "done", chunksWritten: written, finishedAt: finishedAt(), lastError: null });
-    return { status: 200, body: { ticketId: ticket.id, status: "done", chunksWritten: written } };
+    if (!stored.ok) return stored.why === "gone" ? refused(404, "not_found") : refused(409, "source_busy");
+    if (!(await ours({ status: "done", chunksWritten: stored.written, finishedAt: finishedAt(), lastError: null }))) return replacedOrGone(repo, ticket.id);
+    return { status: 200, body: { ticketId: ticket.id, status: "done", chunksWritten: stored.written } };
   } catch (err) {
     console.warn("[knowledge] a Drive read didn't finish:", err instanceof Error ? err.message.slice(0, 200) : "error");
     await ours({ status: "failed", lastError: "drive_store_failed", finishedAt: finishedAt() }).catch(() => null);

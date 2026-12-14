@@ -1076,7 +1076,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "ingestion_tickets",
-        "one per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it after the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, which drops the ones an earlier read left over",
+        "one per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over",
       ),
       side("knowledge_bases", KNOWLEDGE, { path: "campaigns/{campaignId}/knowledge_bases" }),
       side("knowledge_bases", KNOWLEDGE, { path: "workspaces/{workspaceId}/knowledge_bases" }),

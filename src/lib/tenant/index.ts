@@ -41,7 +41,7 @@ export {
   writeKnowledgeChunks,
   KNOWLEDGE_SUBCOLLECTION,
 } from "./knowledge";
-export type { KnowledgeChunkView, KnowledgeChunkWrite, KnowledgePage } from "./knowledge";
+export type { KnowledgeChunkView, KnowledgeChunkWrite, KnowledgeChunkWriteResult, KnowledgePage } from "./knowledge";
 export {
   performanceExemplarsRef,
   writePerformanceExemplar,

@@ -72,7 +72,7 @@ beforeEach(async () => {
   vi.stubEnv("USAGE_METER_ENABLED", "");
   files();
   embed = vi.fn(async (items: Array<{ content: string }>) => items.map((_, i) => vec(i + 1)));
-  write = vi.fn(async (_ctx: unknown, _kind: unknown, _owner: unknown, opts: { chunks: unknown[] }) => opts.chunks.length);
+  write = vi.fn(async (_ctx: unknown, _kind: unknown, _owner: unknown, opts: { chunks: unknown[] }) => ({ ok: true, written: opts.chunks.length }));
   db.seed("workspaces", "ws1", { id: "ws1", tenantId: ACME.tenantId, name: "Newsletter" });
   db.seed("workspaces", "ws1_fern", { id: "ws1_fern", tenantId: FERNHILL.tenantId, name: "Newsletter" });
   // A token that stays fresh all day, so no test needs Google's token endpoint.
@@ -312,6 +312,17 @@ describe("refreshing a file from Drive", () => {
     });
     expect(await add()).toEqual({ status: 404, body: { error: "not_found" } });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("answers as the guarded write found it: replaced or deleted between the check and the write, nothing is marked done", async () => {
+    write.mockResolvedValueOnce({ ok: false, why: "replaced" });
+    expect(await add()).toEqual({ status: 409, body: { error: "source_busy" } });
+    expect(await ticket()).toMatchObject({ status: "embedding", chunksWritten: 0 });
+    write.mockResolvedValueOnce({ ok: false, why: "gone" });
+    clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS + 1000);
+    expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 404, body: { error: "not_found" } });
+    // The write is told the read's start mark, to check in its own transaction.
+    expect((write.mock.calls[1]![3] as { run: { startedAt: string } }).run).toEqual({ startedAt: clock.toISOString() });
   });
 
   it("embeds a long file up to 3 requests at once, 8 chunks to a request, keeping the chunks in order", async () => {

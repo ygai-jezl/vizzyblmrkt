@@ -19,7 +19,7 @@ const embeddings = vi.hoisted(() => ({
   isEmbeddingsConfigured: vi.fn(() => true),
 }));
 vi.mock("@/lib/agents/embeddings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agents/embeddings")>()), ...embeddings }));
-const chunks = vi.hoisted(() => ({ writeKnowledgeChunks: vi.fn(async (_c: unknown, _k: unknown, _o: unknown, opts: { chunks: unknown[] }) => opts.chunks.length) }));
+const chunks = vi.hoisted(() => ({ writeKnowledgeChunks: vi.fn(async (_c: unknown, _k: unknown, _o: unknown, opts: { chunks: unknown[] }) => ({ ok: true, written: opts.chunks.length })) }));
 vi.mock("@/lib/tenant/knowledge", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/knowledge")>()), ...chunks }));
 
 const { POST } = await import("./route");

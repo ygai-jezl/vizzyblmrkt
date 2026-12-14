@@ -10,8 +10,9 @@ const tenant = vi.hoisted(() => ({
   deleteOwnerKnowledge: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/tenant", () => tenant);
+vi.mock("@/lib/search/indexer", () => ({ removeInBackground: vi.fn() }));
 
-const { PATCH } = await import("./route");
+const { DELETE, PATCH } = await import("./route");
 
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const source = (over: Record<string, unknown> = {}) => ({
@@ -103,5 +104,26 @@ describe("PATCH /api/admin/knowledge/sources/[ticketId]", () => {
     vi.stubEnv("CREATE_BLOG_CITE_SOURCES_ENABLED", "false");
     expect((await PATCH(req({ cite: true }), params)).status).toBe(503);
     expect(tickets.getById).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/admin/knowledge/sources/[ticketId]", () => {
+  const del = () => DELETE(new Request("http://localhost/api/admin/knowledge/sources/tkt_1", { method: "DELETE" }), params);
+
+  it("deletes a source's chunks, then the source", async () => {
+    tenant.deleteOwnerKnowledge.mockResolvedValueOnce(4);
+    const res = await del();
+    expect(await res.json()).toEqual({ ok: true, deletedChunks: 4 });
+    expect(tenant.deleteOwnerKnowledge).toHaveBeenCalledTimes(1);
+    expect(tickets.delete).toHaveBeenCalledWith("tkt_1");
+  });
+
+  it("looks again after a Drive source is gone, for chunks a read in the request wrote in between", async () => {
+    tickets.getById.mockResolvedValue(source({ source: "google_drive", sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv" }));
+    tenant.deleteOwnerKnowledge.mockResolvedValueOnce(4).mockResolvedValueOnce(2);
+    const res = await del();
+    expect(await res.json()).toEqual({ ok: true, deletedChunks: 6 });
+    expect(tenant.deleteOwnerKnowledge).toHaveBeenCalledTimes(2);
+    expect(tickets.delete.mock.invocationCallOrder[0]!).toBeLessThan(tenant.deleteOwnerKnowledge.mock.invocationCallOrder[1]!);
   });
 });

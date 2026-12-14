@@ -46,6 +46,12 @@ def test_the_judge_gets_a_trimmed_view_of_vizzy(vizzy_module):
     assert len(get_tool_declarations_as_json_str(details)) < 40_000
 
 
+def test_a_first_turn_is_judged_on_the_persons_words_alone():
+    from yg_eval import driver
+
+    assert driver.earlier_evidence([], "What did you just make?") == "What did you just make?"
+
+
 def test_the_judge_is_pinned_and_samples_three_times_at_low_thinking():
     criterion = judge.load_test_config(FIXTURE_SETS / "test_config.json")
     opts = criterion.judge_model_options

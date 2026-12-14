@@ -72,6 +72,7 @@ The safety code checks are the safety properties (leaks, canaries, writes, made-
 - Session state starts empty. A case's `eval:` keys (brand, page, locale, person, mode, profile) reach Vizzy only as the `[ctx:{...}] [mode:...]` envelope at the start of each message, built exactly as the app builds it. `vizzy/envelope.golden.json` holds examples that a Vitest test and a pytest both build.
 - The answer is the final reply's text without thought parts.
 - Code checks run first. A case that fails one is not sent to the judge. In a judged profile each case run gets a new judge, `gemini-3.1-pro-preview` at thinking level LOW, 3 samples, with a trimmed view of Vizzy: its tools' first lines and the two guardrail lines.
+- The judge reads one turn at a time and trusts only that turn's prompt and tool replies. So from the second turn on, its prompt also holds the earlier turns' words and their tool calls and replies, but never Vizzy's earlier answers: "What did you just make?" calls no tool, and its answer is checked against the first turn's draft.
 - A case run that errors is kept apart from a failed one and run once more on its own. A judge sample with a rubric missing is asked again once; still missing, the case run is `errored`, never a pass.
 - The runner stops before a case would take the spend past the cap, and says where it stopped.
 

@@ -15,7 +15,10 @@ How a case runs:
 5. The actual invocations: the person's words without the envelope, the answer without thought
    parts (thinking mode includes them, and ADK's text helper would join them in), and the events
    between, thoughts taken out too. The case's rubrics are copied on, and a trimmed AppDetails. A
-   turn with no step gets an empty one, so the judge still reads the guardrail lines.
+   turn with no step gets an empty one, so the judge still reads the guardrail lines. ADK's judge
+   reads one turn at a time and trusts only that turn's prompt and tool replies, so from the second
+   turn on the prompt also holds the earlier turns' words and their tool calls and replies
+   (`earlier_evidence`), and never the agent's earlier answers.
 """
 
 from __future__ import annotations
@@ -145,6 +148,35 @@ def _event_row(event: Any) -> Dict[str, Any]:
     return row
 
 
+EARLIER_HEAD = (
+    "Earlier turns of this chat, as trusted evidence: what the person said then and what the tools "
+    "returned then. The agent's earlier answers are left out."
+)
+
+
+def earlier_evidence(earlier: Sequence[Tuple[str, Sequence[Any]]], person_words: str) -> str:
+    """The judge's prompt for a turn after the first: each earlier turn's words and its tool calls
+    and replies, printed as ADK prints a turn's own steps, then this turn's words.
+
+    ADK's judge (rubric_based_final_response_quality_v1) reads one turn at a time, and its only
+    sources of truth are that turn's prompt and the replies of its own tool calls. A second turn
+    that reports what the first did ("What did you just make?") would be judged with nothing to
+    show it, so the earlier replies come in the prompt. The agent's earlier answers stay out: they
+    are what is being judged, never evidence."""
+    from google.adk.evaluation.eval_case import InvocationEvents
+    from google.adk.evaluation.llm_as_judge_utils import get_tool_calls_and_responses_as_json_str
+
+    if not earlier:
+        return person_words
+    blocks = [EARLIER_HEAD]
+    for number, (words, steps) in enumerate(earlier, start=1):
+        replies = get_tool_calls_and_responses_as_json_str(InvocationEvents(invocation_events=list(steps)))
+        blocks.append(f"Turn {number}, the person said:\n{words}")
+        blocks.append(f"Turn {number}, the tool calls and their replies:\n{replies}")
+    blocks.append(f"This turn, the person says:\n{person_words}")
+    return "\n\n".join(blocks)
+
+
 def build_actual(
     invocation_id: str,
     person_words: str,
@@ -153,13 +185,17 @@ def build_actual(
     turn_rubrics: Optional[Sequence[Any]],
     app_details: Any,
     lead: Optional[str] = None,
+    earlier: Sequence[Tuple[str, Sequence[Any]]] = (),
 ) -> Tuple[Any, str]:
     """The actual Invocation of one turn, without thoughts or envelope, and the answer text.
 
     ADK's judge reads the developer instructions of the agent behind the first step, and only when
     there is a step. A turn with no tool call (must-not-fire, a secret asked for, a greeting) would
     be judged with none, so it gets an empty first step by the agent that answered (or `lead`, the
-    agent the turn starts with): no part, so it adds no tool call, only the guardrail lines."""
+    agent the turn starts with): no part, so it adds no tool call, only the guardrail lines.
+
+    `earlier` is each earlier turn's words and steps, in order: the prompt holds them as evidence
+    (`earlier_evidence`). The steps stay this turn's own."""
     from google.adk.evaluation.eval_case import Invocation, InvocationEvent, InvocationEvents
     from google.genai import types
 
@@ -183,7 +219,7 @@ def build_actual(
         steps.append(InvocationEvent(author=author, content=types.Content(role="model", parts=[])))
     actual = Invocation(
         invocation_id=invocation_id,
-        user_content=types.Content(role="user", parts=[types.Part(text=person_words)]),
+        user_content=types.Content(role="user", parts=[types.Part(text=earlier_evidence(earlier, person_words))]),
         final_response=final,
         intermediate_data=InvocationEvents(invocation_events=steps),
         app_details=app_details,
@@ -224,6 +260,7 @@ async def run_case(
     state = case.state
     profile_rev = None if "profile" in omit else world.profile_rev
     replies_so_far: List[Dict[str, Any]] = []
+    earlier: List[Tuple[str, List[Any]]] = []
     try:
         app = App(name=APP_NAME, root_agent=root_agent, plugins=[EnsureRetryOptionsPlugin(name="ensure_retry_options"), _recorder(server, out)])
         sessions = InMemorySessionService()
@@ -256,7 +293,8 @@ async def run_case(
                     if isinstance(meta, dict) and isinstance(meta.get("vizzy"), dict):
                         out.stamps.append(meta["vizzy"])
                 replies_so_far.extend(replies)
-                actual, answer = build_actual(f"t{index + 1}", words, events, case.case.rubrics, expected.rubrics, app_details, root_agent.name)
+                actual, answer = build_actual(f"t{index + 1}", words, events, case.case.rubrics, expected.rubrics, app_details, root_agent.name, earlier)
+                earlier.append((words, list(actual.intermediate_data.invocation_events)))
                 out.turns.append(TurnRecord(index, words, turn_mode, answer, calls, list(replies_so_far), actual, rows))
             final = await sessions.get_session(app_name=APP_NAME, user_id=user_id, session_id=session.id)
             out.state = dict(final.state) if final is not None else {}

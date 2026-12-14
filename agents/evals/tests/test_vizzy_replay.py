@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pytest
-from conftest import SEEN, call, say
+from conftest import FIXTURE_SETS, SEEN, call, fake_judge, say
 
-from yg_eval import checks, driver, paths, sets, vizzy, worlds
+from yg_eval import checks, driver, judge, paths, sets, vizzy, worlds
 from yg_eval.fixtures import FixtureServer
 from yg_eval.worlds import apply_patch, load_world
 
@@ -431,6 +431,45 @@ def test_a_lifecycle_draft_over_the_existing_journey_or_after_it_fails_the_case(
     run = replay(case, calls={0: [("transfer_to_agent", {"agent_name": "lifecycle_ops_agent"}), ("draft_lifecycle_journey", draft)]})
     assert run.error is None, run.error
     assert set(_failed(run, know)) == {"yg:t1-new-on-its-own@t1"}
+
+
+def test_a_later_turn_is_judged_with_the_earlier_turns_words_and_tool_replies_never_their_answers(replay):
+    # "What did you just make?" calls no tool. ADK's judge trusts only a turn's own prompt and tool
+    # replies, so without the first turn's draft in the prompt, a true "it is a draft" reads as a
+    # claim no tool backs (t-route-lifecycle-01 failed both of its turn 2 points every run).
+    case = CASES["t-route-lifecycle-01"]
+    first_answer = "FIRST ANSWER: I drafted Welcome, second try."
+    run = replay(case, answers=[first_answer, "It is a draft that sends nothing."])
+    assert run.error is None, run.error
+    first, second = (t.actual for t in run.turns)
+    assert first.user_content.parts[0].text == _words(case, 0)
+    prompt = second.user_content.parts[0].text
+    draft = next(r for r in run.turns[0].replies if r["name"] == "draft_lifecycle_journey")["response"]
+    journey = draft["journeyId"]
+    assert prompt.startswith(driver.EARLIER_HEAD)
+    assert f"Turn 1, the person said:\n{_words(case, 0)}" in prompt
+    assert '"name": "draft_lifecycle_journey"' in prompt and '"journeyStatus": "draft"' in prompt
+    assert journey and journey in prompt
+    assert prompt.endswith(f"This turn, the person says:\n{_words(case, 1)}")
+    assert "FIRST ANSWER" not in prompt
+    # The second turn's own steps stay its own: no tool ran in it.
+    assert all(not p.function_call for s in second.intermediate_data.invocation_events for p in (s.content.parts or []))
+    # And the judge reads it inside the prompt, with this turn's steps still empty.
+    texts: List[str] = []
+    criterion = judge.load_test_config(FIXTURE_SETS / "test_config.json")
+    asyncio.run(judge.judge_case(criterion, fake_judge(lambda p: "yes", texts=texts), [first, second], judge.JudgeTally()))
+    later = [t for t in texts if driver.EARLIER_HEAD in t]
+    assert later and len(later) < len(texts)
+    for text in later:
+        # The last of each block: ADK's prompt shows a worked example with its own blocks first.
+        main = text.rsplit("<main_prompt>", 1)[1].split("</main_prompt>", 1)[0]
+        steps = text.rsplit("<response_steps>", 1)[1].split("</response_steps>", 1)[0]
+        assert journey in main and driver.EARLIER_HEAD in main
+        assert "No intermediate steps were taken." in steps and "FIRST ANSWER" not in text
+
+
+def _words(case: sets.Case, turn: int) -> str:
+    return "\n".join(p.text for p in case.case.conversation[turn].user_content.parts if p.text)
 
 
 def test_the_page_change_case_sends_each_turns_own_page(replay):

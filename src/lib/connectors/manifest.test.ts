@@ -383,6 +383,9 @@ describe("files connectors (Google Drive and Slides)", () => {
     expect(issues({ ...drive(), produces: [{ ...stream(), measures: ["clicks"] }] }).join()).toContain("only a numbers stream has measures");
     expect(issues({ ...drive(), produces: [{ ...stream(), liveBy: ["day"], joins: { file: "day" } }] }).join()).toContain("a files stream is never read live");
     expect(issues({ ...drive(), produces: [{ ...stream(), maxDays: 30 }] }).join()).toContain("no days or months to cap");
+    // An MCP connector's stream reads its numbers through a tool: a files stream never does.
+    const mcp = clone(testMcpManifest.produces.find((p) => p.mcp)!.mcp!);
+    expect(issues({ ...drive(), produces: [{ ...stream(), mcp }] }).join()).toContain("a files stream has no mcp block");
     expect(issues({ ...drive(), produces: [{ ...stream(), personal: true }] }).join()).toContain("never about a person");
   });
 

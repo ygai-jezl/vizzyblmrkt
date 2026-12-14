@@ -1930,7 +1930,7 @@ env:
     availability:
       - RUNTIME
   # Google Drive and Slides, by signing in with Google: people pick their own files in Google's
-  # Picker, and YouGrow saves a deck there as Google Slides when asked. It gives no numbers (needs
+  # Picker for YouGrow to use. It gives no numbers (needs
   # CONNECTORS_ENABLED, the Google client below, and CONNECTOR_GOOGLE_PICKER_KEY and
   # CONNECTOR_GOOGLE_PROJECT_NUMBER in your environment file: docs/self-host.md).
   - variable: CONNECTOR_GOOGLE_DRIVE_ENABLED

@@ -377,14 +377,14 @@ needs the identities project above, and `npm run selfhost` keeps the switch off.
   works.
 
 **Google Drive and Slides.** `CONNECTOR_GOOGLE_DRIVE_ENABLED` lets an admin sign in with Google so
-people can pick their own files in Google's Picker, and YouGrow can save a deck there as Google
-Slides. It uses the same Google sign in client and project as Search Console above, and asks for one
-permission, `https://www.googleapis.com/auth/drive.file`: YouGrow sees only the files someone picks
-in the Picker and the files it makes, never the rest of anyone's Drive. Google classes it as non
+people can pick their own files in Google's Picker for YouGrow to use. It uses the same Google sign
+in client and project as Search Console above, and asks for one permission,
+`https://www.googleapis.com/auth/drive.file`: YouGrow sees only the files someone picks in the
+Picker, never the rest of anyone's Drive. Google classes it as non
 sensitive, so publishing needs only Google's brand check. `npm run selfhost` keeps the switch off.
 
-1. Turn on the three APIs it calls (these change only the project named): `gcloud services enable
-   drive.googleapis.com slides.googleapis.com picker.googleapis.com --project <identities-project-id>`.
+1. Turn on the two APIs it calls (these change only the project named): `gcloud services enable
+   drive.googleapis.com picker.googleapis.com --project <identities-project-id>`.
 2. In **Google Auth Platform**, **Data Access**, add `https://www.googleapis.com/auth/drive.file`.
 3. In **APIs and services**, **Credentials**, create an API key for the Picker. Limit it to the
    Google Picker API, and to websites: your app's addresses (`https://<your app address>/*`) and

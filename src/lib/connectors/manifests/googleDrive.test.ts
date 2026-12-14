@@ -25,7 +25,7 @@ describe("the Google Drive and Slides manifest", () => {
     expect(manifest.produces.flatMap((p) => p.measures)).toEqual([]);
     expect(collectedStream(manifest)).toBeNull();
     expect(manifest.hooks).toEqual({});
-    expect(manifest.uses).toEqual(["files.pick", "files.save"]);
+    expect(manifest.uses).toEqual(["files.pick"]);
   });
 
   it("signs in with Google for drive.file alone, never a restricted or sensitive scope", () => {
@@ -35,14 +35,16 @@ describe("the Google Drive and Slides manifest", () => {
   });
 
   it("calls only Google's hosts, its verify request among them, and is never shared across brands", () => {
-    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "slides.googleapis.com", "oauth2.googleapis.com"]);
+    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "oauth2.googleapis.com"]);
     expect(manifest.api.hosts).toContain(new URL(manifest.verify.url).hostname);
     expect(manifest.api.limits.source).toBeUndefined();
   });
 
-  it("says what it sees, what it saves and what it never does", () => {
-    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "write", "never"]);
+  it("says what it sees and what it never does, and promises no saving before anything saves", () => {
+    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "never"]);
     expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never browses or searches your Drive");
+    const words = [manifest.summary, manifest.disconnect, ...manifest.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : "")), ...manifest.shares.flatMap((s) => [s.what, s.detail ?? "", s.where]), ...manifest.produces.map((p) => p.description)].join(" ");
+    expect(words).not.toMatch(/\bsav(e|es|ed|ing)\b|make new files|ones it makes/i);
   });
 
   it("is offered only with its switch and this copy's Google client", () => {

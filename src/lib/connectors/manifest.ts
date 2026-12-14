@@ -98,13 +98,13 @@ export const LIVE_FILTERS = ["page"] as const;
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
  * which the Raise kit's decks read).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick", "files.save"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
- * provider's picker for a feature to use) and files.save (a feature saves a new file there for them).
+ * provider's picker for a feature to use). Saving a file there comes with its own use.
  */
-export const FILES_USES = ["files.pick", "files.save"] as const satisfies readonly ConnectorUse[];
+export const FILES_USES = ["files.pick"] as const satisfies readonly ConnectorUse[];
 const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includes(u);
 
 /**
@@ -665,7 +665,7 @@ export const ConnectorManifestSchema = z
       if (!m.produces.every((p) => p.shape === "files")) ctx.addIssue({ code: "custom", message: "a connector gives files or numbers, not both" });
       if (m.connect.some((c) => c.method !== "oauth_pkce")) ctx.addIssue({ code: "custom", message: "a files connector signs in with Google (oauth_pkce) only" });
       for (const u of m.uses) if (!isFilesUse(u)) ctx.addIssue({ code: "custom", message: `a files connector has files uses only, not ${u}` });
-      if (!m.uses.some(isFilesUse)) ctx.addIssue({ code: "custom", message: "a files connector names its files uses (files.pick, files.save)" });
+      if (!m.uses.some(isFilesUse)) ctx.addIssue({ code: "custom", message: "a files connector names its files uses (files.pick)" });
       if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });

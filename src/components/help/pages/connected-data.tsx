@@ -120,8 +120,7 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             address YouGrow kept.
           </P>
           <P>
-            Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
-            of your Drive. The check keeps nothing.
+            Picking a file is how YouGrow gets to open it. It can open only the files you pick, never the rest of your Drive. The check keeps nothing.
           </P>
         </>
       ) : null}
@@ -510,7 +509,7 @@ export default function ConnectedDataHelp({
           [help.signInReasons.site_not_visible, "Sign in with the Google account that can see the site this connection reads."],
           ...(files.length
             ? ([
-                [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
+                [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you use with YouGrow."],
                 [help.signInReasons.other_google_account, `Press ${CONNECTED_COPY.reconnect} or ${DRIVE_COPY.signInAgain}, whichever the connection's card shows, and sign in with the Google account it shows. To use another account, connect it on its own.`],
                 [FILES_ACCOUNT_MESSAGE, `The connection's Google account now signs in as another account. Press ${CONNECTED_COPY.reconnect} and sign in with the Google address it shows.`],
                 [help.signInReasons.save_failed, "Nothing was saved. Sign in again in a minute: YouGrow keeps one connection per Google account, so it can't make two."],

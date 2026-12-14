@@ -417,7 +417,7 @@ describe("files connectors (Google Drive and Slides)", () => {
 
   it("refuses a files use, a write line or a missing live hook on a numbers connector, and a numbers stream with no grouping", () => {
     const m = base();
-    expect(issues({ ...m, uses: [...m.uses, "files.save"] }).join()).toContain("files.save is for a files connector");
+    expect(issues({ ...m, uses: [...m.uses, "files.pick"] }).join()).toContain("files.pick is for a files connector");
     expect(issues({ ...m, shares: [...m.shares, { what: "Pages", direction: "write", where: "Saved there.", needs: [] }] }).join()).toContain("only a files connector has a write line");
     expect(issues({ ...m, hooks: { accounts: m.hooks.accounts, collect: m.hooks.collect } }).join()).toContain("a numbers connector needs hooks.live");
     expect(issues({ ...m, produces: [{ ...m.produces[0]!, liveBy: [], collect: undefined }], hooks: { live: m.hooks.live, accounts: m.hooks.accounts } }).join()).toContain("at least one liveBy grouping");

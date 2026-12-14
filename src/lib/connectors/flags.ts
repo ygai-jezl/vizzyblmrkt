@@ -65,8 +65,8 @@ export function isConnectorMonthsEnabled(): boolean {
 
 /**
  * Google Drive and Slides in the catalogue (Google Drive plan, piece 5a): a files connector, by
- * signing in with Google with drive.file only. People pick their own files in Google's Picker, and
- * YouGrow saves a new file there when asked. Needs CONNECTORS_ENABLED and a Google sign in client;
+ * signing in with Google with drive.file only. People pick their own files in Google's Picker.
+ * Needs CONNECTORS_ENABLED and a Google sign in client;
  * the Picker also needs CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER.
  */
 export function isGoogleDriveConnectorEnabled(): boolean {

@@ -150,6 +150,59 @@ describe("sending a deck to Google Slides", () => {
     }
   });
 
+  const timedOut: ConnectorResponse = { ok: false, code: "timeout", status: null, body: null, retryAfterSec: null };
+  /** Google's answer to reading the file's element ids back. */
+  const elements = (ids: string[]): ConnectorResponse => ok({ slides: [{ objectId: "ygs02", pageElements: ids.map((objectId) => ({ objectId })) }] });
+  const readBack = (c: Seen) => c.method === "GET" && c.url.includes(encodeURIComponent("slides(pageElements(objectId))"));
+
+  it("reads the file back after a chart batch times out, and sends nothing again when Google applied it", async () => {
+    let first = true;
+    const { call, calls } = stub((c) => {
+      if (hasImage(c, "ygs02_e05") && first) return ((first = false), timedOut);
+      if (readBack(c)) return elements(["ygs02_e05", "ygs03_e05"]);
+      return undefined;
+    });
+    const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
+    expect(r).toMatchObject({ ok: true, leftOut: { charts: 0, logo: null } });
+    // One chart batch, one read back through a fields mask, then the logo: no chart sent twice.
+    expect(calls.filter((c) => hasImage(c, "ygs02_e05") || hasImage(c, "ygs03_e05"))).toHaveLength(1);
+    expect(calls.filter(readBack)).toHaveLength(1);
+  });
+
+  it("after a chart batch times out and Google didn't apply it, sends only the charts that aren't there, one by one", async () => {
+    let first = true;
+    const { call, calls } = stub((c) => {
+      if (hasImage(c, "ygs02_e05") && first) return ((first = false), timedOut);
+      if (readBack(c)) return elements(["ygs02_e01_x"]);
+      return undefined;
+    });
+    const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
+    expect(r).toMatchObject({ ok: true, leftOut: { charts: 0, logo: null } });
+    const chartBatches = calls.filter((c) => hasImage(c, "ygs02_e05") || hasImage(c, "ygs03_e05")).map((c) => requestsOf(c).map((q) => (q.createImage as { objectId: string }).objectId));
+    expect(chartBatches).toEqual([["ygs02_e05", "ygs03_e05"], ["ygs02_e05"], ["ygs03_e05"]]);
+    // A chart Google already has, refused for its id on a later try, counts as in.
+    const again = stub((c) => {
+      if (hasImage(c, "ygs02_e05") && requestsOf(c).length === 2) return timedOut;
+      if (readBack(c)) return elements([]);
+      if (hasImage(c, "ygs02_e05")) return refused(400, { error: { message: "Invalid requests[0].createImage: The object ID (ygs02_e05) should be unique among all pages and page elements." } });
+      return undefined;
+    });
+    expect(await sendDeck({ title: "T", build: () => twoCharts() }, again.call)).toMatchObject({ ok: true, leftOut: { charts: 0 } });
+  });
+
+  it("never puts the brand's name on a logo Google inserted before a timeout, and names only where a logo isn't", async () => {
+    const applied = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? elements(["ygs02_e05", "ygs02_e01"]) : undefined));
+    expect(await sendDeck({ title: "T", build: () => deck() }, applied.call)).toMatchObject({ ok: true, leftOut: { charts: 0, logo: null } });
+    expect(JSON.stringify(applied.calls)).not.toContain("ygs02_e01_n");
+    const missing = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? elements(["ygs02_e05"]) : undefined));
+    expect(await sendDeck({ title: "T", build: () => deck() }, missing.call)).toMatchObject({ ok: true, leftOut: { charts: 0, logo: "named" } });
+    expect(requestsOf(missing.calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }]);
+    // The file can't be read back: no name on a guess, and the page says the logo may be missing.
+    const unread = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? refused(500) : undefined));
+    expect(await sendDeck({ title: "T", build: () => deck() }, unread.call)).toMatchObject({ ok: true, leftOut: { logo: "missing" } });
+    expect(JSON.stringify(unread.calls)).not.toContain("ygs02_e01_n");
+  });
+
   it("makes no picture batch when there are no pictures, and says none were left out", async () => {
     const { call, calls } = stub(() => undefined);
     const r = await sendDeck({ title: "T", build: () => deck({ charts: [], logos: [], logoFallback: [], slides: [{ objectId: "ygs01", notes: "" }] }) }, call);

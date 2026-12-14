@@ -11,7 +11,9 @@ import type { BuiltDeck, SlidesRequest } from "./build";
  * 4. One batch of speaker notes.
  * 5. Pictures, which Google fetches as it inserts them: the charts in one batch (one by one if
  *    that fails, so one picture Google can't fetch never takes the good ones with it), then the
- *    logos in their own batch, with the brand's name instead if Google refuses them. Once the words
+ *    logos in their own batch, with the brand's name instead if Google refuses them. A batch that
+ *    timed out or lost the network may have gone through, so the file's element ids are read back
+ *    first, and only the pictures that aren't there are sent again or named instead. Once the words
  *    and notes are in, a picture never fails the save: the copy says which pictures it left out.
  *
  * Each batch is all or nothing at Google. A failure before the notes are in leaves the file for the
@@ -73,6 +75,18 @@ const pts = (d: unknown): number | null => {
   return m.unit === "PT" ? m.magnitude : m.magnitude / EMU_PER_PT;
 };
 
+/** The object a request makes or writes into: createImage's image, createShape's box, insertText's box. */
+const objectIdOf = (q: SlidesRequest): string | null => {
+  const first = Object.values(q)[0] as { objectId?: unknown } | undefined;
+  return typeof first?.objectId === "string" ? first.objectId : null;
+};
+
+/** A call that may have reached Google even though no answer came back. */
+const unsure = (r: ConnectorResponse) => !r.ok && (r.code === "timeout" || r.code === "network");
+
+/** Google refusing an object id it already has: the picture went in on an earlier try. */
+const alreadyIn = (r: ConnectorResponse) => !r.ok && r.status === 400 && /should be unique|already exists/i.test(JSON.stringify(r.body ?? ""));
+
 function chunks<T>(list: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -121,19 +135,44 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
 
   // 5. Pictures: Google fetches each from its link as it inserts it, each batch all or nothing.
   // The words and notes are in, so from here nothing fails the save.
+  const inFile = async (): Promise<Set<string> | null> => {
+    const mask = encodeURIComponent("slides(pageElements(objectId))");
+    const read = await call({ url: `${SLIDES_API}/${encodeURIComponent(fileId)}?fields=${mask}`, method: "GET" });
+    if (!read.ok) return null;
+    const pages = ((read.body as { slides?: unknown[] } | null)?.slides ?? []) as Array<{ pageElements?: Array<{ objectId?: unknown }> }>;
+    return new Set(pages.flatMap((p) => (p.pageElements ?? []).map((e) => e.objectId).filter((id): id is string => typeof id === "string")));
+  };
+  /**
+   * Send a batch and say what of it isn't in the file: all of it when Google refused it; after a
+   * timeout or a lost network, what reading the file back doesn't find (`known` false when the file
+   * couldn't be read, so nothing is sent again on top of what may be there).
+   */
+  const add = async (requests: SlidesRequest[]): Promise<{ missing: SlidesRequest[]; why: SaveFailure | null; known: boolean; timedOut: boolean }> => {
+    const r = await batch(requests);
+    if (r.ok || alreadyIn(r)) return { missing: [], why: null, known: true, timedOut: false };
+    if (!unsure(r)) return { missing: requests, why: failureOf(r), known: true, timedOut: false };
+    const have = await inFile();
+    if (!have) return { missing: requests, why: "failed", known: false, timedOut: true };
+    return { missing: requests.filter((q) => !have.has(objectIdOf(q) ?? "")), why: "failed", known: true, timedOut: true };
+  };
+
   const leftOut: LeftOut = { charts: 0, logo: null };
   if (deck.charts.length) {
-    const all = await batch(deck.charts);
-    if (!all.ok) {
-      // One by one, unless Google is busy or the sign in ended: then every one would fail the same way.
-      const why = failureOf(all);
-      if (deck.charts.length > 1 && why !== "busy" && why !== "sign_in") {
-        for (const chart of deck.charts) if (!(await batch([chart])).ok) leftOut.charts += 1;
-      } else leftOut.charts = deck.charts.length;
-    }
+    const first = await add(deck.charts);
+    // One by one, unless Google is busy or the sign in ended (every one would fail the same way), the
+    // file couldn't be read back, or the one chart there is was just refused.
+    const again = first.known && first.why !== "busy" && first.why !== "sign_in" && (first.timedOut || first.missing.length > 1);
+    if (again) for (const chart of first.missing) leftOut.charts += (await add([chart])).missing.length;
+    else leftOut.charts = first.missing.length;
   }
-  if (deck.logos.length && !(await batch(deck.logos)).ok) {
-    leftOut.logo = deck.logoFallback.length && (await batch(deck.logoFallback)).ok ? "named" : "missing";
+  if (deck.logos.length) {
+    const logos = await add(deck.logos);
+    if (logos.missing.length) {
+      // The brand's name only where a logo isn't, and never on a guess.
+      const gone = new Set(logos.missing.map(objectIdOf));
+      const names = logos.known ? deck.logoFallback.filter((q) => [...gone].some((id) => id && (objectIdOf(q) ?? "").startsWith(`${id}_n`))) : [];
+      leftOut.logo = names.length && !(await add(names)).missing.length ? "named" : "missing";
+    }
   }
   return { ok: true, fileId, url, leftOut };
 }

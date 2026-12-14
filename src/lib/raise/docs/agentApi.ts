@@ -242,6 +242,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       versions: doc.changes.slice(0, VERSIONS_SHOWN).map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at })),
       // How many older changes are left out, so Vizzy never answers as if these were all of them.
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
+      // Copies saved as Google Slides (RAISE_SLIDES_EXPORT_ENABLED), newest first: still listed with the switch off. Left out with none.
+      ...(doc.exports?.length ? { slidesCopies: doc.exports.map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), link: e.url })) } : {}),
       // The currency codes a typed amount on this deck can be in: with RAISE_MORE_CURRENCIES_ENABLED,
       // or off when the deck already holds one beyond GBP, USD and EUR. Off with none, left out as before.
       ...(isRaiseMoreCurrenciesEnabled() || currencies.length > FIRST_CURRENCIES.length ? { currencies } : {}),

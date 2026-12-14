@@ -7,7 +7,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { ANTIGRAVITY_EVENTS } from "../../../../sdk/node/src/workHook/run";
 import { pathsFor } from "../../../../sdk/node/src/workHook/state";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
-import { workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginSource } from "./plugin";
@@ -64,32 +64,19 @@ describe("the manifest", () => {
 });
 
 describe("the MCP servers", () => {
-  const servers = json("mcp_config.json").mcpServers as Record<string, { url: string; headers: Record<string, string>; variables: Array<{ name: string; title: string; description: string }> }>;
-
-  it("are this copy's Sites and Work servers, always over https at the host the person enters, with the key as a Bearer header", () => {
-    expect(Object.keys(servers).sort()).toEqual(["yougrow-sites", "yougrow-work"]);
+  // A plugin whose servers need values installs switched off until someone fills them in inside
+  // Antigravity (antigravity.google/docs/plugins). So the plugin carries none: the terminal lines
+  // add both with `agy mcp add` and the key, and the plugin installs switched on.
+  it("aren't in the plugin: the setup lines add Sites and Work, by the names its README gives, at this copy's paths", () => {
+    expect(existsSync(join(ROOT, "mcp_config.json"))).toBe(false);
+    expect(existsSync(join(ROOT, "mcp.json"))).toBe(false);
     const paths = workKeyUrls("https://x.example");
-    expect(servers["yougrow-sites"]!.url).toBe(`https://\${YOUGROW_HOST}${new URL(paths.sites).pathname}`);
-    expect(servers["yougrow-work"]!.url).toBe(`https://\${YOUGROW_HOST}${new URL(paths.mcp).pathname}`);
-    for (const s of Object.values(servers)) {
-      const host = s.variables.find((v) => v.name === "YOUGROW_HOST")!;
-      expect(host.description).toContain("without https://");
-      expect(host.description).toContain("always adds https://");
-    }
+    expect(ANTIGRAVITY_SERVERS).toEqual([
+      { name: "yougrow-sites", path: new URL(paths.sites).pathname },
+      { name: "yougrow-work", path: new URL(paths.mcp).pathname },
+    ]);
+    for (const s of ANTIGRAVITY_SERVERS) expect(read("README.md"), s.name).toContain(`\`${s.name}\``);
     expect(existsSync(join(process.cwd(), "src", "app", "api", "mcp", "sites", "route.ts"))).toBe(true);
-    for (const s of Object.values(servers)) expect(s.headers).toEqual({ Authorization: "Bearer ${YOUGROW_KEY}" });
-  });
-
-  it("ask for every value they use, with a title and a description, and nothing else", () => {
-    for (const [id, s] of Object.entries(servers)) {
-      const used = [...JSON.stringify({ url: s.url, headers: s.headers }).matchAll(/\$\{([A-Z_]+)\}/g)].map((m) => m[1]);
-      expect(s.variables.map((v) => v.name).sort(), id).toEqual([...new Set(used)].sort());
-      for (const v of s.variables) {
-        expect(v.title, id).toBeTruthy();
-        expect(v.description, id).toBeTruthy();
-        expect(v, id).not.toHaveProperty("link");
-      }
-    }
   });
 });
 
@@ -225,7 +212,6 @@ describe("the words", () => {
       ...TEXT_FILES.map((f) => prose(read(f))),
       json("plugin.json").description,
       ...json("plugin.json").suggestedPrompts,
-      ...Object.values(json("mcp_config.json").mcpServers as Record<string, { variables: Array<{ title: string; description: string }> }>).flatMap((s) => s.variables.flatMap((v) => [v.title, v.description])),
       SITES_INSTRUCTIONS,
       SITES_TOOL_NOTE,
       ...Object.values(SITES_READ_WORDS),
@@ -239,7 +225,7 @@ describe("the words", () => {
   });
 
   it("name no copy of YouGrow: the only addresses in the plugin are Antigravity's schema and the made up one in the install line", () => {
-    for (const f of [...TEXT_FILES, "plugin.json", "mcp_config.json", "hooks.json", "hooks/work-session.mjs"]) {
+    for (const f of [...TEXT_FILES, "plugin.json", "hooks.json", "hooks/work-session.mjs"]) {
       const urls = [...read(f).matchAll(/https?:\/\/[A-Za-z0-9][^\s"'`)<>,]*/g)].map((m) => m[0]);
       expect(urls.filter((u) => u !== "https://antigravity.google/schemas/v1/plugin.json" && u !== "https://your-yougrow-address"), f).toEqual([]);
     }

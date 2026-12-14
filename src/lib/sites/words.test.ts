@@ -47,6 +47,6 @@ describe("the Build in Antigravity sheet", () => {
   it("fills the idea word, the brand and the name as typed, even with $ signs in them", () => {
     expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "idea", brand: "Fernhill Plants", name: "Spring seed box" })).toBe("Build the page for my YouGrow idea “Spring seed box”");
     expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "launch", brand: "B", name: "Save $& and $' now" })).toBe("Build the page for my YouGrow launch “Save $& and $' now”");
-    expect(editorDoorLine(EDITOR_DOOR_WORDS.connectText, { one: "idea", brand: "A $1 shop", name: "x" })).toContain("Make a key for A $1 shop.");
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.keyText, { one: "idea", brand: "A $1 shop", name: "x" })).toContain("Make a key for A $1 shop.");
   });
 });

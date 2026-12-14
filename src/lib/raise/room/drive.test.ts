@@ -1,0 +1,353 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { changeDataConnection, forTenant } from "@/lib/tenant";
+import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
+import { ACME, ACME_MEMBER, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
+import { roomAdminChange, roomRead, type RoomRead } from "./api";
+import { ROOM_CHECK_BATCH, checkRoomFiles, checkStaleInBackground, staleFiles } from "./drive";
+import { isRoomDriveEnabled } from "./flags";
+import { readRoom, recordRoomChecks, roomDocId } from "./store";
+import { ROOM_FILE_ANYONE, type RoomItemView } from "./types";
+import { DRIVE_SHARING } from "@/lib/connectors/files";
+
+// Pick from Drive in the data room: the server keeps what Drive says about a picked file, checks it
+// again, and records each check without changing who edited the item or when. Google is never
+// called: a stub transport answers files.get by file id. Every brand, person and file is made up.
+
+const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
+const OTHER_CONN = "dcn_bbbbbbbbbbbbbbbbbbbb";
+const FILE = "1AbCdEfGhIjKlMnOpQrStUv";
+const LINK = `https://docs.google.com/presentation/d/${FILE}/edit?usp=drivesdk`;
+const HOUR = 3_600_000;
+
+let db: FakeFirestore;
+let transport: ReturnType<typeof driveTransport>;
+let lines: Array<Record<string, unknown>>;
+let clock: Date;
+const deps = (extra: Record<string, unknown> = {}) => ({
+  db,
+  now: () => clock,
+  granted: async () => true,
+  log: (l: Record<string, unknown>) => lines.push(l),
+  drive: { transport, limit: async () => false, log: () => {} },
+  ...extra,
+});
+const ok = async (r: Promise<{ status: number; body: unknown }>) => {
+  const res = await r;
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return (res.body as RoomRead).room;
+};
+const item = (room: { items: RoomItemView[] } | RoomItemView[], id: string) => (Array.isArray(room) ? room : room.items).find((i) => i.id === id)!;
+const pick = (over: Record<string, unknown> = {}, ctx = ACME, extra: Record<string, unknown> = {}) => roomAdminChange(ctx, { op: "pick", id: "s_cap_table", connectionId: CONN, fileId: FILE, ...over }, deps(extra));
+const stored = async (ctx = ACME) => (await readRoom(ctx, db))!;
+const rawDoc = async (ctx = ACME) => (await forTenant(ctx, db).raiseDocs.getById(roomDocId(ctx.tenantId))) as unknown as { updatedAt: string };
+/** Change Acme's connection as the connectors' own code would (a pause, a disconnect). */
+const patchConnection = (patch: Record<string, unknown>) => changeDataConnection(ACME, CONN, () => ({ patch, activity: [] }), db);
+/** A fresh Drive stub: what was called before (a pick in a beforeEach) is forgotten. */
+const freshDrive = (answer: Parameters<typeof driveTransport>[0] = { [FILE]: driveFile(FILE) }) => {
+  transport = driveTransport(answer);
+};
+
+beforeEach(async () => {
+  // The room's own limit counts in memory across tests: each test starts with none used.
+  __resetRateLimitState();
+  db = new FakeFirestore();
+  lines = [];
+  clock = NOW;
+  stubDriveEnv();
+  vi.stubEnv("RAISE_KIT_ENABLED", "true");
+  vi.stubEnv("RAISE_ROOM_ENABLED", "true");
+  transport = driveTransport({ [FILE]: driveFile(FILE) });
+  // A token that stays fresh for the checks hours later, so no test needs Google's token endpoint.
+  await seedDriveConnection(ACME, db, { id: CONN, now: NOW, tokenValidMs: 30 * 24 * HOUR });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("picking a file from Drive", () => {
+  it("keeps what Drive says, makes the link Drive's and where it lives Google Drive, and leaves the status", async () => {
+    const room = await ok(pick());
+    const cap = item(room.items, "s_cap_table");
+    expect(cap).toMatchObject({ status: "missing", link: LINK, where: "google_drive" });
+    expect(cap.file).toEqual({ name: "Seed deck v7", mimeType: "application/vnd.google-apps.presentation", editedAt: "2026-12-12T09:30:00.000Z", check: { at: NOW.toISOString(), state: "ok", anyone: "people" } });
+    // The tab never gets the ids.
+    expect(JSON.stringify(room)).not.toContain(CONN);
+    expect(JSON.stringify(cap.file)).not.toContain(FILE);
+    // Kept on the server with the ids, and who picked it.
+    const kept = (await stored()).items.s_cap_table!;
+    expect(kept).toMatchObject({ by: "usr_admin", at: NOW.toISOString(), file: { connectionId: CONN, fileId: FILE } });
+    // Where it lives is logged as before, never the link.
+    expect(lines).toEqual([expect.objectContaining({ event: "raise_room_where", where: "google_drive" })]);
+    expect(JSON.stringify(lines)).not.toContain("docs.google.com");
+  });
+
+  it("never keeps what the browser sent: a name or a link in the body is refused", async () => {
+    expect((await pick({ name: "Not what Drive says" })).status).toBe(400);
+    expect((await pick({ link: "https://evil.example.test/x" })).status).toBe(400);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("cleans email addresses and links out of a file's name", async () => {
+    transport = driveTransport({ [FILE]: driveFile(FILE, { name: "Deck for jo@example.test see https://example.test/x" }) });
+    const cap = item(await ok(pick()), "s_cap_table");
+    expect(cap.file!.name).toBe("Deck for see");
+  });
+
+  it("is only for the admin who signed in to the connection", async () => {
+    await seedDriveConnection(ACME, db, { id: OTHER_CONN, now: NOW, ownerUid: "usr_other_admin", label: "sam@example.com" });
+    expect(await pick({ connectionId: OTHER_CONN })).toEqual({ status: 403, body: { error: "not_signer" } });
+    // A member can't change the room at all.
+    expect((await pick({}, ACME_MEMBER)).status).toBe(403);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("refuses another brand's connection", async () => {
+    // Fernhill's admin names Acme's connection: it isn't one of Fernhill's.
+    expect(await pick({}, { ...FERNHILL, userId: "usr_admin" })).toEqual({ status: 403, body: { error: "not_signer" } });
+    expect(transport).not.toHaveBeenCalled();
+    expect(await readRoom(FERNHILL, db)).toBeNull();
+  });
+
+  it("refuses a paused or disconnected connection as not one to pick with", async () => {
+    await seedDriveConnection(ACME, db, { id: OTHER_CONN, now: NOW, pausedAt: NOW.toISOString() });
+    expect((await pick({ connectionId: OTHER_CONN })).body).toEqual({ error: "not_signer" });
+  });
+
+  it("is gone with Drive off, and the room reads as before", async () => {
+    await ok(pick());
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    expect(isRoomDriveEnabled()).toBe(false);
+    expect(await pick()).toEqual({ status: 404, body: { error: "not_found" } });
+    expect(await roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps())).toEqual({ status: 404, body: { error: "not_found" } });
+    const cap = item(await ok(roomRead(ACME, deps())), "s_cap_table");
+    expect(cap.file).toBeNull();
+    expect(cap.link).toBe(LINK);
+    // Kept for when it is on again.
+    expect((await stored()).items.s_cap_table!.file).toBeDefined();
+  });
+
+  it("says why when Drive can't read the file, never marking the connection for one file", async () => {
+    const before = await forTenant(ACME, db).dataConnections.getById(CONN);
+    transport = driveTransport({});
+    expect(await pick()).toEqual({ status: 409, body: { error: "file_gone" } });
+    transport = driveTransport({ [FILE]: () => driveError(403, "appNotAuthorizedToFile") });
+    expect(await pick()).toEqual({ status: 409, body: { error: "file_no_access" } });
+    transport = driveTransport({ [FILE]: () => driveError(429, "rateLimitExceeded") });
+    expect(await pick()).toEqual({ status: 503, body: { error: "drive_later" } });
+    expect((await forTenant(ACME, db).dataConnections.getById(CONN))!.health).toEqual(before!.health);
+    expect(await readRoom(ACME, db)).toBeNull();
+  });
+
+  it("marks the connection only when Google ended its sign in (a 401)", async () => {
+    transport = driveTransport({ [FILE]: () => driveError(401, "authError") });
+    expect(await pick()).toEqual({ status: 409, body: { error: "drive_signin_ended" } });
+    expect(db.dump("data_connection_activity").map((a) => `${a.kind}:${a.code ?? ""}`)).toContain("failed:signin_refused");
+  });
+
+  it("refuses an item that isn't in the room before asking Drive", async () => {
+    expect(await pick({ id: "ri_zzzzzzzz" })).toEqual({ status: 404, body: { error: "not_found" } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file Drive gives no link for", async () => {
+    const { webViewLink: _gone, ...noLink } = driveFile(FILE);
+    transport = driveTransport({ [FILE]: noLink as ReturnType<typeof driveFile> });
+    expect(await pick()).toEqual({ status: 409, body: { error: "file_no_link" } });
+  });
+});
+
+describe("pasting over a picked file", () => {
+  beforeEach(async () => {
+    await ok(pick());
+  });
+
+  it("drops the file for another link, or another tool, and keeps it for a note or a status", async () => {
+    let cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready", note: "Signed copy" }, deps())), "s_cap_table");
+    expect(cap.file).not.toBeNull();
+    cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", link: LINK }, deps())), "s_cap_table");
+    expect(cap.file).not.toBeNull();
+    cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", link: "https://www.dropbox.com/s/abc/cap.pdf" }, deps())), "s_cap_table");
+    expect(cap.file).toBeNull();
+    expect((await stored()).items.s_cap_table!.file).toBeUndefined();
+  });
+
+  it("drops the file when the link is cleared or where it lives changes", async () => {
+    await ok(pick({ id: "s_forecast" }));
+    expect(item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", link: "" }, deps())), "s_cap_table").file).toBeNull();
+    expect(item(await ok(roomAdminChange(ACME, { op: "item", id: "s_forecast", where: "dropbox" }, deps())), "s_forecast").file).toBeNull();
+  });
+});
+
+describe("checking a picked file again", () => {
+  beforeEach(async () => {
+    await ok(pick());
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+    freshDrive();
+  });
+  const checkAgain = (ctx = ACME) => roomAdminChange(ctx, { op: "check", id: "s_cap_table" }, deps());
+
+  /** Check again, and what the item keeps: its file, who edited it and when, and the room's updatedAt. */
+  async function checked(answer: ReturnType<typeof driveFile> | (() => Response)) {
+    transport = driveTransport({ [FILE]: answer });
+    const before = await rawDoc();
+    const room = await ok(checkAgain());
+    const after = await rawDoc();
+    // Who edited the item and when, and the room's own time, never change for a check.
+    expect(after.updatedAt).toBe(before.updatedAt);
+    const s = (await stored()).items.s_cap_table!;
+    expect({ at: s.at, by: s.by }).toEqual({ at: NOW.toISOString(), by: "usr_admin" });
+    return { view: item(room.items, "s_cap_table").file!, kept: s.file! };
+  }
+
+  it("reads the edit date, the name and who can open it again", async () => {
+    const { view, kept } = await checked(driveFile(FILE, { name: "Seed deck v8", modifiedTime: "2026-12-13T08:00:00.000Z", permissions: [{ type: "anyone", allowFileDiscovery: false }] }));
+    expect(view).toEqual({ name: "Seed deck v8", mimeType: "application/vnd.google-apps.presentation", editedAt: "2026-12-13T08:00:00.000Z", check: { at: clock.toISOString(), state: "ok", anyone: "link" } });
+    expect(kept.fileId).toBe(FILE);
+  });
+
+  it("says anyone on the internet, anyone at the organisation, or unknown", async () => {
+    expect((await checked(driveFile(FILE, { permissions: [{ type: "anyone", allowFileDiscovery: true }] }))).view.check.anyone).toBe("public");
+    expect((await checked(driveFile(FILE, { permissions: [{ type: "domain" }] }))).view.check.anyone).toBe("domain");
+    expect((await checked(driveFile(FILE, { permissions: null }))).view.check.anyone).toBe("unknown");
+  });
+
+  it("says when the file is in the trash", async () => {
+    expect((await checked(driveFile(FILE, { trashed: true }))).view.check.state).toBe("trashed");
+  });
+
+  it("says gone for Drive's 404 and no access for its 403, keeping who could open it", async () => {
+    let r = await checked(() => driveError(404, "notFound"));
+    expect(r.view.check).toEqual({ at: clock.toISOString(), state: "gone", anyone: "people" });
+    r = await checked(() => driveError(403, "appNotAuthorizedToFile"));
+    expect(r.view.check.state).toBe("no_access");
+  });
+
+  it("says the sign in ended for a 401", async () => {
+    expect((await checked(() => driveError(401, "authError"))).view.check.state).toBe("signin_ended");
+  });
+
+  it("says paused or disconnected without asking Drive", async () => {
+    await patchConnection({ pausedAt: clock.toISOString(), pausedBy: "usr_admin" });
+    expect((await checked(driveFile(FILE))).view.check.state).toBe("paused");
+    await patchConnection({ pausedAt: null, pausedBy: null, status: "disconnected" });
+    expect((await checked(driveFile(FILE))).view.check.state).toBe("disconnected");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("records nothing when Drive asks to try later, and says so", async () => {
+    transport = driveTransport({ [FILE]: () => driveError(403, "userRateLimitExceeded") });
+    const before = await stored();
+    expect(await checkAgain()).toEqual({ status: 503, body: { error: "drive_later" } });
+    expect(await stored()).toEqual(before);
+  });
+
+  it("is for admins, on an item with a file, in the brand's own room", async () => {
+    expect((await checkAgain(ACME_MEMBER)).status).toBe(403);
+    expect(await roomAdminChange(ACME, { op: "check", id: "s_forecast" }, deps())).toEqual({ status: 409, body: { error: "no_file" } });
+    // Fernhill's room has no such file: nothing of Acme's is read.
+    expect(await checkAgain(FERNHILL)).toEqual({ status: 409, body: { error: "no_file" } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("any admin may check a file picked by another", async () => {
+    const other = { ...ACME, userId: "usr_second_admin" };
+    transport = driveTransport({ [FILE]: driveFile(FILE, { trashed: true }) });
+    expect(item(await ok(checkAgain(other)), "s_cap_table").file!.check.state).toBe("trashed");
+  });
+});
+
+describe("the background check when the Room tab opens", () => {
+  const ITEMS = ["s_incorporation", "s_articles", "s_cap_table", "s_earlier_rounds", "s_board_minutes", "s_accounts_12m", "s_forecast", "s_use_of_funds", "s_debts", "s_key_numbers", "s_customer_contracts", "s_product_demo"];
+
+  async function pickAll(ids: readonly string[], hoursAgo: (i: number) => number) {
+    for (const [i, id] of ids.entries()) {
+      clock = new Date(NOW.getTime() - hoursAgo(i) * HOUR);
+      await ok(pick({ id }));
+    }
+    clock = NOW;
+    freshDrive();
+  }
+
+  it("checks up to 10 items older than 6 hours, oldest first, and skips hidden ones", async () => {
+    // Picked 20 hours ago down to 9 hours ago, then 2 fresh ones.
+    await pickAll(ITEMS, (i) => (i < 12 ? 20 - i : 0));
+    await pickAll(["s_founder_bios", "s_option_pool"], () => 2);
+    await ok(roomAdminChange(ACME, { op: "hide", id: "s_incorporation" }, deps()));
+    const stale = staleFiles(await stored(), NOW);
+    expect(stale).toHaveLength(ROOM_CHECK_BATCH);
+    expect(stale[0]).toBe("s_articles");
+    expect(stale).not.toContain("s_incorporation");
+    expect(stale).not.toContain("s_founder_bios");
+  });
+
+  it("runs after the response, within the brand's limit, and writes no one's edit", async () => {
+    await pickAll(["s_cap_table", "s_forecast"], () => 7);
+    await pickAll(["s_debts"], () => 1);
+    freshDrive({ [FILE]: driveFile(FILE, { trashed: true }) });
+    const tasks: Array<() => Promise<unknown>> = [];
+    const before = await rawDoc();
+    const res = await roomRead(ACME_MEMBER, deps({ checkFiles: true, schedule: (t: () => Promise<unknown>) => tasks.push(t), limited: async () => false }));
+    // The response shows the room as it was; the check runs after it.
+    expect(item((res.body as RoomRead).room.items, "s_cap_table").file!.check.state).toBe("ok");
+    expect(tasks).toHaveLength(1);
+    await tasks[0]!();
+    expect(transport).toHaveBeenCalledTimes(2);
+    const after = await stored();
+    expect(after.items.s_cap_table!.file!.check).toMatchObject({ at: NOW.toISOString(), state: "trashed" });
+    expect(after.items.s_debts!.file!.check.at).toBe(new Date(NOW.getTime() - HOUR).toISOString());
+    expect((await rawDoc()).updatedAt).toBe(before.updatedAt);
+    expect(after.items.s_cap_table!.by).toBe("usr_admin");
+  });
+
+  it("does nothing past the brand's limit, without the grant, with Drive off, or with nothing stale", async () => {
+    await pickAll(["s_cap_table"], () => 7);
+    const tasks: Array<() => Promise<unknown>> = [];
+    const schedule = (t: () => Promise<unknown>) => tasks.push(t);
+    await roomRead(ACME, deps({ checkFiles: true, schedule, limited: async () => true }));
+    await Promise.all(tasks.map((t) => t()));
+    expect(transport).not.toHaveBeenCalled();
+    tasks.length = 0;
+    await roomRead(ACME, deps({ checkFiles: true, schedule, granted: async () => false }));
+    await roomRead(ACME, deps({ schedule }));
+    expect(tasks).toHaveLength(0);
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    await roomRead(ACME, deps({ checkFiles: true, schedule }));
+    expect(tasks).toHaveLength(0);
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    clock = new Date(NOW.getTime() - 6 * HOUR);
+    checkStaleInBackground(ACME, await stored(), { ...deps(), schedule });
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("stops the round at our own limits for the connection, keeping what was read", async () => {
+    await pickAll(["s_cap_table", "s_forecast"], (i) => 9 - i);
+    let calls = 0;
+    // The connector asks its limit per connection and per brand: the connection's is reached after one call.
+    const drive = { transport, log: () => {}, limit: async (_s: string, c: { prefix: string }) => c.prefix.startsWith("connector-conn") && calls++ > 0 };
+    const round = await checkRoomFiles(ACME, ["s_cap_table", "s_forecast"], "usr_admin", { db, now: () => NOW, drive });
+    expect(round).toEqual({ recorded: 1, later: 0, stopped: "busy" });
+  });
+
+  it("asks a paused connection once per round", async () => {
+    await pickAll(["s_cap_table", "s_forecast", "s_debts"], () => 7);
+    await patchConnection({ status: "disconnected" });
+    const round = await checkRoomFiles(ACME, ["s_cap_table", "s_forecast", "s_debts"], "usr_admin", { db, now: () => NOW, drive: { transport, limit: async () => false, log: () => {} } });
+    expect(round.recorded).toBe(3);
+    expect(Object.values((await stored()).items).map((s) => s.file?.check.state)).toEqual(["disconnected", "disconnected", "disconnected"]);
+  });
+});
+
+describe("recording checks", () => {
+  it("writes nothing with no room, or for a file picked again since", async () => {
+    const check = { at: NOW.toISOString(), state: "trashed" as const, anyone: "people" as const };
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", fileId: FILE, check }], db)).toBe(false);
+    expect(await readRoom(ACME, db)).toBeNull();
+    await ok(pick());
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", fileId: "1SomeOtherFile0000", check }], db)).toBe(false);
+    expect((await stored()).items.s_cap_table!.file!.check.state).toBe("ok");
+  });
+
+  it("knows the same kinds of sharing the connector reads", () => {
+    expect([...ROOM_FILE_ANYONE]).toEqual([...DRIVE_SHARING]);
+  });
+});

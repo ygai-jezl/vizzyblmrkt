@@ -12,6 +12,11 @@ import { RoomChatSettingsReadSchema } from "./chat/types";
  * taken out. Never the file itself. Item ids are stable (starter ids are fixed, an item the brand
  * adds gets its own), so a later room page per investor can read the same items. Pure and client
  * safe.
+ *
+ * A file picked from Google Drive (CONNECTOR_GOOGLE_DRIVE_ENABLED) keeps what Drive said about it, as
+ * the server read it: the connection and file ids, its name, kind and edit date, and the last check
+ * (in the trash, gone, or who can open it, by kind only). The ids never leave the server: the tab,
+ * Vizzy and the investor page get the name, kind, edit date and check.
  */
 
 export const ROOM_KITS = ["investor", "funding"] as const;
@@ -27,7 +32,7 @@ export type RoomWhere = (typeof ROOM_WHERE)[number];
 export const ROOM_GROUPS = ["company", "money", "customers", "team", "legal", "plan", "grant", "other"] as const;
 export type RoomGroup = (typeof ROOM_GROUPS)[number];
 
-export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500 } as const;
+export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500, fileName: 200 } as const;
 const L = ROOM_LIMITS;
 
 export const STARTER_ITEM_ID = /^s_[a-z0-9_]{2,40}$/;
@@ -134,12 +139,46 @@ export function cleanRoomText(raw: string, max: number): string {
   return cleanRoomNote(raw).slice(0, max);
 }
 
+/**
+ * A picked Drive file's last check: ok, in the trash, gone (Drive can't find it for that account),
+ * no access (Drive refused it), or not checked because the connection is paused, disconnected or its
+ * sign in ended.
+ */
+export const ROOM_FILE_STATES = ["ok", "trashed", "gone", "no_access", "paused", "disconnected", "signin_ended"] as const;
+export type RoomFileState = (typeof ROOM_FILE_STATES)[number];
+
+/** Who can open a picked file, by kind only (as src/lib/connectors/files.ts reads it): never who by name. */
+export const ROOM_FILE_ANYONE = ["public", "link", "domain", "people", "unknown"] as const;
+export type RoomFileAnyone = (typeof ROOM_FILE_ANYONE)[number];
+
+const RoomFileCheckSchema = z.object({
+  at: z.string().max(40),
+  state: z.enum(ROOM_FILE_STATES),
+  anyone: z.enum(ROOM_FILE_ANYONE),
+});
+export type RoomFileCheck = z.infer<typeof RoomFileCheckSchema>;
+
+const RoomFileSchema = z.object({
+  /** The brand's Google Drive and Slides connection it was picked with. Server only. */
+  connectionId: z.string().regex(/^dcn_[a-z2-7]{20}$/),
+  /** Drive's id for the file. Server only. */
+  fileId: z.string().regex(/^[A-Za-z0-9_-]{10,200}$/),
+  /** Its name as Drive gave it, without email addresses or links; may be empty. */
+  name: z.string().max(L.fileName),
+  mimeType: z.string().max(200),
+  modifiedTime: z.string().max(40).nullable(),
+  check: RoomFileCheckSchema,
+});
+export type RoomFile = z.infer<typeof RoomFileSchema>;
+
 const ItemStateSchema = z.object({
   status: z.enum(ROOM_STATUSES).optional(),
   link: z.string().max(L.link).optional(),
   where: z.enum(ROOM_WHERE).optional(),
   note: z.string().max(L.note).optional(),
   hidden: z.boolean().optional(),
+  /** A file picked from Google Drive: its link is the item's link. One that doesn't read is left out, never the room. */
+  file: RoomFileSchema.optional().catch(undefined),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
 });
@@ -189,6 +228,16 @@ export const RoomDocSchema = z.object({
 });
 export type RoomDoc = z.infer<typeof RoomDocSchema>;
 
+/** A picked Drive file as the tab, Vizzy and the investor page see it: never its ids. */
+export interface RoomFileView {
+  /** Its name from Drive, or "" when nothing was left after cleaning. */
+  name: string;
+  mimeType: string;
+  /** When it was last edited in Drive. */
+  editedAt: string | null;
+  check: RoomFileCheck;
+}
+
 /** One item as the Room tab shows it. */
 export interface RoomItemView {
   id: string;
@@ -202,6 +251,8 @@ export interface RoomItemView {
   hidden: boolean;
   /** An item the brand added, which it can remove. */
   custom: boolean;
+  /** The file picked from Google Drive, with Drive on (`files`); null otherwise. */
+  file: RoomFileView | null;
 }
 
 export interface RoomView {
@@ -221,10 +272,20 @@ export function opensFile(item: Pick<RoomItemView, "status" | "link">): boolean 
   return item.status === "ready" && !!item.link;
 }
 
+/** A picked file the last check found in the trash or gone: no investor could open it. */
+export const fileCantOpen = (file: RoomFileView | null | undefined) => !!file && (file.check.state === "trashed" || file.check.state === "gone");
+
+/** Whether an investor's room page offers Open: as opensFile, but never for a file the last check found in the trash or gone. */
+export function pageOpens(item: Pick<RoomItemView, "status" | "link" | "file">): boolean {
+  return opensFile(item) && !fileCantOpen(item.file);
+}
+
 /** An item has been filled in when it is Ready or Not needed, or has a link or a note. Missing is where every item starts. */
 export const filledIn = (s: RoomItemState | undefined) => !!s && ((s.status !== undefined && s.status !== "missing") || !!s.link || !!s.note);
 
-const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean): RoomItemView => ({
+const fileView = (f: RoomFile): RoomFileView => ({ name: f.name, mimeType: f.mimeType, editedAt: f.modifiedTime, check: f.check });
+
+const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean, files: boolean): RoomItemView => ({
   id: base.id,
   name: base.name,
   hint: base.hint ?? null,
@@ -235,20 +296,24 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
   note: s?.note ?? null,
   hidden: !!s?.hidden,
   custom,
+  file: files && s?.file ? fileView(s.file) : null,
 });
 
 /**
  * What the Room tab shows: the kit's starter items, any item filled in from the other kit's list (so
  * switching the list never hides what was filled in), and the brand's own items, less the hidden
- * ones. A brand with no room yet sees the investor list, all Missing. Pure.
+ * ones. A brand with no room yet sees the investor list, all Missing. `files`: Drive is on
+ * (isRoomDriveEnabled), so a picked file's name and check show; off, the room reads as it did before
+ * Drive. Pure.
  */
-export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit): RoomView {
+export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit, opts: { files?: boolean } = {}): RoomView {
+  const files = opts.files === true;
   const k = kit ?? doc?.kit ?? "investor";
   const items = doc?.items ?? {};
   const own = STARTER_LISTS[k];
   const ownIds = new Set(own.map((i) => i.id));
   const other = STARTER_LISTS[k === "investor" ? "funding" : "investor"].filter((i) => !ownIds.has(i.id) && filledIn(items[i.id]));
-  const all: RoomItemView[] = [...own.map((i) => view(i, items[i.id], false)), ...other.map((i) => view(i, items[i.id], false)), ...(doc?.custom ?? []).map((c) => view(c, items[c.id], true))];
+  const all: RoomItemView[] = [...own.map((i) => view(i, items[i.id], false, files)), ...other.map((i) => view(i, items[i.id], false, files)), ...(doc?.custom ?? []).map((c) => view(c, items[c.id], true, files))];
   const order = (g: RoomGroup) => ROOM_GROUPS.indexOf(g);
   const sorted = all.map((v, i) => ({ v, i })).sort((a, b) => order(a.v.group) - order(b.v.group) || a.i - b.i).map((x) => x.v);
   const shown = sorted.filter((v) => !v.hidden);

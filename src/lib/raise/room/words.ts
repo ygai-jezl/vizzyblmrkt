@@ -1,4 +1,4 @@
-import type { RoomGroup, RoomKit, RoomStatus, RoomWhere } from "./types";
+import type { RoomFileCheck, RoomFileView, RoomGroup, RoomKit, RoomStatus, RoomWhere } from "./types";
 
 /**
  * The data room's words (RAISE_ROOM_ENABLED), in house style: plain words, no dashes as punctuation,
@@ -80,6 +80,15 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   suggestion_stale: "This item changed after Vizzy suggested it. Ask again.",
   suggestion_gone: "That suggestion isn't waiting any more. Reload the page.",
   no_user: "Your sign in couldn't be read, so nothing was changed. Sign out and in again, then try again.",
+  not_signer: "Only the person who connected that Google account can pick files with it. Connect your own in Settings › Connected data.",
+  file_gone: "Drive can't find that file. Pick it again.",
+  file_no_access: "Drive won't let YouGrow read that file. Pick it again.",
+  file_no_link: "Drive gave no link for that file, so it can't be kept. Pick another file.",
+  no_file: "That item has no file from Drive any more. Reload the page.",
+  drive_paused: "Drive checks are paused for this connection. Resume it in Settings › Connected data, then try again.",
+  drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connected data.",
+  drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connected data, then try again.",
+  drive_later: "Drive is busy right now. Try again in a minute.",
 };
 
 export function roomMessage(error: string | undefined): string {
@@ -183,6 +192,100 @@ export function shortDay(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/**
+ * How long ago, from an ISO time: "just now", "5 minutes ago", "3 hours ago", "yesterday",
+ * "4 days ago", or "on 12 Dec" after 30 days. Empty when it doesn't read.
+ */
+export function agoWords(iso: string | null, nowMs: number): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return "";
+  const min = Math.floor((nowMs - t) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return min === 1 ? "1 minute ago" : `${min} minutes ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
+  const d = Math.floor(h / 24);
+  if (d < 2) return "yesterday";
+  if (d < 30) return `${d} days ago`;
+  return `on ${shortDay(iso!)}`;
+}
+
+const KINDS: Readonly<Record<string, string>> = {
+  "application/vnd.google-apps.presentation": "Google Slides",
+  "application/vnd.google-apps.document": "Google Docs",
+  "application/vnd.google-apps.spreadsheet": "Google Sheets",
+  "application/vnd.google-apps.form": "Google Forms",
+  "application/vnd.google-apps.folder": "Folder",
+  "application/pdf": "PDF",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
+  "text/csv": "CSV",
+};
+
+/** A file's kind in words, from its type: "Google Slides", "PDF", "Image" or "File". */
+export function fileKind(mimeType: string): string {
+  return KINDS[mimeType] ?? (mimeType.startsWith("image/") ? "Image" : mimeType.startsWith("video/") ? "Video" : "File");
+}
+
+/** Pick from Drive in the data room (isRoomDriveEnabled): the Room tab's file lines. */
+export const ROOM_DRIVE_WORDS = {
+  pick: "Pick from Drive",
+  pickFrom: (address: string) => `Pick from Drive (${address})`,
+  connectOwn: "To pick a file from Drive, connect your own Google account in Settings › Connected data.",
+  unnamed: "A file from Drive",
+  file: (name: string, kind: string, edited: string) => (edited ? `${name} (${kind}), edited ${edited}` : `${name} (${kind})`),
+  checked: (when: string) => `Checked ${when}.`,
+  checkAgain: "Check again",
+  checking: "Checking",
+  public: "Anyone on the internet can find and open this file.",
+  link: "Anyone with the link can open this file. Investors you didn't invite could see it.",
+  domain: "Anyone at your organisation can open this file. Investors outside it need access from you in Drive.",
+  people: "Only people you add in Drive can open this file. Investors need access from you in Drive.",
+  trashed: "This file is in your Drive trash. Investors can't open it until you restore it.",
+  gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
+  noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
+  paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",
+  disconnected: "Not checked: the Google account this file came from is disconnected.",
+  signinEnded: "Not checked: Google ended this connection's sign in. Sign in again in Settings › Connected data.",
+} as const;
+
+/**
+ * What a picked file's last check says, as one line: a warning (anyone can open it, or no investor
+ * can) or information. Null when there is nothing to say (who can open it is unknown).
+ */
+export function fileCheckLine(check: RoomFileCheck): { text: string; warning: boolean } | null {
+  const D = ROOM_DRIVE_WORDS;
+  switch (check.state) {
+    case "trashed":
+      return { text: D.trashed, warning: true };
+    case "gone":
+      return { text: D.gone, warning: true };
+    case "no_access":
+      return { text: D.noAccess, warning: true };
+    case "paused":
+      return { text: D.paused, warning: false };
+    case "disconnected":
+      return { text: D.disconnected, warning: false };
+    case "signin_ended":
+      return { text: D.signinEnded, warning: false };
+    case "ok":
+      if (check.anyone === "public") return { text: D.public, warning: true };
+      if (check.anyone === "link") return { text: D.link, warning: true };
+      if (check.anyone === "domain") return { text: D.domain, warning: false };
+      if (check.anyone === "people") return { text: D.people, warning: false };
+      return null;
+  }
+}
+
+/** Whether a check is Drive's own answer about the file, so "Checked 3 hours ago." is true; not when the connection couldn't be used. */
+export const checkedByDrive = (check: RoomFileCheck) => check.state === "ok" || check.state === "trashed" || check.state === "gone" || check.state === "no_access";
+
+/** A picked file's line: "Seed deck v7 (Google Slides), edited 2 days ago". */
+export function fileLine(file: Pick<RoomFileView, "name" | "mimeType" | "editedAt">, nowMs: number): string {
+  return ROOM_DRIVE_WORDS.file(file.name || ROOM_DRIVE_WORDS.unnamed, fileKind(file.mimeType), agoWords(file.editedAt, nowMs));
+}
+
 /** Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): the Room tab's waiting line, Review's row and Vizzy's card. */
 export const ROOM_VIZZY_WORDS = {
   ask: "Ask Vizzy what's missing",
@@ -246,4 +349,9 @@ export const ALL_ROOM_STRINGS: readonly string[] = [
   ROOM_VIZZY_WORDS.saved("IP assignments", false),
   ROOM_VIZZY_WORDS.saved("IP assignments", true),
   ROOM_VIZZY_WORDS.waiting("IP assignments"),
+  ...Object.values(ROOM_DRIVE_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
+  ROOM_DRIVE_WORDS.pickFrom("alex@example.com"),
+  ROOM_DRIVE_WORDS.file("Seed deck v7", "Google Slides", "2 days ago"),
+  ROOM_DRIVE_WORDS.file("Seed deck v7", "PDF", ""),
+  ROOM_DRIVE_WORDS.checked("3 hours ago"),
 ];

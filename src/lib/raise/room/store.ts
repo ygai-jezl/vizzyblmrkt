@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
-import { RoomDocSchema, type RoomDoc } from "./types";
+import { RoomDocSchema, type RoomDoc, type RoomFile } from "./types";
 
 /**
  * The data room's store (RAISE_ROOM_ENABLED): the brand's one room doc, kind "room" in raise_docs,
@@ -89,4 +89,58 @@ export async function changeRoom(ctx: TenantContext, change: (room: RoomBody) =>
     throw e;
   }
   return out ? { ok: true, room: out } : { ok: false, error: "refused" };
+}
+
+/** One picked file's check to record: the item, the file it was about, and what the check found. */
+export interface RoomCheckWrite {
+  itemId: string;
+  /** The file checked: nothing is written when the item's file changed since. */
+  fileId: string;
+  check: RoomFile["check"];
+  /** Drive's name and edit date now, when the check read them. */
+  name?: string;
+  modifiedTime?: string | null;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Picked files' checks, written in one transaction without changing who edited each item or when:
+ * the items' `at` and `by` and the room's updatedAt stay, so a check never makes Vizzy's suggestion
+ * stale or reads as a change someone made. A check whose item went, or whose file was picked again
+ * or dropped since, is left out. Writes nothing when there is no room, when nothing changed, or when
+ * the result wouldn't read back. True when something was written.
+ */
+export async function recordRoomChecks(ctx: TenantContext, writes: readonly RoomCheckWrite[], db?: FirestoreLike): Promise<boolean> {
+  if (!writes.length) return false;
+  let wrote = false;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        throw new Stop("refused");
+      },
+      (current) => {
+        wrote = false;
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) return null;
+        const items = { ...p.data.items };
+        for (const w of writes) {
+          const was = items[w.itemId];
+          if (!was?.file || was.file.fileId !== w.fileId) continue;
+          const file: RoomFile = { ...was.file, check: w.check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
+          if (!same(file, was.file)) items[w.itemId] = { ...was, file };
+        }
+        if (same(items, p.data.items)) return null;
+        // Checked against the schema as kept, with the room's own updatedAt.
+        if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
+        wrote = true;
+        return { items } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (e) {
+    if (e instanceof Stop) return false;
+    throw e;
+  }
+  return wrote;
 }

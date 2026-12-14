@@ -1,0 +1,157 @@
+import { after } from "next/server";
+import { pickedFileMeta, type DriveFileMeta, type DriveFileRead } from "@/lib/connectors/files";
+import type { ServiceDeps } from "@/lib/connectors/service";
+import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { isRoomDriveEnabled } from "./flags";
+import { readRoom, recordRoomChecks, type RoomCheckWrite, type RoomState } from "./store";
+import { ROOM_LIMITS as L, cleanRoomText, type RoomFile, type RoomFileCheck } from "./types";
+
+/**
+ * Checking the data room's picked Drive files again (isRoomDriveEnabled): on pick, on Check again,
+ * and in the background when the Room tab opens, for up to 10 items not checked for 6 hours, oldest
+ * first. Each check asks Drive for the file's details (src/lib/connectors/files.ts) and records what
+ * it found without changing who edited the item or when. Vizzy and the investor page read the kept
+ * check and never call Drive.
+ *
+ * What is recorded: the edit date, the trash, and who can open the file (by kind); gone or no access
+ * when Drive says so; paused, disconnected or sign in ended when the connection can't be used. A rate
+ * limit or Google being slow records nothing, so the next round tries again; our own limits for the
+ * connection stop the round. With Drive off nothing is called or written.
+ */
+
+/** A check older than this is checked again when the Room tab opens. */
+export const ROOM_CHECK_STALE_MS = 6 * 3_600_000;
+/** The most items one background round checks. */
+export const ROOM_CHECK_BATCH = 10;
+/** Background rounds per brand: a few a minute when several people open the tab at once, and a cap an hour. */
+export const ROOM_CHECK_LIMIT: RateLimitConfig = { prefix: "raise_room_drive", burstLimit: 3, hourlyLimit: 60 };
+
+export interface RoomDriveDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+  /** The connectors' transport, limits and log (tests pass a Drive stub). */
+  drive?: Pick<ServiceDeps, "transport" | "limit" | "log">;
+  /** Our own limit on background rounds (tests pass their own). */
+  limited?: (ctx: TenantContext) => Promise<boolean>;
+}
+
+/** The check a file read gives, keeping who could open it from the last check when Drive didn't say. */
+export function checkOf(read: DriveFileRead, was: RoomFileCheck | null, at: string): RoomFileCheck | null {
+  if (read.ok) return { at, state: read.file.trashed ? "trashed" : "ok", anyone: read.file.sharing };
+  const anyone = was?.anyone ?? "unknown";
+  switch (read.why) {
+    case "gone":
+    case "no_access":
+    case "paused":
+    case "disconnected":
+    case "signin_ended":
+      return { at, state: read.why, anyone };
+    default:
+      // later, busy, off, bad_file: nothing to record.
+      return null;
+  }
+}
+
+/** A picked file as the room keeps it, from what Drive said: never what the browser sent. */
+export function roomFileOf(connectionId: string, meta: DriveFileMeta, at: string): RoomFile {
+  return {
+    connectionId,
+    fileId: meta.fileId,
+    name: cleanRoomText(meta.name, L.fileName),
+    mimeType: meta.mimeType,
+    modifiedTime: meta.modifiedTime,
+    check: { at, state: meta.trashed ? "trashed" : "ok", anyone: meta.sharing },
+  };
+}
+
+/** The shown items with a picked file whose check is older than 6 hours, oldest first, up to 10. */
+export function staleFiles(room: Pick<RoomState, "items"> | null, now: Date, max = ROOM_CHECK_BATCH): string[] {
+  if (!room) return [];
+  const cutoff = now.getTime() - ROOM_CHECK_STALE_MS;
+  return Object.entries(room.items)
+    .filter(([, s]) => !s.hidden && s.file && !(Date.parse(s.file.check.at) > cutoff))
+    .sort(([, a], [, b]) => (Date.parse(a.file!.check.at) || 0) - (Date.parse(b.file!.check.at) || 0))
+    .slice(0, max)
+    .map(([id]) => id);
+}
+
+const CONNECTION_STATES = new Set(["paused", "disconnected", "signin_ended"]);
+
+/**
+ * What a round did: how many checks it recorded, how many files Drive asked to try later (nothing
+ * recorded for them), and whether it stopped early, because Drive is off on this copy or our own
+ * limits for a connection were reached.
+ */
+export interface RoomCheckRound {
+  recorded: number;
+  later: number;
+  stopped: "off" | "busy" | null;
+}
+
+/**
+ * Check these items' picked files and record what each check found. `by` is who the check is for
+ * (the person who pressed Check again or opened the tab), for the connection's activity if Google
+ * ended its sign in. One connection's paused, disconnected or ended sign in is asked once per round.
+ */
+export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly string[], by: string, deps: RoomDriveDeps = {}): Promise<RoomCheckRound> {
+  const round: RoomCheckRound = { recorded: 0, later: 0, stopped: null };
+  if (!isRoomDriveEnabled()) return { ...round, stopped: "off" };
+  if (!itemIds.length) return round;
+  const room = await readRoom(ctx, deps.db);
+  if (!room) return round;
+  const now = deps.now?.() ?? new Date();
+  const at = now.toISOString();
+  const writes: RoomCheckWrite[] = [];
+  const byConnection = new Map<string, DriveFileRead>();
+  for (const id of itemIds.slice(0, ROOM_CHECK_BATCH)) {
+    const file = room.items[id]?.file;
+    if (!file) continue;
+    const read = byConnection.get(file.connectionId) ?? (await pickedFileMeta(ctx, file.connectionId, file.fileId, by, { ...deps.drive, db: deps.db, now }));
+    if (!read.ok && CONNECTION_STATES.has(read.why)) byConnection.set(file.connectionId, read);
+    // Drive is off now: nothing is written, and the rest wouldn't read either.
+    if (!read.ok && read.why === "off") return { ...round, stopped: "off" };
+    // Our own limits for this connection: stop the round, keeping what was read.
+    if (!read.ok && read.why === "busy") {
+      round.stopped = "busy";
+      break;
+    }
+    const check = checkOf(read, file.check, at);
+    if (!check) {
+      round.later += 1;
+      continue;
+    }
+    writes.push({ itemId: id, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });
+  }
+  if (await recordRoomChecks(ctx, writes, deps.db)) round.recorded = writes.length;
+  return round;
+}
+
+/**
+ * Runs `task` after the response is sent, with Next's after(); outside a request (a script, a test)
+ * it just runs. Never throws.
+ */
+function afterResponse(task: () => Promise<unknown>): void {
+  const run = () => task().catch(() => undefined);
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
+/**
+ * When the Room tab opens: check up to 10 picked files not checked for 6 hours, after the response,
+ * within the brand's limit on background rounds. Does nothing with Drive off or nothing stale.
+ * `schedule` runs the round (tests pass their own); the page and the room's GET use Next's after().
+ */
+export function checkStaleInBackground(ctx: TenantContext, room: Pick<RoomState, "items"> | null, deps: RoomDriveDeps & { schedule?: (task: () => Promise<unknown>) => void } = {}): void {
+  if (!isRoomDriveEnabled()) return;
+  const ids = staleFiles(room, deps.now?.() ?? new Date());
+  if (!ids.length) return;
+  (deps.schedule ?? afterResponse)(async () => {
+    const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, ROOM_CHECK_LIMIT, { db: deps.db }));
+    if (await limited(ctx).catch(() => true)) return;
+    await checkRoomFiles(ctx, ids, ctx.userId ?? "", deps);
+  });
+}

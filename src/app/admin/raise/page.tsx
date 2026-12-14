@@ -70,7 +70,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   if (room && tab === "room") {
     const chatOn = isRoomChatEnabled();
     const [read, chat, tenant] = await Promise.all([
-      roomRead(ctx)
+      roomRead(ctx, { checkFiles: true })
         .catch(() => null)
         .then((r) => (r?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false }),
       chatOn ? roomChatRead(ctx).then((r) => (r.status === 200 ? (r.body as RoomChatRead) : null)).catch(() => null) : Promise.resolve(null),

@@ -24,11 +24,11 @@ export function stubDriveEnv(): void {
   vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
 }
 
-/** Seed a connected Drive connection, signed in by `ownerUid`, whose access token works for half an hour from `now`. */
+/** Seed a connected Drive connection, signed in by `ownerUid`, whose access token works for half an hour from `now` (or `tokenValidMs`). */
 export async function seedDriveConnection(
   ctx: TenantContext,
   db: FakeFirestore,
-  over: { id: string; ownerUid?: string; label?: string; now: Date; status?: DataConnection["status"]; pausedAt?: string | null; account?: string },
+  over: { id: string; ownerUid?: string; label?: string; now: Date; status?: DataConnection["status"]; pausedAt?: string | null; account?: string; tokenValidMs?: number },
 ): Promise<void> {
   const at = new Date(over.now.getTime() - 3_600_000);
   await createDataConnection(
@@ -45,7 +45,7 @@ export async function seedDriveConnection(
         [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, over.id, ACCESS_SLOT, "made-up-drive-access", at),
         [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, over.id, REFRESH_SLOT, "made-up-drive-refresh", at),
       },
-      tokenExpiresAt: new Date(over.now.getTime() + 30 * 60_000).toISOString(),
+      tokenExpiresAt: new Date(over.now.getTime() + (over.tokenValidMs ?? 30 * 60_000)).toISOString(),
       refresh: { leaseId: null, leaseUntil: null },
       health: healthyAt(at),
       pausedAt: over.pausedAt ?? null,

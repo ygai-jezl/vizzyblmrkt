@@ -42,7 +42,7 @@ describe("the data room's Drive help switch", () => {
     expect(on).toContain("It reads the last check Drive answered, even while the connection can't be used");
     expect(on).toContain("Clearing where it lives keeps the file.");
     // A file in the trash: Drive offers only Restore and Delete forever, so the fix says what the tab says.
-    expect(on).toContain("Restore it and change its sharing, or delete it forever. Then press Check again.");
+    expect(on).toContain("Its owner can restore it and change its sharing, or delete it forever. Then press Check again.");
     expect(on).not.toContain("change its sharing in Drive or delete it forever");
     for (const m of ["not_signer", "file_gone", "file_no_access", "file_no_link", "drive_paused", "drive_disconnected", "drive_signin_ended", "drive_held", "drive_later", "no_file"]) expect(on).toContain(M[m]!);
     // The busy line is true for Google's limit and YouGrow's own; a connection held after failures has its own row.
@@ -71,7 +71,8 @@ describe("the data room's Drive help switch", () => {
   it("the Send the room page says a trashed or gone file is still on its way, only with the room's Drive on", async () => {
     const { HELP_BODIES } = await load(false);
     const on = text(html(HELP_BODIES["send-the-room"] as never, { roomDrive: true }));
-    expect(on).toContain("in your Drive trash, or one Drive can't find");
+    expect(on).toContain("in the Drive trash, or one Drive can't find");
+    expect(on).not.toContain("your Drive trash");
     expect(on).toContain("The note lists it as still on its way");
     expect(on).toContain("even while the connection is paused or disconnected, until Drive answers again");
     expect(dashesIn(on)).toEqual([]);

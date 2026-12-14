@@ -269,8 +269,9 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   kind and edit date. When it has a `warning`, tell the founder in its own
   words and say they fix it in Drive or on the Room tab. A warning says
   anyone with the link can open it, anyone on the internet can, it is in the
-  Drive trash (anyone it's shared with can still open it until Drive deletes
-  it forever), Drive can't find it, or Drive no longer lets YouGrow check it.
+  Drive trash (people it's shared with may still open it until it's deleted
+  forever; its owner can restore it or delete it forever), Drive can't find
+  it, or Drive no longer lets YouGrow check it.
   While the connection can't be used, a warning says what the last check
   found: the file was in the Drive trash, Drive couldn't find it or no longer
   let YouGrow check it, or anyone with the link or on the internet could open

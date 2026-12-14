@@ -126,7 +126,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
             <li>
               An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find, and doesn&apos;t
               count it as ready. It reads the last check Drive answered, even while the connection can&apos;t be used, and never asks
-              Drive. Someone who already has a trashed file&apos;s link can still open it until Drive deletes it forever.
+              Drive. People a trashed file is shared with may still open it until it&apos;s deleted forever.
             </li>
           </UL>
           <Messages
@@ -135,10 +135,10 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               [D.public, "Change the file's sharing in Drive, then press Check again."],
               [D.people, "Investors you send the room to need access from you in Drive, or they see Google's request access screen."],
               [D.domain, "Add investors in Drive, or they see Google's request access screen."],
-              [D.trashed, "Restore it and change its sharing, or delete it forever. Then press Check again."],
+              [D.trashed, "Its owner can restore it and change its sharing, or delete it forever. Then press Check again."],
               [D.gone, "Pick the file again, or paste a new link with Edit."],
               [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
-              [D.lastTrashed("12 Dec"), "Restore it and change its sharing, or delete it forever. Once the connection works again, press Check again."],
+              [D.lastTrashed("12 Dec"), "Its owner can restore it and change its sharing, or delete it forever. Once the connection works again, press Check again."],
               [D.lastGone("12 Dec"), "Pick the file again, or paste a new link with Edit."],
               [D.lastNoAccess("12 Dec"), "Once the connection works again, pick the file again so Drive lets YouGrow check it."],
               [D.lastPublic("12 Dec"), "Change the file's sharing in Drive. Once the connection works again, press Check again."],

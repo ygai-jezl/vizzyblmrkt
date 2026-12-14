@@ -248,15 +248,19 @@ export const ROOM_DRIVE_WORDS = {
   link: "Anyone with the link can open this file. Investors you didn't invite could see it.",
   domain: "Anyone at your organisation can open this file. Investors outside it need access from you in Drive.",
   people: "Only people you add in Drive can open this file. Investors need access from you in Drive.",
-  /** Google: anyone it's shared with keeps access until it is deleted forever, 30 days after it goes in the trash (support.google.com/drive/answer/2375102). */
-  trashed: "This file is in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever, after 30 days. Restore it and change its sharing, or delete it forever in Drive.",
+  /**
+   * Google: people a file is shared with keep access until it is deleted forever
+   * (support.google.com/drive/answer/2375102), and by default only its owner moves it to the trash.
+   * Not every admin owns the file, and a shared drive works differently, so it says "may" and "its owner".
+   */
+  trashed: "This file is in the Drive trash. People it's shared with may still open it until it's deleted forever. Its owner can restore it or delete it forever in Drive.",
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
   /**
    * While the connection can't be used: what the last check Drive answered found, said as then, with
    * that check's day ("12 Dec"), or "At the last check" for a check kept before its day was.
    */
-  lastTrashed: (day: string) => `${atCheck(day)}, this file was in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever.`,
+  lastTrashed: (day: string) => `${atCheck(day)}, this file was in the Drive trash, where people it was shared with might still open it.`,
   lastGone: (day: string) => `${atCheck(day)}, Drive couldn't find this file for the Google account it came from. It may be deleted, or that account lost access.`,
   lastNoAccess: (day: string) => `${atCheck(day)}, Drive no longer let YouGrow check this file.`,
   lastPublic: (day: string) => `${atCheck(day)}, anyone on the internet could find and open this file.`,

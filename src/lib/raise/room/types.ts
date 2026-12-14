@@ -315,8 +315,8 @@ export function opensFile(item: Pick<RoomItemView, "status" | "link">): boolean 
 /**
  * A picked file Drive last said is in the trash or gone, even when the connection couldn't be used
  * since: the investor page offers no Open for it, and it doesn't count as ready there, in Ask the room
- * or in Send the room. Someone who already has the link may still open a trashed file until Drive
- * deletes it forever, so the Room tab says so.
+ * or in Send the room. People it's shared with may still open a trashed file until it's deleted
+ * forever, so the Room tab says so.
  */
 export const fileCantOpen = (file: RoomFileView | null | undefined) => {
   const said = driveSaid(file?.check);

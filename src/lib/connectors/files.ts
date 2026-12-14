@@ -108,16 +108,22 @@ export interface OwnFilesConnection {
   id: string;
   /** The signer's own Google address (they are the person asking), or the connector's name. */
   label: string;
+  /** Only when paused ones were asked for ({ paused: true }): whether this one is paused. */
+  paused?: boolean;
 }
 
-/** The brand's files connections a person signed in to, connected, not paused, and on now. */
-export async function ownFilesConnections(ctx: TenantContext, uid: string, deps: Pick<ServiceDeps, "db"> = {}): Promise<OwnFilesConnection[]> {
+/**
+ * The brand's files connections a person signed in to, connected, not paused, and on now. With
+ * `{ paused: true }` their paused ones are listed too, each saying whether it is paused, so a caller
+ * can tell "yours, but paused" from "not yours". Left out, the list is exactly as before.
+ */
+export async function ownFilesConnections(ctx: TenantContext, uid: string, deps: Pick<ServiceDeps, "db"> = {}, opts: { paused?: boolean } = {}): Promise<OwnFilesConnection[]> {
   if (!uid) return [];
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ limit: 200 });
   return rows
-    .filter((c) => isFilesConnection(c) && c.status === "connected" && !c.pausedAt && c.ownerUid === uid && getConnector(c.connectorId) !== null)
+    .filter((c) => isFilesConnection(c) && c.status === "connected" && (opts.paused || !c.pausedAt) && c.ownerUid === uid && getConnector(c.connectorId) !== null)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((c) => ({ id: c.id, label: c.label }));
+    .map((c) => (opts.paused ? { id: c.id, label: c.label, paused: !!c.pausedAt } : { id: c.id, label: c.label }));
 }
 
 /**

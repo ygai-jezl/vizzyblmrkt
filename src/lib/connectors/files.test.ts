@@ -181,6 +181,19 @@ describe("ownFilesConnections", () => {
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
     expect(await ownFilesConnections(A, "usr_admin", { db })).toEqual([]);
   });
+
+  it("lists this person's paused ones too only when asked, each saying whether it is paused", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    await seedDriveConnection(A, db, { id: "dcn_bbbbbbbbbbbbbbbbbbbb", now: NOW, ownerUid: "usr_other", label: "sam@example.com", pausedAt: NOW.toISOString() });
+    await seedDriveConnection(A, db, { id: "dcn_cccccccccccccccccccc", now: new Date(NOW.getTime() + 1000), pausedAt: NOW.toISOString() });
+    await seedDriveConnection(A, db, { id: "dcn_dddddddddddddddddddd", now: NOW, status: "disconnected" });
+    // The default leaves paused ones out, exactly as the room and the Raise page read it.
+    expect(await ownFilesConnections(A, "usr_admin", { db })).toEqual([{ id: ID, label: "alex@example.com" }]);
+    expect(await ownFilesConnections(A, "usr_admin", { db }, { paused: true })).toEqual([
+      { id: ID, label: "alex@example.com", paused: false },
+      { id: "dcn_cccccccccccccccccccc", label: "alex@example.com", paused: true },
+    ]);
+  });
 });
 
 describe("connectedFilesConnectionIds", () => {

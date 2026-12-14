@@ -270,8 +270,10 @@ const embeddingsReadyOf = (deps: KnowledgeDriveDeps) => (deps.embeddingsReady ??
 export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, deps: KnowledgeDriveDeps = {}): Promise<KnowledgeDriveResult> {
   if (!(await verifyOwner(ctx, input.ownerKind, input.ownerId, deps.db))) return refused(404, "owner_not_found");
   const uid = ctx.userId ?? "";
-  const own = await ownFilesConnections(ctx, uid, { db: deps.db });
-  if (!own.some((c) => c.id === input.connectionId)) return refused(403, "not_signer");
+  // Their own paused connections too, so one of theirs that is paused says so, not "not yours".
+  const own = (await ownFilesConnections(ctx, uid, { db: deps.db }, { paused: true })).find((c) => c.id === input.connectionId);
+  if (!own) return refused(403, "not_signer");
+  if (own.paused) return refused(409, "drive_paused");
   if (!embeddingsReadyOf(deps)) return refused(503, "embeddings_unconfigured");
   const now = deps.now?.() ?? new Date();
   const read = await readFile(ctx, input.connectionId, input.fileId, uid, deps, now);

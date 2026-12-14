@@ -114,6 +114,15 @@ describe("adding a file from Drive", () => {
     expect(db.dump("ingestion_tickets")).toEqual([]);
   });
 
+  it("says your own connection is paused, not that it isn't yours, and asks Drive nothing", async () => {
+    await changeDataConnection(ACME, CONN, () => ({ patch: { pausedAt: NOW.toISOString() }, activity: [] }), db);
+    expect(await add()).toEqual({ status: 409, body: { error: "drive_paused" } });
+    // Someone else's paused connection is still not theirs to pick with.
+    expect(await add({}, ACME_OTHER_ADMIN)).toEqual({ status: 403, body: { error: "not_signer" } });
+    expect(transport).not.toHaveBeenCalled();
+    expect(db.dump("ingestion_tickets")).toEqual([]);
+  });
+
   it("refuses another brand's programme or connection, and leaves that brand's knowledge alone", async () => {
     expect(await add({ ownerId: "ws1_fern" })).toEqual({ status: 404, body: { error: "owner_not_found" } });
     // Fernhill's admin names Acme's connection: it isn't one of Fernhill's.

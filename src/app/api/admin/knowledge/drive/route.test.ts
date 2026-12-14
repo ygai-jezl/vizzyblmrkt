@@ -23,7 +23,7 @@ const chunks = vi.hoisted(() => ({ writeKnowledgeChunks: vi.fn(async (_c: unknow
 vi.mock("@/lib/tenant/knowledge", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/knowledge")>()), ...chunks }));
 
 const { POST } = await import("./route");
-const { forTenant } = await import("@/lib/tenant");
+const { changeDataConnection, forTenant } = await import("@/lib/tenant");
 
 const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin", email: "founder@example.test" };
 const otherAdmin = { ...admin, userId: "usr_sam", email: "sam@example.test" };
@@ -123,6 +123,14 @@ describe("POST /api/admin/knowledge/drive", () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "not_signer" });
     expect(store.transport).not.toHaveBeenCalled();
+    expect(tickets()).toEqual([]);
+  });
+
+  it("tells the signer their own connection is paused", async () => {
+    await changeDataConnection(admin as never, CONN, () => ({ patch: { pausedAt: NOW.toISOString() }, activity: [] }), store.db as FakeFirestore);
+    const res = await post(addBody);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "drive_paused" });
     expect(tickets()).toEqual([]);
   });
 

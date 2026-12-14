@@ -6,7 +6,7 @@ import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type 
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
 import type { OutlineId } from "@/lib/raise/docs/types";
-import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isAgentRecordDecksEnabled } from "@/lib/agentRecord/flags";
 import {
   PRESENT_WORDS,
@@ -27,6 +27,7 @@ import {
   RAISE_MESSAGES,
   SLIDE_RULES,
   SECTION_LABEL,
+  SLIDES_WORDS,
   STUDIO_WORDS,
   UK_PROMOTION_REMINDER,
   WHERE_WORDS,
@@ -99,7 +100,12 @@ const CLAIM = CHECK_WORDS.claim_beyond_number;
  * server switch) for every number in the measure registry, the Needs for numbers investors and
  * lenders expect, and the fix pass. The claim check and its words aren't behind that switch.
  */
-export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersEnabled(), agentRecordDecks = isAgentRecordDecksEnabled() }: HelpBodyProps = {}) {
+export default function RaiseKitHelp({
+  ideaWords,
+  raiseNumbers = isRaiseNumbersEnabled(),
+  agentRecordDecks = isAgentRecordDecksEnabled(),
+  slidesExport = isRaiseSlidesExportEnabled(),
+}: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Raise kit</H1>
@@ -461,6 +467,66 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
       />
       <P>A lender pack shows no reminder, since a loan isn&apos;t an investment.</P>
 
+      {slidesExport ? (
+        <>
+          <H2 id="slides">Save to Google Slides</H2>
+          <P>
+            Admins can save a version of a deck as a new Google Slides file in their own Drive, to change its design or present it
+            from Slides.
+          </P>
+          <Steps>
+            <li>
+              Once, connect Google Drive and Slides with your own Google account. See{" "}
+              <Open href="/help/connected-data#google-drive">Google Drive and Slides</Open>.
+            </li>
+            <li>Save your changes. A copy is made of a saved version only.</li>
+            <li>
+              Choose <strong>{SLIDES_WORDS.button}</strong>, read <strong>{SLIDES_WORDS.title}</strong>, then choose{" "}
+              <strong>{SLIDES_WORDS.save}</strong>. It takes up to a minute.
+            </li>
+            <li>
+              Choose <strong>{SLIDES_WORDS.open}</strong> to open the new file.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Each save makes a new file named after the deck and its version, such as Acme pre-seed, version 5. YouGrow never
+              changes or deletes it afterwards.
+            </li>
+            <li>The words, tables and speaker notes are text you can change in Slides. Charts are pictures.</li>
+            <li>
+              Needs don&apos;t go on the slides: each slide&apos;s speaker notes list them under {SLIDES_WORDS.stillToAdd}. A number
+              with no figure is left out, as in the PDF.
+            </li>
+            <li>
+              A font Slides doesn&apos;t have is swapped for one it has, and a WebP logo for your brand&apos;s name. The page says so
+              after the save.
+            </li>
+            <li>An investor deck shows the UK reminder first, as before a PDF.</li>
+            <li>
+              <strong>{STUDIO_WORDS.versions}</strong> lists the last 20 copies, each with <strong>{SLIDES_WORDS.copyOpen}</strong>.{" "}
+              {SLIDES_WORDS.copiesStay}
+            </li>
+            <li>Vizzy can&apos;t save a copy. It lists the copies and tells you where the button is.</li>
+          </UL>
+          <Messages
+            rows={[
+              [SLIDES_WORDS.saveFirst, "Choose Save changes, then save to Google Slides again."],
+              [SLIDES_WORDS.connectFirst, "Choose Connect Google Drive and Slides, sign in with your Google account and allow it, then come back to the deck."],
+              [SLIDES_WORDS.notSigner, "Connect your own Google account from Browse on Connected data, or ask the admin who signed in to save it."],
+              [SLIDES_WORDS.noPictures, "Add the charts in Slides, or ask whoever runs your YouGrow to check it runs on a public https address."],
+              [SLIDES_WORDS.webpLogo, "Upload a PNG or JPG logo in Brand kit, then save again."],
+              [SLIDES_WORDS.notFilled, "Delete the empty file in your Drive, then save again in a minute."],
+              [SLIDES_WORDS.signInRefused, "Press Sign in again on the Google Drive and Slides card, then save again."],
+              [SLIDES_WORDS.apiOff, "Ask whoever runs your YouGrow to turn on the Google Slides API."],
+              [SLIDES_WORDS.busy, "Wait a minute, then save again."],
+              [SLIDES_WORDS.failed, "Wait a minute, then save again. If it keeps happening, sign in again on Connected data."],
+              [SLIDES_WORDS.rateLimited, "Each brand can save 3 copies a minute and 30 an hour."],
+            ]}
+          />
+        </>
+      ) : null}
+
       <H2 id="shop">A shop or any business: the lender pack</H2>
       <P>
         Fernhill Plants, a made up plant shop, wants a loan for spring stock. It chooses <strong>{LIST_WORDS.lender}</strong> and gets 5
@@ -489,8 +555,12 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         </li>
         <li>
           <strong>{STUDIO_WORDS.delete}</strong> removes the deck and every version for good.
+          {slidesExport ? ` ${SLIDES_WORDS.copiesStay}` : null}
         </li>
-        <li>Admins make and change decks. Everyone on the team can open, present and save one as a PDF.</li>
+        <li>
+          Admins make and change decks{slidesExport ? " and save them to Google Slides" : ""}. Everyone on the team can open, present
+          and save one as a PDF.
+        </li>
       </UL>
 
       <H2 id="check">Check it worked</H2>
@@ -498,6 +568,7 @@ export default function RaiseKitHelp({ ideaWords, raiseNumbers = isRaiseNumbersE
         <li>The cover shows your logo and your brand&apos;s colour.</li>
         <li>The traction slide&apos;s numbers read Seen by YouGrow with today&apos;s date.</li>
         <li>Save as PDF gives one page for each slide.</li>
+        {slidesExport ? <li>Save to Google Slides makes a file in your Drive with one slide for each slide, and Versions lists it.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

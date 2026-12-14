@@ -99,3 +99,16 @@ describe("Save to Google Slides on the deck page", () => {
     expect(none).not.toContain(SLIDES_WORDS.copiesStay);
   });
 });
+
+describe("Save to Google Slides in the help", () => {
+  it("has its Raise kit section and its Connected data line only while the switch is on", async () => {
+    const { default: RaiseKitHelp } = await import("@/components/help/pages/raise-kit");
+    const on = clean(renderToStaticMarkup(RaiseKitHelp({ slidesExport: true, raiseNumbers: false })));
+    expect(on).toContain('id="slides"');
+    expect(on).toContain(SLIDES_WORDS.notSigner);
+    expect(on).toContain(SLIDES_WORDS.copiesStay);
+    const off = clean(renderToStaticMarkup(RaiseKitHelp({ slidesExport: false, raiseNumbers: false })));
+    expect(off).not.toContain('id="slides"');
+    expect(off).not.toContain(SLIDES_WORDS.button);
+  });
+});

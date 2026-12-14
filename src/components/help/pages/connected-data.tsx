@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
-import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
@@ -17,7 +17,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }) {
+function ConnectorSection({ c, collect, slidesExport }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -124,6 +124,12 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             open the file here and keeps nothing. It can only ever reach files you pick and the Slides files it makes for you,
             never the rest of your Drive.
           </P>
+          {slidesExport ? (
+            <P>
+              The admin who signed in can also save a Raise kit deck to this Drive: each save makes a new Google Slides file, and
+              YouGrow never changes or deletes it afterwards. See <Open href="/help/raise-kit#slides">Save to Google Slides</Open>.
+            </P>
+          ) : null}
         </>
       ) : null}
       <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
@@ -157,6 +163,7 @@ export default function ConnectedDataHelp({
   connectorSignals = isConnectorSignalsEnabled(),
   sharing = isConnectorsSharingEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
+  slidesExport = isRaiseSlidesExportEnabled(),
 }: HelpBodyProps = {}) {
   const help = connectedDataHelp();
   const google = help.connectors.filter((c) => c.signIn || c.share);
@@ -236,7 +243,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} />
       ))}
 
       {google.length ? (

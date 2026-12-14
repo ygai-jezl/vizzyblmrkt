@@ -208,6 +208,9 @@ vi.hoisted(() => {
   // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
   process.env.RAISE_NUMBERS_ENABLED = "true";
+  // Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED, with the Drive connector): its section and the messages it quotes.
+  process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
+  process.env.RAISE_SLIDES_EXPORT_ENABLED ??= "true";
   // Investor updates (S4), with their help page.
   process.env.RAISE_UPDATES_ENABLED = "true";
   // What investors said (S2c), with its help page: it needs the board and the kit.

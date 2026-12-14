@@ -121,8 +121,8 @@ export default function InvestorIntrosHelp({
             </li>
             <li>
               After <strong>{INTRO_WORDS.sentIt}</strong>, the message you sent is listed under <strong>{INTRO_WORDS.sentList}</strong>{" "}
-              on their {INTRO_WORDS.title} panel and on their timeline, with whether you changed Vizzy&apos;s draft. The newest 10 are
-              kept.
+              on their {INTRO_WORDS.title} panel, with whether you changed Vizzy&apos;s draft. Their timeline shows it went, and admins
+              see its words there too. The newest 10 are kept.
             </li>
             <li>
               <strong>{INTRO_WORDS.askVizzy}</strong> lets Vizzy read the draft and the intros you sent, without their name or

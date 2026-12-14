@@ -409,7 +409,7 @@ function emailEntry(m: ContactEmailHistoryEntry, word: IdeaWord): TimelineEntry 
  * `insights`: a voice chat's entry carries AI's summary as its detail (an admin with
  * VOICE_INSIGHTS_ENABLED, ADR-0032); otherwise it has none, so a member's browser never gets it.
  */
-async function besideEntries(ctx: TenantContext, contact: Contact, names: Names, db?: FirestoreLike, insights = false): Promise<TimelineEntry[]> {
+async function besideEntries(ctx: TenantContext, contact: Contact, names: Names, db?: FirestoreLike, insights = false, introWords = false): Promise<TimelineEntry[]> {
   const repo = forTenant(ctx, db);
   const links = (contact.campaigns ?? []).filter((l) => l.status !== "deleted").slice(0, BESIDE_MAX);
   const [emails, signups] = await Promise.all([
@@ -438,10 +438,11 @@ async function besideEntries(ctx: TenantContext, contact: Contact, names: Names,
     const e = emailEntry(m, names.word);
     if (e) out.push(e);
   }
-  // Intros the team sent them, kept on their record by I sent it (RAISE_INTRO_KEEP_ENABLED).
+  // Intros the team sent them, kept on their record by I sent it (RAISE_INTRO_KEEP_ENABLED). Their
+  // words are for admins, as on the Intro panel; the rest of the team sees that one went.
   if (isRaiseIntroKeepEnabled()) {
     for (const [i, s] of keptOf(contact).sent.entries()) {
-      const words = `${s.subject ? `${s.subject}. ` : ""}${withPrivacy(s.body, s.privacyLine)}`.replace(/\s+/g, " ").trim();
+      const words = introWords ? `${s.subject ? `${s.subject}. ` : ""}${withPrivacy(s.body, s.privacyLine)}`.replace(/\s+/g, " ").trim() : "";
       out.push({ id: `intro:${i}:${s.at}`, at: s.at, kind: "intro", text: INTRO_WORDS.sentTimeline(s.channel), detail: words.length > INTRO_DETAIL_MAX ? `${words.slice(0, INTRO_DETAIL_MAX - 1).trimEnd()}…` : words || null });
     }
   }
@@ -532,8 +533,11 @@ async function namesFor(ctx: TenantContext, contact: Contact, events: readonly S
 export async function loadPersonTimeline(
   ctx: TenantContext,
   personId: string,
-  /** `insights`: AI's summaries of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032). */
-  opts: { cursor?: string | null; limit?: number; db?: FirestoreLike; lookup?: UserLookup; nowMs?: number; insights?: boolean } = {},
+  /**
+   * `insights`: AI's summaries of their voice chats, for an admin with VOICE_INSIGHTS_ENABLED (ADR-0032).
+   * `introWords`: the words of each intro sent, for an admin (RAISE_INTRO_KEEP_ENABLED).
+   */
+  opts: { cursor?: string | null; limit?: number; db?: FirestoreLike; lookup?: UserLookup; nowMs?: number; insights?: boolean; introWords?: boolean } = {},
 ): Promise<TimelineViewPage | null> {
   if (!isContactPersonId(personId)) return null;
   const after = opts.cursor ? decode(opts.cursor) : null;
@@ -547,7 +551,7 @@ export async function loadPersonTimeline(
   const upper = after?.b ?? null;
   const names = await namesFor(ctx, contact, page.events, opts.db, opts.lookup, opts.nowMs ?? Date.now());
   const joined = new Set((contact.campaigns ?? []).filter((l) => l.status !== "deleted").map((l) => l.campaignId));
-  const beside = (await besideEntries(ctx, contact, names, opts.db, opts.insights === true)).filter((e) => (upper === null || e.at < upper) && (lower === null || e.at >= lower));
+  const beside = (await besideEntries(ctx, contact, names, opts.db, opts.insights === true, opts.introWords === true)).filter((e) => (upper === null || e.at < upper) && (lower === null || e.at >= lower));
   const entries = [...page.events.flatMap((e) => fromEvent(e, names, joined) ?? []), ...beside].sort(compareTimelineEntries);
   return { entries, next: page.next ? encode({ e: page.next, b: lower }) : null };
 }

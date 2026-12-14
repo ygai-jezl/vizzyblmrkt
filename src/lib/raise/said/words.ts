@@ -49,6 +49,7 @@ export const INTRO_WORDS = {
   saving: "Saving…",
   saved: "Draft saved",
   notSaved: "Couldn't save the draft just now. It tries again when you type.",
+  draftReplaced: "This draft was replaced or sent in another tab. Reload the page to see it.",
   sentList: "Sent",
   sentOn: (day: string, channel: "email" | "linkedin") => `${day}, ${channel === "email" ? "by email" : "on LinkedIn"}`,
   sentEdited: "You changed Vizzy's draft",

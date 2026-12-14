@@ -121,7 +121,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   const w = body.data;
   const intro =
     w.body !== undefined && w.channel
-      ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
+      ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
       : null;
   return {
     status: 200,

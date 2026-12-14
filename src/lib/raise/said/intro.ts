@@ -336,7 +336,8 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       profile: channel === "linkedin" && !facts.routeIn ? profile : null,
       warm: facts.routeIn || null,
       drafted: Boolean(words),
-      ...(isRaiseIntroKeepEnabled() ? { kept } : {}),
+      // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
+      ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
     },
   };
 }

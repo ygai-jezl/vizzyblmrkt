@@ -10,6 +10,7 @@ import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
 import { isRaiseIntroKeepEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact } from "@/lib/types/contact";
 
 /**
@@ -84,8 +85,9 @@ export const VIZZY_INTROS_SENT = 5;
 
 /**
  * Keeping intros (RAISE_INTRO_KEEP_ENABLED): the intro being drafted to them and the newest
- * intros sent, newest first, each scrubbed of their name and address and then cut to
- * VIZZY_INTRO_CHARS (marked `cut`). Null when nothing is kept or keeping is off.
+ * intros sent, newest first, each scrubbed of their name and address, and of whoever their Route in
+ * names (a warm intro is written to that person), then cut to VIZZY_INTRO_CHARS (marked `cut`).
+ * Null when nothing is kept or keeping is off.
  */
 export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string) {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -144,7 +146,11 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   });
   const shown = new Set(fields.map((f) => f.id));
   const waiting = [...new Set(open.flatMap((a) => a.fieldIds))].filter((id) => shown.has(id));
-  const intro = vizzyIntros(contact, scrub);
+  // A warm intro greets the introducer Route in names: their name goes too, whether or not Vizzy may read that field.
+  const routeKey = raiseFieldsOf(list.items).byPreset["raise.route_in"]?.key;
+  const routeIn = routeKey && typeof values[routeKey] === "string" ? (values[routeKey] as string) : "";
+  const introducer = routeIn ? identityScrubber({ name: routeIn }) : null;
+  const intro = vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub);
   return {
     status: 200,
     body: {

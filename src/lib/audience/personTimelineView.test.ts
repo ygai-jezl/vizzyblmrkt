@@ -81,11 +81,16 @@ describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
       },
     });
 
-  it("shows each intro sent with the start of its words, and none with the switch off", async () => {
+  it("shows each intro sent with the start of its words for an admin, only that it went for the team, and none with the switch off", async () => {
     for (const k of ["AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED", "RAISE_INTRO_KEEP_ENABLED"]) vi.stubEnv(k, "true");
     const { db, id } = await world();
     keep(db, id);
-    const page = (await loadPersonTimeline(ctx, id, { db, lookup }))!;
+    const team = (await loadPersonTimeline(ctx, id, { db, lookup }))!.entries.filter((e) => e.kind === "intro");
+    expect(team.map((e) => [e.text, e.detail])).toEqual([
+      ["Intro sent by email", null],
+      ["Intro sent on LinkedIn", null],
+    ]);
+    const page = (await loadPersonTimeline(ctx, id, { db, lookup, introWords: true }))!;
     const intros = page.entries.filter((e) => e.kind === "intro");
     expect(intros.map((e) => e.text)).toEqual(["Intro sent by email", "Intro sent on LinkedIn"]);
     expect(intros[0]!.detail).toBe("Acme. Hi Priya I found your details in a list.");

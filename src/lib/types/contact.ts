@@ -165,8 +165,8 @@ export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, se
 
 const RaiseIntroWordsSchema = z.object({ subject: z.string().max(RAISE_INTRO_KEEP.subject), body: z.string().max(RAISE_INTRO_KEEP.body) });
 
-/** The intro an admin is drafting to one person, as last saved. */
-export const RaiseIntroDraftSchema = z.object({
+/** The words of an intro, as drafted or sent. */
+const RaiseIntroWordsKeptSchema = z.object({
   channel: z.enum(["email", "linkedin"]),
   subject: z.string().max(RAISE_INTRO_KEEP.subject),
   body: z.string().max(RAISE_INTRO_KEEP.body),
@@ -179,10 +179,20 @@ export const RaiseIntroDraftSchema = z.object({
   /** The team member's user id. */
   by: z.string().nullable(),
 });
+
+/**
+ * The intro an admin is drafting to one person, as last saved. `id` is set when it is drafted, and a
+ * save names it, so a save meant for a draft since replaced or sent is refused. `rev` is the panel's
+ * count for the newest save, so an older save arriving late is refused.
+ */
+export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
+  id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
+  rev: z.number().int().min(0),
+});
 export type RaiseIntroDraft = z.infer<typeof RaiseIntroDraftSchema>;
 
 /** An intro the admin sent themselves and recorded with I sent it. */
-export const RaiseIntroSentSchema = RaiseIntroDraftSchema.extend({
+export const RaiseIntroSentSchema = RaiseIntroWordsKeptSchema.extend({
   /** The words sent differ from the words offered (true when none were offered). */
   edited: z.boolean(),
   /** The deck I sent it recorded with it, if any. */

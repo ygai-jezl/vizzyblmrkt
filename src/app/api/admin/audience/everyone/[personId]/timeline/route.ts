@@ -22,7 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ personId
   if (!isPersonId(personId)) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
   const cursor = new URL(req.url).searchParams.get("cursor");
   try {
-    const page = await loadPersonTimeline(gate.ctx, personId, { cursor, insights: isVoiceInsightsEnabled() && gate.ctx.role === "admin" });
+    const page = await loadPersonTimeline(gate.ctx, personId, { cursor, insights: isVoiceInsightsEnabled() && gate.ctx.role === "admin", introWords: gate.ctx.role === "admin" });
     if (!page) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
     return NextResponse.json(page, { headers: noStore });
   } catch (err) {

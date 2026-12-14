@@ -28,6 +28,8 @@ interface Draft {
   profile: string | null;
   warm: string | null;
   drafted: boolean;
+  /** The kept draft's id, which each save names; null when it isn't kept. */
+  id: string | null;
 }
 
 /** How long typing pauses before the draft is saved. */
@@ -58,11 +60,14 @@ function fromKept(k: RaiseIntroDraft | null, c: IntroContext, can: (ch: Channel)
     profile: k.channel === "linkedin" && !warm ? c.profile : null,
     warm,
     drafted: k.drafted || k.offered === null,
+    id: k.id,
   };
 }
 
-type Save = null | "saving" | "saved" | "failed";
-type SaveBody = { personId: string; channel: Channel; subject: string; body: string; privacyLine: string | null };
+type Save = null | "saving" | "saved" | "failed" | "replaced";
+type SaveBody = { personId: string; draftId: string; rev: number; channel: Channel; subject: string; body: string; privacyLine: string | null };
+
+const SAVE_WORDS: Record<Exclude<Save, null>, string> = { saving: W.saving, saved: W.saved, failed: W.notSaved, replaced: W.draftReplaced };
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
@@ -83,6 +88,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const pending = useRef<SaveBody | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
+  // Each save's count, higher than the last (a reload starts above the old ones), so the server drops a late older save.
+  const rev = useRef(0);
+  // Set before anything waits, so a second click can't start the same thing twice.
+  const acting = useRef(false);
   const [busy, setBusy] = useState<null | "draft" | "copy" | "sent">(null);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const deck = ctx.decks.find((d) => d.id === deckId) ?? null;
@@ -101,23 +110,23 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       setSave("saving");
       const r = await post<{ at?: string }>(DRAFT_PATH, body, "PUT");
       // Newer words are waiting: their save says how it went.
-      if (!pending.current) setSave(r.ok ? "saved" : "failed");
+      if (!pending.current) setSave(r.ok ? "saved" : r.data.error === "draft_replaced" ? "replaced" : "failed");
     });
     return chain.current;
   }
 
-  /** Drop words not yet saved (a new draft or I sent it replaces them), then wait for any save on its way. */
-  function settle(): Promise<void> {
+  /** Forget words not yet saved, once a new draft or I sent it has replaced the draft they were for. */
+  function dropPending() {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     pending.current = null;
-    return chain.current;
   }
 
   function edit(next: Draft) {
     setDraft(next);
-    if (!initial.keep) return;
-    pending.current = { personId: ctx.personId, channel, subject: channel === "email" ? next.subject : "", body: next.body, privacyLine: next.privacyLine };
+    if (!initial.keep || !next.id) return;
+    rev.current = Math.max(rev.current + 1, Date.now());
+    pending.current = { personId: ctx.personId, draftId: next.id, rev: rev.current, channel, subject: channel === "email" ? next.subject : "", body: next.body, privacyLine: next.privacyLine };
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
   }
@@ -141,14 +150,19 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   }, [initial.keep]);
 
   async function makeDraft() {
-    await settle();
+    if (acting.current) return;
+    acting.current = true;
     setBusy("draft");
     setNote(null);
-    const r = await post<Draft & { kept?: boolean }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(deckId ? { docId: deckId } : {}) });
+    // Words still waiting are saved first: a draft that fails to come keeps them.
+    await flush();
+    const r = await post<Omit<Draft, "id"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(deckId ? { docId: deckId } : {}) });
+    acting.current = false;
     setBusy(null);
     if (r.ok) {
-      setDraft(r.data);
-      // Drafting kept these words on their record, or says it couldn't (the next change saves them).
+      dropPending();
+      setDraft({ ...r.data, id: r.data.draftId ?? null });
+      // Drafting kept these words on their record, or says it couldn't (they live in this tab only).
       setSave(initial.keep ? (r.data.kept === false ? "failed" : "saved") : null);
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
@@ -179,23 +193,32 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   }
 
   async function sentIt() {
-    // The words below are sent with I sent it, so a save still waiting must not bring the draft back after it.
-    await settle();
+    if (acting.current) return;
+    acting.current = true;
     setBusy("sent");
     setNote(null);
-    const words = initial.keep && draft ? { channel, subject: channel === "email" ? draft.subject : "", body: draft.body, privacyLine: draft.privacyLine } : {};
+    // Words still waiting are saved first, so they are kept if I sent it fails; the server refuses any
+    // save for this draft once I sent it has cleared it.
+    await flush();
+    const words =
+      initial.keep && draft
+        ? { channel, subject: channel === "email" ? draft.subject : "", body: draft.body, privacyLine: draft.privacyLine, ...(draft.id ? { draftId: draft.id } : {}) }
+        : {};
     // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
     const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | null }>("/api/admin/raise/said/sent", {
       personId: ctx.personId,
       ...(deck ? { docId: deck.id } : {}),
       ...words,
     });
+    acting.current = false;
     setBusy(null);
     if (r.ok) {
       setCtx({ ...ctx, deckSent: r.data.deckSent ?? ctx.deckSent });
       const said = W.sent(r.data.stage ?? null, !!deck);
       if (r.data.intro) {
-        setSent([r.data.intro, ...sent]);
+        const intro = r.data.intro;
+        dropPending();
+        setSent((cur) => [intro, ...cur]);
         setDraft(null);
         setSave(null);
       }
@@ -238,8 +261,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               type="button"
               role="radio"
               aria-checked={channel === c}
-              aria-disabled={!can(c)}
-              disabled={!can(c)}
+              aria-disabled={!can(c) || busy !== null}
+              disabled={!can(c) || busy !== null}
               onClick={() => {
                 // The words on this channel stay its kept draft, as last typed.
                 if (initial.keep) void flush();
@@ -279,16 +302,16 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           {channel === "email" ? (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.subject}</span>
-              <input value={draft.subject} maxLength={RAISE_INTRO_KEEP.subject} onChange={(e) => edit({ ...draft, subject: e.target.value })} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
+              <input value={draft.subject} readOnly={busy !== null} maxLength={RAISE_INTRO_KEEP.subject} onBlur={() => (initial.keep && pending.current ? void flush() : undefined)} onChange={(e) => edit({ ...draft, subject: e.target.value })} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
             </label>
           ) : null}
           <label className="block text-sm">
             <span className="text-xs text-neutral-500">{W.message}</span>
-            <textarea value={draft.body} maxLength={RAISE_INTRO_KEEP.body} onBlur={() => (initial.keep && pending.current ? void flush() : undefined)} onChange={(e) => edit({ ...draft, body: e.target.value })} rows={channel === "email" ? 8 : 5} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
+            <textarea value={draft.body} readOnly={busy !== null} maxLength={RAISE_INTRO_KEEP.body} onBlur={() => (initial.keep && pending.current ? void flush() : undefined)} onChange={(e) => edit({ ...draft, body: e.target.value })} rows={channel === "email" ? 8 : 5} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
           </label>
           {initial.keep && save ? (
-            <p role={save === "failed" ? "alert" : "status"} className={`text-xs ${save === "failed" ? "text-red-700 dark:text-red-400" : "text-neutral-400"}`}>
-              {save === "saving" ? W.saving : save === "saved" ? W.saved : W.notSaved}
+            <p role={save === "failed" || save === "replaced" ? "alert" : "status"} className={`text-xs ${save === "failed" || save === "replaced" ? "text-red-700 dark:text-red-400" : "text-neutral-400"}`}>
+              {SAVE_WORDS[save]}
             </p>
           ) : null}
           {draft.privacyLine ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{draft.privacyLine}</p> : null}

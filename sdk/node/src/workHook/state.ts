@@ -16,6 +16,10 @@ import type { ChatStatus } from "./events.js";
  * - `sessions/<Claude Code's session id>.json`: one a chat: its Work session id, how far it has
  *   sent the transcript, the next part, the scan's running state and the last send. Deleted 30
  *   days after the chat's last event.
+ * - From 0.7.0, the same for Antigravity, apart: `work-hook.antigravity.json`,
+ *   `work-key.antigravity`, `notice.antigravity.txt` and `sessions-antigravity/`, so its key (an
+ *   Antigravity key) and its conversations never mix with Claude Code's. The launcher and the
+ *   modules are shared.
  *
  * Nothing here holds a transcript's words, except the scanned compaction summaries waiting to be
  * sent again after a failed send, and the chat's name as Work last took it, after the scan. A
@@ -27,7 +31,7 @@ import type { ChatStatus } from "./events.js";
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.6.2";
+export const HOOK_VERSION = "0.7.0";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
@@ -49,18 +53,23 @@ export interface HookPaths {
   notice: string;
 }
 
-export function pathsFor(home: string = os.homedir()): HookPaths {
+/** The apps the hook records: Claude Code, and from 0.7.0 Antigravity. */
+export const HOOK_APPS = ["claude_code", "antigravity"] as const;
+export type HookApp = (typeof HOOK_APPS)[number];
+
+export function pathsFor(home: string = os.homedir(), app: HookApp = "claude_code"): HookPaths {
   const dir = path.join(home, ".yougrow");
+  const own = app === "antigravity" ? ".antigravity" : "";
   return {
     home,
     dir,
     hookFile: path.join(dir, "work-hook.mjs"),
     hookRoot: path.join(dir, "hook"),
-    config: path.join(dir, "work-hook.json"),
-    keyFile: path.join(dir, "work-key"),
-    sessions: path.join(dir, "sessions"),
-    flushLock: path.join(dir, "flush.lock"),
-    notice: path.join(dir, "notice.txt"),
+    config: path.join(dir, `work-hook${own}.json`),
+    keyFile: path.join(dir, `work-key${own}`),
+    sessions: path.join(dir, app === "antigravity" ? "sessions-antigravity" : "sessions"),
+    flushLock: path.join(dir, `flush${own}.lock`),
+    notice: path.join(dir, `notice${own}.txt`),
   };
 }
 

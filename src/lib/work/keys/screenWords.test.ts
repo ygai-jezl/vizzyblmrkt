@@ -115,10 +115,10 @@ describe("the lines that connect an app", () => {
       "export YOUGROW_WORK_KEY",
       "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
-      "npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example",
+      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
       ")",
     ]);
-    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     expect(claude.lines).toContain(claude.hookLine);
     expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");

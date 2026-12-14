@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { forgetKey, isWorkKey, KEY_SERVICE, readSavedKey, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
 import { copyOrigin, type Requester } from "./run.js";
-import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFileAtomic, type HookEnv, type HookPaths, type KeyStoreKind } from "./state.js";
+import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, pathsFor, readConfig, writeConfig, writeFileAtomic, type HookApp, type HookEnv, type HookPaths, type KeyStoreKind } from "./state.js";
 
 /**
  * `work-hook install <copy>` and `work-hook uninstall` (K's Work slice, decisions S6 and S7, plan
@@ -20,6 +20,11 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, readConfig, writeConfig, writeFi
  *
  * Never a project's `.claude/settings.json`, which is often committed, and never Claude Code's own
  * `env` settings: every command an agent runs would then hold the key.
+ *
+ * From 0.7.0, `--for antigravity` does steps 1, 3 and 4 for an Antigravity key, with its own
+ * config, key slot and session state, and adds no entries anywhere: the YouGrow plugin's own
+ * hooks.json runs the launcher. Claude Code's settings and key are left alone, and each uninstall
+ * keeps the launcher while the other app still uses it.
  */
 
 /** The marker every entry's command holds, so install and uninstall find their own and no other. */
@@ -207,6 +212,8 @@ export function launcherText(folder: string): string {
 // --- Install and uninstall -----------------------------------------------------------------------
 
 export interface InstallDeps {
+  /** Which app's hook: Claude Code (the default), or Antigravity. `paths` are that app's. */
+  app?: HookApp;
   paths: HookPaths;
   env: HookEnv;
   platform: NodeJS.Platform;
@@ -231,16 +238,25 @@ export interface InstallOptions {
  * key, so no pasted line is taken as the key and the key is gone from the terminal when it ends.
  * The same block Work keys shows (src/lib/work/keys/screenWords.ts).
  */
-function keyLines(url: string): string[] {
+function keyLines(url: string, app: HookApp = "claude_code"): string[] {
   return [
     "(",
     "printf 'Paste your Work key, then press Enter: '",
     "read -rs YOUGROW_WORK_KEY",
     "echo",
     "export YOUGROW_WORK_KEY",
-    `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook install ${url}`,
+    `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook install ${url}${app === "antigravity" ? " --for antigravity" : ""}`,
     ")",
   ];
+}
+
+/** The app's name as Work's whoami says it (WORK_KEY_APP_LABEL in the app). */
+const APP_LABEL: Record<HookApp, string> = { claude_code: "Claude Code", antigravity: "Antigravity" };
+
+/** The account an Antigravity key is saved under: apart from the Claude Code key for the same copy. */
+export function accountFor(url: string, app: HookApp): string {
+  const host = new URL(url).host;
+  return app === "antigravity" ? `antigravity.${host}` : host;
 }
 const USAGE = "Usage: npx -y @yougrowai/node work-hook install https://your.copy.example [--yes] [--key-store file]";
 
@@ -265,6 +281,7 @@ async function savedKeyFor(url: string, d: InstallDeps): Promise<string | null> 
 
 /** `work-hook install`: answers the exit code. Nothing on this computer changes until the person says yes. */
 export async function install(o: InstallOptions, d: InstallDeps): Promise<number> {
+  const app: HookApp = d.app ?? "claude_code";
   const url = copyOrigin(o.url);
   if (!url) {
     d.out(o.url ? `${o.url} isn't an address the hook sends to: it takes https, or http on this computer only.` : "Name your copy of YouGrow.");
@@ -278,7 +295,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   const key = given || saved;
   if (!isWorkKey(key)) {
     d.out(given ? "YOUGROW_WORK_KEY isn't a whole Work key. Copy it again from Work keys, then paste these as one block:" : "Paste these into your own terminal as one block, and paste your Work key when it asks:");
-    for (const l of keyLines(url)) d.out(`  ${l}`);
+    for (const l of keyLines(url, app)) d.out(`  ${l}`);
     return 2;
   }
   if (saved) d.out("Using the key the earlier install saved on this computer.");
@@ -289,11 +306,22 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
     d.out(me.status === 0 ? `${url} didn't answer, so nothing was installed. Check the address and try again.` : `Work at ${url} didn't take this key, so nothing was installed.${message ? ` ${message}` : ""}`);
     if (saved && me.status !== 0) {
       d.out("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
-      for (const l of keyLines(url)) d.out(`  ${l}`);
+      for (const l of keyLines(url, app)) d.out(`  ${l}`);
     }
     return 1;
   }
   for (const l of whoamiLines(me.body)) d.out(l);
+  // A key records sessions as its own app's: an Antigravity key's chats are Antigravity's, and the other way round.
+  const keyApp = isObject(me.body?.key) && typeof me.body.key.app === "string" ? me.body.key.app : null;
+  if (app === "antigravity" && keyApp !== APP_LABEL.antigravity) {
+    d.out("This key wasn't made for Antigravity, so nothing was installed. Make an Antigravity key on Work keys with Work ticked and Record coding sessions on, then run this again with it.");
+    return 1;
+  }
+  if (app === "claude_code" && keyApp === APP_LABEL.antigravity) {
+    d.out("This key was made for Antigravity, so nothing was installed. For Claude Code, make a Claude Code key on Work keys. For Antigravity, add --for antigravity.");
+    return 1;
+  }
+  if (app === "antigravity") return installForAntigravity(o, d, { url, key, given: !!given });
 
   const settingsFile = userSettingsFile(d.paths.home, d.env);
   const read = readSettings(settingsFile);
@@ -330,7 +358,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   }
 
   placeHook(d.paths, d.hookSource);
-  const account = new URL(url).host;
+  const account = accountFor(url, "claude_code");
   const store = await saveKey({ account, key, platform: d.platform, ...(o.keyStore ? { only: o.keyStore } : {}) }, { paths: d.paths, run: d.run });
   if (!store) {
     d.out("The key couldn't be saved on this computer, so the hooks weren't added.");
@@ -353,12 +381,79 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   return 0;
 }
 
+/**
+ * `work-hook install --for antigravity`, after the key checked out as an Antigravity key: the hook's
+ * files, the key in its own slot, and its own config. No settings file changes: the YouGrow
+ * plugin's hooks.json runs `~/.yougrow/work-hook.mjs antigravity <event>` once the plugin is on.
+ */
+async function installForAntigravity(o: InstallOptions, d: InstallDeps, k: { url: string; key: string; given: boolean }): Promise<number> {
+  d.out("");
+  d.out(`This puts the Work hook in ${d.paths.dir} and the key in ${STORE_WORDS[o.keyStore ?? storesFor(d.platform)[0]!]}, for the YouGrow plugin's hooks in Antigravity.`);
+  d.out("No settings file changes, and Claude Code's hook and key stay as they are.");
+  if (!o.yes) {
+    const yes = await d.ask("Go ahead? (y/N) ");
+    if (yes === null) {
+      d.out("Run this in your own terminal to answer, or add --yes.");
+      return 1;
+    }
+    if (!yes) {
+      d.out("Nothing was changed.");
+      return 1;
+    }
+  }
+  placeHook(d.paths, d.hookSource);
+  const account = accountFor(k.url, "antigravity");
+  const store = await saveKey({ account, key: k.key, platform: d.platform, ...(o.keyStore ? { only: o.keyStore } : {}) }, { paths: d.paths, run: d.run });
+  if (!store) {
+    d.out("The key couldn't be saved on this computer, so nothing was installed.");
+    return 1;
+  }
+  const before = readConfig(d.paths);
+  const moved = !!before && (copyOrigin(before.url) !== k.url || k.given);
+  if (before && (before.store !== store || before.account !== account)) await forgetKey({ store: before.store, account: before.account }, { paths: d.paths, run: d.run }).catch(() => null);
+  writeConfig(d.paths, { v: 1, url: k.url, store, account, installedAt: d.now().toISOString(), version: HOOK_VERSION });
+  d.out("");
+  d.out(`Done. The key is in ${STORE_WORDS[store]}${store === "file" ? "" : `, under ${KEY_SERVICE}`}.`);
+  d.out("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
+  if (moved) d.out(`Conversations already open move to ${k.url} at their next start.`);
+  d.out("To stop: npx -y @yougrowai/node work-hook uninstall --for antigravity");
+  return 0;
+}
+
+/** Whether the other app's hook is installed on this computer, so the shared launcher stays. */
+function otherAppInstalled(d: InstallDeps): boolean {
+  const other: HookApp = (d.app ?? "claude_code") === "antigravity" ? "claude_code" : "antigravity";
+  return readConfig(pathsFor(d.paths.home, other)) !== null;
+}
+
+/** `work-hook uninstall --for antigravity`: forgets the Antigravity key and removes its own files. */
+async function uninstallForAntigravity(o: { yes: boolean }, d: InstallDeps): Promise<number> {
+  if (!o.yes) {
+    const yes = await d.ask("This forgets the Antigravity key the Work hook saved and removes its files. Go ahead? (y/N) ");
+    if (yes !== true) {
+      d.out(yes === null ? "Run this in your own terminal to answer, or add --yes." : "Nothing was changed.");
+      return 1;
+    }
+  }
+  const config = readConfig(d.paths);
+  if (config) await forgetKey({ store: config.store, account: config.account }, { paths: d.paths, run: d.run }).catch(() => null);
+  for (const p of [d.paths.config, d.paths.keyFile, d.paths.notice, d.paths.flushLock]) fs.rmSync(p, { force: true });
+  fs.rmSync(d.paths.sessions, { recursive: true, force: true });
+  if (!otherAppInstalled(d)) {
+    fs.rmSync(d.paths.hookFile, { force: true });
+    fs.rmSync(d.paths.hookRoot, { recursive: true, force: true });
+  }
+  d.out("The Work hook no longer records Antigravity on this computer. Sessions already in Work stay there. Turn the YouGrow plugin off in Antigravity, or leave it on for Sites.");
+  return 0;
+}
+
 /** `work-hook uninstall`: takes the hook's entries out, forgets the key and removes the hook's files. */
 export async function uninstall(o: { yes: boolean }, d: InstallDeps): Promise<number> {
+  if (d.app === "antigravity") return uninstallForAntigravity(o, d);
   const read = readSettings(userSettingsFile(d.paths.home, d.env));
   const merged = read.ok ? mergeSettings(read.value, null) : null;
   if (!o.yes) {
-    const yes = await d.ask(`This takes the Work hook out of ${read.file}, forgets its key and removes ${d.paths.dir}. Go ahead? (y/N) `);
+    const yes = await d.ask(`This takes the Work hook out of ${read.file}, forgets its key and removes its files in ${d.paths.dir}. Go ahead? (y/N) `);
     if (yes !== true) {
       d.out(yes === null ? "Run this in your own terminal to answer, or add --yes." : "Nothing was changed.");
       return 1;
@@ -373,8 +468,14 @@ export async function uninstall(o: { yes: boolean }, d: InstallDeps): Promise<nu
   }
   const config = readConfig(d.paths);
   if (config) await forgetKey({ store: config.store, account: config.account }, { paths: d.paths, run: d.run }).catch(() => null);
-  for (const p of [d.paths.hookFile, d.paths.config, d.paths.keyFile, d.paths.notice, d.paths.flushLock]) fs.rmSync(p, { force: true });
-  for (const p of [d.paths.hookRoot, d.paths.sessions]) fs.rmSync(p, { recursive: true, force: true });
-  d.out("The Work hook is gone from this computer. Sessions already in Work stay there.");
+  for (const p of [d.paths.config, d.paths.keyFile, d.paths.notice, d.paths.flushLock]) fs.rmSync(p, { force: true });
+  fs.rmSync(d.paths.sessions, { recursive: true, force: true });
+  // The launcher and modules stay while Antigravity's hook uses them.
+  const keepLauncher = otherAppInstalled(d);
+  if (!keepLauncher) {
+    fs.rmSync(d.paths.hookFile, { force: true });
+    fs.rmSync(d.paths.hookRoot, { recursive: true, force: true });
+  }
+  d.out(keepLauncher ? "The Work hook no longer records Claude Code on this computer; it still records Antigravity. Sessions already in Work stay there." : "The Work hook is gone from this computer. Sessions already in Work stay there.");
   return 0;
 }

@@ -198,7 +198,7 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     const expected = /^(dist\/(cjs\/)?[a-z]+\.(js|d\.ts)|dist\/workHook\/[a-z]+\.(js|d\.ts)|dist\/cjs\/package\.json|test\/vectors\.json|README\.md|LICENSE|package\.json)$/;
     expect(files.filter((f) => !expected.test(f))).toEqual([]);
     expect(JSON.parse(readFileSync(join(root, "dist", "cjs", "package.json"), "utf8"))).toEqual({ type: "commonjs" });
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.6.2" });
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toMatchObject({ name: "@yougrowai/node", version: "0.7.0" });
   });
 
   it.each([
@@ -215,7 +215,7 @@ describe("the packed SDK", { timeout: 60_000 }, () => {
     expect(r.resolved[0]).toMatch(index);
     expect(r.resolved[1]).toMatch(server);
     expect(r.tokens).toEqual(vectorsFile.outbound.tokens.map(() => [true, true]));
-    expect(r.version).toBe("0.6.2");
+    expect(r.version).toBe("0.7.0");
     expect(r.client).toEqual(Array(6).fill("function"));
     expect(r.errors).toEqual(["YouGrowError", "YouGrowBatchError"]);
   });
@@ -305,6 +305,54 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
     }
   });
 
+  it("installs for Antigravity from the package, and the launcher prints one JSON object for each of its events", async () => {
+    const root = join(projects.esm, "node_modules", "@yougrowai", "node");
+    const key = madeUpWorkKey();
+    const got: Array<{ url?: string; bearer: boolean; body: string }> = [];
+    const server = createServer((req: IncomingMessage, res) => {
+      let body = "";
+      req.on("data", (c: Buffer) => (body += c.toString()));
+      req.on("end", () => {
+        got.push({ url: req.url, bearer: req.headers.authorization === `Bearer ${key}`, body });
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/v2/work/me") return res.end(JSON.stringify({ key: { name: "Studio Mac", app: "Antigravity", access: "Read and write back" } }));
+        res.statusCode = 201;
+        res.end(JSON.stringify({ session: WORK_SESSION, context: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.`, transcript: { on: false, why: "app", message: "" } }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const copy = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const home = join(work, "home-antigravity");
+    mkdirSync(home, { recursive: true });
+    const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
+    const conversation = { conversationId: SESSION, rootConversationId: SESSION, workspacePaths: [home], cwd: home, modelName: "gemini-3-pro" };
+    try {
+      const installed = await node(projects.esm, [join(root, "dist", "workHook", "cli.js"), "install", copy, "--yes", "--key-store", "file", "--for", "antigravity"], { ...env, YOUGROW_WORK_KEY: key });
+      expect(installed.stderr).toBe("");
+      expect(installed.code).toBe(0);
+      expect(existsSync(join(home, ".claude"))).toBe(false);
+      expect(readFileSync(join(home, ".yougrow", "work-key.antigravity"), "utf8").trim()).toBe(key);
+
+      const hook = join(home, ".yougrow", "work-hook.mjs");
+      const event = (name: string, input: Record<string, unknown> | string) => node(home, [hook, "antigravity", name], env, typeof input === "string" ? input : JSON.stringify({ ...conversation, ...input }));
+      const start = await event("start", { hookEventName: "SessionStart" });
+      expect(start.code).toBe(0);
+      expect(start.stderr).toBe("");
+      expect(start.stdout.endsWith("\n")).toBe(true);
+      expect(JSON.parse(start.stdout)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: `This chat is recorded in Work as session ${WORK_SESSION}, not linked to a task yet.` } }] });
+      expect(await event("stop", { hookEventName: "Stop", fullyIdle: true })).toEqual({ code: 0, stdout: "{}\n", stderr: "" });
+      expect(await event("start", "not json")).toEqual({ code: 0, stdout: "{}\n", stderr: "" });
+      expect(await event("nonsense", {})).toEqual({ code: 0, stdout: "{}\n", stderr: "" });
+      expect(got.map((g) => [g.url, g.bearer, g.body ? (JSON.parse(g.body) as { event?: string }).event : null])).toEqual([
+        ["/api/v2/work/me", true, null],
+        ["/api/v2/work/sessions/events", true, "start"],
+        ["/api/v2/work/sessions/events", true, "stop"],
+      ]);
+    } finally {
+      server.close();
+    }
+  });
+
   it("runs every documented line as npx runs it: the package's one bin, with work-hook as its first word", async () => {
     // npx swaps the package for its bin and passes the rest, so the bin sees `work-hook install ...`.
     // Run from the tarball, offline, with a throwaway cache and home: nothing leaves this computer.
@@ -327,7 +375,7 @@ describe("the packed work-hook command", { timeout: 60_000 }, () => {
     try {
       const home = join(work, "npx-home");
       mkdirSync(join(home, ".claude"), { recursive: true });
-      expect(await npx(home, ["--version"])).toMatchObject({ code: 0, stdout: "0.6.2\n" });
+      expect(await npx(home, ["--version"])).toMatchObject({ code: 0, stdout: "0.7.0\n" });
       const installed = await npx(home, ["install", copy, "--yes", "--key-store", "file"], { YOUGROW_WORK_KEY: key });
       expect(installed.code).toBe(0);
       const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { hooks: Record<string, unknown[]> };

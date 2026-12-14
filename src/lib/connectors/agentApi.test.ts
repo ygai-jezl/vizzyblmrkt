@@ -100,6 +100,17 @@ describe("list_connections", () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
+  it("never counts a Google Drive and Slides connection as one an admin could share with Vizzy", async () => {
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    // As the server stores one now: no grants, since no grant on it is ever allowed.
+    await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { connectorId: "google-drive", account: "01234567890123456789", label: "alex@example.com", grants: [] });
+    await seed("dcn_bbbbbbbbbbbbbbbbbbbb");
+    expect((await agentConnections(A, forAdmin, { db, now: NOW })).body.notShared).toBe(false);
+    // A Search Console connection that isn't shared with Vizzy still says so.
+    await seed("dcn_cccccccccccccccccccc", { grants: [] });
+    expect((await agentConnections(A, forAdmin, { db, now: NOW })).body.notShared).toBe(true);
+  });
+
   it("lets Vizzy read for a member only when members may read too", async () => {
     await seed("dcn_aaaaaaaaaaaaaaaaaaaa", { grants: [...VIZZY, { to: "members", can: "read" }] });
     const r = await agentConnections(A, forMember, { db, now: NOW });

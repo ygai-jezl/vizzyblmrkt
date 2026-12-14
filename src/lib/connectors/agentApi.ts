@@ -51,6 +51,12 @@ function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state
   return null;
 }
 
+/** Whether a connection could be shared with Vizzy at all: never a files one (setGrants refuses its grants). */
+function sharable(c: Pick<DataConnection, "connectorId">): boolean {
+  const m = knownConnector(c.connectorId);
+  return !(m && givesFiles(m));
+}
+
 /** list_connections: the brand's connections Vizzy may see, their health and what each gives. */
 export async function agentConnections(ctx: TenantContext, actor: ConnectorActor, deps: Pick<ServiceDeps, "db" | "now" | "regionDb" | "controlDb"> = {}): Promise<AgentApiResult> {
   const now = deps.now ?? new Date();
@@ -99,7 +105,8 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
     status: 200,
     body: {
       connections,
-      notShared: rows.length > seen.length,
+      // A files connection is never shared with Vizzy (no grant can allow it), so it never counts as one an admin could share.
+      notShared: rows.filter(sharable).length > seen.filter(sharable).length,
       meanings: meaningsOf(connections.flatMap((c) => c.streams.flatMap((s) => s.measures))),
       asOf: now.toISOString(),
     },

@@ -168,6 +168,23 @@ describe("introRequest", () => {
   });
 });
 
+describe("introRequest, keeping intros", () => {
+  it("keeps the words offered as the person's draft with RAISE_INTRO_KEEP_ENABLED, and nothing without it", async () => {
+    const { w, docId, deps } = await world();
+    const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "research" });
+    const generate = async () => JSON.stringify({ subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme." });
+    const off = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
+    expect(off.body).not.toHaveProperty("kept");
+    expect((db.raw("contacts", jo) as { raiseIntro?: unknown }).raiseIntro).toBeUndefined();
+    vi.stubEnv("RAISE_INTRO_KEEP_ENABLED", "true");
+    const on = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
+    expect(on.body).toMatchObject({ kept: true });
+    expect((db.raw("contacts", jo) as { raiseIntro?: unknown }).raiseIntro).toMatchObject({
+      draft: { channel: "email", subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme.", privacyLine: null, offered: { subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme." }, drafted: true, at: NOW.toISOString() },
+    });
+  });
+});
+
 describe("a warm intro, when Route in names someone", () => {
   it("is written to the introducer: no investor profile or address, no privacy line, and email works for a LinkedIn only investor", async () => {
     const { w, docId, deps } = await world();

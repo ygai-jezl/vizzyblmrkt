@@ -38,3 +38,14 @@ export function isRaiseDeckLooksEnabled(): boolean {
 export function isRaiseLookResultsEnabled(): boolean {
   return isRaiseDeckLooksEnabled() && process.env.RAISE_LOOK_RESULTS_ENABLED === "true";
 }
+
+/**
+ * Keeping intros (RAISE_INTRO_KEEP_ENABLED; needs RAISE_REASONS_ENABLED): the intro an admin drafts
+ * on a person's Intro is saved on their record as they type, so a reload brings it back, and I sent
+ * it keeps the words sent beside Vizzy's own draft (src/lib/raise/said/kept.ts). They show under
+ * Intro, on the person's timeline and in Vizzy's read of the person. Off, nothing is kept, the draft
+ * lives only in the open tab as before, and intros already kept are not shown.
+ */
+export function isRaiseIntroKeepEnabled(): boolean {
+  return isRaiseReasonsEnabled() && process.env.RAISE_INTRO_KEEP_ENABLED === "true";
+}

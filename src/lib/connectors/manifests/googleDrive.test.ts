@@ -25,7 +25,7 @@ describe("the Google Drive and Slides manifest", () => {
     expect(manifest.produces.flatMap((p) => p.measures)).toEqual([]);
     expect(collectedStream(manifest)).toBeNull();
     expect(manifest.hooks).toEqual({});
-    expect(manifest.uses).toEqual(["files.pick"]);
+    expect(manifest.uses).toEqual(["files.pick", "files.save"]);
   });
 
   it("signs in with Google for drive.file alone, never a restricted or sensitive scope", () => {
@@ -35,16 +35,28 @@ describe("the Google Drive and Slides manifest", () => {
   });
 
   it("calls only Google's hosts, its verify request among them, and is never shared across brands", () => {
-    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "oauth2.googleapis.com"]);
+    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "slides.googleapis.com", "oauth2.googleapis.com"]);
+    expect(manifest.api.timeoutMs).toBe(30_000);
     expect(manifest.api.hosts).toContain(new URL(manifest.verify.url).hostname);
     expect(manifest.api.limits.source).toBeUndefined();
   });
 
-  it("says what it sees and what it never does, and promises no saving before anything saves", () => {
-    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "never"]);
-    expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never browses or searches your Drive");
-    const words = [manifest.summary, manifest.disconnect, ...manifest.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : "")), ...manifest.shares.flatMap((s) => [s.what, s.detail ?? "", s.where]), ...manifest.produces.map((p) => p.description)].join(" ");
-    expect(words).not.toMatch(/\bsav(e|es|ed|ing)\b|make new files|ones it makes/i);
+  it("says what it sees, the new Slides files it writes, and what it never does", () => {
+    expect(manifest.shares.map((s) => s.direction)).toEqual(["read", "write", "never"]);
+    const write = manifest.shares.find((s) => s.direction === "write")!;
+    expect(write.what).toBe("New Google Slides files, when you press Save to Google Slides on a deck");
+    expect(write.where).toContain("never changes or deletes the file afterwards");
+    expect(write.needs).toEqual(["https://www.googleapis.com/auth/drive.file"]);
+    expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never deletes, moves or shares a file");
+  });
+
+  it("says what Google's screen asks in Google's own terms, as an instruction, covering the files you pick and the Slides files it makes", () => {
+    const asks = manifest.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
+    // Google's consent line for drive.file: see, edit, create and delete only the files used with the app.
+    expect(asks).toMatch(/^On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it/);
+    expect(asks).toContain("the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.");
+    expect(asks.length).toBeLessThanOrEqual(200);
+    expect(manifest.summary).toContain("can only ever reach the files you pick and the Slides files it makes for you");
   });
 
   it("is offered only with its switch and this copy's Google client", () => {

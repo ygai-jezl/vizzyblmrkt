@@ -37,9 +37,10 @@ const grantsRoute = await import("./connections/[connectionId]/grants/route");
 const listRoute = await import("./route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
-const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
+const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE, SAVE_NOT_YOURS, SAVE_NOT_FILES } = await import("@/lib/connectors/picker");
 const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FILES_ERRORS, CONNECTOR_ERRORS } = await import("@/lib/connectors/messages");
-const { getForActor, filesConnectionId } = await import("@/lib/connectors/service");
+const { getForActor, filesConnectionId, filesSaveAccess, saveTargetFor } = await import("@/lib/connectors/service");
+const { humanActor } = await import("@/lib/connectors/grants");
 
 const ORIGIN = "https://app.yougrow.test";
 const admin = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -453,5 +454,59 @@ describe("the picker route", () => {
     vi.stubEnv("CONNECTORS_ENABLED", "false");
     expect((await pick("dcn_aaaaaaaaaaaaaaaaaaaa")).status).toBe(404);
     expect(session.getAdminContext).not.toHaveBeenCalled();
+  });
+});
+
+describe("saving with a Drive connection (files.save)", () => {
+  const actor = (ctx: typeof admin) => humanActor(ctx as never);
+
+  it("hands server code the signer's fresh token, the manifest and the connection, and logs no token", async () => {
+    const id = await connect();
+    const r = await filesSaveAccess(admin as never, actor(admin), id, { db: db as never });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.token).toBe("made-up-access");
+    expect(r.value.manifest.uses).toContain("files.save");
+    expect(r.value.connection).toMatchObject({ id, ownerUid: "usr_admin", connectorId: "google-drive" });
+    expect(logged.join("\n")).not.toContain("made-up-access");
+  });
+
+  it("refuses another admin, a member, another brand and a paused or disconnected connection", async () => {
+    const id = await connect();
+    const teammate = await filesSaveAccess(admin2 as never, actor(admin2), id, { db: db as never });
+    expect(teammate).toEqual({ ok: false, status: 403, error: "not_signer", message: SAVE_NOT_YOURS });
+    expect(await filesSaveAccess(member as never, actor(member), id, { db: db as never })).toMatchObject({ ok: false, status: 403 });
+    expect(await filesSaveAccess(otherBrand as never, actor(otherBrand), id, { db: db as never })).toMatchObject({ ok: false, status: 404 });
+    await changeDataConnection(admin as never, id, () => ({ patch: { status: "disconnected", disconnectedAt: "2026-12-13T09:30:00.000Z" }, activity: [] }), db);
+    expect(await filesSaveAccess(admin as never, actor(admin), id, { db: db as never })).toMatchObject({ ok: false, status: 409, error: "disconnected" });
+  });
+
+  it("refuses a numbers connection signed in with Google before its token is opened", async () => {
+    vi.stubEnv("CONNECTOR_SEARCH_CONSOLE_ENABLED", "true");
+    const at = "2026-12-13T09:00:00.000Z";
+    const sc = "dcn_dddddddddddddddddddd";
+    await createDataConnection(
+      admin as never,
+      { id: sc, connectorId: "search-console", method: "oauth_pkce", label: "Google Search Console", account: "sc-domain:example.com", ownerUid: "usr_admin", grants: [], secrets: {}, tokenExpiresAt: null, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null },
+      [{ kind: "connected", by: "usr_admin", at }],
+      db,
+    );
+    expect(await filesSaveAccess(admin as never, actor(admin), sc, { db: db as never })).toEqual({ ok: false, status: 400, error: "method_not_supported", message: SAVE_NOT_FILES });
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]) === TOKEN_URL)).toHaveLength(0);
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
+  });
+
+  it("names where an admin saves without opening a token: ready for the signer, not_signer for a teammate, none elsewhere", async () => {
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
+    const id = await connect();
+    const calls = fetchMock.mock.calls.length;
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "ready", connectionId: id, label: "alex@example.com" });
+    expect(await saveTargetFor(admin2 as never, actor(admin2), { db: db as never })).toEqual({ state: "not_signer" });
+    expect(await saveTargetFor(member as never, actor(member), { db: db as never })).toEqual({ state: "none" });
+    expect(await saveTargetFor(otherBrand as never, actor(otherBrand), { db: db as never })).toEqual({ state: "none" });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    // Turned off on this copy, a connection saves nothing.
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
   });
 });

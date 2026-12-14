@@ -121,7 +121,8 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
           </P>
           <P>
             This shows Google&apos;s Picker opens on that Google account&apos;s files, and names what you picked. YouGrow doesn&apos;t
-            open the file here and keeps nothing. It can only ever reach files you pick, never the rest of your Drive.
+            open the file here and keeps nothing. It can only ever reach files you pick and the Slides files it makes for you,
+            never the rest of your Drive.
           </P>
         </>
       ) : null}
@@ -172,7 +173,7 @@ export default function ConnectedDataHelp({
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
-        {files.length ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those.` : null}
+        {files.length ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those and the Slides files it makes for you.` : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>

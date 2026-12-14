@@ -17,7 +17,7 @@ import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
 import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
-import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, type PickerAccess } from "./picker";
+import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
 import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
@@ -872,6 +872,53 @@ export async function pickerAccess(ctx: TenantContext, actor: ConnectorActor, id
   // The token keeper may have just refreshed it: its expiry is on the record it wrote.
   const fresh = await load(ctx, id, deps);
   return { ok: true, status: 200, value: { accessToken: u.token, apiKey: settings.apiKey, appId: settings.appId, expiresAt: fresh?.tokenExpiresAt ?? null } };
+}
+
+/** A connection that saves files (files.save): the brand's own, signed in with Google, connected. */
+function savesFiles(conn: DataConnection, m: ConnectorManifest | null): m is ConnectorManifest {
+  return !conn.source && conn.method === "oauth_pkce" && conn.status === "connected" && !!m && givesFiles(m) && m.uses.includes("files.save");
+}
+
+/**
+ * Where this admin can save a file, without opening any token: ready with the connection they last
+ * signed in to (the newest when there are several), not_signer when the brand has one but someone
+ * else signed in to it, none when it has none. Only for an admin who may check connections; a
+ * connector turned off on this copy counts as none.
+ */
+export type SaveTarget = { state: "ready"; connectionId: string; label: string } | { state: "not_signer" } | { state: "none" };
+
+export async function saveTargetFor(ctx: TenantContext, actor: ConnectorActor, deps: ServiceDeps = {}): Promise<SaveTarget> {
+  const rows = (await forTenant(ctx, deps.db).dataConnections.find({ limit: LIST_LIMIT })).filter(
+    (c) => can(actor, "check", c.grants) && savesFiles(c, getConnector(c.connectorId)),
+  );
+  if (!rows.length) return { state: "none" };
+  const mine = actor.kind === "human" && actor.uid ? rows.filter((c) => c.ownerUid === actor.uid) : [];
+  const newest = mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  return newest ? { state: "ready", connectionId: newest.id, label: newest.label } : { state: "not_signer" };
+}
+
+/**
+ * What server code needs to save a new file with a files connection: its manifest, the connection
+ * and a fresh access token for its sign in (drive.file only, kept fresh by the token keeper). Never
+ * sent to a browser, logged or stored. The brand's own connection only, and only for the admin who
+ * signed in, so a file lands in the Drive of the person who asked for it.
+ */
+export interface FilesSaveAccess {
+  token: string;
+  manifest: ConnectorManifest;
+  connection: DataConnection;
+}
+
+export async function filesSaveAccess(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<ServiceResult<FilesSaveAccess>> {
+  const conn = await load(ctx, id, deps);
+  if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
+  if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
+  const m = knownConnector(conn.connectorId);
+  if (conn.source || !m || !givesFiles(m) || !m.uses.includes("files.save") || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", SAVE_NOT_FILES);
+  if (actor.kind !== "human" || !actor.uid || conn.ownerUid !== actor.uid) return refuse(403, "not_signer", SAVE_NOT_YOURS);
+  const u = await usable(ctx, actor, id, "check", deps);
+  if (!u.ok) return u.result;
+  return { ok: true, status: 200, value: { token: u.token, manifest: u.manifest, connection: u.conn } };
 }
 
 export interface CheckOutcome {

@@ -190,8 +190,9 @@ describe("a Google Drive and Slides connection on Connected", () => {
     const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
     expect(help).toContain(readsTitleOf(true));
     expect(help).toContain(readsTitleOf(false));
-    // Nothing saves a file yet, so neither page says it does.
-    for (const text of [drive, help]) expect(text).not.toMatch(/save a deck|saves for you|files (it|YouGrow) makes|Save button/i);
+    // Saving a deck makes new Slides files: the Listing says so in its write line, and both pages name them in the limit.
+    expect(drive).toContain("New Google Slides files, when you press Save to Google Slides on a deck");
+    for (const text of [drive, help]) expect(text).toContain("the Slides files it makes for you");
   });
 
   it("words its Sign in with Google card as the help page's steps do, with no property and no read of your Drive", () => {
@@ -203,13 +204,13 @@ describe("a Google Drive and Slides connection on Connected", () => {
     };
     const drive = card("google-drive", ["oauth_pkce"]);
     expect(drive).toContain(FILES_SIGN_IN_PICK);
-    expect(drive).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
+    expect(drive).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.");
     expect(drive).not.toMatch(/property/i);
     expect(drive).not.toMatch(/read your Google Drive/i);
     // The help page's steps for it say the same two things.
     const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
     expect(help).toContain(FILES_SIGN_IN_PICK);
-    expect(help).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker.");
+    expect(help).toContain("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes.");
     // A numbers connector's card is unchanged.
     expect(card("google-analytics", ["oauth_pkce", "share_access"])).toContain("Pick the Google account that can see your property. YouGrow asks only to read your Google Analytics 4 data.");
   });
@@ -244,7 +245,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
     // Nothing asks Drive for the file after a pick, so no line says YouGrow checked it or can open it.
     const lines = [CARD_BUTTONS.pick, DRIVE_COPY.lead, DRIVE_COPY.picked(["Pitch deck"]), LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesLimit, FILES_UNLOCKS];
     for (const l of lines) expect(l).not.toMatch(/\bcheck|can open|YouGrow opens|for YouGrow to/i);
-    expect(LISTING_COPY.filesLimit).toBe("YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.");
+    expect(LISTING_COPY.filesLimit).toBe("YouGrow can only ever reach files you pick in Google's Picker and the Slides files it makes for you, never the rest of your Drive.");
     expect(FILES_UNLOCKS).toBe("Picking your own Google Docs, Slides and Sheets in Google's Picker");
     expect(CARD_BUTTONS.pick).toBe("Try Google's Picker");
     expect(DRIVE_COPY.lead).toContain("YouGrow doesn't open it and keeps nothing");
@@ -255,7 +256,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain("Google's Picker opens on your Google account's files. Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.");
     expect(help).toContain("This shows Google's Picker opens on that Google account's files, and names what you picked. YouGrow doesn't open the file here and keeps nothing.");
     expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing|for YouGrow to open|YouGrow uses only|want YouGrow to|Used for what/);
-    expect(help).toContain("you pick your own files in Google's Picker, and YouGrow can only ever reach those.");
+    expect(help).toContain("you pick your own files in Google's Picker, and YouGrow can only ever reach those and the Slides files it makes for you.");
     expect(help).toContain(FILES_UNLOCKS);
   });
 

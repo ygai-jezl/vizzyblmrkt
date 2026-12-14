@@ -704,6 +704,45 @@ describe("recording checks", () => {
     expect((await done).recorded).toBe(1);
   });
 
+  it("a round that can't reach Drive keeps a Check again's trash it never saw, so investors get no Open", async () => {
+    const FILE_B = "1ZyXwVuTsRqPoNmLkJiHgFe";
+    freshDrive({ [FILE]: driveFile(FILE), [FILE_B]: driveFile(FILE_B) });
+    for (const [id, fileId] of [["s_cap_table", FILE], ["s_forecast", FILE_B]] as const) {
+      await ok(pick({ id, fileId }));
+      await ok(roomAdminChange(ACME, { op: "item", id, status: "ready" }, deps()));
+    }
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+    // The round reads the room (cap table: ok), then the forecast. While that read is out, a Check
+    // again finds the cap table in the trash and is recorded, then an admin pauses the connection.
+    const slow = driveTransport({
+      [FILE_B]: (async () => {
+        const at = new Date(clock.getTime() + 1000).toISOString();
+        await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: { at, state: "trashed", anyone: "people" } }], db);
+        await patchConnection({ pausedAt: at, pausedBy: "usr_admin" });
+        clock = new Date(clock.getTime() + 2000);
+        return new Response(JSON.stringify(driveFile(FILE_B)), { status: 200, headers: { "content-type": "application/json" } });
+      }) as unknown as () => Response,
+    });
+    expect((await stored()).items.s_cap_table!.file!.check.state).toBe("ok");
+    await checkRoomFiles(ACME, ["s_forecast", "s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport: slow, limit: async () => false, log: () => {} } });
+    const after = await stored();
+    expect(after.items.s_cap_table!.file!.check).toMatchObject({ state: "paused", anyone: "people", drive: "trashed" });
+    const page = roomPageView(after, { brand: "Acme", logo: null, name: null, firm: null }, { files: true });
+    expect(page.sections.flatMap((s) => s.items).find((i) => i.name === "Cap table")!.link).toBeNull();
+    expect(page.ready).toBe(1);
+  });
+
+  it("carries who can open a file from the check kept at write time, not the round's early copy", async () => {
+    await ok(pick());
+    // A round that read the cap table when only people added could open it, writing gone after a
+    // Check again found it open to anyone with the link: who can open it is the newer check's.
+    const later = new Date(NOW.getTime() + HOUR).toISOString();
+    await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: { at: later, state: "ok", anyone: "link" } }], db);
+    const at = new Date(NOW.getTime() + 2 * HOUR).toISOString();
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, carry: true, check: { at, state: "gone", anyone: "people" } }], db)).toBe(1);
+    expect((await stored()).items.s_cap_table!.file!.check).toEqual({ at, state: "gone", anyone: "link" });
+  });
+
   it("knows the same kinds of sharing the connector reads", () => {
     expect([...ROOM_FILE_ANYONE]).toEqual([...DRIVE_SHARING]);
   });

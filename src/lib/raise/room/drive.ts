@@ -5,7 +5,7 @@ import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/t
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, type RoomCheckWrite, type RoomState } from "./store";
-import { ROOM_LIMITS as L, cleanRoomText, driveSaid, type RoomFile, type RoomFileCheck } from "./types";
+import { ROOM_LIMITS as L, carriedFrom, cleanRoomText, type RoomFile, type RoomFileCheck } from "./types";
 
 /**
  * Checking the data room's picked Drive files again (isRoomDriveEnabled): on pick, on Check again,
@@ -43,17 +43,13 @@ export interface RoomDriveDeps {
  */
 export function checkOf(read: DriveFileRead, was: RoomFileCheck | null, at: string): RoomFileCheck | null {
   if (read.ok) return { at, state: read.file.trashed ? "trashed" : "ok", anyone: read.file.sharing };
-  const anyone = was?.anyone ?? "unknown";
   switch (read.why) {
     case "gone":
     case "no_access":
-      return { at, state: read.why, anyone };
     case "paused":
     case "disconnected":
-    case "signin_ended": {
-      const drive = driveSaid(was);
-      return { at, state: read.why, anyone, ...(drive ? { drive } : {}) };
-    }
+    case "signin_ended":
+      return { at, state: read.why, ...carriedFrom(was, read.why) };
     default:
       // held, later, busy, off, bad_file: nothing to record.
       return null;
@@ -136,7 +132,8 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
       else round.later += 1;
       continue;
     }
-    writes.push({ itemId: id, connectionId: file.connectionId, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });
+    // What Drive didn't say this time is carried from the check kept when it is written (carry).
+    writes.push({ itemId: id, connectionId: file.connectionId, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : { carry: true }) });
   }
   round.recorded = await recordRoomChecks(ctx, writes, deps.db);
   return round;

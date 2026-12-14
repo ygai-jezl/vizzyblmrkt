@@ -168,11 +168,25 @@ const RoomFileCheckSchema = z.object({
 });
 export type RoomFileCheck = z.infer<typeof RoomFileCheckSchema>;
 
+const isDriveState = (state: string): state is RoomDriveState => (ROOM_DRIVE_STATES as readonly string[]).includes(state);
+
 /** What Drive itself last said about a file: the check's own state when Drive answered it, else what it kept, or null. */
 export function driveSaid(check: RoomFileCheck | null | undefined): RoomDriveState | null {
   if (!check) return null;
-  const state = check.state as string;
-  return (ROOM_DRIVE_STATES as readonly string[]).includes(state) ? (state as RoomDriveState) : (check.drive ?? null);
+  return isDriveState(check.state) ? check.state : (check.drive ?? null);
+}
+
+/**
+ * What a check that didn't learn everything from Drive keeps from the check before it: who could open
+ * the file (Drive didn't say), and, when the connection couldn't be used, what Drive last said. The
+ * store works it out from the check kept at write time, so a slow round never brings back an older
+ * answer under a newer time.
+ */
+export function carriedFrom(was: RoomFileCheck | null | undefined, state: RoomFileState): Pick<RoomFileCheck, "anyone" | "drive"> {
+  const anyone = was?.anyone ?? "unknown";
+  if (isDriveState(state)) return { anyone };
+  const drive = driveSaid(was);
+  return { anyone, ...(drive ? { drive } : {}) };
 }
 
 const RoomFileSchema = z.object({

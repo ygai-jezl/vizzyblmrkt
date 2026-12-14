@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
-import { RoomDocSchema, type RoomDoc, type RoomFile } from "./types";
+import { RoomDocSchema, carriedFrom, type RoomDoc, type RoomFile } from "./types";
 
 /**
  * The data room's store (RAISE_ROOM_ENABLED): the brand's one room doc, kind "room" in raise_docs,
@@ -99,6 +99,12 @@ export interface RoomCheckWrite {
   /** The file checked: nothing is written when the item's file changed since. */
   fileId: string;
   check: RoomFile["check"];
+  /**
+   * The read didn't learn everything from Drive (gone, no access, or the connection couldn't be used):
+   * who can open the file, and what Drive last said, come from the check kept when this is written,
+   * never from the copy the round read at its start.
+   */
+  carry?: boolean;
   /** Drive's name and edit date now, when the check read them. */
   name?: string;
   modifiedTime?: string | null;
@@ -134,7 +140,8 @@ export async function recordRoomChecks(ctx: TenantContext, writes: readonly Room
           const was = items[w.itemId];
           if (!was?.file || was.file.fileId !== w.fileId || was.file.connectionId !== w.connectionId) continue;
           if (Date.parse(w.check.at) < Date.parse(was.file.check.at)) continue;
-          const file: RoomFile = { ...was.file, check: w.check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
+          const check = w.carry ? { at: w.check.at, state: w.check.state, ...carriedFrom(was.file.check, w.check.state) } : w.check;
+          const file: RoomFile = { ...was.file, check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
           if (same(file, was.file)) continue;
           items[w.itemId] = { ...was, file };
           changed.add(w.itemId);

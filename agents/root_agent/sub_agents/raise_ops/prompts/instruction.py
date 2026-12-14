@@ -271,7 +271,9 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   anyone with the link can open it, anyone on the internet can, it is in the
   Drive trash (anyone it's shared with can still open it until Drive deletes
   it forever), Drive can't find it, or Drive no longer lets YouGrow check it.
-  Never say a file in the trash is safe from investors. Mention an `info`
+  While the connection can't be used, a warning says that at the last check
+  anyone with the link or on the internet could open it: say it is from the
+  last check, not now. Never say a file in the trash is safe from investors. Mention an `info`
   line (only people added in Drive or anyone at your organisation can open
   it) when they ask who can open their files. You never change who can open
   a file.

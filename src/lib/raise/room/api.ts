@@ -43,7 +43,7 @@ import {
  * Drive and Slides connection the admin signed in to, asks Drive for the file and keeps what Drive
  * said, never what the browser sent. The item's link becomes the file's link and where it lives
  * Google Drive; its status stays. `check` checks an item's file again. Pasting another link, or
- * setting where it lives to another tool, drops the file.
+ * setting where it lives to another tool, drops the file; clearing where it lives keeps it.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -145,6 +145,7 @@ const DRIVE_REFUSED: Record<DriveFileWhy, ApiResult> = {
   paused: { status: 409, body: { error: "drive_paused" } },
   disconnected: { status: 409, body: { error: "drive_disconnected" } },
   signin_ended: { status: 409, body: { error: "drive_signin_ended" } },
+  held: { status: 503, body: { error: "drive_held" } },
   later: { status: 503, body: { error: "drive_later" } },
   busy: { status: 503, body: { error: "drive_later" } },
   off: { status: 404, body: { error: "not_found" } },
@@ -226,8 +227,10 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
           if (!knownItem(body.id, r.custom)) return refuse("not_found");
           const was = r.items[body.id] ?? { at };
           whereWas = was.where;
-          // Another link, or another tool, drops the picked file: what it says would no longer be about the link.
-          const dropFile = !!was.file && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (body.where !== undefined && body.where !== "google_drive"));
+          // Another link, or another tool, drops the picked file: what it says would no longer be about
+          // the link. Only clearing where it lives keeps it, with its link, its checks and the investor
+          // page's trash rule.
+          const dropFile = !!was.file && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (!!body.where && body.where !== "google_drive"));
           const next: RoomItemState = {
             ...was,
             ...(dropFile ? { file: undefined } : {}),
@@ -328,6 +331,7 @@ async function checkAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): P
   if (!room.room?.items[itemId]?.file) return { status: 409, body: { error: "no_file" } };
   const round = await checkRoomFiles(ctx, [itemId], ctx.userId ?? "", driveDeps(deps));
   if (round.stopped === "off") return { status: 404, body: { error: "not_found" } };
+  if (round.held) return DRIVE_REFUSED.held;
   if (round.stopped === "busy" || round.later) return DRIVE_REFUSED.later;
   return roomRead(ctx, deps);
 }

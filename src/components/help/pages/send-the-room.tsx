@@ -37,7 +37,7 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
         unlocks={
           <>
             <li>One link per investor that you can switch off at any time</li>
-            <li>A note with the link and what is still missing, sent from your own mailbox</li>
+            <li>A note with the link and what is still on its way, sent from your own mailbox</li>
             <li>Room shared on the person, so your board shows who has the room</li>
           </>
         }

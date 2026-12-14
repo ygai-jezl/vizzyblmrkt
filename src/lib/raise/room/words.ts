@@ -88,7 +88,8 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   drive_paused: "Drive checks are paused for this connection. Resume it in Settings › Connections › Connected, then try again.",
   drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connections › Browse.",
   drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connections › Connected, then try again.",
-  drive_later: "Drive is busy right now. Try again in a minute.",
+  drive_held: "Drive checks on this connection are paused for a while after calls failed. They start again by themselves within an hour, so try again then.",
+  drive_later: "Drive can't be checked just now: too many requests, or Google is slow to answer. Try again in a minute.",
 };
 
 export function roomMessage(error: string | undefined): string {
@@ -140,7 +141,8 @@ export const ROOM_SEND_WORDS = {
   sentIt: "I sent it",
   sent: "Saved: Room shared and Last touch are today.",
   sharedOn: "Room shared",
-  gaps: (n: number) => (n === 1 ? "1 item is still missing" : `${n} items are still missing`),
+  /** Beside the investor's count: true for a Missing item and for a Ready one whose file can't be opened, as the page says it. */
+  gaps: (n: number) => (n === 1 ? "1 item is still on its way" : `${n} items are still on their way`),
   allReady: "Every item is ready",
 } as const;
 
@@ -247,36 +249,42 @@ export const ROOM_DRIVE_WORDS = {
   trashed: "This file is in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever, after 30 days. Restore it and change its sharing, or delete it forever in Drive.",
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
+  /** While the connection can't be used: what the last check Drive answered found, said as then. */
+  lastPublic: "At the last check, anyone on the internet could find and open this file.",
+  lastLink: "At the last check, anyone with the link could open this file. Investors you didn't invite could see it.",
   paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",
   disconnected: "Not checked: the Google account this file came from is disconnected.",
   signinEnded: "Not checked: Google ended this connection's sign in. Sign in again in Settings › Connections › Connected.",
 } as const;
 
 /**
- * What a picked file's last check says, as one line: a warning (anyone can open it, or no investor
- * can) or information. Null when there is nothing to say (who can open it is unknown).
+ * What a picked file's last check says, as lines: a warning (anyone can open it, or no investor can)
+ * or information. While the connection can't be used (paused, disconnected, sign in ended), a link or
+ * internet warning the last check found stays, said as of then, above why it wasn't checked. Empty
+ * when there is nothing to say (who can open it is unknown).
  */
-export function fileCheckLine(check: RoomFileCheck): { text: string; warning: boolean } | null {
+export function fileCheckLines(check: RoomFileCheck): Array<{ text: string; warning: boolean }> {
   const D = ROOM_DRIVE_WORDS;
+  const known = check.anyone === "public" ? [{ text: D.lastPublic, warning: true }] : check.anyone === "link" ? [{ text: D.lastLink, warning: true }] : [];
   switch (check.state) {
     case "trashed":
-      return { text: D.trashed, warning: true };
+      return [{ text: D.trashed, warning: true }];
     case "gone":
-      return { text: D.gone, warning: true };
+      return [{ text: D.gone, warning: true }];
     case "no_access":
-      return { text: D.noAccess, warning: true };
+      return [{ text: D.noAccess, warning: true }];
     case "paused":
-      return { text: D.paused, warning: false };
+      return [...known, { text: D.paused, warning: false }];
     case "disconnected":
-      return { text: D.disconnected, warning: false };
+      return [...known, { text: D.disconnected, warning: false }];
     case "signin_ended":
-      return { text: D.signinEnded, warning: false };
+      return [...known, { text: D.signinEnded, warning: false }];
     case "ok":
-      if (check.anyone === "public") return { text: D.public, warning: true };
-      if (check.anyone === "link") return { text: D.link, warning: true };
-      if (check.anyone === "domain") return { text: D.domain, warning: false };
-      if (check.anyone === "people") return { text: D.people, warning: false };
-      return null;
+      if (check.anyone === "public") return [{ text: D.public, warning: true }];
+      if (check.anyone === "link") return [{ text: D.link, warning: true }];
+      if (check.anyone === "domain") return [{ text: D.domain, warning: false }];
+      if (check.anyone === "people") return [{ text: D.people, warning: false }];
+      return [];
   }
 }
 

@@ -10,7 +10,7 @@ import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, roomDocId } from "./store";
 import { ROOM_FILE_ANYONE, type RoomItemView } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
-import { ROOM_DRIVE_WORDS } from "./words";
+import { ROOM_DRIVE_WORDS, ROOM_MESSAGES, fileCheckLines } from "./words";
 import { DRIVE_SHARING, pickedFileMeta } from "@/lib/connectors/files";
 import { readRoomPack } from "./chat/pack";
 import { roomPageView } from "./pageView";
@@ -185,6 +185,18 @@ describe("pasting over a picked file", () => {
     expect((await stored()).items.s_cap_table!.file).toBeUndefined();
   });
 
+  it("keeps the file when where it lives is only cleared, and drops it for another tool", async () => {
+    let cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready" }, deps())), "s_cap_table");
+    cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", where: null }, deps())), "s_cap_table");
+    expect(cap).toMatchObject({ where: null, link: LINK, status: "ready" });
+    expect(cap.file).not.toBeNull();
+    expect((await stored()).items.s_cap_table!.file).toMatchObject({ connectionId: CONN, fileId: FILE });
+    // Another tool drops it, and the link stays.
+    cap = item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", where: "dropbox" }, deps())), "s_cap_table");
+    expect(cap.file).toBeNull();
+    expect(cap.link).toBe(LINK);
+  });
+
   it("drops the file when the link is cleared or where it lives changes", async () => {
     await ok(pick({ id: "s_forecast" }));
     expect(item(await ok(roomAdminChange(ACME, { op: "item", id: "s_cap_table", link: "" }, deps())), "s_cap_table").file).toBeNull();
@@ -253,6 +265,22 @@ describe("checking a picked file again", () => {
     const before = await stored();
     expect(await checkAgain()).toEqual({ status: 503, body: { error: "drive_later" } });
     expect(await stored()).toEqual(before);
+  });
+
+  it("says a connection held after failures starts again by itself, and our own limit is the busy line too", async () => {
+    const before = await stored();
+    // Paused for a while after failures (not by an admin): Drive isn't asked.
+    await patchConnection({ health: { ...(await forTenant(ACME, db).dataConnections.getById(CONN))!.health, state: "paused", failures: 5, pausedUntil: new Date(clock.getTime() + 30 * 60_000).toISOString() } });
+    expect(await checkAgain()).toEqual({ status: 503, body: { error: "drive_held" } });
+    expect(await pick()).toEqual({ status: 503, body: { error: "drive_held" } });
+    expect(transport).not.toHaveBeenCalled();
+    expect(await stored()).toEqual(before);
+    // YouGrow's own limit for the connection: the busy line, which says it is too many requests, not who asked.
+    await patchConnection({ health: { ...(await forTenant(ACME, db).dataConnections.getById(CONN))!.health, state: "ok", failures: 0, pausedUntil: null } });
+    expect(await roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps({ drive: { transport, limit: async () => true, log: () => {} } }))).toEqual({ status: 503, body: { error: "drive_later" } });
+    expect(ROOM_MESSAGES.drive_held).toContain("start again by themselves");
+    expect(ROOM_MESSAGES.drive_later).toContain("too many requests");
+    expect(ROOM_MESSAGES.drive_later).not.toMatch(/slow down|asked/);
   });
 
   it("is for admins, on an item with a file, in the brand's own room", async () => {
@@ -351,7 +379,7 @@ describe("the background check when the Room tab opens", () => {
     // The connector asks its limit per connection and per brand: the connection's is reached after one call.
     const drive = { transport, log: () => {}, limit: async (_s: string, c: { prefix: string }) => c.prefix.startsWith("connector-conn") && calls++ > 0 };
     const round = await checkRoomFiles(ACME, ["s_cap_table", "s_forecast"], "usr_admin", { db, now: () => NOW, drive });
-    expect(round).toEqual({ recorded: 1, later: 0, stopped: "busy" });
+    expect(round).toEqual({ recorded: 1, later: 0, held: 0, stopped: "busy" });
   });
 
   const THREE = ["s_cap_table", "s_forecast", "s_debts"];
@@ -419,6 +447,23 @@ describe("Vizzy's read of a picked file", () => {
     clock = new Date(NOW.getTime() + 7 * HOUR);
     await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } });
     expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: null, warning: null, info: ROOM_DRIVE_WORDS.disconnected });
+  });
+
+  it("keeps a known link or internet warning, as of the last check, when the connection can't be used", async () => {
+    transport = driveTransport({ [FILE]: driveFile(FILE, { permissions: [{ type: "anyone" }] }) });
+    await ok(pick());
+    await patchConnection({ status: "disconnected" });
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } });
+    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "disconnected", anyone: "link" });
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: null, warning: ROOM_DRIVE_WORDS.lastLink, info: ROOM_DRIVE_WORDS.disconnected });
+    // The Room tab shows both lines, the warning first.
+    const check = (state: "paused" | "disconnected" | "signin_ended", anyone: "public" | "link" | "domain" | "people" | "unknown") => fileCheckLines({ at: clock.toISOString(), state, anyone });
+    expect(check("disconnected", "link")).toEqual([{ text: ROOM_DRIVE_WORDS.lastLink, warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
+    expect(check("paused", "public")).toEqual([{ text: ROOM_DRIVE_WORDS.lastPublic, warning: true }, { text: ROOM_DRIVE_WORDS.paused, warning: false }]);
+    expect(check("signin_ended", "link")[0]).toEqual({ text: ROOM_DRIVE_WORDS.lastLink, warning: true });
+    // Only people added, an organisation, or unknown: no warning, as before.
+    for (const anyone of ["people", "domain", "unknown"] as const) expect(check("paused", anyone)).toEqual([{ text: ROOM_DRIVE_WORDS.paused, warning: false }]);
   });
 
   it("gives no file with Drive off", async () => {

@@ -12,7 +12,7 @@ import { ROOM_HREF } from "./paths";
 import { readRoomChecked } from "./store";
 import { ROOM_SUGGEST_STATUSES, openRoomSuggestions, roomItemHref, suggestRoomChange, type SuggestRoomError } from "./suggestions";
 import { ROOM_ITEM_ID, ROOM_LIMITS as L, roomView, type RoomItemView, type RoomKit, type RoomStatus } from "./types";
-import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, checkedByDrive, fileCheckLine, fileKind } from "./words";
+import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, checkedByDrive, fileCheckLines, fileKind } from "./words";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED with VIZZY_RAISE_ENABLED), for Raise Ops'
@@ -111,7 +111,7 @@ export interface RoomFileForVizzy {
   editedAt: string | null;
   /** When Drive last answered about it; null when the connection couldn't be used. */
   checkedAt: string | null;
-  /** The Room tab's warning: anyone can open it, it is in the trash (where people it's shared with can still open it), Drive can't find it, or Drive no longer lets YouGrow check it. */
+  /** The Room tab's warning: anyone can open it, it is in the trash (where people it's shared with can still open it), Drive can't find it, or Drive no longer lets YouGrow check it; while the connection can't be used, that anyone with the link or on the internet could open it at the last check. */
   warning: string | null;
   /** The Room tab's information line: only people added or anyone at the brand's organisation can open it, or why it wasn't checked. */
   info: string | null;
@@ -188,14 +188,14 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
 }
 
 function fileForVizzy(f: NonNullable<RoomItemView["file"]>): RoomFileForVizzy {
-  const line = fileCheckLine(f.check);
+  const lines = fileCheckLines(f.check);
   return {
     name: f.name,
     kind: fileKind(f.mimeType),
     editedAt: f.editedAt,
     checkedAt: checkedByDrive(f.check) ? f.check.at : null,
-    warning: line?.warning ? line.text : null,
-    info: line && !line.warning ? line.text : null,
+    warning: lines.find((l) => l.warning)?.text ?? null,
+    info: lines.find((l) => !l.warning)?.text ?? null,
   };
 }
 

@@ -18,9 +18,9 @@ import { ROOM_PAGE_HEADERS, roomGoneHtml } from "./pageHtml";
 import { roomPage, type RoomPageDeps } from "./public";
 import { roomGapReviewItems } from "./review";
 import { roomLinkRequest, roomSendContext, roomSentRequest } from "./sendApi";
-import { roomDocId } from "./store";
-import { ROOM_TOKEN } from "./types";
-import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS, ROOM_SEND_WORDS } from "./words";
+import { readRoom, roomDocId } from "./store";
+import { ROOM_TOKEN, roomView } from "./types";
+import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_WORDS } from "./words";
 
 /**
  * Data room links (RAISE_ROOM_LINKS_ENABLED, room PR 3): one private room page per investor, Send the
@@ -269,6 +269,35 @@ describe("the investor's room page with a file picked from Drive", () => {
     expect(page.html).toContain(ROOM_PAGE_WORDS.title("Acme"));
     expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
     expect(ROOM_SEND_WORDS.body(send.firstName, send.link!, send.gaps)).toMatch(/Still on their way: [^\n]*Cap table/);
+  });
+
+  it("the panel's words beside the count say on its way, true for a Missing item and a Ready one whose file can't be opened", async () => {
+    __resetRateLimitState();
+    await picked(driveFile(FILE, { trashed: true }));
+    // Every other item is Ready: the Room tab has nothing Missing.
+    const others = roomView(await readRoom(ACME, db)).items.filter((i) => i.id !== "s_cap_table" && i.status === "missing");
+    for (const i of others) expect((await roomAdminChange(ACME, { op: "item", id: i.id, status: "ready" }, { db, now: () => NOW, granted: yes, log: () => {} })).status).toBe(200);
+    expect(roomView(await readRoom(ACME, db)).items.filter((i) => i.status === "missing")).toEqual([]);
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toEqual(["Cap table"]);
+    expect(send.ready).toBe(send.counted - 1);
+    expect(ROOM_SEND_WORDS.gaps(send.gaps.length)).toBe("1 item is still on its way");
+    expect(ROOM_SEND_WORDS.gaps(3)).toBe("3 items are still on their way");
+    // Review is for the team, from the team's statuses: nothing is Missing, so it has no row. The Room
+    // tab warns about the trashed file on its own line.
+    await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    expect(await roomGapReviewItems(ACME, db, { granted: yes })).toEqual([]);
+  });
+
+  it("Review still names only the team's Missing items, never a Ready one whose file is in the trash", async () => {
+    __resetRateLimitState();
+    await picked(driveFile(FILE, { trashed: true }));
+    await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    const missing = roomView(await readRoom(ACME, db)).items.filter((i) => i.status === "missing").map((i) => i.name);
+    const items = await roomGapReviewItems(ACME, db, { granted: yes });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.detail).toBe(ROOM_REVIEW_WORDS.rowDetail(missing));
+    expect(items[0]!.detail).not.toContain("Cap table");
   });
 
   it("Send the room counts a picked file that opens as ready, and with Drive off is as before Drive", async () => {

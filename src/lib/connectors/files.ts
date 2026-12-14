@@ -60,12 +60,13 @@ export interface DriveFileMeta {
 
 /**
  * Why a file couldn't be read: gone (Drive can't find it for this account), no_access (Drive
- * refused this file), paused or disconnected (the connection), off (Google Drive and Slides is off
- * on this copy), later (a rate limit or Google being slow: try again later), busy (our own limits
- * for this connection), signin_ended (Google ended the sign in; the connection says so), bad_file
- * (an id that isn't one).
+ * refused this file), paused or disconnected (the connection), held (the connection is paused for a
+ * while after failed calls or Google asking to slow down, up to an hour, and starts again by
+ * itself), off (Google Drive and Slides is off on this copy), later (a rate limit or Google being
+ * slow: try again later), busy (our own limits for this connection), signin_ended (Google ended the
+ * sign in; the connection says so), bad_file (an id that isn't one).
  */
-export type DriveFileWhy = "gone" | "no_access" | "paused" | "disconnected" | "off" | "later" | "busy" | "signin_ended" | "bad_file";
+export type DriveFileWhy = "gone" | "no_access" | "paused" | "disconnected" | "held" | "off" | "later" | "busy" | "signin_ended" | "bad_file";
 export type DriveFileRead = { ok: true; file: DriveFileMeta } | { ok: false; why: DriveFileWhy };
 
 /** A Google Drive and Slides connection: a files connector, signed in with Google, the brand's own. */
@@ -123,8 +124,8 @@ async function opened(ctx: TenantContext, connectionId: string, by: string, deps
   if (!manifest) return { ok: false, why: "off" };
   if (conn.pausedAt) return { ok: false, why: "paused" };
   const now = deps.now ?? new Date();
-  // Paused for a while after failures (not by an admin): try again later.
-  if (conn.health.pausedUntil && Date.parse(conn.health.pausedUntil) > now.getTime()) return { ok: false, why: "later" };
+  // Paused for a while after failures (not by an admin): it starts again by itself.
+  if (conn.health.pausedUntil && Date.parse(conn.health.pausedUntil) > now.getTime()) return { ok: false, why: "held" };
   const kept = await connectionToken(ctx, conn, manifest, by, deps);
   if (kept.ok) return { ok: true, conn, manifest, token: kept.token };
   if (!kept.recorded) {

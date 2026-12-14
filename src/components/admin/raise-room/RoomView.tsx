@@ -17,7 +17,7 @@ import {
   ROOM_WORDS as W,
   agoWords,
   checkedByDrive,
-  fileCheckLine,
+  fileCheckLines,
   fileLine,
   roomMessage,
   shortDay,
@@ -454,7 +454,7 @@ export function RoomView({
 
 /** Under an item with a picked file: its name, kind and edit date, the last check, and what it found. */
 function FileLines({ file, nowMs, busy, canCheck, onCheck }: { file: NonNullable<RoomItemView["file"]>; nowMs: number; busy: boolean; canCheck: boolean; onCheck: () => void }) {
-  const line = fileCheckLine(file.check);
+  const lines = fileCheckLines(file.check);
   return (
     <div className="mt-1 space-y-0.5 text-xs">
       <p className="text-neutral-700 dark:text-neutral-300">{fileLine(file, nowMs)}</p>
@@ -466,12 +466,12 @@ function FileLines({ file, nowMs, busy, canCheck, onCheck }: { file: NonNullable
           </button>
         ) : null}
       </p>
-      {line ? (
-        <p className={line.warning ? "text-amber-800 dark:text-amber-300" : "text-neutral-600 dark:text-neutral-400"}>
+      {lines.map((line) => (
+        <p key={line.text} className={line.warning ? "text-amber-800 dark:text-amber-300" : "text-neutral-600 dark:text-neutral-400"}>
           {line.warning ? <span aria-hidden="true">⚠ </span> : null}
           {line.text}
         </p>
-      ) : null}
+      ))}
     </div>
   );
 }

@@ -48,7 +48,7 @@ export function checkOf(read: DriveFileRead, was: RoomFileCheck | null, at: stri
     case "signin_ended":
       return { at, state: read.why, anyone };
     default:
-      // later, busy, off, bad_file: nothing to record.
+      // held, later, busy, off, bad_file: nothing to record.
       return null;
   }
 }
@@ -76,16 +76,19 @@ export function staleFiles(room: Pick<RoomState, "items"> | null, now: Date, max
     .map(([id]) => id);
 }
 
-const CONNECTION_STATES = new Set(["paused", "disconnected", "signin_ended"]);
+/** A connection's answer for every file on it: asked once per round. */
+const CONNECTION_STATES = new Set(["paused", "disconnected", "signin_ended", "held"]);
 
 /**
  * What a round did: how many checks it wrote (not one left out as older, or for a file picked again
- * meanwhile), how many files Drive asked to try later (nothing recorded for them), and whether it
- * stopped early, because Drive is off on this copy or our own limits for a connection were reached.
+ * meanwhile), how many files Drive asked to try later, how many were on a connection paused for a
+ * while after failures (nothing recorded for either), and whether it stopped early, because Drive is
+ * off on this copy or our own limits for a connection were reached.
  */
 export interface RoomCheckRound {
   recorded: number;
   later: number;
+  held: number;
   stopped: "off" | "busy" | null;
 }
 
@@ -95,7 +98,7 @@ export interface RoomCheckRound {
  * ended its sign in. One connection's paused, disconnected or ended sign in is asked once per round.
  */
 export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly string[], by: string, deps: RoomDriveDeps = {}): Promise<RoomCheckRound> {
-  const round: RoomCheckRound = { recorded: 0, later: 0, stopped: null };
+  const round: RoomCheckRound = { recorded: 0, later: 0, held: 0, stopped: null };
   if (!isRoomDriveEnabled()) return { ...round, stopped: "off" };
   if (!itemIds.length) return round;
   const room = await readRoom(ctx, deps.db);
@@ -122,7 +125,8 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
     }
     const check = checkOf(read, file.check, at);
     if (!check) {
-      round.later += 1;
+      if (!read.ok && read.why === "held") round.held += 1;
+      else round.later += 1;
       continue;
     }
     writes.push({ itemId: id, connectionId: file.connectionId, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });

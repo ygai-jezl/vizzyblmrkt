@@ -502,10 +502,11 @@ def get_raise_room(tool_context: ToolContext) -> dict:
     (a file picked from Google Drive for it, or null). A `file` has `name`, `kind` (such as "Google
     Slides"), `editedAt`, `checkedAt` (when Drive last answered, or null), `warning` (anyone can
     open it, it is in the trash where anyone it's shared with can still open it, Drive can't find
-    it, or Drive no longer lets YouGrow check it; or null) and `info` (only people added in Drive
-    or anyone at your organisation can open it, or why it wasn't checked; or null). Never its link
-    or ids: what it says comes from the last check, and you never open the file. `hidden` lists
-    items the brand hid. `gaps` is every Missing item with no suggestion waiting, in
+    it, Drive no longer lets YouGrow check it, or, while the connection can't be used, anyone with
+    the link or on the internet could open it at the last check; or null) and `info` (only people
+    added in Drive or anyone at your organisation can open it, or why it wasn't checked; or null).
+    Never its link or ids: what it says comes from the last check, and you never open the file.
+    `hidden` lists items the brand hid. `gaps` is every Missing item with no suggestion waiting, in
     order, each with `id`, `name`, `hint` and `draftAs`: walk them one at a time, moving to the next
     after each answer without reading again. `nextGap` is the first of them. `canSuggest` is false
     when the person isn't an admin: then say what's missing but never call room_propose. `roomHref`

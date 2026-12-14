@@ -111,11 +111,15 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
             </li>
             <li>
               Pasting another link, or choosing another place for where it lives, drops the file and its checks. The link you paste
-              stays.
+              stays. Clearing where it lives keeps the file.
             </li>
             <li>
               A file Google can only say so much about, such as one in a shared drive or one you can&apos;t share, shows no line about who can
               open it.
+            </li>
+            <li>
+              While the connection is paused, disconnected or signed out, YouGrow can&apos;t check the file. If the last check found that
+              anyone with the link, or anyone on the internet, could open it, that warning stays, as of the last check.
             </li>
             <li>
               An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find, and doesn&apos;t
@@ -132,6 +136,8 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               [D.trashed, "Restore it and change its sharing, or delete it forever. Then press Check again."],
               [D.gone, "Pick the file again, or paste a new link with Edit."],
               [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
+              [D.lastPublic, "Change the file's sharing in Drive. Once the connection works again, press Check again."],
+              [D.lastLink, "Change the file's sharing in Drive to only the people you add. Once the connection works again, press Check again."],
               [D.paused, "Resume the connection on Settings › Connections › Connected, then press Check again."],
               [D.disconnected, "Connect the account again from Browse, then pick the file again."],
               [D.signinEnded, "Press Sign in again on the connection's card, then press Check again."],
@@ -202,7 +208,11 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
                 [ROOM_MESSAGES.drive_paused!, "An admin paused the connection. Resume it, then pick or check again."],
                 [ROOM_MESSAGES.drive_disconnected!, "The Google account was disconnected. Connect it again, then pick the file again."],
                 [ROOM_MESSAGES.drive_signin_ended!, "Google ended the sign in, for example after a password change. Sign in again on the connection's card."],
-                [ROOM_MESSAGES.drive_later!, "Google asked YouGrow to slow down. Nothing was changed."],
+                [
+                  ROOM_MESSAGES.drive_held!,
+                  "Calls on that Google connection failed several times, or Google asked YouGrow to slow down, so YouGrow waits up to an hour before calling again. The connection shows Paused on Settings › Connections › Connected until then. Nothing was changed.",
+                ],
+                [ROOM_MESSAGES.drive_later!, "Too many requests at once, at Google or within YouGrow's own limits, or Google didn't answer in time. Nothing was changed."],
                 [ROOM_MESSAGES.no_file!, "Someone pasted another link on the item since the page loaded."],
               ] as Array<[string, string]>)
             : []),

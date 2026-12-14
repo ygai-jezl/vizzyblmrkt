@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import { driveFileOf, ownFilesConnections, pickedFileMeta, sharingOf } from "./files";
 import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "./testing/drive";
 
@@ -72,6 +72,14 @@ describe("pickedFileMeta", () => {
     transport = driveTransport(Object.fromEntries(ids.map((id, i) => [id, () => driveError(403, reasons[i]!)])));
     for (const id of ids) expect(await pickedFileMeta(A, ID, id, "usr_admin", deps())).toEqual({ ok: false, why: "later" });
     expect((await load())!.health.state).toBe("ok");
+  });
+
+  it("calls a connection paused for a while after failures held, without asking Drive", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    await changeDataConnection(A, ID, (cur) => ({ patch: { health: { ...cur.health, state: "paused", failures: 5, pausedUntil: new Date(NOW.getTime() + 60 * 60_000).toISOString() } }, activity: [] }), db);
+    transport = driveTransport({ [FILE]: driveFile(FILE) });
+    expect(await pickedFileMeta(A, ID, FILE, "usr_admin", deps())).toEqual({ ok: false, why: "held" });
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("marks the connection only when Google ended the sign in (a 401)", async () => {

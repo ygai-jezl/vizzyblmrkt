@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+
+// Save to Google Slides through its route and handler. Google is a stub; the connection's lookup and
+// token are stubs too (the connector service's own tests cover them). The deck lives in a fake
+// Firestore. Every brand, person and file is made up.
+const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+
+const route = await import("./route");
+const { saveSlidesFromRequest } = await import("@/lib/raise/docs/slides/save");
+const { SLIDES_API } = await import("@/lib/raise/docs/slides/send");
+const { openChartToken } = await import("@/lib/raise/docs/slides/chartToken");
+const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("@/lib/raise/docs/store");
+const { deckView } = await import("@/lib/raise/docs/adminApi");
+const { SLIDES_WORDS } = await import("@/lib/raise/docs/words");
+const { ACME, ACME_MEMBER, FERNHILL, NOW } = await import("@/lib/raise/docs/testing/fixtures");
+const { acmeSlides } = await import("@/lib/raise/docs/testing/view");
+type ConnectorResponse = import("@/lib/connectors/safeFetch").ConnectorResponse;
+type SlidesDeps = import("@/lib/raise/docs/slides/save").SlidesDeps;
+
+const FILE = "made-up-presentation-0001";
+const ORIGIN = "https://app.yougrow.test";
+const ok = (body: unknown): ConnectorResponse => ({ ok: true, status: 200, body });
+// As connectorFetch names each status.
+const refused = (status: number, body: unknown = null): ConnectorResponse => ({
+  ok: false,
+  code: status === 401 || status === 403 ? "token_refused" : status === 429 ? "rate_limited" : status >= 500 ? "provider_error" : "query_refused",
+  status,
+  body,
+  retryAfterSec: null,
+});
+
+let db: FakeFirestore;
+let docId: string;
+let calls: Array<{ url: string; method: string; json?: unknown }>;
+let google: (c: { url: string; method: string; json?: unknown }, i: number) => ConnectorResponse | undefined;
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  db = new FakeFirestore();
+  calls = [];
+  google = () => undefined;
+  vi.stubEnv("RAISE_KIT_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+  vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "slides-route-test-root-0123456789abcdef");
+  session.getAdminContext.mockResolvedValue(ACME);
+  const made = await createRaiseDoc(ACME, { audience: "investor", stage: "pre_seed", title: "Acme pre-seed", slides: acmeSlides(), sources: [], outline: "investor_pre_seed", by: "usr_admin", note: "First draft." }, { db, now: () => NOW });
+  if (!made.ok) throw new Error(made.error);
+  docId = made.value.id;
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const access = { ok: true as const, status: 200 as const, value: { token: "made-up-access", manifest: {} as never, connection: {} as never } };
+function deps(over: Partial<SlidesDeps> = {}): SlidesDeps {
+  return {
+    db,
+    granted: async () => true,
+    limited: async () => false,
+    saveTarget: async () => ({ state: "ready", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" }),
+    saveAccess: async () => access,
+    isGoogleFont: async () => false,
+    origin: ORIGIN,
+    now: () => NOW,
+    theme: { loadTenant: async () => ({ tenantName: "Acme", brandKit: { fonts: ["Gilroy"] } }) as never, logos: async () => [], fonts: async () => [] },
+    slidesCall: () => async (c) => {
+      calls.push(c);
+      const a = google(c, calls.length - 1);
+      if (a) return a;
+      if (c.method === "POST" && c.url.startsWith(`${SLIDES_API}?`)) return ok({ presentationId: FILE, pageSize: { width: { magnitude: 720, unit: "PT" }, height: { magnitude: 405, unit: "PT" } }, slides: [{ objectId: "p" }] });
+      if (c.method === "GET") return ok({ slides: Array.from({ length: 8 }, (_, i) => ({ objectId: `ygs0${i + 1}`, slideProperties: { notesPage: { notesProperties: { speakerNotesObjectId: `n${i + 1}` } } } })) });
+      return ok({ presentationId: FILE });
+    },
+    ...over,
+  };
+}
+const req = (headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/admin/raise/docs/x/slides`, { method: "POST", headers: { "content-type": "application/json", host: "app.yougrow.test", ...headers }, body: JSON.stringify({ version: 1 }) });
+const save = (body: unknown = { version: 1 }, d: SlidesDeps = deps(), ctx = ACME) => saveSlidesFromRequest(ctx, req(), docId, body, d);
+const post = (headers: Record<string, string> = {}) => route.POST(req(headers), { params: Promise.resolve({ docId }) });
+
+describe("the Save to Google Slides route", () => {
+  it("checks the origin, then the switch, then sign in, then the role, before anything else", async () => {
+    expect((await post({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect(session.getAdminContext).not.toHaveBeenCalled();
+    for (const off of ["RAISE_SLIDES_EXPORT_ENABLED", "CONNECTOR_GOOGLE_DRIVE_ENABLED", "RAISE_KIT_ENABLED"]) {
+      vi.stubEnv(off, "false");
+      const res = await post();
+      expect(res.status, off).toBe(503);
+      expect(await res.json()).toEqual({ error: "slides_export_disabled" });
+      vi.stubEnv(off, "true");
+    }
+    expect(session.getAdminContext).not.toHaveBeenCalled();
+    session.getAdminContext.mockResolvedValueOnce(null);
+    expect((await post()).status).toBe(401);
+    session.getAdminContext.mockResolvedValueOnce(ACME_MEMBER);
+    const member = await post();
+    expect(member.status).toBe(403);
+    expect(member.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("saving a deck to Google Slides", () => {
+  it("saves the current version as a new file named for it, keeps its link on the deck, and says what it changed", async () => {
+    const res = await save();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { saved: { version: number; url: string; message: string }; notes: string[]; copies: unknown[] };
+    expect(body.saved).toEqual({ version: 1, url: `https://docs.google.com/presentation/d/${FILE}/edit`, message: "Saved version 1 to Google Slides." });
+    expect(body.notes).toEqual([SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans")]);
+    expect(body.copies).toEqual([{ version: 1, at: NOW.toISOString(), by: "You", url: `https://docs.google.com/presentation/d/${FILE}/edit` }]);
+    expect(calls[0]!.json).toEqual({ title: "Acme pre-seed, version 1" });
+    const doc = (await readRaiseDoc(ACME, docId, { db }))!;
+    expect(doc.exports).toEqual([{ kind: "google_slides", fileId: FILE, url: `https://docs.google.com/presentation/d/${FILE}/edit`, version: 1, at: NOW.toISOString(), by: "usr_admin" }]);
+    // The chart's picture comes from this copy, through a sealed link naming that one chart.
+    const images = calls.flatMap((c) => ((c.json as { requests?: Array<{ createImage?: { url: string } }> })?.requests ?? []).flatMap((q) => (q.createImage ? [q.createImage.url] : [])));
+    expect(images).toHaveLength(1);
+    expect(images[0]!.startsWith(`${ORIGIN}/api/raise/slides-chart/`)).toBe(true);
+    const ref = openChartToken(images[0]!.split("/").at(-1)!, NOW);
+    expect(ref).toMatchObject({ tenantId: "ten_acme", region: "us", docId, version: 1, blockId: "mb_weekly01" });
+    // The deck page lists the copy.
+    expect((await deckView(ACME, doc, { db, theme: { loadTenant: async () => null, logos: async () => [], fonts: async () => [] }, saveTarget: async () => ({ state: "none" }) })).copies).toHaveLength(1);
+  });
+
+  it("refuses a brand without the Raise kit, over its limit, another brand's deck and a version that isn't the current one", async () => {
+    expect((await save({ version: 1 }, deps({ granted: async () => false }))).status).toBe(403);
+    const limited = await save({ version: 1 }, deps({ limited: async () => true }));
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "rate_limited", message: SLIDES_WORDS.rateLimited });
+    expect((await save({ version: 1 }, deps(), FERNHILL)).status).toBe(404);
+    const slides = acmeSlides().map((s, i) => (i === 1 ? { ...s, headline: "Changed" } : s));
+    expect((await saveRaiseVersion(ACME, docId, { baseVersion: 1, slides, by: "usr_admin" }, { db })).ok).toBe(true);
+    const stale = await save({ version: 1 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "stale_version", version: 2, message: SLIDES_WORDS.saveFirst });
+    expect((await save({ version: "1" })).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("says to connect first with no connection, and refuses an admin who didn't sign in to it", async () => {
+    const none = await save({ version: 1 }, deps({ saveTarget: async () => ({ state: "none" }) }));
+    expect(none.status).toBe(409);
+    expect(await none.json()).toEqual({ error: "no_connection", message: SLIDES_WORDS.connectFirst });
+    const other = await save({ version: 1 }, deps({ saveTarget: async () => ({ state: "not_signer" }) }));
+    expect(other.status).toBe(403);
+    expect(await other.json()).toEqual({ error: "not_signer", message: SLIDES_WORDS.notSigner });
+    const paused = await save({ version: 1 }, deps({ saveAccess: async () => ({ ok: false, status: 409, error: "paused", message: "Paused." }) }));
+    expect(paused.status).toBe(409);
+    expect(calls).toEqual([]);
+  });
+
+  it("passes on what Google said: a refused sign in, the Slides API off, busy", async () => {
+    google = (_c, i) => (i === 0 ? refused(401) : undefined);
+    let res = await save();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "google_sign_in", message: SLIDES_WORDS.signInRefused });
+    calls = [];
+    google = (_c, i) => (i === 0 ? refused(403, { error: { details: [{ reason: "SERVICE_DISABLED" }] } }) : undefined);
+    res = await save();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "slides_api_off", message: SLIDES_WORDS.apiOff });
+    calls = [];
+    google = (_c, i) => (i === 0 ? refused(429) : undefined);
+    res = await save();
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "google_busy", message: SLIDES_WORDS.busy });
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports).toBeUndefined();
+  });
+
+  it("gives the link to a file Google made but couldn't fill, and keeps no line for it", async () => {
+    google = (c, i) => (i === 1 ? refused(500) : undefined);
+    const res = await save();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "not_filled", message: SLIDES_WORDS.notFilled, url: `https://docs.google.com/presentation/d/${FILE}/edit` });
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports).toBeUndefined();
+  });
+
+  it("saves without the chart pictures when Google can't fetch them, and over http, saying so", async () => {
+    google = (c) => ((c.json as { requests?: Array<{ createImage?: unknown }> })?.requests?.some((q) => q.createImage) ? refused(400) : undefined);
+    const first = await save();
+    let body = (await first.json()) as { notes: string[] };
+    expect(first.status, JSON.stringify(body)).toBe(200);
+    expect(body.notes).toContain(SLIDES_WORDS.noPictures);
+    google = () => undefined;
+    calls = [];
+    body = (await (await save({ version: 1 }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
+    expect(body.notes).toContain(SLIDES_WORDS.noPictures);
+    expect(JSON.stringify(calls)).not.toContain("createImage");
+  });
+
+  it("uses the brand's name for a WebP logo, and says so", async () => {
+    const logo = { id: "lg_1", tenantId: "ten_acme", filename: "made-up.webp", mimeType: "image/webp", title: "Logo", byteSize: 10, isPrimary: true, createdAt: NOW.toISOString() };
+    const body = (await (await save({ version: 1 }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [logo], fonts: async () => [] } }))).json()) as { notes: string[] };
+    expect(body.notes).toEqual([SLIDES_WORDS.webpLogo]);
+    expect(JSON.stringify(calls)).not.toContain("made-up.webp");
+    const png = { ...logo, filename: "made-up.png", mimeType: "image/png" };
+    calls = [];
+    await save({ version: 1 }, deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [png], fonts: async () => [] } }));
+    expect(JSON.stringify(calls)).toContain(`${ORIGIN}/api/brand-logo/ten_acme/made-up.png`);
+  });
+
+  it("puts each slide's Needs in its speaker notes, never on the slide", async () => {
+    await save();
+    const notes = calls.flatMap((c) => ((c.json as { requests?: Array<{ insertText?: { objectId: string; text: string } }> })?.requests ?? []).flatMap((q) => (q.insertText ? [q.insertText] : [])));
+    const onNotes = notes.filter((n) => /^n\d$/.test(n.objectId)).map((n) => n.text);
+    expect(onNotes.some((t) => t.includes(`${SLIDES_WORDS.stillToAdd}\n• how much you're raising`))).toBe(true);
+    expect(notes.filter((n) => !/^n\d$/.test(n.objectId)).some((n) => n.text.includes("how much you're raising"))).toBe(false);
+  });
+});
+
+describe("the deck page's Save to Google Slides state", () => {
+  const theme = { loadTenant: async () => null, logos: async () => [], fonts: async () => [] };
+  const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none") => {
+    const doc = (await readRaiseDoc(ACME, docId, { db }))!;
+    return (await deckView(ctx, doc, { db, theme, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" } : { state }) })).slidesSave;
+  };
+
+  it("tells an admin whether they can save, must connect, or aren't the signer, and tells a member nothing", async () => {
+    expect(await view(ACME, "ready")).toEqual({ state: "ready" });
+    expect(await view(ACME, "not_signer")).toEqual({ state: "not_signer" });
+    expect(await view(ACME, "none")).toEqual({ state: "connect" });
+    expect(await view(ACME_MEMBER, "ready")).toBeNull();
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
+    expect(await view(ACME, "ready")).toBeNull();
+  });
+
+  it("still lists the copies with the switch off", async () => {
+    await save();
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
+    const doc = (await readRaiseDoc(ACME, docId, { db }))!;
+    expect((await deckView(ACME_MEMBER, doc, { db, theme })).copies).toEqual([{ version: 1, at: NOW.toISOString(), by: "A teammate", url: `https://docs.google.com/presentation/d/${FILE}/edit` }]);
+  });
+});

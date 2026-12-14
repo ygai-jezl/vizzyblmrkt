@@ -69,6 +69,8 @@ export interface BuiltDeck {
   logoFallback: SlidesRequest[];
   /** How many slides have Needs, for the line before saving. */
   slidesWithNeeds: number;
+  /** How many slides draw a chart, with or without its picture. */
+  charted: number;
 }
 
 // ----- Drawing on the frame ---------------------------------------------------------------------
@@ -612,5 +614,6 @@ export function buildDeck(input: BuildInput): BuiltDeck {
     }
     slides.push({ objectId: page, notes: speakerNotes(slide) });
   });
-  return { slides, requests, charts, logos, logoFallback, slidesWithNeeds: input.version.slides.filter((sl) => sl.needs.length > 0).length };
+  const charted = input.version.slides.filter((sl) => sl.layout === "chart" && chartSeries(shown(sl), input.monthRows)).length;
+  return { slides, requests, charts, logos, logoFallback, slidesWithNeeds: input.version.slides.filter((sl) => sl.needs.length > 0).length, charted };
 }

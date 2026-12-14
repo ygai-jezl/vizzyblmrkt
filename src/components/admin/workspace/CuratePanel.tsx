@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
-import type { KnowledgeDriveView } from "@/lib/knowledge/driveSource";
+import { isReadingNow, type KnowledgeDriveView } from "@/lib/knowledge/driveSource";
 import { IngestBar } from "./IngestBar";
 import { SourceCard } from "./SourceCard";
 import { ChunkBrowser } from "./ChunkBrowser";
 import { TestRetrievalPanel } from "./TestRetrievalPanel";
-
-const NON_TERMINAL = ["pending", "running", "embedding"];
 
 /**
  * The Curate pillar ("Idea Vault"): ingest grounding sources, watch them
@@ -41,8 +39,9 @@ export function CuratePanel({
     }
   }, [workspaceId]);
 
-  // Poll while any source is still ingesting (visibility-aware, bounded).
-  const hasActive = sources.some((s) => NON_TERMINAL.includes(s.status));
+  // Poll while any source is still ingesting (visibility-aware, bounded). A Drive read past 15
+  // minutes never finished, so it doesn't keep the page polling.
+  const hasActive = sources.some((s) => isReadingNow(s, Date.now()));
   useEffect(() => {
     if (!hasActive) return;
     let active = true;

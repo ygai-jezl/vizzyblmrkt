@@ -7,7 +7,7 @@ import { CHUNK_CHARS, MAX_CHUNKS_PER_SOURCE } from "@/lib/search/text";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 import { addDriveFile, csvRows, driveChunks, driveTitle, DRIVE_CHUNK_CHARS, refreshDriveFile, storeDriveRead, type KnowledgeDriveDeps } from "./drive";
 import { DRIVE_READ_STALE_MS, driveSourceUri, isReadingNow, isStaleDriveRead, KNOWLEDGE_DRIVE_MESSAGES } from "./driveSource";
-import { ingestionDedupeKey } from "./tickets";
+import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
 
 // Google Drive files in Knowledge: the app reads a picked Doc, Slides deck or Sheet, cuts it into
 // chunks, embeds and stores them. Google is never called: a stub transport answers files.get and
@@ -175,6 +175,51 @@ describe("adding a file from Drive", () => {
     vi.stubEnv("KNOWLEDGE_MAX_ACTIVE_INGESTIONS", "1");
     db.seed("ingestion_tickets", "tkt_busy", { id: "tkt_busy", tenantId: "ten_acme", status: "running", source: "website", createdAt: NOW.toISOString() });
     expect(await add()).toEqual({ status: 429, body: { error: "too_many_active_ingestions" } });
+  });
+});
+
+describe("reads that never finished", () => {
+  // Ten reads whose request stopped part way (an instance shut down): their tickets still say running.
+  const ids = Array.from({ length: 12 }, (_, i) => `1AbCdEfGhIjKlMnOpQrSt${String(i).padStart(2, "0")}`);
+  const seedStale = async () => {
+    transport = driveTransport(Object.fromEntries(ids.map((f) => [f, driveFile(f, { mimeType: DOC, name: `Notes ${f.slice(-2)}` })])), Object.fromEntries(ids.map((f) => [f, "# Notes\n\nSome text."])));
+    const repo = forTenant(ACME, db).ingestionTickets;
+    for (const f of ids.slice(0, 10)) {
+      const driveFileOf = { connectionId: CONN, fileId: f, name: `Notes ${f.slice(-2)}`, mimeType: DOC, modifiedTime: null };
+      const enq = await enqueueIngestionTicket(ACME, { ownerKind: "workspace", ownerId: "ws1", source: "google_drive", sourceUri: driveSourceUri(f), topic: null, tags: [], driveFile: driveFileOf }, db, NOW);
+      expect(enq.status).toBe("created");
+      await repo.update(enq.ticketId!, { status: "running", startedAt: NOW.toISOString() });
+    }
+  };
+  const staleId = (f: string) => ingestionDedupeKey(ACME.tenantId, { ownerKind: "workspace", ownerId: "ws1", source: "google_drive", sourceUri: driveSourceUri(f), topic: null, tags: [] });
+
+  it("hold the brand's limit only for their first 15 minutes", async () => {
+    await seedStale();
+    expect(await activeIngestionCount(ACME, db, NOW)).toBe(10);
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    expect(await activeIngestionCount(ACME, db, clock)).toBe(0);
+    // A website can be read again.
+    const site = await enqueueIngestionTicket(ACME, { ownerKind: "workspace", ownerId: "ws1", source: "website", sourceUri: "https://acme.example.test/", topic: null, tags: [] }, db, clock);
+    expect(site.status).toBe("created");
+  });
+
+  it("don't stop another file being added, or one of them being refreshed, 2 hours later", async () => {
+    await seedStale();
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const another = await add({ fileId: ids[10] });
+    expect(another.status, JSON.stringify(another.body)).toBe(202);
+    const r = await refreshDriveFile(ACME, staleId(ids[0]!), deps());
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    expect(await ticket(ACME, staleId(ids[0]!))).toMatchObject({ status: "running", startedAt: clock.toISOString() });
+  });
+
+  it("are marked failed when refreshed while the brand is at its limit, so the source says so", async () => {
+    await seedStale();
+    vi.stubEnv("KNOWLEDGE_MAX_ACTIVE_INGESTIONS", "1");
+    db.seed("ingestion_tickets", "tkt_busy", { id: "tkt_busy", tenantId: "ten_acme", status: "running", source: "website", createdAt: NOW.toISOString() });
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    expect(await refreshDriveFile(ACME, staleId(ids[0]!), deps())).toEqual({ status: 429, body: { error: "too_many_active_ingestions" } });
+    expect(await ticket(ACME, staleId(ids[0]!))).toMatchObject({ status: "failed", lastError: "drive_timed_out" });
   });
 });
 

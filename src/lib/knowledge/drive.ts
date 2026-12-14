@@ -228,6 +228,11 @@ async function claimRead(ctx: TenantContext, ticketId: string, file: DriveKnowle
   });
 }
 
+/** Mark a Drive read still running after 15 minutes failed (drive_timed_out); anything else stays as it is. */
+async function failStaleRead(ctx: TenantContext, ticketId: string, now: Date, db?: FirestoreLike): Promise<void> {
+  await forTenant(ctx, db).ingestionTickets.claim(ticketId, (cur) => (isStaleDriveRead(cur, now.getTime()) ? { status: "failed", lastError: "drive_timed_out", finishedAt: now.toISOString() } : null));
+}
+
 export interface DriveAddInput {
   ownerKind: KnowledgeOwnerKind;
   ownerId: string;
@@ -257,10 +262,9 @@ export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, dep
   // Never the cite tag: an article cites a web page, and a Drive file's address never reaches one.
   const tags = withCiteTag(input.tags, false);
   const source = { ownerKind: input.ownerKind, ownerId: input.ownerId, source: "google_drive" as const, sourceUri: driveSourceUri(read.file.fileId), topic: input.topic, tags };
-  const repo = forTenant(ctx, deps.db).ingestionTickets;
   // A read still running after 15 minutes counts as failed, so the file can be added again.
-  await repo.claim(ingestionDedupeKey(ctx.tenantId, source), (cur) => (isStaleDriveRead(cur, now.getTime()) ? { status: "failed", lastError: "drive_timed_out", finishedAt: now.toISOString() } : null));
-  const enq = await enqueueIngestionTicket(ctx, { ...source, driveFile: read.file }, deps.db);
+  await failStaleRead(ctx, ingestionDedupeKey(ctx.tenantId, source), now, deps.db);
+  const enq = await enqueueIngestionTicket(ctx, { ...source, driveFile: read.file }, deps.db, now);
   if (enq.status === "rate_limited") return refused(429, "too_many_active_ingestions");
   if (enq.status === "duplicate") return { status: 200, body: { ticketId: enq.ticketId, status: "duplicate" } };
   const startedAt = now.toISOString();
@@ -283,7 +287,9 @@ export async function refreshDriveFile(ctx: TenantContext, ticketId: string, dep
   if (isReadingNow(ticket, now.getTime())) return refused(409, "source_busy");
   if (!(await verifyOwner(ctx, ticket.ownerKind, ticket.ownerId, deps.db))) return refused(404, "owner_not_found");
   if (!embeddingsReadyOf(deps)) return refused(503, "embeddings_unconfigured");
-  if ((await activeIngestionCount(ctx, deps.db)) >= maxActiveIngestions()) return refused(429, "too_many_active_ingestions");
+  // A read of this file that never finished is failed first, so it says so even if this one is refused.
+  await failStaleRead(ctx, ticketId, now, deps.db);
+  if ((await activeIngestionCount(ctx, deps.db, now)) >= maxActiveIngestions()) return refused(429, "too_many_active_ingestions");
   const read = await readFile(ctx, was.connectionId, was.fileId, ctx.userId ?? "", deps, now);
   if (!read.ok) return read.result;
   const claimed = await claimRead(ctx, ticketId, read.file, now.toISOString(), now.getTime(), deps.db);

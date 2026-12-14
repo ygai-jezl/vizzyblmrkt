@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
+import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
 import type { TenantContext } from "@/lib/tenant/types";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -130,5 +130,21 @@ describe("enqueueIngestionTicket", () => {
     db.seed("ingestion_tickets", id, { ...db.raw("ingestion_tickets", id)!, status: "done" });
     expect(await enqueueIngestionTicket(ctx, { ...page, onePage: false }, db)).toMatchObject({ status: "retried", onePage: false });
     expect(db.raw("ingestion_tickets", id)!.onePage).toBe(false);
+  });
+});
+
+describe("activeIngestionCount", () => {
+  const NOW = new Date("2026-12-14T12:00:00.000Z");
+  const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+  it("leaves out a Google Drive read still running after 15 minutes, and counts every other active source", async () => {
+    const db = new FakeFirestore();
+    db.seed("ingestion_tickets", "tkt_site", { tenantId: "ten_A", status: "running", source: "website", createdAt: ago(240), startedAt: ago(240) });
+    db.seed("ingestion_tickets", "tkt_drive_new", { tenantId: "ten_A", status: "embedding", source: "google_drive", createdAt: ago(5), startedAt: ago(5) });
+    db.seed("ingestion_tickets", "tkt_drive_old", { tenantId: "ten_A", status: "running", source: "google_drive", createdAt: ago(120), startedAt: ago(120) });
+    db.seed("ingestion_tickets", "tkt_drive_never", { tenantId: "ten_A", status: "pending", source: "google_drive", createdAt: ago(60), startedAt: null });
+    db.seed("ingestion_tickets", "tkt_done", { tenantId: "ten_A", status: "done", source: "google_drive", createdAt: ago(5), startedAt: ago(5) });
+    db.seed("ingestion_tickets", "tkt_other", { tenantId: "ten_B", status: "running", source: "website", createdAt: ago(5), startedAt: ago(5) });
+    expect(await activeIngestionCount(ctx, db, NOW)).toBe(2);
   });
 });

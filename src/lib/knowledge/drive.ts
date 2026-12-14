@@ -222,6 +222,8 @@ async function readFile(ctx: TenantContext, connectionId: string, fileId: string
   const meta = await pickedFileMeta(ctx, connectionId, fileId, uid, driveDeps);
   if (!meta.ok) return { ok: false, result: DRIVE_REFUSED[meta.why] };
   if (!DRIVE_TEXT_EXPORTS[meta.file.mimeType]) return { ok: false, result: DRIVE_REFUSED.not_google_file };
+  // A file in the Drive trash isn't read: whoever can restore it does that first.
+  if (meta.file.trashed) return { ok: false, result: refused(409, "file_trashed") };
   const text = await exportPickedFile(ctx, connectionId, fileId, meta.file.mimeType, uid, driveDeps);
   if (!text.ok) return { ok: false, result: DRIVE_REFUSED[text.why] };
   const { chunks, whole } = driveChunks(text.text, text.as);

@@ -71,6 +71,7 @@ export const KNOWLEDGE_DRIVE_MESSAGES: Readonly<Record<string, string>> = {
   not_signer: ROOM_MESSAGES.not_signer!,
   file_gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access.",
   file_no_access: "Drive won't let YouGrow read this file. Add it again from Google Drive.",
+  file_trashed: "This file is in the Drive trash. Its owner, or a manager of its shared drive, can restore it in Drive. Then press Refresh, or add it again.",
   drive_paused: "This Google account's connection is paused. Resume it in Settings › Connections › Connected, then try again.",
   drive_signin_ended: ROOM_MESSAGES.drive_signin_ended!,
   // This copy's own settings, in the connectors' own words.

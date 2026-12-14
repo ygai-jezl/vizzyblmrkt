@@ -155,6 +155,19 @@ describe("adding a file from Drive", () => {
     expect(await add({ fileId: "../about?x" })).toEqual({ status: 400, body: { error: "invalid_input" } });
   });
 
+  it("refuses a file in the Drive trash, added or refreshed, and keeps the text read before", async () => {
+    files({ mimeType: DOC, name: "Pricing notes", trashed: true });
+    expect(await add()).toEqual({ status: 409, body: { error: "file_trashed" } });
+    expect(db.dump("ingestion_tickets")).toEqual([]);
+    files();
+    await addAndRun();
+    files({ mimeType: DOC, name: "Pricing notes", trashed: true });
+    clock = new Date(NOW.getTime() + HOUR);
+    expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 409, body: { error: "file_trashed" } });
+    expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1 });
+    expect(KNOWLEDGE_DRIVE_MESSAGES.file_trashed).toBe("This file is in the Drive trash. Its owner, or a manager of its shared drive, can restore it in Drive. Then press Refresh, or add it again.");
+  });
+
   it("reads a file added again, as Refresh does, and says so while a read runs", async () => {
     const held = heldEmbed();
     const first = add();

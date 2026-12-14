@@ -200,6 +200,7 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
                 [DM.empty!, "Add text to the file in Drive, then add it again."],
                 [DM.file_gone!, "Check the file is still in Drive and that Google account can open it, then add it again."],
                 [DM.file_no_access!, "Pick the file again from Google Drive, so YouGrow may read it."],
+                [DM.file_trashed!, "Restore it from the trash in Drive, or ask whoever can. The text read before stays meanwhile."],
                 [DW.disconnected, "Connect that Google account again in Settings › Connections › Browse, then press Refresh."],
                 [DM.drive_paused!, "An admin resumes the connection, then you try again."],
                 [DM.drive_signin_ended!, "Sign in again, then try again."],

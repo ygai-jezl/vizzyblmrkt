@@ -5,7 +5,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
 import { ACME, ACME_MEMBER, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { roomAdminChange, roomRead, type RoomRead } from "./api";
-import { ROOM_CHECK_BATCH, checkRoomFiles, checkStaleInBackground, staleFiles } from "./drive";
+import { ROOM_CHECK_BATCH, ROOM_CHECK_LIMIT, checkRoomFiles, checkStaleInBackground, staleFiles } from "./drive";
 import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, roomDocId } from "./store";
 import { ROOM_FILE_ANYONE, type RoomItemView } from "./types";
@@ -331,6 +331,18 @@ describe("the background check when the Room tab opens", () => {
     clock = new Date(NOW.getTime() - 6 * HOUR);
     checkStaleInBackground(ACME, await stored(), { ...deps(), schedule });
     expect(tasks).toHaveLength(0);
+  });
+
+  it("keeps the brand's own limit on background rounds when none is passed in: the 4th in a minute does nothing", async () => {
+    await pickAll(["s_cap_table"], () => 7);
+    const room = await stored();
+    const tasks: Array<() => Promise<unknown>> = [];
+    // No `limited` here: the real limit (ROOM_CHECK_LIMIT) is asked, on this test's own Firestore.
+    for (let i = 0; i < 4; i++) checkStaleInBackground(ACME, room, { ...deps(), schedule: (t: () => Promise<unknown>) => tasks.push(t) });
+    expect(tasks).toHaveLength(4);
+    for (const t of tasks) await t();
+    expect(ROOM_CHECK_LIMIT.burstLimit).toBe(3);
+    expect(transport).toHaveBeenCalledTimes(3);
   });
 
   it("stops the round at our own limits for the connection, keeping what was read", async () => {

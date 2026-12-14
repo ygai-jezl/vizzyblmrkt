@@ -117,20 +117,15 @@ const NOT_A_NAME = new Set(
 );
 
 /**
- * The introducer's name in a Route in note, for taking out of a warm intro: its words that read as a
- * name (capitalised, or in a script with no capitals), less those that say how ("Intro via", "our
- * angel investor") and those in their firm, so the scrubber takes the person out and leaves
- * "introduce", "investor" or the fund's name alone. A note typed all in small letters has no
- * capitals to go by, so every word not saying how counts. Pure.
+ * The introducer's name in a Route in note, for taking out of a warm intro: every word of it, less
+ * those that say how ("Intro via", "our angel investor") and those in their firm, so the scrubber
+ * takes the person out and leaves "introduce", "investor" or the fund's name alone. Capitals don't
+ * decide it: a name is often typed in small letters beside "YC" or "LinkedIn", and taking out a
+ * company name too is the safer mistake. Pure.
  */
 export function introducerName(routeIn: string, firm = ""): string {
   const firmWords = new Set(firm.toLowerCase().match(/[\p{L}\p{M}'’]+/gu) ?? []);
-  const words = (routeIn.match(/[\p{L}\p{M}'’]+/gu) ?? []).filter((w) => !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase()));
-  const caseless = (w: string) => w.toLowerCase() === w.toUpperCase();
-  const named = words.filter((w) => /^\p{Lu}/u.test(w) || caseless(w));
-  // No capitals anywhere ("via sam lee"): nothing tells a name apart, so keep them all.
-  const anyCapital = words.some((w) => /\p{Lu}/u.test(w));
-  return (anyCapital ? named : words).join(" ");
+  return (routeIn.match(/[\p{L}\p{M}'’]+/gu) ?? []).filter((w) => !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase())).join(" ");
 }
 
 const INTRO_NOTE =

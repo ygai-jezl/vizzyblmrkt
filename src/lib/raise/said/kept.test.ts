@@ -215,7 +215,7 @@ describe("Vizzy's read of a warm intro", () => {
 });
 
 describe("introducerName", () => {
-  it("keeps the capitalised words of a Route in note that aren't how or the firm", () => {
+  it("keeps the words of a Route in note that aren't how or the firm", () => {
     expect(introducerName("Intro via Sam Lee")).toBe("Sam Lee");
     expect(introducerName("Sam Lee, our angel investor")).toBe("Sam Lee");
     expect(introducerName("Meadow Ventures partner Sam", "Meadow Ventures")).toBe("Sam");
@@ -224,8 +224,10 @@ describe("introducerName", () => {
     expect(introducerName("Board member Sam Lee, warm intro")).toBe("Sam Lee");
   });
 
-  it("counts every word as a name when the note has no capitals, or is in a script without them", () => {
+  it("counts every other word as a name, whatever its capitals or script", () => {
     expect(introducerName("via sam lee")).toBe("sam lee");
+    expect(introducerName("sam lee at YC")).toBe("sam lee YC");
+    expect(introducerName("intro via sam from LinkedIn")).toBe("sam LinkedIn");
     expect(introducerName("عبر سامي خليل")).toBe("عبر سامي خليل");
     expect(introducerName("Intro via राहुल शर्मा")).toBe("राहुल शर्मा");
   });

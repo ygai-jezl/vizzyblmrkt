@@ -11,7 +11,7 @@ import { REMOVED_KINDS, removedTotal, type RemovedCounts, type RemovedKind } fro
 
 /** The hook's package and the version that carries the scan the server takes. */
 export const HOOK_PACKAGE = "@yougrowai/node";
-export const HOOK_VERSION = "0.6.2";
+export const HOOK_VERSION = "0.7.0";
 
 const MiB = 1024 * 1024;
 
@@ -120,6 +120,14 @@ export function hookUpdateLine(origin: string | null): string {
 /** The line that takes the hook, its key and its files off a computer. */
 export const HOOK_UNINSTALL_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook uninstall`;
 
+/** The line that saves an Antigravity key for the YouGrow plugin's hooks (website builder slice 4, from 0.7.0). */
+export function antigravityHookLine(origin: string | null): string {
+  return `${hookUpdateLine(origin)} --for antigravity`;
+}
+
+/** The line that takes the Antigravity hook's key and files off a computer, and leaves Claude Code's. */
+export const HOOK_UNINSTALL_ANTIGRAVITY_LINE = `${HOOK_UNINSTALL_LINE} --for antigravity`;
+
 /** The line that prints the hooks a repo commits, so its cloud sessions are recorded. */
 export const HOOK_CLOUD_ENTRIES_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook entries --cloud`;
 
@@ -222,6 +230,6 @@ export function hookAlertTitle(alert: HookAlert, keyName: string, day: string): 
 }
 
 /** The card's detail: the line that updates it, run in the person's own terminal. */
-export function hookAlertDetail(origin: string | null): string {
-  return `Update it in your own terminal: ${hookUpdateLine(origin)}`;
+export function hookAlertDetail(origin: string | null, o: { antigravity?: boolean } = {}): string {
+  return `Update it in your own terminal: ${o.antigravity ? antigravityHookLine(origin) : hookUpdateLine(origin)}`;
 }

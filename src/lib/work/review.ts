@@ -13,7 +13,7 @@ import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type De
 import { isWorkKeysEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isLiveWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
-import { hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
+import { antigravityHookLine, hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
 import { platformOrigin } from "@/lib/platform/origin";
 import { planPageHref } from "./planView";
 import {
@@ -316,16 +316,18 @@ const WORK_KEYS_HREF = "/admin/work/keys";
  * One of the person's own keys whose hook needs updating (decision S18): "Your hook on Laptop is
  * out of date, so its transcripts stopped on 2 Dec.", with the line that updates it.
  */
-export function workHookItem(key: Pick<WorkKey, "id" | "name" | "hook">, timeZone: string, origin: string | null = platformOrigin() || null): ReviewItem | null {
+export function workHookItem(key: Pick<WorkKey, "id" | "name" | "hook" | "app">, timeZone: string, origin: string | null = platformOrigin() || null): ReviewItem | null {
   if (!key.hook) return null;
+  // An Antigravity key's hook is updated with its own line (website builder slice 4).
+  const antigravity = key.app === "antigravity";
   return {
     id: `work_hook:${key.id}`,
     kind: "work_agent",
     title: hookAlertTitle(key.hook.alert, key.name, dayOf(key.hook.at, timeZone)),
-    detail: hookAlertDetail(origin),
+    detail: hookAlertDetail(origin, { antigravity }),
     href: WORK_KEYS_HREF,
     action: WORK_REVIEW_COPY.openWorkKeys,
-    work: { kind: "hook_old", keyId: key.id, line: hookUpdateLine(origin), href: WORK_KEYS_HREF },
+    work: { kind: "hook_old", keyId: key.id, line: antigravity ? antigravityHookLine(origin) : hookUpdateLine(origin), href: WORK_KEYS_HREF },
   };
 }
 

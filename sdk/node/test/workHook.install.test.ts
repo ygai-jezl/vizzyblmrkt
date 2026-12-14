@@ -5,7 +5,7 @@ import { crc32 as zlibCrc32 } from "node:zlib";
 import { newWorkKey } from "../../../src/lib/work/keys/token";
 import { hookEntries, install, launcherText, mergeSettings, uninstall, userSettingsFile, type InstallDeps } from "../src/workHook/install.js";
 import { crc32, isWorkKey, readKey, saveKey } from "../src/workHook/keychain.js";
-import { readConfig } from "../src/workHook/state.js";
+import { pathsFor, readConfig, writeConfig } from "../src/workHook/state.js";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, tempHome, type RunCall, type TempHome } from "./workHook.helpers";
 
 /**
@@ -57,6 +57,11 @@ function setup(o: { me?: ReturnType<typeof answer>; say?: boolean | null; env?: 
   return { h, d, key, out, asked, sent: work.sent, calls: runner.calls, settings };
 }
 
+/** An earlier install's config, as if it saved its key elsewhere. */
+function writeConfigFor(h: TempHome, o: { store: "keychain" | "file"; account: string }) {
+  writeConfig(h.paths, { v: 1, url: COPY, store: o.store, account: o.account, installedAt: "2026-11-28T09:00:00.000Z", version: "0.6.2" });
+}
+
 const mine = { model: "opus", env: { EDITOR: "vim" }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./check.sh" }] }] } };
 
 describe("merging the hooks", () => {
@@ -84,7 +89,7 @@ describe("merging the hooks", () => {
     expect(e.PreCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" precompact', timeout: 5 });
     expect(e.PostCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" compact', async: true });
     expect(e.SessionEnd.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" end', timeout: 5 });
-    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.6.2 work-hook run start");
+    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.7.0 work-hook run start");
   });
 
   it("adds, from 0.6.1, UserPromptSubmit, Notification for three types and StopFailure, all in the background, locally and for the cloud", () => {
@@ -94,9 +99,9 @@ describe("merging the hooks", () => {
     expect(e.StopFailure).toEqual({ hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" failure', async: true }] });
     const cloud = hookEntries({ cloud: true });
     expect([cloud.UserPromptSubmit, cloud.Notification, cloud.StopFailure].map((x) => x.hooks[0]!.command)).toEqual([
-      "npx -y @yougrowai/node@0.6.2 work-hook run prompt",
-      "npx -y @yougrowai/node@0.6.2 work-hook run notify",
-      "npx -y @yougrowai/node@0.6.2 work-hook run failure",
+      "npx -y @yougrowai/node@0.7.0 work-hook run prompt",
+      "npx -y @yougrowai/node@0.7.0 work-hook run notify",
+      "npx -y @yougrowai/node@0.7.0 work-hook run failure",
     ]);
   });
 
@@ -133,7 +138,7 @@ describe("work-hook install", () => {
     expect(statSync(s.h.paths.keyFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(s.settings, "utf8")).not.toContain(s.key);
     expect(written.env).toEqual({ EDITOR: "vim" });
-    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.6.2" });
+    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
     expect(readFileSync(s.h.paths.config, "utf8")).not.toContain(s.key);
     expect(s.out.join("\n")).not.toContain(s.key);
   });
@@ -143,7 +148,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
     const folders = readdirSync(s.h.paths.hookRoot);
     expect(folders).toHaveLength(1);
-    expect(folders[0]).toMatch(/^0\.6\.2-[0-9a-f]{8}$/);
+    expect(folders[0]).toMatch(/^0\.7\.0-[0-9a-f]{8}$/);
     const dir = join(s.h.paths.hookRoot, folders[0]!);
     expect(readdirSync(dir).sort()).toEqual(["cli.js", "events.js", "git.js", "install.js", "keychain.js", "package.json", "run.js", "scan.js", "state.js", "title.js", "transcript.js"]);
     expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({ type: "module" });
@@ -180,7 +185,7 @@ describe("work-hook install", () => {
       "  read -rs YOUGROW_WORK_KEY",
       "  echo",
       "  export YOUGROW_WORK_KEY",
-      `  npx -y @yougrowai/node@0.6.2 work-hook install ${COPY}`,
+      `  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY}`,
       "  )",
     ]);
     const broken = setup();
@@ -217,7 +222,7 @@ describe("work-hook install", () => {
     s.out.length = 0;
     expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
     expect(s.out[0]).toBe("Paste these into your own terminal as one block, and paste your Work key when it asks:");
-    expect(s.out).toContain("  npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(s.out).toContain("  npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     expect(s.sent).toHaveLength(0);
   });
 
@@ -230,7 +235,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
     expect(s.out).toContain("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
     expect(s.out).toContain("  printf 'Paste your Work key, then press Enter: '");
-    expect(s.out).toContain(`  npx -y @yougrowai/node@0.6.2 work-hook install ${COPY}`);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY}`);
   });
 
   it("leaves settings it can't read as they are, and says what to add", async () => {
@@ -267,6 +272,108 @@ describe("work-hook install", () => {
   });
 });
 
+describe("work-hook install --for antigravity (website builder slice 4)", () => {
+  const AG_ME = answer(200, { key: { name: "Studio Mac", app: "Antigravity", access: "Read and write back" }, sessions: { records: "This key records each Antigravity conversation as a coding session." } });
+  const forAntigravity = (o: Parameters<typeof setup>[0] = {}) => {
+    const s = setup({ me: AG_ME, ...o });
+    const agPaths = pathsFor(s.h.home, "antigravity");
+    s.d.app = "antigravity";
+    s.d.paths = agPaths;
+    return { ...s, agPaths };
+  };
+
+  it("checks the key is an Antigravity key, asks, then saves it apart and touches no settings file", async () => {
+    const s = forAntigravity({ say: true });
+    mkdirSync(join(s.h.home, ".claude"), { recursive: true });
+    writeFileSync(s.settings, JSON.stringify(mine));
+    expect(await install({ url: COPY, yes: false, keyStore: null }, s.d)).toBe(0);
+    expect(s.asked).toEqual(["Go ahead? (y/N) "]);
+    expect(JSON.parse(readFileSync(s.settings, "utf8"))).toEqual(mine);
+    expect(readdirSync(join(s.h.home, ".claude")).filter((f) => f.endsWith(".bak"))).toEqual([]);
+    // Its own key file, config and account, never Claude Code's.
+    expect(readFileSync(s.agPaths.keyFile, "utf8").trim()).toBe(s.key);
+    expect(s.agPaths.keyFile).toBe(join(s.h.home, ".yougrow", "work-key.antigravity"));
+    expect(existsSync(s.h.paths.keyFile)).toBe(false);
+    expect(existsSync(s.h.paths.config)).toBe(false);
+    expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
+    expect(existsSync(s.agPaths.hookFile)).toBe(true);
+    expect(s.out).toContain("Turn the YouGrow plugin on in Antigravity. Each conversation from then on is a coding session in Work, with no transcript.");
+    expect(s.out.join("\n")).not.toContain(s.key);
+  });
+
+  it("refuses a key made for another app, and a Claude Code install refuses an Antigravity key", async () => {
+    const claudeKey = forAntigravity({ me: ME });
+    expect(await install({ url: COPY, yes: true, keyStore: null }, claudeKey.d)).toBe(1);
+    expect(claudeKey.out.at(-1)).toContain("This key wasn't made for Antigravity, so nothing was installed.");
+    expect(existsSync(claudeKey.agPaths.dir)).toBe(false);
+
+    const agKey = setup({ me: AG_ME });
+    expect(await install({ url: COPY, yes: true, keyStore: null }, agKey.d)).toBe(1);
+    expect(agKey.out.at(-1)).toContain("This key was made for Antigravity, so nothing was installed.");
+    expect(existsSync(agKey.settings)).toBe(false);
+    expect(existsSync(agKey.h.paths.dir)).toBe(false);
+  });
+
+  it("asks for the key with a line that installs for Antigravity again", async () => {
+    const s = forAntigravity({ env: { YOUGROW_WORK_KEY: "" } });
+    expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(2);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY} --for antigravity`);
+  });
+
+  it("keeps an Antigravity key under its own keychain service, so the Claude Code key for the same copy stays", async () => {
+    const stored = new Map<string, string>();
+    const runner = fakeRunner((c: RunCall) => {
+      if (c.file === "/usr/bin/security" && c.args[0] === "-i") {
+        const m = /-s (\S+) -a (\S+) -w (\S+)/.exec(c.input ?? "");
+        if (m) stored.set(`${m[1]} ${m[2]}`, m[3]!);
+        return { code: 0, stdout: "" };
+      }
+      if (c.file === "/usr/bin/security" && c.args[0] === "find-generic-password") {
+        const k = `${c.args[2]} ${c.args[4]}`;
+        return { code: stored.has(k) ? 0 : 44, stdout: `${stored.get(k) ?? ""}\n` };
+      }
+      if (c.file === "/usr/bin/security" && c.args[0] === "delete-generic-password") {
+        stored.delete(`${c.args[2]} ${c.args[4]}`);
+        return { code: 0, stdout: "" };
+      }
+      return { code: 1, stdout: "" };
+    });
+    const claude = setup({ platform: "darwin", runner });
+    expect(await install({ url: COPY, yes: true, keyStore: null }, claude.d)).toBe(0);
+    const agKey = madeUpWorkKey();
+    const ag = { ...claude.d, app: "antigravity" as const, paths: pathsFor(claude.h.home, "antigravity"), env: { YOUGROW_WORK_KEY: agKey }, request: fakeWork(() => AG_ME).request };
+    expect(await install({ url: COPY, yes: true, keyStore: null }, ag)).toBe(0);
+    expect(stored.get("yougrow-work app.hearth.example")).toBe(claude.key);
+    expect(stored.get("yougrow-work-antigravity app.hearth.example")).toBe(agKey);
+    expect(claude.out.some((l) => l.startsWith("Done. The key is in ") && l.endsWith(", under yougrow-work-antigravity."))).toBe(true);
+    expect(claude.out.some((l) => l.startsWith("Done. The key is in ") && l.endsWith(", under yougrow-work."))).toBe(true);
+    expect(await uninstall({ yes: true }, ag)).toBe(0);
+    expect(stored.get("yougrow-work app.hearth.example")).toBe(claude.key);
+    expect(stored.has("yougrow-work-antigravity app.hearth.example")).toBe(false);
+  });
+
+  it("each uninstall keeps the launcher while the other app's hook still uses it", async () => {
+    const claude = setup();
+    expect(await install({ url: COPY, yes: true, keyStore: null }, claude.d)).toBe(0);
+    const ag = { ...claude.d, app: "antigravity" as const, paths: pathsFor(claude.h.home, "antigravity"), request: fakeWork(() => AG_ME).request };
+    expect(await install({ url: COPY, yes: true, keyStore: null }, ag)).toBe(0);
+    expect(readConfig(claude.h.paths)).toMatchObject({ account: "app.hearth.example" });
+
+    expect(await uninstall({ yes: true }, ag)).toBe(0);
+    for (const p of [ag.paths.keyFile, ag.paths.config]) expect(existsSync(p)).toBe(false);
+    for (const p of [claude.h.paths.hookFile, claude.h.paths.hookRoot, claude.h.paths.keyFile, claude.h.paths.config]) expect(existsSync(p)).toBe(true);
+    expect(JSON.parse(readFileSync(claude.settings, "utf8")).hooks).toBeTruthy();
+
+    expect(await install({ url: COPY, yes: true, keyStore: null }, ag)).toBe(0);
+    expect(await uninstall({ yes: true }, claude.d)).toBe(0);
+    expect(claude.out.at(-1)).toBe("The Work hook no longer records Claude Code on this computer; it still records Antigravity. Sessions already in Work stay there.");
+    for (const p of [ag.paths.hookFile, ag.paths.hookRoot, ag.paths.keyFile, ag.paths.config]) expect(existsSync(p)).toBe(true);
+
+    expect(await uninstall({ yes: true }, ag)).toBe(0);
+    for (const p of [ag.paths.hookFile, ag.paths.hookRoot, ag.paths.keyFile, ag.paths.config]) expect(existsSync(p)).toBe(false);
+  });
+});
+
 describe("the key on this computer", () => {
   it("knows a whole Work key by its checksum, as the app makes one", () => {
     const made = newWorkKey();
@@ -295,6 +402,24 @@ describe("the key on this computer", () => {
     expect(runner.calls[0]!.input).toContain(s.key);
     expect(existsSync(s.h.paths.keyFile)).toBe(false);
     expect(await readKey({ store: "keychain", account: "app.hearth.example", env: {} }, deps)).toBe(s.key);
+  });
+
+  it("keeps the new key when a reinstall moves to another copy, or from the keychain to the private file", async () => {
+    // File to file, for another copy: the one private file now holds the new key.
+    const s = setup();
+    expect(await install({ url: COPY, yes: true, keyStore: "file" }, s.d)).toBe(0);
+    const next = madeUpWorkKey();
+    s.d.env = { YOUGROW_WORK_KEY: next };
+    expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: "file" }, s.d)).toBe(0);
+    expect(readConfig(s.h.paths)).toMatchObject({ store: "file", account: "app.lumen.example" });
+    expect(readFileSync(s.h.paths.keyFile, "utf8").trim()).toBe(next);
+
+    // Keychain to file: the keychain's entry goes, the file stays.
+    const k = setup({ platform: "darwin" });
+    writeConfigFor(k.h, { store: "keychain", account: "app.hearth.example" });
+    expect(await install({ url: COPY, yes: true, keyStore: "file" }, k.d)).toBe(0);
+    expect(k.calls.some((c) => c.args[0] === "delete-generic-password")).toBe(true);
+    expect(readFileSync(k.h.paths.keyFile, "utf8").trim()).toBe(k.key);
   });
 
   it("falls back to the private file when the keyring doesn't keep the key, and uses Secret Service on its standard input", async () => {

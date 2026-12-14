@@ -20,6 +20,12 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  * | StopFailure | `status` `failed` |
  *
  * A status goes only when it changed since the last one Work took.
+ *
+ * From 0.7.0, Antigravity's conversations too, through the YouGrow plugin's hooks.json
+ * (`parseAntigravityInput`): its SessionStart sends `start`, and its Stop with the agent fully idle
+ * sends `stop` then `end`, as Antigravity has no SessionEnd. A subagent's conversation (its
+ * rootConversationId isn't its own) sends nothing: the conversation that started it is the session.
+ * No transcript, summary, name or status: Antigravity's transcript format isn't documented.
  */
 
 export const EVENT_VERSION = 1;
@@ -75,6 +81,42 @@ const oneOf = <T extends string>(v: unknown, all: readonly T[]): T | undefined =
 function transcriptPathOf(v: unknown): string | null {
   const p = str(v);
   return p && path.isAbsolute(p) && p.endsWith(".jsonl") && !p.includes("\0") ? p : null;
+}
+
+/** Antigravity's hook input, read as Claude Code's: what the hook reads, and whether the agent is fully idle. */
+export interface AntigravityInput extends HookInput {
+  fullyIdle: boolean;
+}
+
+/**
+ * Antigravity's hook input (camelCase, antigravity.google/docs/hooks), or null when it isn't one
+ * the hook can use: no conversation id of the right shape, or a subagent's conversation. Its
+ * transcript path is never read. Where it works is its first workspace, else the agent's cwd.
+ */
+export function parseAntigravityInput(text: string): AntigravityInput | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const sessionId = str(o.conversationId);
+  if (!sessionId || !AGENT_SESSION_ID.test(sessionId)) return null;
+  const root = str(o.rootConversationId);
+  if (root && root !== sessionId) return null;
+  const workspace = Array.isArray(o.workspacePaths) ? o.workspacePaths.map(str).find((p) => p && path.isAbsolute(p) && !p.includes("\0")) : undefined;
+  const cwd = workspace ?? str(o.cwd);
+  const model = str(o.modelName);
+  return {
+    sessionId,
+    transcriptPath: null,
+    cwd: cwd && path.isAbsolute(cwd) && !cwd.includes("\0") ? cwd : null,
+    source: "startup",
+    model: model && MODEL.test(model) ? model : undefined,
+    fullyIdle: o.fullyIdle === true,
+  };
 }
 
 /** Claude Code's hook input, or null when it isn't one the hook can use. */

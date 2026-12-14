@@ -1,6 +1,6 @@
 import { REGION_CONFIGS } from "@/lib/tenant/region";
 import type { Region } from "@/lib/types/tenant";
-import type { EntryState, WorkLogRowOf, WorkSource, WorkWho } from "../types";
+import type { EntryState, SessionApp, WorkLogRowOf, WorkSource, WorkWho } from "../types";
 import { WORK_SESSION_LIMITS, type WorkSession, type WorkSessionCommit, type WorkSessionLinkHow, type WorkSessionStream } from "./types";
 
 /**
@@ -31,12 +31,18 @@ export function refFromBranch(branch: string | null | undefined): number | null 
 /** The words a session's workstream rows carry: fixed, never a summary's. */
 export const STREAM_NOTES = {
   started: "Started in Claude Code",
+  startedAntigravity: "Started in Antigravity",
   paused: "Paused",
   closed: "Closed",
   unlinked: "Unlinked from this task",
   removed: "Removed",
   taskDeleted: "The task was deleted",
 } as const;
+
+/** The started note for a session's app. */
+export function startedNote(app: SessionApp): string {
+  return app === "antigravity" ? STREAM_NOTES.startedAntigravity : STREAM_NOTES.started;
+}
 
 /** The longest a workstream's name is (WORK_LIMITS.workstream). */
 const STREAM_MAX = 80;

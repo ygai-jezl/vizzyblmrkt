@@ -5,18 +5,21 @@ import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { HOOK_EVENTS, type HookEventName } from "./events.js";
 import { runProgram } from "./keychain.js";
-import { httpRequest, realRunDeps, runHookEvent } from "./run.js";
-import { HOOK_VERSION, pathsFor, type KeyStoreKind } from "./state.js";
+import { antigravityOutput, httpRequest, realRunDeps, runHookEvent } from "./run.js";
+import { HOOK_VERSION, pathsFor, type HookApp, type KeyStoreKind } from "./state.js";
 
 /**
  * The `work-hook` command (K's Work slice, decision S6), in `@yougrowai/node` from 0.6.0:
  *
- *   work-hook install <copy> [--yes] [--key-store file]   on your own computer, once
- *   work-hook uninstall [--yes]
+ *   work-hook install <copy> [--yes] [--key-store file] [--for antigravity]
+ *                                                         on your own computer, once
+ *   work-hook uninstall [--yes] [--for antigravity]
  *   work-hook entries [--cloud]                           prints the hooks, changes nothing
  *   work-hook <start|stop|precompact|compact|end|prompt|notify|failure>
  *                                                         what Claude Code runs, through ~/.yougrow/work-hook.mjs
  *   work-hook run <event>                                 a repo's committed hooks, for cloud sessions
+ *   work-hook antigravity <start|stop>                    what the YouGrow plugin's hooks run in
+ *                                                         Antigravity, from 0.7.0
  *
  * A hook event never gets in the way: it ends within its time, exits 0 whatever fails, and prints
  * only the lines SessionStart and PreCompact are for. `flush` and `status` run in processes of
@@ -38,16 +41,20 @@ const BUDGET_MS: Record<HookEventName, number> = {
   status: 60_000,
 };
 
+/** How long an Antigravity event may take: its Stop isn't run in the background, so it stays short. */
+const ANTIGRAVITY_BUDGET_MS = 8_000;
+
 const USAGE = [
-  `work-hook ${HOOK_VERSION}: records your Claude Code chats as coding sessions in YouGrow Work.`,
+  `work-hook ${HOOK_VERSION}: records your Claude Code chats and Antigravity conversations as coding sessions in YouGrow Work.`,
   "",
-  "  work-hook install https://your.copy.example [--yes] [--key-store file]",
+  "  work-hook install https://your.copy.example [--yes] [--key-store file] [--for antigravity]",
   "      Reads the key from YOUGROW_WORK_KEY; without one, it prints the lines that ask for it.",
   "      Run again to update the hook: without YOUGROW_WORK_KEY it uses the key it saved for that copy.",
-  "  work-hook uninstall [--yes]",
+  "      --for antigravity saves an Antigravity key for the YouGrow plugin's hooks, and leaves Claude Code alone.",
+  "  work-hook uninstall [--yes] [--for antigravity]",
   "  work-hook entries [--cloud]   the hooks install adds, or a repo's hooks for cloud sessions",
   "",
-  "Claude Code runs the rest itself.",
+  "Claude Code and Antigravity run the rest themselves.",
 ].join("\n");
 
 const isEvent = (v: string | undefined): v is HookEventName => !!v && (HOOK_EVENTS as readonly string[]).includes(v);
@@ -97,6 +104,32 @@ async function event(name: HookEventName, mode: "installed" | "run"): Promise<vo
 }
 
 /**
+ * One Antigravity event. Antigravity parses a hook's stdout strictly, so it prints exactly one
+ * JSON object whatever happens: the event's own, or `{}`, also when its budget runs out.
+ */
+async function antigravityEvent(name: string | undefined): Promise<void> {
+  let said = false;
+  const say = (text: string) => {
+    if (said) return Promise.resolve();
+    said = true;
+    return writeOut(text);
+  };
+  const watchdog = setTimeout(() => void say(antigravityOutput(null)).then(() => process.exit(0)), ANTIGRAVITY_BUDGET_MS);
+  watchdog.unref();
+  try {
+    if (isEvent(name)) {
+      const printed: Promise<void>[] = [];
+      await runHookEvent(name, "installed", realRunDeps("installed", (text) => printed.push(say(text)), "antigravity"));
+      await Promise.all(printed);
+    }
+  } catch {
+    // Never in the way.
+  }
+  await say(antigravityOutput(null));
+  process.exit(0);
+}
+
+/**
  * The command line. The launcher in ~/.yougrow passes `launcher`, and runs events only.
  *
  * `npx -y @yougrowai/node@0.6.1 work-hook install ...` runs the package's one bin with every word
@@ -108,6 +141,7 @@ export async function main(given: string[], o: { launcher?: boolean } = {}): Pro
   const [first, second] = argv;
   if (isEvent(first)) return event(first, "installed");
   if (first === "run") return isEvent(second) ? event(second, "run") : process.exit(0);
+  if (first === "antigravity") return antigravityEvent(second);
   if (o.launcher) return process.exit(0);
 
   const args = argv.slice(1);
@@ -119,8 +153,15 @@ export async function main(given: string[], o: { launcher?: boolean } = {}): Pro
       out("--key-store takes file, keychain or secret_service.");
       process.exit(2);
     }
+    const forApp = option(args, "--for");
+    if (forApp !== null && forApp !== "antigravity" && forApp !== "claude_code") {
+      out("--for takes antigravity, or claude_code (the default).");
+      process.exit(2);
+    }
+    const app: HookApp = forApp === "antigravity" ? "antigravity" : "claude_code";
     const deps = {
-      paths: pathsFor(),
+      app,
+      paths: pathsFor(undefined, app),
       env: process.env,
       platform: process.platform,
       now: () => new Date(),
@@ -130,7 +171,7 @@ export async function main(given: string[], o: { launcher?: boolean } = {}): Pro
       out,
       ask: askInTerminal,
     };
-    const url = args.find((a) => !a.startsWith("--") && a !== store) ?? null;
+    const url = args.find((a) => !a.startsWith("--") && a !== store && a !== forApp) ?? null;
     const code = first === "install" ? await install({ url, yes: flag(args, "--yes"), keyStore: store as KeyStoreKind | null }, deps) : await uninstall({ yes: flag(args, "--yes") }, deps);
     process.exit(code);
   }

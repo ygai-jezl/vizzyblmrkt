@@ -165,6 +165,10 @@ describe("making a key", () => {
     expect(none).toContain(KEYS_PAGE_COPY.opensNone);
     // A key that doesn't open Work records no coding sessions.
     expect(recordsFor({ ...form, permissions: ["sites"] }, true)).toBeNull();
+    // An Antigravity key opens Sites alone until Work is ticked; then it may record, never keep transcripts.
+    expect(recordsFor({ ...form, app: "antigravity" }, true)).toBeNull();
+    expect(recordsFor({ ...form, app: "antigravity", permissions: ["work", "sites"] }, true)).toBe(true);
+    expect(transcriptsFor({ ...form, app: "antigravity", permissions: ["work", "sites"] }, { writeBack: true, transcripts: { keysMayKeep: true, keyHint: "" } })).toBeNull();
     expect(html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { ...form, permissions: ["sites"] }, onChange: () => {} }))).not.toContain("Record coding sessions");
   });
 
@@ -270,7 +274,7 @@ describe("a key shown once", () => {
     const { token } = newWorkKey();
     const records = html(createElement(KeyShownOnce, { token, app: "claude_code", urls, records: true }));
     expect(records).toContain("  export YOUGROW_WORK_KEY");
-    expect(records).toContain("  npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(records).toContain("  npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     // The block ends the key's life in the terminal, so there is no unset line.
     expect(records).not.toContain("unset YOUGROW_WORK_KEY");
     expect(records).not.toContain(token);

@@ -142,6 +142,25 @@ describe("the hook's start", () => {
     expect(await callSession(nina, null)).toEqual({ ok: true, session: expect.objectContaining({ id: s.id }), ambiguous: false });
   });
 
+  it("finds an Antigravity conversation its hook paused at the last stop, for 2 hours, and never a Claude Code chat that ended", async () => {
+    // Antigravity runs no hook when its person writes again, so its hook ends the session at each stop (website builder slice 4).
+    const ag = await keyCall(w, PEOPLE.nina, { key: { app: "antigravity", permissions: ["work", "sites"] } });
+    const s = await startedSession(ag);
+    expect((await sessionEvent(ag, end(1))).ok).toBe(true);
+    expect(await callSession(ag, null)).toEqual({ ok: true, session: expect.objectContaining({ id: s.id, state: "paused" }), ambiguous: false });
+    // A Claude Code chat that ended is no call's session.
+    await startedSession(nina, { agentSessionId: agentId(2) });
+    expect((await sessionEvent(nina, end(2))).ok).toBe(true);
+    expect(await callSession(nina, null)).toEqual({ ok: true, session: null, ambiguous: false });
+    // Two Antigravity conversations at once: the call names its own.
+    await startedSession(ag, { agentSessionId: agentId(3) });
+    expect(await callSession(ag, null)).toEqual({ ok: true, session: null, ambiguous: true });
+    // Past 2 hours, the paused one is no call's session.
+    w.at("2026-11-26T11:30:00.000Z");
+    expect((await sessionEvent(ag, { v: 1, event: "stop", agentSessionId: agentId(3), turns: 1 })).ok).toBe(true);
+    expect(await callSession(ag, null)).toEqual({ ok: true, session: expect.objectContaining({ agentSessionId: agentId(3) }), ambiguous: false });
+  });
+
   it("removes from a start's title and a stop's commit subjects what the hook missed, and tells the key's person", async () => {
     vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "true");
     const mail = ["sam", "lumen.local"].join("@");

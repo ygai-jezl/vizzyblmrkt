@@ -35,7 +35,7 @@ function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { val
   );
 }
 
-/** The lines that connect one app, with Copy; for a Claude Code key that records sessions, with the hook's line. */
+/** The lines that connect one app, with Copy; for a Claude Code or Antigravity key that records sessions, with the hook's line. */
 export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {
   const c = connectLines(app, urls, { records });
   const body = c.lines.join("\n");

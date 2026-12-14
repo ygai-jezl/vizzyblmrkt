@@ -110,13 +110,14 @@ export const KEY_CALL_MESSAGES = {
   no_sites: "This key doesn't open Sites. Your person can make a key with Sites ticked, on Work keys.",
   sites_off: "YouGrow's Sites tools aren't switched on in this copy of YouGrow.",
   // Coding sessions (K's Work slice).
-  no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code chats recorded through a key with Record coding sessions on have one.",
+  no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code and Antigravity chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",
   notes_full_key: "This key has written 50 session notes today, the most Work takes from one key in a day.",
   transcript_reads_limited: "This key has read 120 pages of transcripts in the last hour, the most Work allows. Try again later.",
   // The hook's door (POST /api/v2/work/sessions/events).
   sessions_off: "Record coding sessions is off for this Work key. Your person can make a key with it on, on Work keys.",
-  sessions_app: "Work records coding sessions from Claude Code only, for now.",
+  sessions_app: "Work records coding sessions from Claude Code and Antigravity only.",
+  transcripts_app: "Work keeps transcripts from Claude Code only. Antigravity chats are recorded without one.",
   sessions_at_once: "This key has 12 coding sessions active at once, the most Work records. Close one first, or wait for one to end.",
   sessions_full_key: "This key has started 30 coding sessions today, the most Work records from one key in a day.",
   sessions_full_organisation: "Coding agents in this organisation have started 300 coding sessions today, the most Work records in a day.",

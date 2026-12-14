@@ -5,8 +5,11 @@ import { WORK_KEY_APPS } from "./types";
 import {
   ADDRESS_PLACEHOLDER,
   agoWords,
+  ANTIGRAVITY_HOOK_NOTE,
   connectLines,
   KEY_PROMPT_LINES,
+  KEY_VARIABLE,
+  keyBlock,
   copyOrigin,
   pluginAddress,
   everyoneKeysTitle,
@@ -115,10 +118,10 @@ describe("the lines that connect an app", () => {
       "export YOUGROW_WORK_KEY",
       "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
-      "npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example",
+      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
       ")",
     ]);
-    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     expect(claude.lines).toContain(claude.hookLine);
     expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");
@@ -174,7 +177,7 @@ describe("the lines that connect an app", () => {
 
   it("for Antigravity, install the plugin and let Antigravity ask for the address and the key, never a line with the key", () => {
     const plugin = "https://github.com/acme/yougrow-plugin";
-    const ag = connectLines("antigravity", { ...urls, plugin });
+    const ag = connectLines("antigravity", { ...urls, plugin }, { records: false });
     expect(ag.label).toBe("Antigravity");
     expect(ag.lines).toEqual([pluginInstallLine(plugin)]);
     expect(ag.lines).toEqual(["agy plugin install https://github.com/acme/yougrow-plugin"]);
@@ -186,7 +189,19 @@ describe("the lines that connect an app", () => {
     expect(ag.hookLine).toBeNull();
     expect(ag.file).toBeNull();
     // Without a plugin source (the Sites tools off) there's nothing to run.
-    expect(connectLines("antigravity", urls).lines).toEqual([]);
+    expect(connectLines("antigravity", urls, { records: false }).lines).toEqual([]);
+  });
+
+  it("for an Antigravity key that records sessions, add the hook's line in a block that asks for the key (website builder slice 4)", () => {
+    const plugin = "https://github.com/acme/yougrow-plugin";
+    const ag = connectLines("antigravity", { ...urls, plugin });
+    expect(ag.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example --for antigravity");
+    expect(ag.lines).toEqual([pluginInstallLine(plugin), ...keyBlock([`export ${KEY_VARIABLE}`, ag.hookLine!])]);
+    expect(ag.lines.join("\n")).not.toMatch(/ygw_/);
+    expect(ag.intro).toContain("paste the key and press Enter");
+    expect(ag.intro).toContain("address, app.lumen.example, without https://");
+    expect(ag.note).toContain(ANTIGRAVITY_HOOK_NOTE);
+    expect(ag.note).toContain("Never paste the key into a chat");
   });
 });
 

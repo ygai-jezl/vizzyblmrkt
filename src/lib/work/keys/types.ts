@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
-import { isDay, WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp } from "@/lib/work/types";
+import { isDay, SESSION_APPS, WORK_KEY_APPS, WORK_KEY_ID, type SessionApp, type WorkKeyApp } from "@/lib/work/types";
 
 // Kept with Work's own shapes, which name a key's id and app on plans and suggestions.
-export { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp };
+export { SESSION_APPS, WORK_KEY_APPS, WORK_KEY_ID, type SessionApp, type WorkKeyApp };
 
 /**
  * Work keys (K's Work slice, plan decisions 1 to 6): a person's key for their coding agent or a
@@ -184,8 +184,9 @@ export const WorkKeySchema = z.object({
    */
   permissions: z.array(z.enum(WORK_KEY_PERMISSIONS)).min(1).max(WORK_KEY_PERMISSIONS.length).optional(),
   /**
-   * Record coding sessions (K's Work slice, decision S15): a Claude Code key that writes back
-   * records each chat its hook sees, unless its person turned it off. Every other key records none.
+   * Record coding sessions (K's Work slice, decision S15): a Claude Code or Antigravity key that
+   * writes back records each chat its hook sees, unless its person turned it off. Every other key
+   * records none.
    * Missing on keys made before sessions, which read as off.
    */
   sessions: z.boolean().default(false),
@@ -215,14 +216,19 @@ export function keyOpens(key: Pick<WorkKey, "permissions">, permission: WorkKeyP
   return keyPermissions(key).includes(permission);
 }
 
-/** A key that keeps transcripts of its sessions, where its organisation and its region keep them. */
-export function keepsTranscripts(key: Pick<WorkKey, "app" | "access" | "sessions" | "transcripts">): boolean {
-  return recordsSessions(key) && key.transcripts;
+/** Whether Work records this app's chats as coding sessions (SESSION_APPS). */
+export function isSessionApp(app: WorkKeyApp): app is SessionApp {
+  return (SESSION_APPS as readonly string[]).includes(app);
 }
 
-/** A key that records coding sessions: a Claude Code key that writes back, with Record coding sessions on. */
+/** A key that keeps transcripts of its sessions, where its organisation and its region keep them: Claude Code's only. */
+export function keepsTranscripts(key: Pick<WorkKey, "app" | "access" | "sessions" | "transcripts">): boolean {
+  return key.app === "claude_code" && recordsSessions(key) && key.transcripts;
+}
+
+/** A key that records coding sessions: a Claude Code or Antigravity key that writes back, with Record coding sessions on. */
 export function recordsSessions(key: Pick<WorkKey, "app" | "access" | "sessions">): boolean {
-  return key.app === "claude_code" && key.access === "read_write" && key.sessions;
+  return isSessionApp(key.app) && key.access === "read_write" && key.sessions;
 }
 
 /** A key that works: not revoked and not expired. */

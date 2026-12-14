@@ -19,6 +19,8 @@ import { writeFileAtomic, type HookEnv, type HookPaths, type KeyStoreKind } from
  */
 
 export const KEY_SERVICE = "yougrow-work";
+/** The keychain service for this app's key: its paths say which (Antigravity's is its own, from 0.7.0). */
+const serviceOf = (d: { paths: HookPaths }): string => (/^[a-z-]{1,64}$/.test(d.paths.keyService) ? d.paths.keyService : KEY_SERVICE);
 const KEY_LABEL = "YouGrow Work key";
 /** The account a key is saved under: this copy's host, with its port when it has one. */
 export const ACCOUNT = /^[A-Za-z0-9.-]{1,253}(?::\d{1,5})?$/;
@@ -113,12 +115,12 @@ async function saveIn(kind: KeyStoreKind, account: string, key: string, d: KeySt
   if (kind === "keychain") {
     // On security's own input, never its command line. A key and an account are letters, digits
     // and . _ : -, so neither needs quoting.
-    const line = `add-generic-password -U -s ${KEY_SERVICE} -a ${account} -w ${key}\n`;
+    const line = `add-generic-password -U -s ${serviceOf(d)} -a ${account} -w ${key}\n`;
     const r = await d.run("/usr/bin/security", ["-i"], { input: line, timeoutMs: 5_000 });
     return r.code === 0 && (await readFrom(kind, account, d)) === key;
   }
   if (kind === "secret_service") {
-    const r = await d.run("secret-tool", ["store", `--label=${KEY_LABEL}`, "service", KEY_SERVICE, "account", account], { input: key, timeoutMs: 5_000 });
+    const r = await d.run("secret-tool", ["store", `--label=${KEY_LABEL}`, "service", serviceOf(d), "account", account], { input: key, timeoutMs: 5_000 });
     return r.code === 0 && (await readFrom(kind, account, d)) === key;
   }
   writeFileAtomic(d.paths.keyFile, `${key}\n`, 0o600);
@@ -127,12 +129,12 @@ async function saveIn(kind: KeyStoreKind, account: string, key: string, d: KeySt
 
 async function readFrom(kind: KeyStoreKind, account: string, d: KeyStoreDeps): Promise<string | null> {
   if (kind === "keychain") {
-    const r = await d.run("/usr/bin/security", ["find-generic-password", "-s", KEY_SERVICE, "-a", account, "-w"], { timeoutMs: 3_000 });
+    const r = await d.run("/usr/bin/security", ["find-generic-password", "-s", serviceOf(d), "-a", account, "-w"], { timeoutMs: 3_000 });
     const key = r.stdout.trim();
     return r.code === 0 && isWorkKey(key) ? key : null;
   }
   if (kind === "secret_service") {
-    const r = await d.run("secret-tool", ["lookup", "service", KEY_SERVICE, "account", account], { timeoutMs: 3_000 });
+    const r = await d.run("secret-tool", ["lookup", "service", serviceOf(d), "account", account], { timeoutMs: 3_000 });
     const key = r.stdout.trim();
     return r.code === 0 && isWorkKey(key) ? key : null;
   }
@@ -181,7 +183,8 @@ function forgetFile(paths: HookPaths): void {
 
 /** Remove the saved key from its store. */
 export async function forgetKey(o: { store: KeyStoreKind; account: string }, d: KeyStoreDeps): Promise<void> {
-  if (o.store === "keychain") await d.run("/usr/bin/security", ["delete-generic-password", "-s", KEY_SERVICE, "-a", o.account], { timeoutMs: 3_000 }).catch(() => null);
-  if (o.store === "secret_service") await d.run("secret-tool", ["clear", "service", KEY_SERVICE, "account", o.account], { timeoutMs: 3_000 }).catch(() => null);
-  forgetFile(d.paths);
+  if (o.store === "keychain") await d.run("/usr/bin/security", ["delete-generic-password", "-s", serviceOf(d), "-a", o.account], { timeoutMs: 3_000 }).catch(() => null);
+  if (o.store === "secret_service") await d.run("secret-tool", ["clear", "service", serviceOf(d), "account", o.account], { timeoutMs: 3_000 }).catch(() => null);
+  // The private file only when that is where the key was: a key just saved there for another copy stays.
+  if (o.store === "file") forgetFile(d.paths);
 }

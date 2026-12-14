@@ -156,7 +156,7 @@ export function SessionPage({ view }: { view: SessionPageView }) {
               </div>
             ))}
           </dl>
-          <CopyLine line={row.resume.line} label={row.resume.label} />
+          {row.resume ? <CopyLine line={row.resume.line} label={row.resume.label} /> : null}
           {row.cloud ? (
             <a href={row.cloud.href} target="_blank" rel="noreferrer" className="text-sm underline underline-offset-2">
               {row.cloud.label}

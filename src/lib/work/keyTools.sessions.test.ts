@@ -115,7 +115,7 @@ describe("get_task and whoami", () => {
     const s = await begin(call, 1);
     expect(ok(await run(call, "whoami")).sessions.session).toBe(`This call is session ${s}.`);
     const cursor = await keyCall(w, PEOPLE.nina, { key: { app: "cursor", sessions: false } });
-    expect(ok(await run(cursor, "whoami")).sessions).toEqual({ records: "This key records no coding sessions. Work records coding sessions from Claude Code only, for now.", session: null });
+    expect(ok(await run(cursor, "whoami")).sessions).toEqual({ records: "This key records no coding sessions. Work records coding sessions from Claude Code and Antigravity only.", session: null });
   });
 });
 

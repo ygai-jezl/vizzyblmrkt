@@ -667,19 +667,24 @@ function isReadTicket(t: IngestionTicket): boolean {
   return t.status === "done" || t.status === "partial";
 }
 
-/** One knowledge source: its chunks are read only when the source changed (a new crawl). */
+/**
+ * One knowledge source: its chunks are read only when the source changed (a new crawl). A file
+ * from Google Drive is found by its name, so its name is its title and a part of its version (only
+ * for one, so no other source's version moves).
+ */
 export function knowledgeStub(ctx: TenantContext, t: IngestionTicket): SearchStub {
+  const driveName = t.source === "google_drive" && t.driveFile?.name ? t.driveFile.name : null;
   return {
     kind: "knowledge",
     ref: t.id,
-    version: contentHash("knowledge", t.status, t.finishedAt ?? "", String(t.chunksWritten), t.sourceUri),
+    version: contentHash("knowledge", t.status, t.finishedAt ?? "", String(t.chunksWritten), t.sourceUri, ...(driveName ? [`drive:${driveName}`] : [])),
     async load() {
       const chunks = await readKnowledgeChunkTexts(ctx, t.ownerKind, t.ownerId, { ticketId: t.id, max: KNOWLEDGE_MAX_PER_SOURCE });
       if (!chunks.length) return null;
       return {
         kind: "knowledge",
         ref: t.id,
-        title: t.sourceUri,
+        title: driveName ?? t.sourceUri,
         body: "",
         url: t.sourceUri,
         parts: chunks.map((c) => ({ title: [c.title, c.heading].filter(Boolean).join(": "), text: c.content, url: c.sourceUri || t.sourceUri })),

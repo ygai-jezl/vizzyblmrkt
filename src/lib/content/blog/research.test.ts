@@ -757,6 +757,19 @@ describe("blog research — the brand's cite sources", () => {
     expect(off.cited).toEqual([]);
     expect(off.own.map((x) => x.id)).toEqual(studies.slice(4).reverse().map((x) => x.id));
   });
+
+  it("never lists a file from Google Drive, which has no pages, nor lets one take a site's place", () => {
+    const t = (id: string, finishedAt: string, over: Record<string, unknown> = {}) => ({
+      id, source: "website" as const, tags: [] as string[], status: "done" as const, chunksWritten: 5, finishedAt, createdAt: finishedAt, ...over,
+    });
+    const site = t("site", "2025-01-01");
+    const files = Array.from({ length: 9 }, (_, i) => t(`file${i}`, `2026-11-${String(i + 1).padStart(2, "0")}`, { source: "google_drive" }));
+    for (const citeOn of [true, false]) {
+      const split = sourcesToList([site, ...files], citeOn);
+      expect(split.own.map((x) => x.id)).toEqual(["site"]);
+      expect(split.cited).toEqual([]);
+    }
+  });
 });
 
 describe("blog research — can the AI crawlers read the article", () => {

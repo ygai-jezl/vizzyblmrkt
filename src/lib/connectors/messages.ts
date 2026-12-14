@@ -128,6 +128,11 @@ export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't chan
  * it exactly: Reconnect on a connection that needs attention, and on a Google Drive and Slides card
  * Pick a file to check for its signer and Sign in again to pick files for any other admin.
  */
+/**
+ * The activity code on a files connection closed because the brand had another for the same Google
+ * account (sign ins that raced): the sign in that found them keeps one.
+ */
+export const SAME_GOOGLE_ACCOUNT = "same_google_account";
 export const CARD_BUTTONS = { reconnect: "Reconnect", pick: "Pick a file to check", signInAgain: "Sign in again to pick files" } as const;
 // Written out in full, as the help pages quote them; a test keeps each in step with CARD_BUTTONS.
 export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
@@ -165,8 +170,7 @@ export const SIGNIN_REASONS = {
   // Google Drive and Slides: its account is the Google account itself.
   files_scope_not_granted: "The permission to use the files you pick was left unticked on Google's screen. Sign in again and tick it.",
   other_google_account: "You signed in with another Google account. Sign in with the one this connection uses.",
-  already_connected: "This Google account is already connected for your brand, so nothing new was saved. Open that connection on Connected and press Pick a file to check, or Sign in again to pick files if another admin connected it.",
-  save_unfinished: "You signed in, but saving it didn't finish. Sign in again in a minute.",
+  save_unfinished: "You signed in, but saving it didn't finish. It may be on Connected already. If it isn't, sign in again in a minute.",
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.
   not_owner: "Only an owner of your organisation can connect for it. Ask an owner, or connect for this brand instead.",
   sharing_off: "Sharing connections across brands is off in this copy, so nothing was connected.",

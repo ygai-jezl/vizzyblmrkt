@@ -1,5 +1,5 @@
 import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CARD_BUTTONS, CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, SAME_GOOGLE_ACCOUNT, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
@@ -850,6 +850,7 @@ export function activityWords(
       if (e.code === "left") return `${name} ended: ${part?.brand ?? "this brand"} left ${org}`;
       if (e.code === "part_ended") return `${name} taken back by ${org}`;
       if (e.code === "stopped_using") return `Stopped using ${name}`;
+      if (e.code === SAME_GOOGLE_ACCOUNT) return "A second connection for the same Google account was closed.";
       if (part && e.code === "disconnected") return `${name} ended: ${org} disconnected it`;
       return `${name} disconnected`;
     case "cleanup_failed":

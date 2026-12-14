@@ -113,8 +113,10 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             Only the admin who last signed in to a Google account picks its files, since Google&apos;s Picker shows that
             account&apos;s whole Drive. Another admin who can sign in to that Google account too, such as one your team shares or
             one a teammate who left connected, presses <strong>{DRIVE_COPY.signInAgain}</strong> on its card and signs in with it.
-            They pick its files from then on. To pick from your own Google account instead, connect it from Browse. Any admin can
-            disconnect it, which deletes the sign in and the Google address YouGrow kept.
+            They pick its files from then on. Signing in from Browse with a Google account your brand has connected already does
+            the same: it signs that connection in again, and mends it if its sign in had stopped working. To pick from your own
+            Google account instead, connect it from Browse. Any admin can disconnect it, which deletes the sign in and the Google
+            address YouGrow kept.
           </P>
           <P>
             Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
@@ -510,8 +512,7 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
                 [help.signInReasons.other_google_account, `Press ${CONNECTED_COPY.reconnect} or ${DRIVE_COPY.signInAgain}, whichever the connection's card shows, and sign in with the Google account it shows. To use another account, connect it on its own.`],
                 [FILES_ACCOUNT_MESSAGE, `The connection's Google account now signs in as another account. Press ${CONNECTED_COPY.reconnect} and sign in with the Google address it shows.`],
-                [help.signInReasons.save_unfinished, "Two sign ins for one Google account finished at the same moment. Sign in again: YouGrow keeps one connection for that account."],
-                [help.signInReasons.already_connected, `That Google account is on Connected already. Press the connection, then ${DRIVE_COPY.pick} if you connected it, or ${DRIVE_COPY.signInAgain} if another admin did (${CONNECTED_COPY.reconnect} while it needs attention). Or sign in with another account.`],
+                [help.signInReasons.save_unfinished, "Something stopped the save part way. Look on Connected: if the connection isn't there, sign in again. YouGrow keeps one connection per Google account."],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
                 [DRIVE_COPY.notYours, `Google's Picker shows the whole Drive of the account it opens on, so only the admin who last signed in opens it. Press ${DRIVE_COPY.signInAgain} and sign in with that Google account, or connect your own from Browse.`],

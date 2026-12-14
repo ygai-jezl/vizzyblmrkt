@@ -26,7 +26,7 @@ import { isConnectorsSharingEnabled } from "./flags";
 import { VERIFY_HOOKS } from "./handlers";
 import { healthyAt } from "./health";
 import { givesFiles, oauthMethod, type ConnectorManifest } from "./manifest";
-import { connectorMessage, type SignInReason } from "./messages";
+import { connectorMessage, SAME_GOOGLE_ACCOUNT, type SignInReason } from "./messages";
 import { organisationConnectionRoom } from "./organisation";
 import type { OrganisationOwner } from "./organisationOwner";
 import { getConnector, knownConnector, methodSwitchOn } from "./registry";
@@ -388,66 +388,85 @@ export async function finishSignIn(
   const files = givesFiles(m);
   const named = files && checked.account ? checked.account : "";
   const address = files && checked.label ? checked.label : null;
-  if (named && !again) {
-    const existing = await forTenant(ctx, deps.db).dataConnections.find({
-      where: [
-        ["connectorId", "==", m.id],
-        ["account", "==", named],
-        ["status", "==", "connected"],
-      ],
-      limit: 1,
-    });
-    if (existing.length) {
-      // A finish that raced and couldn't tidy up left two: this sign in keeps one.
-      await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, now.toISOString(), deps));
-      return fail("already_connected");
-    }
-  }
 
   const at = now.toISOString();
-  const secrets = {
-    [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, id, ACCESS_SLOT, tokens.accessToken, now),
-    [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, id, REFRESH_SLOT, tokens.refreshToken, now),
-  };
-  const signedIn = { secrets, tokenExpiresAt: tokens.expiresAt, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(now) };
-
-  if (again) {
+  const refreshToken = tokens.refreshToken;
+  // The new tokens, sealed with the connection they go on bound in.
+  const signedInOn = (target: string) => ({
+    secrets: {
+      [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, target, ACCESS_SLOT, tokens.accessToken, now),
+      [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, target, REFRESH_SLOT, refreshToken, now),
+    },
+    tokenExpiresAt: tokens.expiresAt,
+    refresh: { leaseId: null, leaseUntil: null },
+    health: healthyAt(now),
+  });
+  // Sign in again: the tokens replace the connection's and it is healthy again. A files connection's
+  // signer, the one admin who opens its Picker, becomes whoever just proved they hold its Google
+  // account (the same account, checked above), and its address is renewed.
+  const signInAgainOn = async (target: string, unsaved: SignInReason): Promise<FinishedSignIn> => {
     const r = await changeDataConnection(
       ctx,
-      id,
-      // A files connection's signer, the one admin who opens its Picker, becomes whoever just proved
-      // they hold its Google account (the same account, checked above), and its address is renewed.
+      target,
       (cur) =>
-        cur.status === "connected"
-          ? { patch: { ...signedIn, ...(files ? { ownerUid: uid, ...(address ? { label: address } : {}) } : {}) }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] }
+        cur.status === "connected" && (!named || cur.account === named)
+          ? { patch: { ...signedInOn(target), ...(files ? { ownerUid: uid, ...(address ? { label: address } : {}) } : {}) }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] }
           : null,
       deps.db,
     );
-    if (!r.ok) return fail("check_failed");
-    // Signing in again on one of two left behind keeps one too; a failure here is only logged.
-    if (named && (await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, at, deps)))) return fail("already_connected");
-    return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
-  }
-  await saveNew(ctx, m, id, uid, at, signedIn, named, address ?? m.name, deps);
-  // Two finishes for one Google account can both pass the check above before either saves.
+    return r.ok ? { ok: true, connectorId: m.id, connectionId: target, reconnected: true, cookieName } : fail(unsaved);
+  };
+
   if (named) {
-    const undone = await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, at, deps));
+    // A Google account the brand has connected already: whichever connection this sign in started
+    // from (Browse, or Sign in again on any of them), it lands on the one kept, the smallest id, as a
+    // sign in again, so a working sign in is never thrown away and a broken one is mended.
+    const same = await connectedFor(ctx, m, named, deps);
+    if (same.length) {
+      const keep = same.reduce((a, b) => (b.id < a.id ? b : a));
+      const done = await signInAgainOn(keep.id, "check_failed");
+      if (!done.ok) return done;
+      // Any others left behind go now; a failure is only logged, and the next sign in tries again.
+      const tidied = await quietly(() => undoneAsTwin(ctx, m, keep.id, named, uid, at, deps));
+      // A finish that raced saved a smaller id meanwhile: that one is kept, so the sign in goes there.
+      return tidied.done && tidied.value ? signInAgainOn(tidied.value, "save_unfinished") : done;
+    }
+  }
+  if (again) return signInAgainOn(id, "check_failed");
+
+  await saveNew(ctx, m, id, uid, at, signedInOn(id), named, address ?? m.name, deps);
+  if (named) {
+    // Two finishes for one Google account can both find none before either saves: whichever sees
+    // both keeps the smallest id, and a sign in whose own record goes lands on the kept one.
+    const tidied = await quietly(() => undoneAsTwin(ctx, m, id, named, uid, at, deps));
     // Saved, but not tidied: never a 500 after the save, and the next sign in tidies up.
-    if (undone === null) return fail("save_unfinished");
-    if (undone) return fail("already_connected");
+    if (!tidied.done) return fail("save_unfinished");
+    if (tidied.value) return signInAgainOn(tidied.value, "save_unfinished");
   }
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
 }
 
-/** A tidy that throws gives null, logging only its error's code: never an address or an id. */
-async function tidiedQuietly(tidy: () => Promise<boolean>): Promise<boolean | null> {
+/** The brand's connected connections of this connector for one account (a Google account's id). */
+function connectedFor(ctx: TenantContext, m: ConnectorManifest, account: string, deps: SignInDeps): Promise<DataConnection[]> {
+  return forTenant(ctx, deps.db).dataConnections.find({
+    where: [
+      ["connectorId", "==", m.id],
+      ["account", "==", account],
+      ["status", "==", "connected"],
+    ],
+    limit: 20,
+  });
+}
+
+/** A tidy that throws is not done, logging only its error's code: never an address or an id. */
+async function quietly<T>(tidy: () => Promise<T>): Promise<{ done: true; value: T } | { done: false }> {
   try {
-    return await tidy();
+    return { done: true, value: await tidy() };
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
     const named = typeof code === "number" || (typeof code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(code)) ? String(code) : "error";
     console.warn(`[connectors] keeping one connection per Google account didn't finish (${named}); the next sign in for that account tries again`);
-    return null;
+    return { done: false };
   }
 }
 
@@ -457,18 +476,11 @@ async function tidiedQuietly(tidy: () => Promise<boolean>): Promise<boolean | nu
  * and every other is disconnected at once, its sign in, Google id and address cleared as Disconnect
  * does. Any finish that sees two picks the same keeper, so finishes that raced end with one, in
  * whatever order they saved. Google's revoke is never called here, as it would end the kept one's
- * grant too. True when `id` itself was one of those undone.
+ * grant too. Gives the kept connection's id when `id` itself was one of those undone, else null.
  */
-export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<boolean> {
-  const same = await forTenant(ctx, deps.db).dataConnections.find({
-    where: [
-      ["connectorId", "==", m.id],
-      ["account", "==", account],
-      ["status", "==", "connected"],
-    ],
-    limit: 20,
-  });
-  if (same.length < 2) return false;
+export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<string | null> {
+  const same = await connectedFor(ctx, m, account, deps);
+  if (same.length < 2) return null;
   const keep = same.reduce((a, b) => (b.id < a.id ? b : a));
   for (const twin of same) {
     if (twin.id === keep.id) continue;
@@ -477,12 +489,12 @@ export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id:
       twin.id,
       (cur) =>
         cur.status === "connected" && cur.account === account
-          ? { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, ...(forgetSigner(cur) ?? {}) }, activity: [{ kind: "disconnected", by: uid, at, code: "already_connected" }] }
+          ? { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, ...(forgetSigner(cur) ?? {}) }, activity: [{ kind: "disconnected", by: uid, at, code: SAME_GOOGLE_ACCOUNT }] }
           : null,
       deps.db,
     );
   }
-  return keep.id !== id && same.some((c) => c.id === id);
+  return keep.id !== id && same.some((c) => c.id === id) ? keep.id : null;
 }
 
 async function saveNew(

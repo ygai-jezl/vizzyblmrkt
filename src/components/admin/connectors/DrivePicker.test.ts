@@ -10,11 +10,11 @@ vi.mock("next/link", () => ({
 }));
 const { ConnectedView, DriveFiles } = await import("./ConnectedView");
 const { connectedActions } = await import("./connectedActions");
-const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, SAME_GOOGLE_ACCOUNT, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
-const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
+const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, activityWords, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
 
 // google.picker's constants as Google's script defines them, for the callback's answer.
@@ -131,13 +131,22 @@ describe("a Google Drive and Slides connection on Connected", () => {
   it("names the buttons the reader may have, exactly as the card shows them", () => {
     // The signer has Pick a file to check, another admin Sign in again to pick files, and a connection that needs attention Reconnect.
     expect([DRIVE_COPY.pick, DRIVE_COPY.signInAgain, CONNECTED_COPY.reconnect]).toEqual([CARD_BUTTONS.pick, CARD_BUTTONS.signInAgain, CARD_BUTTONS.reconnect]);
-    expect(SIGNIN_REASONS.already_connected).toContain(`press ${CARD_BUTTONS.pick}, or ${CARD_BUTTONS.signInAgain} if another admin connected it`);
     expect(PICKER_NOT_YOURS).toContain(`press ${CARD_BUTTONS.signInAgain} on the connection`);
     expect(FILES_ACCOUNT_MESSAGE).toContain(`Press ${CARD_BUTTONS.reconnect} and sign in`);
     // The help page's fixes name them the same way.
     const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
-    expect(help).toContain(`then ${CARD_BUTTONS.pick} if you connected it, or ${CARD_BUTTONS.signInAgain} if another admin did (${CARD_BUTTONS.reconnect} while it needs attention)`);
     expect(help).toContain(`Press ${CARD_BUTTONS.reconnect} or ${CARD_BUTTONS.signInAgain}, whichever the connection's card shows`);
+  });
+
+  it("says in its activity that a second connection for the same Google account was closed", () => {
+    expect(activityWords({ kind: "disconnected", code: SAME_GOOGLE_ACCOUNT }, "Google Drive and Slides", "oauth_pkce")).toBe("A second connection for the same Google account was closed.");
+    // An admin's own Disconnect reads as before.
+    expect(activityWords({ kind: "disconnected", code: null }, "Google Drive and Slides", "oauth_pkce")).toBe("Google Drive and Slides disconnected");
+  });
+
+  it("says a save that didn't finish may be on Connected already, without guessing why", () => {
+    expect(SIGNIN_REASONS.save_unfinished).toBe("You signed in, but saving it didn't finish. It may be on Connected already. If it isn't, sign in again in a minute.");
+    expect(SIGNIN_REASONS).not.toHaveProperty("already_connected");
   });
 
   it("offers no Picker while it is turned off here", () => {
@@ -158,7 +167,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
   });
 
   it("keeps its words in house style", () => {
-    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.already_connected, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
+    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.save_unfinished, activityWords({ kind: "disconnected", code: SAME_GOOGLE_ACCOUNT }, "Google Drive and Slides", "oauth_pkce"), DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

@@ -272,6 +272,10 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain("A new connection starts with only admins. Not for Google Drive and Slides, which only admins use.");
     expect(help).toContain("The admin who connected gets nothing extra, and the connection stays when they leave the team.");
     expect(help).toContain("Google Drive and Slides is the exception: only the admin who last signed in to its Google account opens its Picker, since the Picker shows that account's whole Drive. Members and Vizzy never use it.");
+    // What Check now, Pause, Disconnect and signing in again mean for it.
+    expect(help).toContain("For Google Drive and Slides, it means its sign in still works.");
+    expect(help).toContain(`For Google Drive and Slides: ${CONNECTED_COPY.filesManageHint} When your copy turns it off, no one can pick its files until it is turned back on.`);
+    expect(help).toContain(filesSignInLine(["Google Drive and Slides"]));
   });
 
   it("talks about picking files, never numbers, reading or YouGrow opening a file, on every path a Drive connection can show", () => {

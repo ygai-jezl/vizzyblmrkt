@@ -38,6 +38,9 @@ describe("the data room's Drive help switch", () => {
     expect(on).toContain("YouGrow never changes who can open a file");
     expect(on).toContain("for up to 10 files not checked for 6 hours");
     for (const line of [D.link, D.public, D.people, D.domain, D.trashed, D.gone, D.noAccess, D.paused, D.disconnected, D.signinEnded]) expect(on).toContain(line);
+    // A file in the trash: Drive offers only Restore and Delete forever, so the fix says what the tab says.
+    expect(on).toContain("Restore it and change its sharing, or delete it forever. Then press Check again.");
+    expect(on).not.toContain("change its sharing in Drive or delete it forever");
     for (const m of ["not_signer", "file_gone", "file_no_access", "file_no_link", "drive_paused", "drive_disconnected", "drive_signin_ended", "drive_later", "no_file"]) expect(on).toContain(M[m]!);
     expect(on).toContain("It never sees the file's link and never changes who can open it");
     const off = text(html(HELP_BODIES["data-room"] as never, { roomDrive: false, roomVizzy: true }));

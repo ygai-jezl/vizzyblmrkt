@@ -79,9 +79,9 @@ export function staleFiles(room: Pick<RoomState, "items"> | null, now: Date, max
 const CONNECTION_STATES = new Set(["paused", "disconnected", "signin_ended"]);
 
 /**
- * What a round did: how many checks it recorded, how many files Drive asked to try later (nothing
- * recorded for them), and whether it stopped early, because Drive is off on this copy or our own
- * limits for a connection were reached.
+ * What a round did: how many checks it wrote (not one left out as older, or for a file picked again
+ * meanwhile), how many files Drive asked to try later (nothing recorded for them), and whether it
+ * stopped early, because Drive is off on this copy or our own limits for a connection were reached.
  */
 export interface RoomCheckRound {
   recorded: number;
@@ -100,15 +100,19 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
   if (!itemIds.length) return round;
   const room = await readRoom(ctx, deps.db);
   if (!room) return round;
-  const now = deps.now?.() ?? new Date();
-  const at = now.toISOString();
   const writes: RoomCheckWrite[] = [];
-  const byConnection = new Map<string, DriveFileRead>();
+  // A connection that can't be used, with when it was read: asked once, and every file on it keeps that time.
+  const byConnection = new Map<string, { read: DriveFileRead; at: string }>();
   for (const id of itemIds.slice(0, ROOM_CHECK_BATCH)) {
     const file = room.items[id]?.file;
     if (!file) continue;
-    const read = byConnection.get(file.connectionId) ?? (await pickedFileMeta(ctx, file.connectionId, file.fileId, by, { ...deps.drive, db: deps.db, now }));
-    if (!read.ok && CONNECTION_STATES.has(read.why)) byConnection.set(file.connectionId, read);
+    // Each file's time is taken just before its own read, never once for the round: a Check again
+    // that lands mid round is then older than what the round reads after it, and is replaced by it.
+    const kept = byConnection.get(file.connectionId);
+    const now = deps.now?.() ?? new Date();
+    const at = kept?.at ?? now.toISOString();
+    const read = kept?.read ?? (await pickedFileMeta(ctx, file.connectionId, file.fileId, by, { ...deps.drive, db: deps.db, now }));
+    if (!kept && !read.ok && CONNECTION_STATES.has(read.why)) byConnection.set(file.connectionId, { read, at });
     // Drive is off now: nothing is written, and the rest wouldn't read either.
     if (!read.ok && read.why === "off") return { ...round, stopped: "off" };
     // Our own limits for this connection: stop the round, keeping what was read.
@@ -123,7 +127,7 @@ export async function checkRoomFiles(ctx: TenantContext, itemIds: readonly strin
     }
     writes.push({ itemId: id, connectionId: file.connectionId, fileId: file.fileId, check, ...(read.ok ? { name: cleanRoomText(read.file.name, L.fileName), modifiedTime: read.file.modifiedTime } : {}) });
   }
-  if (await recordRoomChecks(ctx, writes, deps.db)) round.recorded = writes.length;
+  round.recorded = await recordRoomChecks(ctx, writes, deps.db);
   return round;
 }
 

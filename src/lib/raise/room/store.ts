@@ -113,11 +113,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * again since (another file, or the same one on another connection), or that is older than the check
  * kept (a slow round finishing after Check again) is left out, so an older answer never replaces a
  * newer one. Writes nothing when there is no room, when nothing changed, or when the result wouldn't
- * read back. True when something was written.
+ * read back. Gives how many items' checks it wrote.
  */
-export async function recordRoomChecks(ctx: TenantContext, writes: readonly RoomCheckWrite[], db?: FirestoreLike): Promise<boolean> {
-  if (!writes.length) return false;
-  let wrote = false;
+export async function recordRoomChecks(ctx: TenantContext, writes: readonly RoomCheckWrite[], db?: FirestoreLike): Promise<number> {
+  if (!writes.length) return 0;
+  let wrote = 0;
   try {
     await repoOf(ctx, db).upsert(
       roomDocId(ctx.tenantId),
@@ -125,26 +125,29 @@ export async function recordRoomChecks(ctx: TenantContext, writes: readonly Room
         throw new Stop("refused");
       },
       (current) => {
-        wrote = false;
+        wrote = 0;
         const p = RoomDocSchema.safeParse(current);
         if (!p.success) return null;
         const items = { ...p.data.items };
+        const changed = new Set<string>();
         for (const w of writes) {
           const was = items[w.itemId];
           if (!was?.file || was.file.fileId !== w.fileId || was.file.connectionId !== w.connectionId) continue;
           if (Date.parse(w.check.at) < Date.parse(was.file.check.at)) continue;
           const file: RoomFile = { ...was.file, check: w.check, ...(w.name !== undefined ? { name: w.name } : {}), ...(w.modifiedTime !== undefined ? { modifiedTime: w.modifiedTime } : {}) };
-          if (!same(file, was.file)) items[w.itemId] = { ...was, file };
+          if (same(file, was.file)) continue;
+          items[w.itemId] = { ...was, file };
+          changed.add(w.itemId);
         }
-        if (same(items, p.data.items)) return null;
+        if (!changed.size) return null;
         // Checked against the schema as kept, with the room's own updatedAt.
         if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
-        wrote = true;
+        wrote = changed.size;
         return { items } as unknown as Partial<RaiseDoc>;
       },
     );
   } catch (e) {
-    if (e instanceof Stop) return false;
+    if (e instanceof Stop) return 0;
     throw e;
   }
   return wrote;

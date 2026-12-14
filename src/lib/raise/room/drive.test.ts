@@ -465,21 +465,21 @@ describe("recording checks", () => {
 
   it("writes nothing with no room, or for a file picked again since", async () => {
     const check = trashedAt(NOW);
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check }], db)).toBe(false);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check }], db)).toBe(0);
     expect(await readRoom(ACME, db)).toBeNull();
     await ok(pick());
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: "1SomeOtherFile0000", check }], db)).toBe(false);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: "1SomeOtherFile0000", check }], db)).toBe(0);
     expect((await stored()).items.s_cap_table!.file!.check.state).toBe("ok");
   });
 
   it("never writes a check read with another connection, even a newer one, or one older than the check kept", async () => {
     await ok(pick());
     const later = new Date(NOW.getTime() + HOUR);
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: OTHER_CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(false);
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(new Date(NOW.getTime() - HOUR)) }], db)).toBe(false);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: OTHER_CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(0);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(new Date(NOW.getTime() - HOUR)) }], db)).toBe(0);
     expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "ok", at: NOW.toISOString() });
     // The same connection's newer check is written.
-    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(true);
+    expect(await recordRoomChecks(ACME, [{ itemId: "s_cap_table", connectionId: CONN, fileId: FILE, check: trashedAt(later) }], db)).toBe(1);
   });
 
   /** A background round whose Drive answer waits until `release`, so something else can happen meanwhile. */
@@ -519,6 +519,59 @@ describe("recording checks", () => {
     round.release();
     expect((await round.done).recorded).toBe(0);
     expect((await stored()).items.s_cap_table!.file).toMatchObject({ connectionId: OTHER_CONN, check: { state: "ok" } });
+  });
+
+  it("a round that runs past Check again still records what it read after it, and counts only what it wrote", async () => {
+    await ok(pick({ id: "s_forecast" }));
+    await ok(pick());
+    const t0 = new Date(NOW.getTime() + 7 * HOUR);
+    clock = t0;
+    // The round's first read (the forecast's file) waits; what Drive says after it is `answer`.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let answer: Parameters<typeof driveTransport>[0] = { [FILE]: driveFile(FILE) };
+    let first = true;
+    const slow = vi.fn(async (url: string, init?: RequestInit) => {
+      if (first) {
+        first = false;
+        await gate;
+      }
+      return driveTransport(answer)(url, init);
+    });
+    const done = checkRoomFiles(ACME, ["s_forecast", "s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport: slow, limit: async () => false, log: () => {} } });
+    // A minute in, the founder presses Check again on the cap table: it opens.
+    clock = new Date(t0.getTime() + 60_000);
+    freshDrive();
+    await ok(roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps()));
+    // Then the file goes to the trash, and the round reads it after that.
+    answer = { [FILE]: driveFile(FILE, { trashed: true }) };
+    clock = new Date(t0.getTime() + 120_000);
+    release();
+    expect((await done).recorded).toBe(2);
+    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "trashed", at: clock.toISOString() });
+    const cap = (await roomPageView(await stored(), { brand: "Acme", logo: null, name: null, firm: null }, { files: true })).sections.flatMap((s) => s.items).find((i) => i.name === "Cap table")!;
+    expect(cap.link).toBeNull();
+  });
+
+  it("counts only the checks it wrote, not one left out because the file was picked again meanwhile", async () => {
+    await ok(pick({ id: "s_forecast" }));
+    await ok(pick());
+    await seedDriveConnection(ACME, db, { id: OTHER_CONN, now: NOW, ownerUid: "usr_second_admin", label: "sam@example.com", tokenValidMs: 30 * 24 * HOUR });
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const drive = driveTransport({ [FILE]: driveFile(FILE) });
+    const slow = vi.fn(async (url: string, init?: RequestInit) => {
+      await gate;
+      return drive(url, init);
+    });
+    const done = checkRoomFiles(ACME, ["s_forecast", "s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport: slow, limit: async () => false, log: () => {} } });
+    // Another admin picks the cap table again on their own connection while the round waits.
+    clock = new Date(clock.getTime() + 60_000);
+    freshDrive();
+    await ok(pick({ connectionId: OTHER_CONN }, { ...ACME, userId: "usr_second_admin" }));
+    release();
+    expect((await done).recorded).toBe(1);
   });
 
   it("knows the same kinds of sharing the connector reads", () => {

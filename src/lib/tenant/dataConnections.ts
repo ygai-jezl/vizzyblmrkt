@@ -274,6 +274,37 @@ export async function changeDataConnection(
   });
 }
 
+export type ConnectionClaim = (ChangeResult & { ok: true; created: boolean }) | Exclude<ChangeResult, { ok: true }>;
+
+/**
+ * Create a connection whose id is fixed by what it connects (a files connection: its brand,
+ * connector and Google account), or change the one already there, in ONE transaction on that one
+ * document, so two at once can never make two. Missing: `input` is created with `activity`.
+ * There: `plan` sees the freshest record, as in changeDataConnection. Another brand's record under
+ * the id reads as not found and is never touched.
+ */
+export async function claimDataConnection(
+  ctx: TenantContext,
+  input: NewDataConnection,
+  activity: ActivityWrite[],
+  plan: (current: DataConnection) => ChangePlan,
+  db?: FirestoreLike,
+): Promise<ConnectionClaim> {
+  const checked = checkedNew(ctx, input, activity, {});
+  const store = regionalStoreFor(ctx, db);
+  const ref = store.collection(DATA_CONNECTIONS).doc(checked.id);
+  return store.runTransaction(async (txn): Promise<ConnectionClaim> => {
+    const snap = await txn.get(ref);
+    if (!snap.exists) {
+      stageDataConnectionCreate(ctx, checked, activity, txn, store);
+      return { ok: true, connection: checked, created: true };
+    }
+    const prepared = await prepareDataConnectionChange(ctx, checked.id, plan, txn, store);
+    prepared.stage();
+    return prepared.result.ok ? { ...prepared.result, created: false } : prepared.result;
+  });
+}
+
 export interface PurgeCounts {
   found: boolean;
   activityDeleted: number;

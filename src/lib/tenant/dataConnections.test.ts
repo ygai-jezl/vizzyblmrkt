@@ -5,6 +5,7 @@ import { TenantIsolationError, TenantValidationError } from "./errors";
 import {
   ACTIVITY_KEEP_DAYS,
   changeDataConnection,
+  claimDataConnection,
   countDataConnectionActivity,
   createDataConnection,
   DATA_CONNECTION_ACTIVITY,
@@ -74,6 +75,37 @@ describe("createDataConnection", () => {
     await expect(createDataConnection(A, fresh(), [{ kind: "connected", by: "usr_admin", at: "yesterday" }], db)).rejects.toThrow("bad_data_connection:at");
     await expect(createDataConnection(A, fresh(ID, { status: "gone" as never }), [], db)).rejects.toThrow("bad_data_connection:status");
     expect(db.dump(DATA_CONNECTIONS)).toHaveLength(0);
+  });
+});
+
+describe("claimDataConnection", () => {
+  const again = (by: string) => () => ({ patch: { ownerUid: by }, activity: [{ kind: "connected" as const, by, at: T1, code: "signed_in_again" }] });
+
+  it("makes the record when it is missing, and changes it by the plan when it is there, each with its activity", async () => {
+    const made = await claimDataConnection(A, fresh(), [{ kind: "connected", by: "usr_admin", at: T0 }], again("usr_other"), db);
+    expect(made).toMatchObject({ ok: true, created: true, connection: { id: ID, ownerUid: "usr_admin" } });
+    const changed = await claimDataConnection(A, fresh(ID, { ownerUid: "usr_other" }), [{ kind: "connected", by: "usr_other", at: T1 }], again("usr_other"), db);
+    expect(changed).toMatchObject({ ok: true, created: false, connection: { ownerUid: "usr_other" } });
+    expect(db.dump(DATA_CONNECTIONS)).toHaveLength(1);
+    expect(db.dump(DATA_CONNECTION_ACTIVITY).map((r) => r.code)).toEqual([null, "signed_in_again"]);
+  });
+
+  it("makes one record when two claims race: the later one's read is stale, so it runs again and changes it", async () => {
+    db.onBeforeCommit = async () => {
+      await claimDataConnection(A, fresh(), [{ kind: "connected", by: "usr_first", at: T0 }], again("usr_first"), db);
+    };
+    const late = await claimDataConnection(A, fresh(ID, { ownerUid: "usr_late" }), [{ kind: "connected", by: "usr_late", at: T0 }], again("usr_late"), db);
+    expect(late).toMatchObject({ ok: true, created: false, connection: { ownerUid: "usr_late" } });
+    expect(db.dump(DATA_CONNECTIONS)).toHaveLength(1);
+    expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ ownerUid: "usr_late" });
+  });
+
+  it("leaves another brand's record under the id alone, and a plan that declines changes nothing", async () => {
+    await createDataConnection(B, fresh(), [{ kind: "connected", by: "usr_b", at: T0 }], db);
+    expect(await claimDataConnection(A, fresh(), [{ kind: "connected", by: "usr_admin", at: T0 }], again("usr_admin"), db)).toEqual({ ok: false, why: "not_found" });
+    expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ tenantId: "ten_b", ownerUid: "usr_admin" });
+    await createDataConnection(A, fresh(OTHER), [], db);
+    expect(await claimDataConnection(A, fresh(OTHER), [], () => null, db)).toMatchObject({ ok: false, why: "unchanged" });
   });
 });
 

@@ -84,7 +84,7 @@ def propose_list_entries(
     person_in_view: bool = False,
     move_to: str = "",
 ) -> dict:
-    """Propose adding people or companies to a list, as one card in Review, or moving the person in view.
+    """Propose adding people or companies to a list, as one card that opens on the list, or moving the person in view.
 
     Nobody is added or moved until an admin says so. Name who to add by a reference, never a list of
     people: the person in view, a team view by its name, an idea's sign-ups, a product's people, or

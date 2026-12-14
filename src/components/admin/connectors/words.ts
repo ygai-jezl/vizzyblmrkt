@@ -1,5 +1,5 @@
 import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
@@ -432,11 +432,11 @@ export function listedNoteOf(listing: Pick<ConnectorListing, "shares">): string 
 /** Google Drive and Slides on its connection's card: pick a file to check, nothing kept. */
 export const DRIVE_COPY = {
   lead: "Pick a file in Google's Picker to check YouGrow can open it. Nothing is kept.",
-  pick: "Pick a file to check",
+  pick: CARD_BUTTONS.pick,
   opening: "Opening Google's Picker…",
   didntLoad: "Google's Picker didn't load. Check your connection and try again.",
   notYours: "Only the admin who last signed in to this Google account picks its files. Sign in again with it to pick them yourself, or connect your own Google account on Browse.",
-  signInAgain: "Sign in again to pick files",
+  signInAgain: CARD_BUTTONS.signInAgain,
   openingGoogle: "Opening Google…",
   picked: (names: readonly string[]) => `Picked ${names.join(", ")}. YouGrow can open ${names.length > 1 ? "them" : "it"} now.`,
 } as const;
@@ -450,7 +450,7 @@ export const CONNECTED_COPY = {
   pause: "Pause",
   resume: "Resume",
   disconnect: "Disconnect",
-  reconnect: "Reconnect",
+  reconnect: CARD_BUTTONS.reconnect,
   manageHint: "Disconnect deletes what YouGrow stored for it. Pause stops every read until you resume.",
   checkedOk: "Working: the check went through.",
   activity: "Activity",

@@ -10,10 +10,11 @@ vi.mock("next/link", () => ({
 }));
 const { ConnectedView, DriveFiles } = await import("./ConnectedView");
 const { connectedActions } = await import("./connectedActions");
-const { SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
-const { DRIVE_COPY, LISTING_COPY, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
+const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
 
 // google.picker's constants as Google's script defines them, for the callback's answer.
@@ -127,10 +128,16 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(text).not.toContain(DRIVE_COPY.signInAgain);
   });
 
-  it("points a second sign in with the same Google account to that connection's Sign in again", () => {
-    expect(SIGNIN_REASONS.already_connected).toContain("press Sign in again");
-    expect(DRIVE_COPY.signInAgain).toContain("Sign in again");
-    expect(PICKER_NOT_YOURS).toContain("Sign in again");
+  it("names the buttons the reader may have, exactly as the card shows them", () => {
+    // The signer has Pick a file to check, another admin Sign in again to pick files, and a connection that needs attention Reconnect.
+    expect([DRIVE_COPY.pick, DRIVE_COPY.signInAgain, CONNECTED_COPY.reconnect]).toEqual([CARD_BUTTONS.pick, CARD_BUTTONS.signInAgain, CARD_BUTTONS.reconnect]);
+    expect(SIGNIN_REASONS.already_connected).toContain(`press ${CARD_BUTTONS.pick}, or ${CARD_BUTTONS.signInAgain} if another admin connected it`);
+    expect(PICKER_NOT_YOURS).toContain(`press ${CARD_BUTTONS.signInAgain} on the connection`);
+    expect(FILES_ACCOUNT_MESSAGE).toContain(`Press ${CARD_BUTTONS.reconnect} and sign in`);
+    // The help page's fixes name them the same way.
+    const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
+    expect(help).toContain(`then ${CARD_BUTTONS.pick} if you connected it, or ${CARD_BUTTONS.signInAgain} if another admin did (${CARD_BUTTONS.reconnect} while it needs attention)`);
+    expect(help).toContain(`Press ${CARD_BUTTONS.reconnect} or ${CARD_BUTTONS.signInAgain}, whichever the connection's card shows`);
   });
 
   it("offers no Picker while it is turned off here", () => {

@@ -99,7 +99,7 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
       ))}
       {c.gives === "files" ? (
         <>
-          <H3>Pick a file to check</H3>
+          <H3>{DRIVE_COPY.pick}</H3>
           <Steps>
             <li>
               On <Open href="/admin/account/connections/connected">Connected</Open>, press the connection.
@@ -508,10 +508,10 @@ export default function ConnectedDataHelp({
           ...(files.length
             ? ([
                 [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
-                [help.signInReasons.other_google_account, "Press Reconnect and sign in with the Google account the connection shows. To use another account, connect it on its own."],
-                [FILES_ACCOUNT_MESSAGE, "The connection's Google account now signs in as another account. Press Reconnect and sign in with the Google address it shows."],
+                [help.signInReasons.other_google_account, `Press ${CONNECTED_COPY.reconnect} or ${DRIVE_COPY.signInAgain}, whichever the connection's card shows, and sign in with the Google account it shows. To use another account, connect it on its own.`],
+                [FILES_ACCOUNT_MESSAGE, `The connection's Google account now signs in as another account. Press ${CONNECTED_COPY.reconnect} and sign in with the Google address it shows.`],
                 [help.signInReasons.save_unfinished, "Two sign ins for one Google account finished at the same moment. Sign in again: YouGrow keeps one connection for that account."],
-                [help.signInReasons.already_connected, `That Google account is on Connected already. Press the connection, then ${DRIVE_COPY.signInAgain} on its card. Or sign in with another account.`],
+                [help.signInReasons.already_connected, `That Google account is on Connected already. Press the connection, then ${DRIVE_COPY.pick} if you connected it, or ${DRIVE_COPY.signInAgain} if another admin did (${CONNECTED_COPY.reconnect} while it needs attention). Or sign in with another account.`],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
                 [DRIVE_COPY.notYours, `Google's Picker shows the whole Drive of the account it opens on, so only the admin who last signed in opens it. Press ${DRIVE_COPY.signInAgain} and sign in with that Google account, or connect your own from Browse.`],

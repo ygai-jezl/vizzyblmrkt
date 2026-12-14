@@ -10,7 +10,7 @@ import { VoiceChatDialog } from "./VoiceChatDialog";
 
 /**
  * The timeline on a person's page (AUDIENCE_TIMELINE_ENABLED), newest first: being added, consent,
- * field changes, stage and launch moves, sign-ups, launch emails and voice chats. Older entries
+ * field changes, stage and launch moves, sign-ups, launch emails, voice chats and intros sent. Older entries
  * load on request. Each product's own story stays on its part of the page.
  */
 
@@ -26,6 +26,7 @@ const DOT: Record<TimelineEntry["kind"], string> = {
   signup: "bg-neutral-400",
   email: "bg-sky-500",
   voice_chat: "bg-violet-500",
+  intro: "bg-sky-500",
 };
 
 /** An entry's dot: by its kind, and red for a consent entry that withdrew or stopped email. */

@@ -338,7 +338,9 @@ def investor_fields_read(tool_context: ToolContext, person_id: str = "") -> dict
     never holds their name, their email address or an email, phone, link or team member
     value. A text value, only for a field the brand lets you read, has their name and
     address taken out ([name], [email], [id]) and is at most 500 characters, with
-    "cut": true when it was longer.
+    "cut": true when it was longer. When the brand keeps intros, `intro` holds the
+    intro the founder is drafting on the page (draft) and the newest intros they
+    sent (sent), with [name] and [email] taken out, to suggest new words in chat.
 
     Args:
         person_id: Leave empty for the person whose page the operator is on.

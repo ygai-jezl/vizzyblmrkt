@@ -29,12 +29,16 @@ import { readListsSetting } from "@/lib/lists/definitions";
 import { LIST_TIMELINE } from "@/lib/lists/words";
 import { LIST_STAGE_FIELD } from "@/lib/ontology/events";
 import type { ListDefinition } from "@/lib/types/list";
+import { isRaiseIntroKeepEnabled } from "@/lib/raise/said/flags";
+import { keptOf } from "@/lib/raise/said/kept";
+import { withPrivacy } from "@/lib/raise/said/links";
+import { INTRO_WORDS } from "@/lib/raise/said/words";
 
 /**
  * One person's timeline (AUDIENCE_TIMELINE_ENABLED), newest first, a page at a time: what their
  * event history holds (being added, consent, field changes, their stage, product, launch and
- * quiet moves, Vizzy's suggestions, the investor board's follow-ups) beside their sign-ups, the emails their launches sent and
- * their voice chats, which stay in their own stores. Each product's own story (what they did in
+ * quiet moves, Vizzy's suggestions, the investor board's follow-ups) beside their sign-ups, the emails their launches sent,
+ * their voice chats and the intros sent to them (RAISE_INTRO_KEEP_ENABLED), which stay in their own stores. Each product's own story (what they did in
  * it, its journeys and emails) stays on that product's part of the page, so it isn't repeated.
  *
  * Paging follows the event history: a page is its next events, plus whatever else falls between
@@ -47,7 +51,7 @@ export interface TimelineEntry {
   /** Unique within the timeline. */
   id: string;
   at: string;
-  kind: "created" | "consent" | "field" | "stage" | "product" | "launch" | "quiet" | "agent" | "signup" | "email" | "voice_chat";
+  kind: "created" | "consent" | "field" | "stage" | "product" | "launch" | "quiet" | "agent" | "signup" | "email" | "voice_chat" | "intro";
   text: string;
   detail: string | null;
   /** A voice chat's sign-up, for Read the conversation (admins only). */
@@ -68,6 +72,9 @@ export const FIELD_MOVED_DETAIL = "Came with them from their earlier record";
 /** The most of each other source one timeline reads. */
 const BESIDE_MAX = 200;
 
+/** An intro's words on the timeline: the start, with the whole message under Sent on the Intro panel. */
+const INTRO_DETAIL_MAX = 280;
+
 /**
  * Entries at the same moment, in this order down the page: being added before agreeing, a
  * suggestion's step before the change it made, and so on. Ties after that go by id.
@@ -76,6 +83,8 @@ export const TIMELINE_KIND_ORDER: readonly TimelineEntry["kind"][] = [
   "created",
   "consent",
   "agent",
+  // An intro sent before the Stage and Last touch its I sent it changed.
+  "intro",
   "field",
   "stage",
   "product",
@@ -428,6 +437,13 @@ async function besideEntries(ctx: TenantContext, contact: Contact, names: Names,
   for (const m of emails.slice(0, BESIDE_MAX)) {
     const e = emailEntry(m, names.word);
     if (e) out.push(e);
+  }
+  // Intros the team sent them, kept on their record by I sent it (RAISE_INTRO_KEEP_ENABLED).
+  if (isRaiseIntroKeepEnabled()) {
+    for (const [i, s] of keptOf(contact).sent.entries()) {
+      const words = `${s.subject ? `${s.subject}. ` : ""}${withPrivacy(s.body, s.privacyLine)}`.replace(/\s+/g, " ").trim();
+      out.push({ id: `intro:${i}:${s.at}`, at: s.at, kind: "intro", text: INTRO_WORDS.sentTimeline(s.channel), detail: words.length > INTRO_DETAIL_MAX ? `${words.slice(0, INTRO_DETAIL_MAX - 1).trimEnd()}…` : words || null });
+    }
   }
   // One form of time, so they order with the event history's.
   return out.flatMap((e) => {

@@ -68,6 +68,35 @@ async function world() {
 
 const texts = (entries: TimelineEntry[]) => entries.map((e) => e.text);
 
+describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
+  const keep = (db: FakeFirestore, id: string) =>
+    db.seed("contacts", id, {
+      ...(db.raw("contacts", id) as object),
+      raiseIntro: {
+        draft: null,
+        sent: [
+          { channel: "linkedin", subject: "", body: `Hi Priya,\n\nwe build Acme. ${"word ".repeat(80)}`, privacyLine: null, offered: null, drafted: false, edited: true, docId: null, n: null, at: iso(T0 + 6 * DAY), by: "usr_1" },
+          { channel: "email", subject: "Acme", body: "Hi Priya", privacyLine: "I found your details in a list.", offered: null, drafted: false, edited: true, docId: null, n: null, at: iso(T0 + 7 * DAY), by: "usr_1" },
+        ],
+      },
+    });
+
+  it("shows each intro sent with the start of its words, and none with the switch off", async () => {
+    for (const k of ["AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED", "RAISE_INTRO_KEEP_ENABLED"]) vi.stubEnv(k, "true");
+    const { db, id } = await world();
+    keep(db, id);
+    const page = (await loadPersonTimeline(ctx, id, { db, lookup }))!;
+    const intros = page.entries.filter((e) => e.kind === "intro");
+    expect(intros.map((e) => e.text)).toEqual(["Intro sent by email", "Intro sent on LinkedIn"]);
+    expect(intros[0]!.detail).toBe("Acme. Hi Priya I found your details in a list.");
+    expect(intros[1]!.detail!.startsWith("Hi Priya, we build Acme. word")).toBe(true);
+    expect(intros[1]!.detail!.length).toBeLessThanOrEqual(280);
+    expect(page.entries[0]!.kind).toBe("intro");
+    vi.stubEnv("RAISE_INTRO_KEEP_ENABLED", "false");
+    expect((await loadPersonTimeline(ctx, id, { db, lookup }))!.entries.some((e) => e.kind === "intro")).toBe(false);
+  });
+});
+
 describe("loadPersonTimeline", () => {
   it("merges the event history with sign-ups, launch emails and voice chats, newest first", async () => {
     const { db, id } = await world();
@@ -313,7 +342,9 @@ describe("loadPersonTimeline", () => {
     const shuffled = [entry("email", "a"), entry("consent", "z"), entry("created", "a"), entry("field", "b"), entry("field", "c"), { ...entry("signup", "a"), at: iso(T0 + 1) }];
     expect(shuffled.sort(compareTimelineEntries).map((e) => `${e.kind}:${e.id}`)).toEqual(["signup:a", "created:a", "consent:z", "field:c", "field:b", "email:a"]);
     expect(TIMELINE_KIND_ORDER.indexOf("created")).toBeLessThan(TIMELINE_KIND_ORDER.indexOf("consent"));
-    expect(new Set(TIMELINE_KIND_ORDER).size).toBe(11);
+    // An intro sent comes before the Stage and Last touch its I sent it changed.
+    expect(TIMELINE_KIND_ORDER.indexOf("intro")).toBeLessThan(TIMELINE_KIND_ORDER.indexOf("field"));
+    expect(new Set(TIMELINE_KIND_ORDER).size).toBe(12);
   });
 
   it("shows a value that came with them from their earlier record, and not its clearing there", async () => {

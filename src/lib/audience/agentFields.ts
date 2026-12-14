@@ -8,6 +8,9 @@ import { valueText } from "./fields";
 import { openFieldSuggestions, vizzyTextView } from "./fieldSuggestions";
 import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
+import { isRaiseIntroKeepEnabled } from "@/lib/raise/said/flags";
+import { keptOf } from "@/lib/raise/said/kept";
+import type { Contact } from "@/lib/types/contact";
 
 /**
  * What Vizzy may read about fields (AUDIENCE_VIZZY_FIELDS_ENABLED): the brand's People fields of
@@ -74,6 +77,41 @@ export async function agentFieldList(ctx: TenantContext, db?: FirestoreLike): Pr
   return { status: 200, body: { fields: vizzyFields(list.items, textFields).map((f) => describe(f)), note: valueShapes(textFields) } };
 }
 
+/** An intro's words for Vizzy: enough to suggest new wording for the whole message. */
+export const VIZZY_INTRO_CHARS = 1500;
+/** The newest intros sent that Vizzy reads. */
+export const VIZZY_INTROS_SENT = 5;
+
+/**
+ * Keeping intros (RAISE_INTRO_KEEP_ENABLED): the intro being drafted to them and the newest
+ * intros sent, newest first, each scrubbed of their name and address and then cut to
+ * VIZZY_INTRO_CHARS (marked `cut`). Null when nothing is kept or keeping is off.
+ */
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string) {
+  if (!isRaiseIntroKeepEnabled()) return null;
+  const { draft, sent } = keptOf(contact);
+  if (!draft && !sent.length) return null;
+  const view = (w: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null }) => {
+    const text = scrub(w.privacyLine ? `${w.body.trim()}\n\n${w.privacyLine}` : w.body.trim());
+    return {
+      channel: w.channel,
+      subject: w.subject ? scrub(w.subject) : null,
+      text: text.slice(0, VIZZY_INTRO_CHARS),
+      ...(text.length > VIZZY_INTRO_CHARS ? { cut: true } : {}),
+    };
+  };
+  return {
+    draft: draft ? { ...view(draft), savedAt: draft.at } : null,
+    sent: [...sent]
+      .reverse()
+      .slice(0, VIZZY_INTROS_SENT)
+      .map((s) => ({ ...view(s), day: s.at.slice(0, 10), changedVizzysDraft: s.drafted ? s.edited : null })),
+  };
+}
+
+const INTRO_NOTE =
+  ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
+
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
   return identityScrubber({ name: [c.firstName, c.lastName].filter(Boolean).join(" "), email: c.email ?? null });
@@ -106,13 +144,15 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   });
   const shown = new Set(fields.map((f) => f.id));
   const waiting = [...new Set(open.flatMap((a) => a.fieldIds))].filter((id) => shown.has(id));
+  const intro = vizzyIntros(contact, scrub);
   return {
     status: 200,
     body: {
       personId,
       fields,
       waiting,
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.`,
+      ...(intro ? { intro } : {}),
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}`,
     },
   };
 }

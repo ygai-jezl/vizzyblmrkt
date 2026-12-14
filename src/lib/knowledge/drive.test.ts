@@ -59,11 +59,12 @@ const addAndRun = async (over: Record<string, unknown> = {}, ctx = ACME) => {
 const heldEmbed = () => {
   let open!: () => void;
   const opened = new Promise<void>((r) => (open = r));
+  const before = embed.mock.calls.length;
   embed.mockImplementationOnce(async (items: Array<{ content: string }>) => {
     await opened;
     return items.map((_, i) => vec(i + 1));
   });
-  return { open, reached: () => vi.waitFor(() => expect(embed).toHaveBeenCalled()) };
+  return { open, reached: () => vi.waitFor(() => expect(embed.mock.calls.length).toBeGreaterThan(before)) };
 };
 
 beforeEach(async () => {
@@ -178,7 +179,13 @@ describe("adding a file from Drive", () => {
     expect((await first).status).toBe(200);
     clock = new Date(NOW.getTime() + HOUR);
     files({ mimeType: DOC, name: "Pricing notes 2027" }, "# Plans\n\nPro costs 12 dollars a month.");
-    await addAndRun({ tags: ["prices"] });
+    // While it is read again, the old text is still live, and the source still says how much there is.
+    const again = heldEmbed();
+    const second = add({ tags: ["prices"] });
+    await again.reached();
+    expect(await ticket()).toMatchObject({ status: "embedding", chunksWritten: 1 });
+    again.open();
+    expect((await second).status).toBe(200);
     expect(await ticket()).toMatchObject({ status: "done", attempts: 2, tags: ["prices"], driveFile: { name: "Pricing notes 2027" } });
     expect(db.dump("ingestion_tickets")).toHaveLength(1);
   });

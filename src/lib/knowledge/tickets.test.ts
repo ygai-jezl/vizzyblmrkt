@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
 import type { TenantContext } from "@/lib/tenant/types";
+import { forTenant } from "@/lib/tenant";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const input = {
@@ -130,6 +131,27 @@ describe("enqueueIngestionTicket", () => {
     db.seed("ingestion_tickets", id, { ...db.raw("ingestion_tickets", id)!, status: "done" });
     expect(await enqueueIngestionTicket(ctx, { ...page, onePage: false }, db)).toMatchObject({ status: "retried", onePage: false });
     expect(db.raw("ingestion_tickets", id)!.onePage).toBe(false);
+  });
+});
+
+describe("reading a finished source again", () => {
+  it("starts a website's count again, and keeps a Drive file's until its new read writes", async () => {
+    const db = new FakeFirestore();
+    const site = { ...input, source: "website" as const, sourceUri: "https://acme.example.test/" };
+    const drive = {
+      ...input,
+      source: "google_drive" as const,
+      sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv",
+      driveFile: { connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", fileId: "1AbCdEfGhIjKlMnOpQrStUv", name: "Pricing notes", mimeType: "application/vnd.google-apps.document", modifiedTime: null },
+    };
+    const repo = forTenant(ctx, db).ingestionTickets;
+    for (const src of [site, drive]) {
+      const first = await enqueueIngestionTicket(ctx, src, db);
+      await repo.update(first.ticketId!, { status: "done", chunksWritten: 12 });
+      expect((await enqueueIngestionTicket(ctx, src, db)).status).toBe("retried");
+    }
+    expect((await repo.getById(ingestionDedupeKey("ten_A", site)))!.chunksWritten).toBe(0);
+    expect((await repo.getById(ingestionDedupeKey("ten_A", drive)))!.chunksWritten).toBe(12);
   });
 });
 

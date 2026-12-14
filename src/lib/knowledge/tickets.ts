@@ -122,7 +122,8 @@ export async function enqueueIngestionTicket(
       ...(input.driveFile ? { driveFile: input.driveFile } : {}),
       lastError: null,
       claimedAt: null,
-      chunksWritten: 0,
+      // A Drive file's old chunks stay live until the new read writes its own, so its count stays too.
+      ...(input.driveFile ? {} : { chunksWritten: 0 }),
       pagesProcessed: 0,
       startedAt: null,
       finishedAt: null,

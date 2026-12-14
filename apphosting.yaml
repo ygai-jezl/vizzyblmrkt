@@ -1407,6 +1407,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Save to Google Slides: an admin who signed in to a Google Drive connection saves a deck version
+  # as a new Slides file in their own Drive; the deck lists its last 20 copies. YouGrow never
+  # changes or deletes a file it made. Needs RAISE_KIT_ENABLED and CONNECTOR_GOOGLE_DRIVE_ENABLED,
+  # and the Google Slides API turned on in your project (docs/self-host.md).
+  - variable: RAISE_SLIDES_EXPORT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # A brand's first hand notes, and Vizzy adding to them (needs the notes).
   - variable: BRAND_NOTES_ENABLED
     value: "false"

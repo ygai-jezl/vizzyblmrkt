@@ -20,6 +20,7 @@ import {
   formatSources,
   hostOf,
   isCodeHostUrl,
+  isDriveFileUrl,
   normalizeUrl,
   ownHosts,
   usableSources,
@@ -456,7 +457,7 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
   }
   const allowed = allowedUrls(
     input.brief,
-    [input.plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u))],
+    [input.plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u) && !isDriveFileUrl(u))],
     { press: input.press },
   );
   // An editorial article's tables are Markdown: one drawn out of characters is turned into a table or a list.

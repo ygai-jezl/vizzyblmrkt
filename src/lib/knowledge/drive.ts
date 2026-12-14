@@ -7,6 +7,7 @@ import { forTenant, verifyOwner, writeKnowledgeChunks, type KnowledgeChunkWrite,
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 import type { DriveKnowledgeFile, KnowledgeOwnerKind } from "@/lib/types/knowledgeBase";
+import { withCiteTag } from "./cite";
 import { driveSourceUri, isReadingNow, isStaleDriveRead } from "./driveSource";
 import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey, maxActiveIngestions } from "./tickets";
 
@@ -222,7 +223,8 @@ async function claimRead(ctx: TenantContext, ticketId: string, file: DriveKnowle
   return forTenant(ctx, db).ingestionTickets.claim(ticketId, (cur) => {
     if (cur.source !== "google_drive") return null;
     if ((cur.status === "running" || cur.status === "embedding") && !isStaleDriveRead(cur, nowMs)) return null;
-    return { status: "running", startedAt, claimedAt: startedAt, finishedAt: null, lastError: null, attempts: (cur.attempts ?? 0) + 1, driveFile: file };
+    // A file from Drive is never a cite source: its address never reaches a draft.
+    return { status: "running", startedAt, claimedAt: startedAt, finishedAt: null, lastError: null, attempts: (cur.attempts ?? 0) + 1, driveFile: file, tags: withCiteTag(cur.tags, false) };
   });
 }
 
@@ -252,7 +254,9 @@ export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, dep
   const read = await readFile(ctx, input.connectionId, input.fileId, uid, deps, now);
   if (!read.ok) return read.result;
 
-  const source = { ownerKind: input.ownerKind, ownerId: input.ownerId, source: "google_drive" as const, sourceUri: driveSourceUri(read.file.fileId), topic: input.topic, tags: input.tags };
+  // Never the cite tag: an article cites a web page, and a Drive file's address never reaches one.
+  const tags = withCiteTag(input.tags, false);
+  const source = { ownerKind: input.ownerKind, ownerId: input.ownerId, source: "google_drive" as const, sourceUri: driveSourceUri(read.file.fileId), topic: input.topic, tags };
   const repo = forTenant(ctx, deps.db).ingestionTickets;
   // A read still running after 15 minutes counts as failed, so the file can be added again.
   await repo.claim(ingestionDedupeKey(ctx.tenantId, source), (cur) => (isStaleDriveRead(cur, now.getTime()) ? { status: "failed", lastError: "drive_timed_out", finishedAt: now.toISOString() } : null));
@@ -339,7 +343,7 @@ export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket
       source: "google_drive",
       sourceUri: ticket.sourceUri,
       topic: still.topic ?? null,
-      tags: still.tags ?? [],
+      tags: withCiteTag(still.tags, false),
       chunks: rows,
       now: deps.now?.() ?? new Date(),
     });

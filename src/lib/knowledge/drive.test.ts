@@ -190,6 +190,19 @@ describe("refreshing a file from Drive", () => {
     expect((write.mock.calls[1]![3] as { chunks: Array<{ content: string }> }).chunks[0]!.content).toContain("12 dollars");
   });
 
+  it("never keeps the cite tag on a Drive source, added or refreshed, so its address never reaches an article", async () => {
+    await addAndRun({ tags: ["cite", "pricing"] });
+    expect((await ticket()).tags).toEqual(["pricing"]);
+    expect((write.mock.calls[0]![3] as { tags: string[] }).tags).toEqual(["pricing"]);
+    // A source that somehow carries it loses it on Refresh.
+    await forTenant(ACME, db).ingestionTickets.update(ticketId(), { tags: ["cite", "pricing"] });
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const r = await refreshDriveFile(ACME, ticketId(), deps());
+    await r.run!();
+    expect((await ticket()).tags).toEqual(["pricing"]);
+    expect((write.mock.calls[1]![3] as { tags: string[] }).tags).toEqual(["pricing"]);
+  });
+
   it("says the Google account is disconnected, and keeps the text read before", async () => {
     await addAndRun();
     await changeDataConnection(ACME, CONN, () => ({ patch: { status: "disconnected" }, activity: [] }), db);

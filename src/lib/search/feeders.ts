@@ -670,10 +670,13 @@ function isReadTicket(t: IngestionTicket): boolean {
 /**
  * One knowledge source: its chunks are read only when the source changed (a new crawl). A file
  * from Google Drive is found by its name, so its name is its title and a part of its version (only
- * for one, so no other source's version moves).
+ * for one, so no other source's version moves). Its address never goes in: a result links to the
+ * programme's Knowledge tab instead, since Vizzy's search reply hands the link to the model.
  */
 export function knowledgeStub(ctx: TenantContext, t: IngestionTicket): SearchStub {
-  const driveName = t.source === "google_drive" && t.driveFile?.name ? t.driveFile.name : null;
+  const drive = t.source === "google_drive";
+  const driveName = drive && t.driveFile?.name ? t.driveFile.name : null;
+  const link = drive ? (t.ownerKind === "workspace" ? `/admin/workspace/${encodeURIComponent(t.ownerId)}/curate/grounding` : undefined) : t.sourceUri;
   return {
     kind: "knowledge",
     ref: t.id,
@@ -684,10 +687,10 @@ export function knowledgeStub(ctx: TenantContext, t: IngestionTicket): SearchStu
       return {
         kind: "knowledge",
         ref: t.id,
-        title: driveName ?? t.sourceUri,
+        title: driveName ?? (drive ? "A file from Drive" : t.sourceUri),
         body: "",
-        url: t.sourceUri,
-        parts: chunks.map((c) => ({ title: [c.title, c.heading].filter(Boolean).join(": "), text: c.content, url: c.sourceUri || t.sourceUri })),
+        url: link,
+        parts: chunks.map((c) => ({ title: [c.title, c.heading].filter(Boolean).join(": "), text: c.content, url: drive ? link : c.sourceUri || t.sourceUri })),
       };
     },
   };

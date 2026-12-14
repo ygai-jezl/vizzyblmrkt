@@ -15,6 +15,7 @@ import {
   formatLinks,
   formatSources,
   isCodeHostUrl,
+  isDriveFileUrl,
   usableSources,
 } from "./brief";
 import { enforceLinks, seenMaterial, splitAuthorBox } from "./draft";
@@ -207,7 +208,7 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
 
   const { body: corrected, applied } = applyCorrections(copy, parseCorrections(raw));
   // Code keeps the last word on links and figures, whatever the corrections said.
-  const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u))], { press: input.press });
+  const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u) && !isDriveFileUrl(u))], { press: input.press });
   const linked = enforceLinks(corrected, allowed);
   const meta = BlogArticleMetaSchema.parse({
     ...current,

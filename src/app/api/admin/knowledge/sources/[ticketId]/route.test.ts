@@ -83,6 +83,15 @@ describe("PATCH /api/admin/knowledge/sources/[ticketId]", () => {
     expect(tenant.setKnowledgeTags).not.toHaveBeenCalled();
   });
 
+  it("never marks a file from Google Drive as one to cite", async () => {
+    tickets.getById.mockResolvedValue(source({ source: "google_drive", sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv" }));
+    const res = await PATCH(req({ cite: true }), params);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "not_a_web_source" });
+    expect(tenant.setKnowledgeTags).not.toHaveBeenCalled();
+    expect(tickets.update).not.toHaveBeenCalled();
+  });
+
   it("answers 404 for a source that isn't this tenant's, and 401 with no session", async () => {
     tickets.getById.mockResolvedValue(null);
     expect((await PATCH(req({ cite: true }), params)).status).toBe(404);

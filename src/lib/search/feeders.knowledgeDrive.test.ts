@@ -46,6 +46,10 @@ describe("knowledgeStub", () => {
     const loaded = (await stub.load())!;
     expect(loaded.title).toBe("Pricing notes");
     expect(loaded.parts![0]).toMatchObject({ title: "Pricing notes: Plans", text: "Pro costs 9 dollars a month." });
+    // Its address never goes in: Vizzy's search reply hands a result's link to the model.
+    expect(loaded.url).toBe("/admin/workspace/ws1/curate/grounding");
+    expect(loaded.parts![0]!.url).toBe("/admin/workspace/ws1/curate/grounding");
+    expect(JSON.stringify(loaded)).not.toContain("drive.google.com");
     expect(knowledgeStub(ctx, drive("Pricing notes 2027")).version).not.toBe(stub.version);
   });
 });

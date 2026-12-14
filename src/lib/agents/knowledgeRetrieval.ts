@@ -65,7 +65,14 @@ export interface ContextRetrievalRequest {
 export interface RetrievedChunk {
   title: string;
   content: string;
+  /**
+   * Where the passage came from, as a link a draft may use. Empty for a file from Google Drive
+   * (source google_drive): a Drive file's address never reaches a model or anything it writes, so
+   * its passage goes by the file's name (title) alone.
+   */
   sourceUri: string;
+  /** The kind of source it was read from (website, docs_url, github, gitlab, google_drive), when known. */
+  source?: string;
   path: string | null;
   heading: string | null;
   topic: string | null;
@@ -140,18 +147,21 @@ export async function retrieveSemanticKnowledgeContext(
       const content = typeof d.content === "string" ? d.content : "";
       if (!content) continue;
       const tags = Array.isArray(d.tags) ? (d.tags as string[]) : [];
+      const source = typeof d.source === "string" ? d.source : "";
       rows.push({
         chunk: {
           title: typeof d.title === "string" ? d.title : "",
           content,
-          sourceUri: typeof d.sourceUri === "string" ? d.sourceUri : "",
+          // A Drive file's address stays out: every reader of a passage gets its name only.
+          sourceUri: source !== "google_drive" && typeof d.sourceUri === "string" ? d.sourceUri : "",
+          source,
           path: typeof d.path === "string" ? d.path : null,
           heading: typeof d.heading === "string" ? d.heading : null,
           topic: typeof d.topic === "string" ? d.topic : null,
           tags,
         },
         // Only a page on the web can be cited; a repo that happens to carry the tag is code.
-        cited: isCiteSource(tags) && isWebSource(typeof d.source === "string" ? d.source : ""),
+        cited: isCiteSource(tags) && isWebSource(source),
       });
     }
     return rows;
@@ -239,13 +249,21 @@ export function withoutSources(formatted: string, drop: (sourceUri: string) => b
   return kept.length ? CONTEXT_HEADER + kept.join("\n\n") + CONTEXT_FOOTER : "";
 }
 
+/** Between a passage's name and its address in its [Source: ...] line, as withoutSources reads it. */
+const SOURCE_SEPARATOR = " \u2014 ";
+
+/** What a passage from a Google Drive file with no name goes by. */
+const DRIVE_FILE_LABEL = "A file from Drive";
+
 /** The chunks laid out for a prompt, as every reader of the knowledge base gets them. */
 export function formatContext(chunks: RetrievedChunk[]): string {
   const parts: string[] = [];
   let used = 0;
   for (const c of chunks) {
-    const label = c.title || c.path || c.sourceUri || "source";
-    const cite = c.sourceUri ? `${label} — ${c.sourceUri}` : label;
+    // A file from Google Drive goes by its name alone, never its address.
+    const drive = c.source === "google_drive";
+    const label = drive ? c.title || DRIVE_FILE_LABEL : c.title || c.path || c.sourceUri || "source";
+    const cite = c.sourceUri && !drive ? `${label}${SOURCE_SEPARATOR}${c.sourceUri}` : label;
     const block = `[Source: ${cite}]\n${c.content}`;
     if (used + block.length > MAX_CONTEXT_CHARS) break;
     parts.push(block);

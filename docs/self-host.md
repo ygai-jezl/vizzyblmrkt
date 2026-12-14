@@ -404,7 +404,8 @@ sensitive, so publishing needs only Google's brand check. `npm run selfhost` kee
 **Save to Google Slides.** `RAISE_SLIDES_EXPORT_ENABLED` lets the admin who signed in to a Google
 Drive and Slides connection save a Raise kit deck version as a new Google Slides file in that Drive.
 It needs `RAISE_KIT_ENABLED` and `CONNECTOR_GOOGLE_DRIVE_ENABLED` on, and the same `drive.file`
-permission: no new one. YouGrow never changes or deletes a file it saved.
+permission: no new one. YouGrow never changes or deletes a file it saved. `npm run selfhost` keeps
+the switch off.
 
 1. Turn on the Slides API in the same project (this changes only the project named):
    `gcloud services enable slides.googleapis.com --project <identities-project-id>`. Until then a

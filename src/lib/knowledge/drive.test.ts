@@ -47,12 +47,21 @@ const add = (over: Record<string, unknown> = {}, ctx = ACME, extra: Partial<Know
   addDriveFile(ctx, { ownerKind: "workspace", ownerId: "ws1", connectionId: CONN, fileId: FILE, topic: null, tags: ["pricing"], ...over }, deps(extra));
 const ticketId = (ctx = ACME) => ingestionDedupeKey(ctx.tenantId, { ownerKind: "workspace", ownerId: "ws1", source: "google_drive", sourceUri: driveSourceUri(FILE), topic: null, tags: [] });
 const ticket = async (ctx = ACME, id = ticketId(ctx)) => (await forTenant(ctx, db).ingestionTickets.getById(id))!;
-/** Add and run the read after the response, as the route does. */
+/** Add a file and expect its text stored, as the request answers once it is. */
 const addAndRun = async (over: Record<string, unknown> = {}, ctx = ACME) => {
   const r = await add(over, ctx);
-  expect(r.status, JSON.stringify(r.body)).toBe(202);
-  await r.run!();
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r;
+};
+/** An embedder that waits until opened: a read held part way, so another can start meanwhile. */
+const heldEmbed = () => {
+  let open!: () => void;
+  const opened = new Promise<void>((r) => (open = r));
+  embed.mockImplementationOnce(async (items: Array<{ content: string }>) => {
+    await opened;
+    return items.map((_, i) => vec(i + 1));
+  });
+  return { open, reached: () => vi.waitFor(() => expect(embed).toHaveBeenCalled()) };
 };
 
 beforeEach(async () => {
@@ -72,20 +81,21 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("adding a file from Drive", () => {
-  it("reads Drive's details and text, keeps the file as Drive says, and stores the chunks after the response", async () => {
-    const r = await add();
-    expect(r).toMatchObject({ status: 202, body: { ticketId: ticketId(), status: "running" } });
-    // Nothing is embedded or stored until the read runs after the response.
-    expect(embed).not.toHaveBeenCalled();
+  it("reads Drive's details and text, keeps the file as Drive says, and stores the chunks before it answers", async () => {
+    const held = heldEmbed();
+    const pending = add();
+    await held.reached();
+    // While it embeds, the source says so.
     expect(await ticket()).toMatchObject({
       source: "google_drive",
       sourceUri: `https://drive.google.com/open?id=${FILE}`,
-      status: "running",
+      status: "embedding",
       startedAt: NOW.toISOString(),
       tags: ["pricing"],
       driveFile: { connectionId: CONN, fileId: FILE, name: "Pricing notes", mimeType: DOC, modifiedTime: "2026-12-12T09:30:00.000Z" },
     });
-    await r.run!();
+    held.open();
+    expect(await pending).toEqual({ status: 200, body: { ticketId: ticketId(), status: "done", chunksWritten: 1 } });
     expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1, pagesProcessed: 1, finishedAt: NOW.toISOString(), lastError: null });
     // Embedded with the file's name as the title, and stored under the programme as the worker stores a site.
     expect(embed).toHaveBeenCalledWith([{ content: DOC_TEXT, title: "Pricing notes" }], "us");
@@ -143,11 +153,13 @@ describe("adding a file from Drive", () => {
   });
 
   it("reads a file added again, as Refresh does, and says so while a read runs", async () => {
-    const first = await add();
-    expect(first.status).toBe(202);
+    const held = heldEmbed();
+    const first = add();
+    await held.reached();
     // The first read hasn't finished: adding again changes nothing.
     expect(await add()).toEqual({ status: 200, body: { ticketId: ticketId(), status: "duplicate" } });
-    await first.run!();
+    held.open();
+    expect((await first).status).toBe(200);
     clock = new Date(NOW.getTime() + HOUR);
     files({ mimeType: DOC, name: "Pricing notes 2027" }, "# Plans\n\nPro costs 12 dollars a month.");
     await addAndRun({ tags: ["prices"] });
@@ -156,17 +168,19 @@ describe("adding a file from Drive", () => {
   });
 
   it("counts a read still running after 15 minutes as failed, so the file can be added again", async () => {
-    const first = await add();
+    const held = heldEmbed();
+    const first = add();
+    await held.reached();
     clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS - 1000);
     expect((await add()).body.status).toBe("duplicate");
     clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS + 1000);
     const again = await add();
-    expect(again.status).toBe(202);
-    await again.run!();
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
     expect(await ticket()).toMatchObject({ status: "done", startedAt: clock.toISOString() });
     // The first read, finishing late, finds it was replaced and writes nothing more.
     write.mockClear();
-    await first.run!();
+    held.open();
+    expect(await first).toEqual({ status: 409, body: { error: "source_busy" } });
     expect(write).not.toHaveBeenCalled();
     expect(await ticket()).toMatchObject({ status: "done", startedAt: clock.toISOString() });
   });
@@ -207,10 +221,10 @@ describe("reads that never finished", () => {
     await seedStale();
     clock = new Date(NOW.getTime() + 2 * HOUR);
     const another = await add({ fileId: ids[10] });
-    expect(another.status, JSON.stringify(another.body)).toBe(202);
+    expect(another.status, JSON.stringify(another.body)).toBe(200);
     const r = await refreshDriveFile(ACME, staleId(ids[0]!), deps());
-    expect(r.status, JSON.stringify(r.body)).toBe(202);
-    expect(await ticket(ACME, staleId(ids[0]!))).toMatchObject({ status: "running", startedAt: clock.toISOString() });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(await ticket(ACME, staleId(ids[0]!))).toMatchObject({ status: "done", startedAt: clock.toISOString() });
   });
 
   it("are marked failed when refreshed while the brand is at its limit, so the source says so", async () => {
@@ -229,8 +243,7 @@ describe("refreshing a file from Drive", () => {
     clock = new Date(NOW.getTime() + 2 * HOUR);
     files({ mimeType: DOC, name: "Pricing notes", modifiedTime: "2026-12-14T11:00:00.000Z" }, "# Plans\n\nPro costs 12 dollars a month.");
     const r = await refreshDriveFile(ACME_OTHER_ADMIN, ticketId(), deps());
-    expect(r.status, JSON.stringify(r.body)).toBe(202);
-    await r.run!();
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(await ticket()).toMatchObject({ status: "done", tags: ["pricing"], driveFile: { connectionId: CONN, modifiedTime: "2026-12-14T11:00:00.000Z" }, finishedAt: clock.toISOString() });
     expect((write.mock.calls[1]![3] as { chunks: Array<{ content: string }> }).chunks[0]!.content).toContain("12 dollars");
   });
@@ -242,8 +255,7 @@ describe("refreshing a file from Drive", () => {
     // A source that somehow carries it loses it on Refresh.
     await forTenant(ACME, db).ingestionTickets.update(ticketId(), { tags: ["cite", "pricing"] });
     clock = new Date(NOW.getTime() + 2 * HOUR);
-    const r = await refreshDriveFile(ACME, ticketId(), deps());
-    await r.run!();
+    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(200);
     expect((await ticket()).tags).toEqual(["pricing"]);
     expect((write.mock.calls[1]![3] as { tags: string[] }).tags).toEqual(["pricing"]);
   });
@@ -257,10 +269,14 @@ describe("refreshing a file from Drive", () => {
   });
 
   it("is refused while a read runs, and allowed once it has run for 15 minutes", async () => {
-    await add();
+    const held = heldEmbed();
+    const first = add();
+    await held.reached();
     expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 409, body: { error: "source_busy" } });
     clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS + 1000);
-    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(202);
+    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(200);
+    held.open();
+    expect(await first).toEqual({ status: 409, body: { error: "source_busy" } });
   });
 
   it("refuses a source that isn't from Drive, and another brand's source", async () => {
@@ -276,29 +292,46 @@ describe("refreshing a file from Drive", () => {
     embed.mockResolvedValueOnce([null]);
     write.mockClear();
     clock = new Date(NOW.getTime() + HOUR);
-    const r = await refreshDriveFile(ACME, ticketId(), deps());
-    await r.run!();
+    expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 502, body: { ticketId: ticketId(), error: "drive_store_failed" } });
     expect(write).not.toHaveBeenCalled();
     expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed", chunksWritten: 1 });
   });
 
   it("marks the read failed when storing throws, and never throws itself", async () => {
     write.mockRejectedValueOnce(new Error("UNAVAILABLE"));
-    const r = await add();
-    await expect(r.run!()).resolves.toBeUndefined();
+    expect(await add()).toEqual({ status: 502, body: { ticketId: ticketId(), error: "drive_store_failed" } });
     expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
     // Refresh then reads it again.
-    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(202);
+    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(200);
   });
 
   it("writes nothing for a source deleted while its text was embedded", async () => {
-    const r = await add();
     embed.mockImplementationOnce(async (items: unknown[]) => {
       await forTenant(ACME, db).ingestionTickets.delete(ticketId());
       return items.map(() => vec(1));
     });
-    await r.run!();
+    expect(await add()).toEqual({ status: 404, body: { error: "not_found" } });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("embeds a long file up to 3 requests at once, 8 chunks to a request, keeping the chunks in order", async () => {
+    let running = 0;
+    let most = 0;
+    embed.mockImplementation(async (items: Array<{ content: string }>) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running -= 1;
+      return items.map((it) => vec(it.content.length));
+    });
+    files(undefined, Array.from({ length: 40 }, (_, i) => `## Part ${i}\n\n${`Part ${i} words. `.repeat(300)}`).join("\n\n"));
+    await addAndRun();
+    expect(most).toBe(3);
+    expect(embed.mock.calls.every((c) => (c[0] as unknown[]).length <= 8)).toBe(true);
+    const stored = (write.mock.calls[0]![3] as { chunks: Array<{ content: string; embedding: number[] }> }).chunks;
+    expect(stored.length).toBeGreaterThan(16);
+    // Each chunk keeps its own vector (here, its length), whatever order the requests came back in.
+    for (const c of stored) expect(c.embedding[0]).toBe(c.content.length);
   });
 });
 
@@ -397,7 +430,7 @@ describe("a read still running", () => {
 
 describe("storeDriveRead", () => {
   it("does nothing for a ticket with no start mark or file", async () => {
-    await storeDriveRead(ACME, { id: "tkt_x", startedAt: null } as unknown as IngestionTicket, [{ content: "x", heading: null }], deps());
+    expect(await storeDriveRead(ACME, { id: "tkt_x", startedAt: null } as unknown as IngestionTicket, [{ content: "x", heading: null }], deps())).toEqual({ status: 409, body: { error: "source_busy" } });
     expect(embed).not.toHaveBeenCalled();
   });
 });

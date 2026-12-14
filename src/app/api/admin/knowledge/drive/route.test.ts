@@ -8,7 +8,7 @@ import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/
 // store is a stub. Every brand, person and file is made up.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const store = vi.hoisted(() => ({ db: null as unknown, transport: null as unknown, tasks: [] as Array<() => Promise<unknown>> }));
+const store = vi.hoisted(() => ({ db: null as unknown, transport: null as unknown }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
 vi.mock("@/lib/connectors/safeFetch", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/connectors/safeFetch")>();
@@ -21,7 +21,6 @@ const embeddings = vi.hoisted(() => ({
 vi.mock("@/lib/agents/embeddings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agents/embeddings")>()), ...embeddings }));
 const chunks = vi.hoisted(() => ({ writeKnowledgeChunks: vi.fn(async (_c: unknown, _k: unknown, _o: unknown, opts: { chunks: unknown[] }) => opts.chunks.length) }));
 vi.mock("@/lib/tenant/knowledge", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/knowledge")>()), ...chunks }));
-vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: (task: () => Promise<unknown>) => void store.tasks.push(task) }));
 
 const { POST } = await import("./route");
 const { forTenant } = await import("@/lib/tenant");
@@ -36,9 +35,6 @@ const NOW = new Date();
 const addBody = { op: "add", ownerKind: "workspace", ownerId: "ws1", connectionId: CONN, fileId: FILE, tags: ["Pricing"] };
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   POST(new Request("http://localhost/api/admin/knowledge/drive", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }));
-const runAfter = async () => {
-  for (const task of store.tasks.splice(0)) await task();
-};
 const tickets = () => (store.db as FakeFirestore).dump("ingestion_tickets") as Array<Record<string, unknown>>;
 
 let db: FakeFirestore;
@@ -46,7 +42,6 @@ beforeEach(async () => {
   vi.clearAllMocks();
   db = new FakeFirestore();
   store.db = db;
-  store.tasks = [];
   store.transport = driveTransport({ [FILE]: driveFile(FILE, { name: "Pricing notes", mimeType: "application/vnd.google-apps.document" }) }, { [FILE]: "# Plans\n\nPro costs 9 dollars a month." });
   stubDriveEnv();
   vi.stubEnv("KNOWLEDGE_GOOGLE_DRIVE_ENABLED", "true");
@@ -110,17 +105,16 @@ describe("POST /api/admin/knowledge/drive", () => {
     expect(await res.json()).toEqual({ error: "invalid_topic" });
   });
 
-  it("adds a file for the connection's signer, from what Drive says, and stores it after the response", async () => {
+  it("adds a file for the connection's signer, from what Drive says, and answers once its text is stored", async () => {
     const res = await post(addBody);
-    expect(res.status).toBe(202);
+    expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    const { ticketId } = (await res.json()) as { ticketId: string };
-    expect(tickets()).toEqual([expect.objectContaining({ dedupeKey: ticketId, tenantId: "ten_acme", source: "google_drive", status: "running", tags: ["pricing"], driveFile: expect.objectContaining({ name: "Pricing notes", connectionId: CONN, fileId: FILE }) })]);
-    expect(chunks.writeKnowledgeChunks).not.toHaveBeenCalled();
-    await runAfter();
+    const body = (await res.json()) as { ticketId: string };
+    expect(body).toEqual({ ticketId: body.ticketId, status: "done", chunksWritten: 1 });
+    // Everything happened in the request: nothing is left to run after the response.
     expect(chunks.writeKnowledgeChunks).toHaveBeenCalledTimes(1);
     expect(embeddings.embedDocuments).toHaveBeenCalledWith([{ content: "# Plans\n\nPro costs 9 dollars a month.", title: "Pricing notes" }], "us");
-    expect(tickets()[0]).toMatchObject({ status: "done", chunksWritten: 1 });
+    expect(tickets()).toEqual([expect.objectContaining({ dedupeKey: body.ticketId, tenantId: "ten_acme", source: "google_drive", status: "done", chunksWritten: 1, tags: ["pricing"], driveFile: expect.objectContaining({ name: "Pricing notes", connectionId: CONN, fileId: FILE }) })]);
   });
 
   it("refuses an admin who didn't sign in to the connection", async () => {
@@ -134,18 +128,15 @@ describe("POST /api/admin/knowledge/drive", () => {
 
   it("lets any admin refresh a file", async () => {
     const { ticketId } = (await (await post(addBody)).json()) as { ticketId: string };
-    await runAfter();
     session.getAdminContext.mockResolvedValue(otherAdmin);
     const res = await post({ op: "refresh", ticketId });
-    expect(res.status).toBe(202);
-    await runAfter();
+    expect(res.status).toBe(200);
     expect(chunks.writeKnowledgeChunks).toHaveBeenCalledTimes(2);
     expect(tickets()[0]).toMatchObject({ status: "done", attempts: 2 });
   });
 
   it("leaves another brand's source alone", async () => {
     const { ticketId } = (await (await post(addBody)).json()) as { ticketId: string };
-    await runAfter();
     const before = tickets()[0];
     session.getAdminContext.mockResolvedValue(fernhill);
     const res = await post({ op: "refresh", ticketId });
@@ -164,6 +155,15 @@ describe("POST /api/admin/knowledge/drive", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "not_google_file" });
     expect(tickets()).toEqual([]);
-    expect(store.tasks).toEqual([]);
+    expect(embeddings.embedDocuments).not.toHaveBeenCalled();
+  });
+
+  it("says when the text couldn't be stored, and marks the read failed", async () => {
+    embeddings.embedDocuments.mockResolvedValueOnce([null] as never);
+    const res = await post(addBody);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: "drive_store_failed" });
+    expect(tickets()[0]).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
+    expect(chunks.writeKnowledgeChunks).not.toHaveBeenCalled();
   });
 });

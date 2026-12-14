@@ -25,11 +25,13 @@ import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey, maxAc
  * 4. Stored by writeKnowledgeChunks (src/lib/tenant/knowledge.ts) beside the website's chunks, so they
  *    reach a prompt only through the same knowledge guard, as data, never instructions.
  *
- * Steps 1 and 2 run in the request, so a file that can't be read says why at once and changes
- * nothing. Steps 3 and 4 run after the response, through the ticket's statuses (running, embedding,
- * done or failed); a read still running after 15 minutes counts as failed (isStaleDriveRead), so it
- * can be tried again. Adding needs the Picker, so only the connection's signer adds a file; any admin
- * can Refresh one through the connection it was added with. A failed read keeps the text read before.
+ * All four run in the request, which answers once the text is stored: on App Hosting an instance
+ * gets CPU only while it serves a request, so nothing is left to run after the response. A file that
+ * can't be read says why at once and changes nothing. The ticket says how the read goes (running,
+ * embedding, done or failed), and a read whose request stopped part way still says running: after
+ * 15 minutes it counts as failed (isStaleDriveRead), so it can be tried again. Adding needs the
+ * Picker, so only the connection's signer adds a file; any admin can Refresh one through the
+ * connection it was added with. A failed read keeps the text read before.
  */
 
 /** Characters per chunk: the knowledge worker's (about 1,200 tokens), so 200 chunks hold more than 512 KB of text. */
@@ -41,6 +43,8 @@ export const DRIVE_CHUNK_OVERLAP = 720;
  * and takes 20,000 a request, so 8 always fit.
  */
 const EMBED_BATCH = 8;
+/** Embedding requests at once, so a 200 chunk file waits for about 9 rounds, not 25. */
+const EMBED_CONCURRENCY = 3;
 /** The most a file's name is kept to, as each chunk's title. */
 const NAME_MAX = 200;
 
@@ -169,11 +173,10 @@ export interface KnowledgeDriveDeps {
   meter?: MeterDeps;
 }
 
-/** A route's answer, and the read to run after it when there is one. */
+/** A route's answer. */
 export interface KnowledgeDriveResult {
   status: number;
   body: Record<string, unknown>;
-  run?: () => Promise<void>;
 }
 
 const refused = (status: number, error: string): KnowledgeDriveResult => ({ status, body: { error } });
@@ -270,7 +273,7 @@ export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, dep
   const startedAt = now.toISOString();
   const claimed = await claimRead(ctx, enq.ticketId, read.file, startedAt, now.getTime(), deps.db);
   if (!claimed) return { status: 200, body: { ticketId: enq.ticketId, status: "duplicate" } };
-  return { status: 202, body: { ticketId: enq.ticketId, status: "running" }, run: () => storeDriveRead(ctx, claimed, read.chunks, deps) };
+  return storeDriveRead(ctx, claimed, read.chunks, deps);
 }
 
 /**
@@ -294,55 +297,68 @@ export async function refreshDriveFile(ctx: TenantContext, ticketId: string, dep
   if (!read.ok) return read.result;
   const claimed = await claimRead(ctx, ticketId, read.file, now.toISOString(), now.getTime(), deps.db);
   if (!claimed) return refused(409, "source_busy");
-  return { status: 202, body: { ticketId, status: "running" }, run: () => storeDriveRead(ctx, claimed, read.chunks, deps) };
+  return storeDriveRead(ctx, claimed, read.chunks, deps);
 }
 
 /**
- * Embed a file's chunks, 8 to a request, with its name as each one's title, metered under
- * `knowledge`. Null when any chunk didn't embed: nothing is then stored.
+ * Embed a file's chunks, 8 to a request and up to 3 requests at once, with its name as each one's
+ * title, metered under `knowledge`. Null when any chunk didn't embed: nothing is then stored.
  */
 async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: string, deps: KnowledgeDriveDeps): Promise<number[][] | null> {
   const embed = deps.embed ?? embedDocuments;
+  const batches: DriveChunk[][] = [];
+  for (let i = 0; i < chunks.length; i += EMBED_BATCH) batches.push(chunks.slice(i, i + EMBED_BATCH));
   return embeddingBatch(
     ctx,
     "knowledge",
     async () => {
-      const out: number[][] = [];
-      for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
-        const vectors = await embed(chunks.slice(i, i + EMBED_BATCH).map((c) => ({ content: c.content, title })), ctx.region);
-        for (const v of vectors) {
-          if (!v) return null;
-          out.push(v);
+      const out: Array<number[][] | null> = batches.map(() => null);
+      let next = 0;
+      let failed = false;
+      const worker = async () => {
+        while (!failed && next < batches.length) {
+          const at = next++;
+          const batch = batches[at]!;
+          const vectors = await embed(batch.map((c) => ({ content: c.content, title })), ctx.region);
+          if (vectors.length !== batch.length || vectors.some((v) => !v)) {
+            failed = true;
+            return;
+          }
+          out[at] = vectors as number[][];
         }
-      }
-      return out.length === chunks.length ? out : null;
+      };
+      await Promise.all(Array.from({ length: Math.min(EMBED_CONCURRENCY, batches.length) }, worker));
+      if (failed || out.some((b) => !b)) return null;
+      return out.flatMap((b) => b!);
     },
     deps.meter,
   );
 }
 
 /**
- * The part of a read that runs after the response: embed the chunks, store them, and say done on the
+ * The second half of a read, still in the request: embed the chunks, store them, and say done on the
  * ticket; or failed, keeping the text read before. A read another one replaced (the ticket's start
- * time is no longer its own) stops and writes nothing more. Never throws.
+ * time is no longer its own) stops and writes nothing more, as does one whose source was deleted.
+ * Answers as the route does; never throws.
  */
-export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket, chunks: DriveChunk[], deps: KnowledgeDriveDeps = {}): Promise<void> {
+export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket, chunks: DriveChunk[], deps: KnowledgeDriveDeps = {}): Promise<KnowledgeDriveResult> {
   const repo = forTenant(ctx, deps.db).ingestionTickets;
   const mark = ticket.startedAt;
   const file = ticket.driveFile;
-  if (!mark || !file) return;
+  if (!mark || !file) return refused(409, "source_busy");
   const ours = (patch: Partial<IngestionTicket>) => repo.claim(ticket.id, (cur) => (cur.startedAt === mark ? patch : null));
   const finishedAt = () => (deps.now?.() ?? new Date()).toISOString();
+  const failed = { status: 502, body: { ticketId: ticket.id, error: "drive_store_failed" } };
   try {
-    if (!(await ours({ status: "embedding", pagesProcessed: 1 }))) return;
+    if (!(await ours({ status: "embedding", pagesProcessed: 1 }))) return replacedOrGone(repo, ticket.id);
     const vectors = await embedChunks(ctx, chunks, file.name, deps);
     if (!vectors) {
       await ours({ status: "failed", lastError: "drive_store_failed", finishedAt: finishedAt() });
-      return;
+      return failed;
     }
     // Replaced, or the source deleted, while it embedded: nothing is written.
     const still = await repo.getById(ticket.id);
-    if (!still || still.startedAt !== mark) return;
+    if (!still || still.startedAt !== mark) return still ? refused(409, "source_busy") : refused(404, "not_found");
     const rows: KnowledgeChunkWrite[] = chunks.map((c, i) => ({ title: file.name, heading: c.heading, content: c.content, tokenCount: Math.ceil(c.content.length / 4), embedding: vectors[i]! }));
     const written = await (deps.write ?? writeKnowledgeChunks)(ctx, ticket.ownerKind, ticket.ownerId, {
       ticketId: ticket.id,
@@ -354,8 +370,15 @@ export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket
       now: deps.now?.() ?? new Date(),
     });
     await ours({ status: "done", chunksWritten: written, finishedAt: finishedAt(), lastError: null });
+    return { status: 200, body: { ticketId: ticket.id, status: "done", chunksWritten: written } };
   } catch (err) {
     console.warn("[knowledge] a Drive read didn't finish:", err instanceof Error ? err.message.slice(0, 200) : "error");
     await ours({ status: "failed", lastError: "drive_store_failed", finishedAt: finishedAt() }).catch(() => null);
+    return failed;
   }
+}
+
+/** Why a read found its ticket no longer its own: another read took it, or the source was deleted. */
+async function replacedOrGone(repo: ReturnType<typeof forTenant>["ingestionTickets"], ticketId: string): Promise<KnowledgeDriveResult> {
+  return (await repo.getById(ticketId)) ? refused(409, "source_busy") : refused(404, "not_found");
 }

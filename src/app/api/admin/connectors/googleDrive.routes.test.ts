@@ -141,6 +141,36 @@ describe("signing in to Google Drive and Slides", () => {
     expect(connections()).toHaveLength(2);
   });
 
+  it("keeps the older of two finishes for one Google account that both passed the check, and undoes the newer", async () => {
+    const first = await start();
+    const second = await start();
+    // Both finishes wait at Google's about.get until both are there, so both check before either saves.
+    let arrived = 0;
+    let release!: () => void;
+    const together = new Promise<void>((resolve) => (release = resolve));
+    fetchMock.mockImplementation(async (url: string | URL) => {
+      if (String(url) === TOKEN_URL) return tokenAnswer();
+      if (String(url) === ABOUT_URL) {
+        if (++arrived === 2) release();
+        await together;
+        return answer({ user: { emailAddress: address, permissionId: googleId } });
+      }
+      return answer({}, 404);
+    });
+    const finished = await Promise.all([callback({ state: first.state, code: "made-up-code" }, first.cookie), callback({ state: second.state, code: "made-up-code" }, second.cookie)]);
+    const outcomes = finished.map((res) => Object.fromEntries(where(res).searchParams));
+    expect(outcomes.map((o) => o.reason ?? o.status).sort()).toEqual(["already_connected", "connected"]);
+    // Both were saved: the check after saving caught the second, not the one before.
+    const saved = await forTenant(admin as never, db).dataConnections.find({ where: [["connectorId", "==", "google-drive"]], limit: 10 });
+    expect(saved).toHaveLength(2);
+    const [older, newer] = [...saved].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    expect(older).toMatchObject({ status: "connected", account: ALEX, label: "alex@example.com" });
+    expect(outcomes.find((o) => o.status === "connected")?.connection).toBe(older!.id);
+    expect(newer).toMatchObject({ status: "disconnected", account: "", label: "Google Drive and Slides", secrets: {} });
+    expect(JSON.stringify(db.raw("data_connections", newer!.id))).not.toMatch(new RegExp(`alex@example\\.com|${ALEX}`));
+    expect((await pick(older!.id)).status).toBe(200);
+  });
+
   it("signs in again only as the same Google account, in its own words", async () => {
     const id = await connect();
     googleId = SAM;

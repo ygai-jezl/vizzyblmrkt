@@ -30,7 +30,7 @@ import { connectorMessage, type SignInReason } from "./messages";
 import { organisationConnectionRoom } from "./organisation";
 import type { OrganisationOwner } from "./organisationOwner";
 import { getConnector, knownConnector, methodSwitchOn } from "./registry";
-import { newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
+import { forgetSigner, newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
 import { storesOf } from "./sources";
 import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
 import { isVaultConfigured, sealConnectorSecret, signConnectorState, verifyConnectorState } from "./vault";
@@ -423,7 +423,40 @@ export async function finishSignIn(
     return fail("check_failed");
   }
   await saveNew(ctx, m, id, uid, at, signedIn, named, address ?? m.name, deps);
+  // Two finishes for one Google account can both pass the check above before either saves.
+  if (named && (await undoneAsTwin(ctx, m, id, named, uid, at, deps))) return fail("already_connected");
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
+}
+
+/**
+ * Just after a new files connection is saved: when the brand has another connected one for the
+ * same Google account, the oldest is kept (by createdAt, then id, so finishes that raced agree on
+ * it) and this one is disconnected at once, its sign in, Google id and address cleared as
+ * Disconnect does. Google's revoke is never called here, as it would end the kept one's grant too.
+ * True when this one was undone.
+ */
+async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<boolean> {
+  const same = await forTenant(ctx, deps.db).dataConnections.find({
+    where: [
+      ["connectorId", "==", m.id],
+      ["account", "==", account],
+      ["status", "==", "connected"],
+    ],
+    limit: 20,
+  });
+  if (same.length < 2) return false;
+  const oldest = [...same].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0]!;
+  if (oldest.id === id) return false;
+  await changeDataConnection(
+    ctx,
+    id,
+    (cur) =>
+      cur.status === "connected"
+        ? { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, ...(forgetSigner(cur) ?? {}) }, activity: [{ kind: "disconnected", by: uid, at, code: "already_connected" }] }
+        : null,
+    deps.db,
+  );
+  return true;
 }
 
 async function saveNew(

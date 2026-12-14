@@ -243,7 +243,8 @@ export const ROOM_DRIVE_WORDS = {
   link: "Anyone with the link can open this file. Investors you didn't invite could see it.",
   domain: "Anyone at your organisation can open this file. Investors outside it need access from you in Drive.",
   people: "Only people you add in Drive can open this file. Investors need access from you in Drive.",
-  trashed: "This file is in your Drive trash. Investors can't open it until you restore it.",
+  /** Google: anyone it's shared with keeps access until it is deleted forever, 30 days after it goes in the trash (support.google.com/drive/answer/2375102). */
+  trashed: "This file is in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever, after 30 days. Restore it and change its sharing, or delete it forever in Drive.",
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
   paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",

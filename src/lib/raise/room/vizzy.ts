@@ -111,7 +111,7 @@ export interface RoomFileForVizzy {
   editedAt: string | null;
   /** When Drive last answered about it; null when the connection couldn't be used. */
   checkedAt: string | null;
-  /** The Room tab's warning: anyone can open it, it is in the trash, or Drive can't find it. */
+  /** The Room tab's warning: anyone can open it, it is in the trash (where people it's shared with can still open it), Drive can't find it, or Drive no longer lets YouGrow check it. */
   warning: string | null;
   /** The Room tab's information line: only people added can open it, or why it wasn't checked. */
   info: string | null;

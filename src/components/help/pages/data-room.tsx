@@ -118,8 +118,9 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               open it.
             </li>
             <li>
-              An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find. It reads the last
-              check and never asks Drive.
+              An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find, and doesn&apos;t
+              count it as ready. It reads the last check and never asks Drive. Someone who already has a trashed file&apos;s link can still
+              open it until Drive deletes it forever.
             </li>
           </UL>
           <Messages
@@ -128,7 +129,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               [D.public, "Change the file's sharing in Drive, then press Check again."],
               [D.people, "Investors you send the room to need access from you in Drive, or they see Google's request access screen."],
               [D.domain, "Add investors in Drive, or they see Google's request access screen."],
-              [D.trashed, "Restore it from your Drive trash, then press Check again."],
+              [D.trashed, "To keep it from investors, change its sharing in Drive or delete it forever from your Drive trash. To share it again, restore it. Then press Check again."],
               [D.gone, "Pick the file again, or paste a new link with Edit."],
               [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
               [D.paused, "Resume the connection on Settings › Connections › Connected, then press Check again."],

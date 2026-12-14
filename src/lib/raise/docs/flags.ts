@@ -41,7 +41,7 @@ export function isRaiseMoreCurrenciesEnabled(): boolean {
  * Save to Google Slides (needs RAISE_KIT_ENABLED and CONNECTOR_GOOGLE_DRIVE_ENABLED): an admin who
  * signed in to a Google Drive connection saves a deck version as a new Slides file in their Drive,
  * and the deck lists its copies. YouGrow never changes or deletes a file it made. Off, no button,
- * the save route and the chart picture route answer 503, and copies already listed still show.
+ * the save route answers 503, the chart picture route 404, and copies already listed still show.
  */
 export function isRaiseSlidesExportEnabled(): boolean {
   return (

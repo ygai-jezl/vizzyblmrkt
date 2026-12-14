@@ -38,7 +38,7 @@ const listRoute = await import("./route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
-const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE } = await import("@/lib/connectors/messages");
+const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FILES_ERRORS, CONNECTOR_ERRORS } = await import("@/lib/connectors/messages");
 const { getForActor, filesConnectionId } = await import("@/lib/connectors/service");
 
 const ORIGIN = "https://app.yougrow.test";
@@ -420,6 +420,33 @@ describe("the picker route", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "method_not_supported" });
     expect(fetchMock.mock.calls.filter((c) => String(c[0]) === TOKEN_URL)).toHaveLength(1);
+  });
+
+  it("says a Drive card disconnected from another tab has files to pick, on the Picker and on Check now, while a numbers card keeps its words", async () => {
+    const id = await connect();
+    // Another tab disconnected it after this card was drawn.
+    await changeDataConnection(admin as never, id, () => ({ patch: { status: "disconnected", disconnectedAt: "2026-12-13T09:30:00.000Z" }, activity: [] }), db);
+    const picked = await pick(id);
+    expect(picked.status).toBe(409);
+    expect(await picked.json()).toMatchObject({ error: "disconnected", message: FILES_ERRORS.disconnected });
+    const check = (cid: string) => checkRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${cid}/check`, { method: "POST", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: cid }) });
+    const checked = await check(id);
+    expect(checked.status).toBe(409);
+    expect(await checked.json()).toMatchObject({ error: "disconnected", message: "This connection was disconnected. Connect again to pick its files." });
+    // A numbers connection disconnected the same way keeps its own words.
+    vi.stubEnv("CONNECTOR_SEARCH_CONSOLE_ENABLED", "true");
+    const at = "2026-12-13T09:00:00.000Z";
+    const sc = "dcn_cccccccccccccccccccc";
+    await createDataConnection(
+      admin as never,
+      { id: sc, connectorId: "search-console", method: "oauth_pkce", label: "Google Search Console", account: "sc-domain:example.com", ownerUid: "usr_admin", grants: [], secrets: {}, tokenExpiresAt: null, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "disconnected", createdAt: at, updatedAt: at, disconnectedAt: at },
+      [{ kind: "connected", by: "usr_admin", at }],
+      db,
+    );
+    const numbers = await check(sc);
+    expect(numbers.status).toBe(409);
+    expect(await numbers.json()).toMatchObject({ error: "disconnected", message: CONNECTOR_ERRORS.disconnected });
+    expect(CONNECTOR_ERRORS.disconnected).toBe("This connection was disconnected. Connect again to read its numbers.");
   });
 
   it("answers 404 with connected data off, before reading the session", async () => {

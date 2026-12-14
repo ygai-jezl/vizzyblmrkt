@@ -833,7 +833,8 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return { ok: false, result: refuse(404, "not_found") };
   if (!can(actor, action, conn.grants)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
-  if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected") };
+  // A files connection says so in its own words: it has files to pick, not numbers to read.
+  if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected", aboutOf(conn.connectorId)) };
   const manifest = getConnector(conn.connectorId);
   if (!manifest) return { ok: false, result: refuse(404, "connector_off") };
   // A files connection has no stream to read live: refused before its token is opened.

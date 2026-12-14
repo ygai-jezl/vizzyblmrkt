@@ -134,9 +134,25 @@ export const CARD_BUTTONS = { reconnect: "Reconnect", pick: "Try Google's Picker
 // Written out in full, as the help pages quote them; a test keeps each in step with CARD_BUTTONS.
 export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
 
+/**
+ * A files connection's own words (Google Drive and Slides), where the general ones talk about
+ * numbers, days or reading: it has no numbers, only Google's Picker to open on its account. The
+ * codes its sign in and its check can reach; any other code keeps the general words.
+ */
+export const FILES_ERRORS = {
+  account_refused: FILES_ACCOUNT_MESSAGE,
+  disconnected: "This connection was disconnected. Connect again to pick its files.",
+  redirect_refused: "Google sent the call somewhere else. YouGrow never follows that with your sign in, so nothing changed.",
+  body_too_large: "Google's answer was bigger than YouGrow takes, so nothing changed. Try again in a minute.",
+  bad_response: "Google's answer wasn't what YouGrow expected, so nothing changed.",
+  query_refused: "Google refused the call, so nothing changed. Try again in a minute, and if it happens again, connect again.",
+} as const satisfies Partial<Record<ConnectorErrorCode, string>>;
+
+const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
+
 export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
-  if (code === "account_refused" && about?.files) return FILES_ACCOUNT_MESSAGE;
+  if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";
 }

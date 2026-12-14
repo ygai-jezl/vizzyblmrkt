@@ -6,7 +6,7 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { dayWords } from "@/lib/raise/docs/text";
 import type { DeckAudience, DeckStage } from "@/lib/raise/docs/types";
-import { RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { RAISE_MESSAGES, SLIDES_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { messageFor, readVersion, restoreVersion, type KeptVersion } from "./api";
 import { SlideFrame } from "./SlideFrame";
 import { SlideView } from "./SlideView";
@@ -32,6 +32,8 @@ export interface VersionsDrawerProps {
   monthRows?: boolean;
   /** Changes here aren't saved: putting a version back would lose them. */
   dirty: boolean;
+  /** Copies saved as Google Slides, newest first. */
+  copies?: DeckView["copies"];
   onRestored: (doc: DeckView) => void;
 }
 
@@ -39,7 +41,7 @@ export interface VersionsDrawerProps {
  * Versions: every change with its note, who made it and when. Kept versions can be viewed and, by
  * admins, put back as a new version; a version no longer kept keeps its note in the list.
  */
-export function VersionsDrawer({ open, onClose, deckId, versions, version, canEdit, theme, audience, stage, now, monthRows = false, dirty, onRestored }: VersionsDrawerProps) {
+export function VersionsDrawer({ open, onClose, deckId, versions, version, canEdit, theme, audience, stage, now, monthRows = false, dirty, copies = [], onRestored }: VersionsDrawerProps) {
   const [viewing, setViewing] = useState<KeptVersion | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +105,21 @@ export function VersionsDrawer({ open, onClose, deckId, versions, version, canEd
           </p>
         ) : null}
         <p className="mt-3 text-xs text-neutral-500">{STUDIO_WORDS.versionsFoot}</p>
+        {copies.length ? (
+          <div className="mt-4 space-y-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+            <ul className="space-y-1">
+              {copies.map((c) => (
+                <li key={c.url} className="text-sm">
+                  {SLIDES_WORDS.copyLine(c.version, dayWords(c.at, now), c.by)} ·{" "}
+                  <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline dark:text-blue-300">
+                    {SLIDES_WORDS.copyOpen}
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-neutral-500">{SLIDES_WORDS.copiesStay}</p>
+          </div>
+        ) : null}
       </Modal>
       <Modal open={open && viewing !== null} onClose={() => setViewing(null)} title={viewing ? STUDIO_WORDS.versionN(viewing.n) : ""} wide>
         {viewing ? (

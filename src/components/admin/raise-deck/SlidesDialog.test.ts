@@ -1,0 +1,101 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { acmeView, fernhillView } from "@/lib/raise/docs/testing/view";
+import { SLIDES_WORDS, UK_PROMOTION_REMINDER } from "@/lib/raise/docs/words";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/link", async () => {
+  const { createElement: h } = await import("react");
+  return { default: ({ href, children, ...rest }: { href: string; children: unknown }) => h("a", { href, ...rest }, children as never) };
+});
+vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => null }));
+const { DRIVE_CONNECT_HREF, SlidesDialog, slidesDialogLines } = await import("./SlidesDialog");
+const { VersionsDrawer } = await import("./VersionsDrawer");
+const { DeckStudio } = await import("./DeckStudio");
+
+const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+const base = { state: "ready" as const, dirty: false, audience: "investor" as const, title: "Acme pre-seed", version: 5, needs: 0 };
+
+describe("Save to Google Slides: what the dialog says", () => {
+  it("puts the UK reminder first on an investor deck, then what each save makes", () => {
+    const r = slidesDialogLines(base);
+    expect(r.canSave).toBe(true);
+    expect(r.lines[0]).toBe(UK_PROMOTION_REMINDER);
+    expect(r.lines[1]).toBe('Each save makes a new file in your Drive named "Acme pre-seed, version 5". YouGrow never changes it afterwards.');
+    expect(r.lines).toHaveLength(2);
+  });
+
+  it("shows no UK reminder for a lender pack, and says where Needs go", () => {
+    const r = slidesDialogLines({ ...base, audience: "lender", needs: 2 });
+    expect(r.lines).not.toContain(UK_PROMOTION_REMINDER);
+    expect(r.lines.at(-1)).toBe("2 slides still have Needs. They go in each slide's speaker notes, not on the slide.");
+    expect(SLIDES_WORDS.needs(1)).toBe("1 slide still has Needs. They go in each slide's speaker notes, not on the slide.");
+  });
+
+  it("offers no Save with no connection, someone else's connection, or changes not saved", () => {
+    expect(slidesDialogLines({ ...base, state: "connect" })).toEqual({ lines: [SLIDES_WORDS.connectFirst], canSave: false, connect: true });
+    expect(slidesDialogLines({ ...base, state: "not_signer" })).toEqual({ lines: [SLIDES_WORDS.notSigner], canSave: false, connect: false });
+    expect(slidesDialogLines({ ...base, dirty: true })).toEqual({ lines: [SLIDES_WORDS.saveFirst], canSave: false, connect: false });
+  });
+
+  it("renders the reminder, Cancel and Save, or a link to connect", () => {
+    const props = { open: true, busy: false, onSave: () => {}, onCancel: () => {} };
+    const ready = clean(renderToStaticMarkup(createElement(SlidesDialog, { ...base, ...props })));
+    expect(ready).toContain(SLIDES_WORDS.title);
+    expect(ready.indexOf(UK_PROMOTION_REMINDER)).toBeLessThan(ready.indexOf("Each save makes"));
+    expect(ready).toContain(SLIDES_WORDS.cancel);
+    expect(ready).toContain(`>${SLIDES_WORDS.save}</button>`);
+    const connect = clean(renderToStaticMarkup(createElement(SlidesDialog, { ...base, ...props, state: "connect" })));
+    expect(connect).toContain(`href="${DRIVE_CONNECT_HREF}"`);
+    expect(connect).not.toContain("</button><button");
+    const busy = clean(renderToStaticMarkup(createElement(SlidesDialog, { ...base, ...props, busy: true })));
+    expect(busy).toContain(SLIDES_WORDS.saving);
+  });
+});
+
+describe("Save to Google Slides on the deck page", () => {
+  const studio = (over: Parameters<typeof acmeView>[0] = {}) =>
+    clean(renderToStaticMarkup(createElement(DeckStudio, { initial: acmeView(over), vizzy: false, brandHref: "/admin/brand-kit" })));
+
+  it("shows the button only when the view offers it (admins, switch on)", () => {
+    expect(studio()).not.toContain(SLIDES_WORDS.button);
+    expect(studio({ slidesSave: { state: "ready" } })).toContain(SLIDES_WORDS.button);
+    expect(studio({ slidesSave: { state: "connect" } })).toContain(SLIDES_WORDS.button);
+  });
+
+  it("lists the copies in the Versions drawer, each with Open, and says they stay in Drive", () => {
+    const view = fernhillView();
+    const copies = [
+      { version: 5, at: "2026-12-14T10:00:00.000Z", by: "You" as const, url: "https://docs.google.com/presentation/d/abcdefghij12/edit" },
+      { version: 4, at: "2026-12-10T10:00:00.000Z", by: "A teammate" as const, url: "https://docs.google.com/presentation/d/zyxwvutsrq98/edit" },
+    ];
+    const out = clean(
+      renderToStaticMarkup(
+        createElement(VersionsDrawer, {
+          open: true,
+          onClose: () => {},
+          deckId: view.id,
+          versions: view.versions,
+          version: view.version,
+          canEdit: true,
+          theme: view.theme,
+          audience: view.audience,
+          stage: view.stage,
+          now: new Date("2026-12-14T12:00:00.000Z"),
+          dirty: false,
+          copies,
+          onRestored: () => {},
+        }),
+      ),
+    );
+    expect(out).toContain("Google Slides copy of version 5");
+    expect(out).toContain("by you");
+    expect(out).toContain("Google Slides copy of version 4");
+    expect(out).toContain("by a teammate");
+    expect(out).toContain('href="https://docs.google.com/presentation/d/abcdefghij12/edit" target="_blank" rel="noopener noreferrer"');
+    expect(out).toContain(SLIDES_WORDS.copiesStay);
+    const none = clean(renderToStaticMarkup(createElement(VersionsDrawer, { open: true, onClose: () => {}, deckId: view.id, versions: view.versions, version: view.version, canEdit: true, theme: view.theme, audience: view.audience, stage: view.stage, now: new Date(), dirty: false, onRestored: () => {} })));
+    expect(none).not.toContain(SLIDES_WORDS.copiesStay);
+  });
+});

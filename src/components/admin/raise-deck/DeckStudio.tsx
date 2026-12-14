@@ -13,8 +13,8 @@ import { outlineIdFor } from "@/lib/raise/docs/outlines";
 import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
 import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
-import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor } from "./api";
+import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, SLIDES_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides } from "./api";
 import { LookPanel } from "./LookPanel";
 import { carryLookResults } from "./lookCarry";
 import { DeckFonts } from "./DeckFonts";
@@ -27,6 +27,7 @@ import { SlideEditor } from "./SlideEditor";
 import { FitSlide } from "./SlideFrame";
 import { SlideRail } from "./SlideRail";
 import { SlideView } from "./SlideView";
+import { SlidesDialog } from "./SlidesDialog";
 import { UkReminderDialog } from "./UkReminderDialog";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { WhereItLives } from "./WhereItLives";
@@ -53,8 +54,9 @@ export interface DeckStudioProps {
   outlineNotice?: boolean;
 }
 
-type Panel = null | "versions" | "delete" | "insert" | "look" | "more" | "pdf";
-type Message = { tone: "ok" | "error"; text: string };
+type Panel = null | "versions" | "delete" | "insert" | "look" | "more" | "pdf" | "slides";
+/** A line over the deck; a Google Slides save adds its file's link and what it changed. */
+type Message = { tone: "ok" | "error"; text: string; link?: { href: string; text: string }; extra?: string[] };
 
 /**
  * The deck studio (Content › Raise kit › Deck): the slides down the left, the slide and its words in
@@ -73,7 +75,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [slides, setSlides] = useState<Slide[]>(initial.slides);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initial.slides.length - 1, initialSlide)));
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState<null | "save" | "refresh" | "delete" | "look">(null);
+  const [busy, setBusy] = useState<null | "save" | "refresh" | "delete" | "look" | "slides">(null);
   const [message, setMessage] = useState<Message | null>(outlineNotice ? { tone: "error", text: RAISE_MESSAGES.outlineOnly } : null);
   const [incoming, setIncoming] = useState<DeckView | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -110,6 +112,24 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     setIncoming(null);
     setNote("");
   }, []);
+
+  // Save to Google Slides: the saved version, never unsaved changes (the dialog says so first).
+  async function saveSlides() {
+    if (dirty) return;
+    setBusy("slides");
+    setMessage(null);
+    const r = await saveToSlides(view.id, view.version);
+    setBusy(null);
+    setPanel(null);
+    const saved = r.ok ? r.data.saved : undefined;
+    if (saved) {
+      const copies = r.data.copies;
+      if (copies) setView((prev) => ({ ...prev, copies }));
+      setMessage({ tone: "ok", text: saved.message, link: { href: saved.url, text: SLIDES_WORDS.open }, extra: r.data.notes ?? [] });
+      return;
+    }
+    setMessage({ tone: "error", text: r.data.message ?? messageFor(r.data.error), ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
+  }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.
   const latest = useRef({ version: view.version, dirty });
@@ -372,6 +392,11 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         <button type="button" className={BUTTON} onClick={() => setPanel("pdf")}>
           {STUDIO_WORDS.savePdf}
         </button>
+        {view.slidesSave ? (
+          <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => setPanel("slides")}>
+            {SLIDES_WORDS.button}
+          </button>
+        ) : null}
         <div className="relative">
           <button type="button" className={BUTTON} onClick={() => setPanel(panel === "more" ? null : "more")} aria-expanded={panel === "more"} aria-haspopup="menu">
             {STUDIO_WORDS.more}
@@ -415,9 +440,24 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         </div>
       ) : null}
       {message ? (
-        <p role={message.tone === "error" ? "alert" : "status"} className={`text-sm ${message.tone === "error" ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}>
-          {message.text}
-        </p>
+        <div role={message.tone === "error" ? "alert" : "status"} className="space-y-1 text-sm">
+          <p className={message.tone === "error" ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400"}>
+            {message.text}
+            {message.link ? (
+              <>
+                {" "}
+                <a href={message.link.href} target="_blank" rel="noopener noreferrer" className="font-medium underline">
+                  {message.link.text}
+                </a>
+              </>
+            ) : null}
+          </p>
+          {(message.extra ?? []).map((line) => (
+            <p key={line} className="text-neutral-600 dark:text-neutral-400">
+              {line}
+            </p>
+          ))}
+        </div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[184px_minmax(0,1fr)_300px]">
@@ -583,12 +623,27 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         now={now}
         monthRows={monthRows}
         dirty={dirty}
+        copies={view.copies}
         onRestored={(doc) => {
           setPanel(null);
           adopt(doc);
           setMessage({ tone: "ok", text: STUDIO_WORDS.saved(doc.version) });
         }}
       />
+      {view.slidesSave ? (
+        <SlidesDialog
+          open={panel === "slides"}
+          busy={busy === "slides"}
+          state={view.slidesSave.state}
+          dirty={dirty}
+          audience={view.audience}
+          title={view.title}
+          version={view.version}
+          needs={needsCount(view.slides)}
+          onCancel={() => setPanel(null)}
+          onSave={() => void saveSlides()}
+        />
+      ) : null}
       <UkReminderDialog
         open={panel === "pdf"}
         audience={view.audience}

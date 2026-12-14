@@ -1,0 +1,164 @@
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
+import type { DataConnection } from "@/lib/types/dataConnection";
+import { googleFailure, googleReasons } from "./handlers/searchConsole";
+import { givesFiles, type ConnectorManifest } from "./manifest";
+import { getConnector, knownConnector } from "./registry";
+import { connectorFetch } from "./safeFetch";
+import { connectionToken, outcomePlan, SYSTEM, type ServiceDeps } from "./service";
+
+/**
+ * Reading one picked file's details from Google Drive, for the features that use a file picked in
+ * Google's Picker (the data room first). With drive.file, YouGrow reaches only the files a person
+ * picked with it, so every call here is about one such file, on the brand's own Google Drive and
+ * Slides connection, through the one connector fetch (its hosts, limits and timeout).
+ *
+ * One file's trouble is that file's, never the connection's: Drive's 404 (the file is gone, or this
+ * account lost access) and its 403s (no access to this file, or a rate limit) come back as the
+ * file's state and are never recorded on the connection's health. Only a sign in Google ended (a
+ * 401, or a token the keeper can't renew) marks the connection, as a check would.
+ *
+ * Asks Drive for the fields it needs and no more: never who a file is shared with by name or
+ * address, only whether anyone, anyone with the link, or anyone at an organisation can open it
+ * (developers.google.com/workspace/drive/api/reference/rest/v3/files: `permissions` is only
+ * filled in when the account can share the file, and not for files in shared drives).
+ */
+
+/** A Drive file id, as the Picker gives it. */
+export const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,200}$/;
+
+/** files.get's fields: the file's own details, and each permission's kind only (no names, no addresses). */
+const FIELDS = "id,name,mimeType,webViewLink,modifiedTime,trashed,permissions(type,allowFileDiscovery)";
+
+/** A 403's reasons that mean try again later, not this file refused (developers.google.com/workspace/drive/api/guides/handle-errors). */
+const LATER_REASONS = /ratelimit|quota|RESOURCE_EXHAUSTED|SERVICE_DISABLED|accessNotConfigured/i;
+
+const fileUrl = (fileId: string) => `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=${encodeURIComponent(FIELDS)}`;
+
+/**
+ * Who can open a file, from its permissions: anyone on the internet can find it (public), anyone
+ * with the link (link), anyone at an organisation (domain), or only people added (people). Unknown
+ * when Drive doesn't say, as for a file this account can't share.
+ */
+export const DRIVE_SHARING = ["public", "link", "domain", "people", "unknown"] as const;
+export type DriveSharing = (typeof DRIVE_SHARING)[number];
+
+export interface DriveFileMeta {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  /** Drive's own address for the file, or null when it gave none. */
+  webViewLink: string | null;
+  modifiedTime: string | null;
+  trashed: boolean;
+  sharing: DriveSharing;
+}
+
+/**
+ * Why a file couldn't be read: gone (Drive can't find it for this account), no_access (Drive
+ * refused this file), paused or disconnected (the connection), off (Google Drive and Slides is off
+ * on this copy), later (a rate limit or Google being slow: try again later), busy (our own limits
+ * for this connection), signin_ended (Google ended the sign in; the connection says so), bad_file
+ * (an id that isn't one).
+ */
+export type DriveFileWhy = "gone" | "no_access" | "paused" | "disconnected" | "off" | "later" | "busy" | "signin_ended" | "bad_file";
+export type DriveFileRead = { ok: true; file: DriveFileMeta } | { ok: false; why: DriveFileWhy };
+
+/** A Google Drive and Slides connection: a files connector, signed in with Google, the brand's own. */
+function isFilesConnection(conn: DataConnection): boolean {
+  const known = knownConnector(conn.connectorId);
+  return !!known && givesFiles(known) && conn.method === "oauth_pkce" && !conn.source;
+}
+
+/** Who can open a file, from files.get's `permissions` (kinds only). */
+export function sharingOf(permissions: unknown): DriveSharing {
+  if (!Array.isArray(permissions)) return "unknown";
+  const kinds = permissions.filter((p): p is { type?: unknown; allowFileDiscovery?: unknown } => !!p && typeof p === "object");
+  if (kinds.some((p) => p.type === "anyone" && p.allowFileDiscovery === true)) return "public";
+  if (kinds.some((p) => p.type === "anyone")) return "link";
+  if (kinds.some((p) => p.type === "domain")) return "domain";
+  return "people";
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+
+/** A files.get answer as the file's details, or null when it isn't one for this id. */
+export function driveFileOf(body: unknown, fileId: string): DriveFileMeta | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (b.id !== fileId || typeof b.name !== "string" || typeof b.mimeType !== "string") return null;
+  const link = typeof b.webViewLink === "string" && b.webViewLink.startsWith("https://") ? b.webViewLink : null;
+  const modified = typeof b.modifiedTime === "string" && ISO.test(b.modifiedTime) && b.modifiedTime.length <= 40 ? b.modifiedTime : null;
+  return { fileId, name: b.name.slice(0, 500), mimeType: b.mimeType.slice(0, 200), webViewLink: link, modifiedTime: modified, trashed: b.trashed === true, sharing: sharingOf(b.permissions) };
+}
+
+/** The brand's Google Drive and Slides connections this person signed in to, connected and not paused: the ones they may pick with. */
+export interface OwnFilesConnection {
+  id: string;
+  /** The signer's own Google address (they are the person asking), or the connector's name. */
+  label: string;
+}
+
+/** The brand's files connections a person signed in to, connected, not paused, and on now. */
+export async function ownFilesConnections(ctx: TenantContext, uid: string, deps: Pick<ServiceDeps, "db"> = {}): Promise<OwnFilesConnection[]> {
+  if (!uid) return [];
+  const rows = await forTenant(ctx, deps.db).dataConnections.find({ limit: 200 });
+  return rows
+    .filter((c) => isFilesConnection(c) && c.status === "connected" && !c.pausedAt && c.ownerUid === uid && getConnector(c.connectorId) !== null)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((c) => ({ id: c.id, label: c.label }));
+}
+
+type Opened = { ok: true; conn: DataConnection; manifest: ConnectorManifest; token: string } | { ok: false; why: DriveFileWhy };
+
+/** The connection and a fresh token for a call on one of its files, or why not. A token the keeper can't renew is recorded on the connection, as a check records it. */
+async function opened(ctx: TenantContext, connectionId: string, by: string, deps: ServiceDeps): Promise<Opened> {
+  const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
+  if (!conn || !isFilesConnection(conn) || conn.status !== "connected") return { ok: false, why: "disconnected" };
+  const manifest = getConnector(conn.connectorId);
+  if (!manifest) return { ok: false, why: "off" };
+  if (conn.pausedAt) return { ok: false, why: "paused" };
+  const now = deps.now ?? new Date();
+  // Paused for a while after failures (not by an admin): try again later.
+  if (conn.health.pausedUntil && Date.parse(conn.health.pausedUntil) > now.getTime()) return { ok: false, why: "later" };
+  const kept = await connectionToken(ctx, conn, manifest, by, deps);
+  if (kept.ok) return { ok: true, conn, manifest, token: kept.token };
+  if (!kept.recorded) {
+    await changeDataConnection(ctx, conn.id, (cur) => outcomePlan(cur, { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec }, SYSTEM, now, null), deps.db);
+  }
+  if (kept.code === "busy") return { ok: false, why: "busy" };
+  if (kept.code === "disconnected") return { ok: false, why: "disconnected" };
+  if (kept.code === "paused") return { ok: false, why: "paused" };
+  if (kept.code === "signin_refused" || kept.code === "secret_unopenable" || kept.code === "vault_unconfigured" || kept.code === "signin_unconfigured") return { ok: false, why: "signin_ended" };
+  return { ok: false, why: "later" };
+}
+
+/**
+ * One picked file's details from Drive (files.get), on the brand's own Google Drive and Slides
+ * connection: its name, kind, link, edit date, whether it is in the trash, and who can open it.
+ * `by` is who asked, for the connection's activity if Google ended its sign in. Never throws.
+ */
+export async function pickedFileMeta(ctx: TenantContext, connectionId: string, fileId: string, by: string, deps: ServiceDeps = {}): Promise<DriveFileRead> {
+  if (!DRIVE_FILE_ID.test(fileId)) return { ok: false, why: "bad_file" };
+  const o = await opened(ctx, connectionId, by, deps);
+  if (!o.ok) return o;
+  const res = await connectorFetch({ manifest: o.manifest, connection: o.conn, url: fileUrl(fileId), method: "GET", token: o.token }, deps);
+  if (res.ok) {
+    const file = driveFileOf(res.body, fileId);
+    return file ? { ok: true, file } : { ok: false, why: "later" };
+  }
+  if (res.code === "busy") return { ok: false, why: "busy" };
+  if (res.code === "paused") return { ok: false, why: "paused" };
+  // Drive's 404: the file is gone, or this account can no longer open it. The file's, not the connection's.
+  if (res.status === 404) return { ok: false, why: "gone" };
+  const failed = googleFailure(res);
+  if (failed.code === "signin_refused") {
+    // Google ended the sign in: the connection says so, as a check would.
+    const now = deps.now ?? new Date();
+    await changeDataConnection(ctx, o.conn.id, (cur) => outcomePlan(cur, failed, SYSTEM, now, null), deps.db);
+    return { ok: false, why: "signin_ended" };
+  }
+  // A 403 that isn't a rate limit (Drive says userRateLimitExceeded, rateLimitExceeded or a quota)
+  // or the Drive API being off on this copy: this file is refused.
+  if (res.status === 403 && !googleReasons(res.body).some((r) => LATER_REASONS.test(r))) return { ok: false, why: "no_access" };
+  return { ok: false, why: "later" };
+}

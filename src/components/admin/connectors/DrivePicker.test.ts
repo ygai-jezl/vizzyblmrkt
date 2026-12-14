@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({
 const { ConnectedView, DriveFiles } = await import("./ConnectedView");
 const { ListingView } = await import("./ListingView");
 const { connectedActions } = await import("./connectedActions");
-const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, FILES_SIGN_IN_PICK, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
@@ -188,6 +188,26 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain(readsTitleOf(false));
     // Nothing saves a file yet, so neither page says it does.
     for (const text of [drive, help]) expect(text).not.toMatch(/save a deck|saves for you|files (it|YouGrow) makes|Save button/i);
+  });
+
+  it("words its Sign in with Google card as the help page's steps do, with no property and no read of your Drive", () => {
+    const card = (id: "google-drive" | "google-analytics", ready: Parameters<typeof listingFor>[1]) => {
+      const out = renderToStaticMarkup(createElement(ListingView, { listing: listingFor(id, ready), connections: [], isAdmin: true, chat: false, banner: null, replace: null } as never));
+      const start = out.indexOf('<section aria-labelledby="connect-sign-in"');
+      expect(start, id).toBeGreaterThan(-1);
+      return textOf(out.slice(start, out.indexOf("</section>", start)));
+    };
+    const drive = card("google-drive", ["oauth_pkce"]);
+    expect(drive).toContain(FILES_SIGN_IN_PICK);
+    expect(drive).toContain("On Google's screen, allow YouGrow to open only the files you pick with it. It never sees the rest of your Drive.");
+    expect(drive).not.toMatch(/property/i);
+    expect(drive).not.toMatch(/read your Google Drive/i);
+    // The help page's steps for it say the same two things.
+    const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
+    expect(help).toContain(FILES_SIGN_IN_PICK);
+    expect(help).toContain("allow YouGrow to open only the files you pick with it");
+    // A numbers connector's card is unchanged.
+    expect(card("google-analytics", ["oauth_pkce", "share_access"])).toContain("Pick the Google account that can see your property. YouGrow asks only to read your Google Analytics 4 data.");
   });
 
   it("offers no Picker while it is turned off here", () => {

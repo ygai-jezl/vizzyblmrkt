@@ -36,6 +36,7 @@ import {
   pickPath,
   readsOf,
   readsTitleOf,
+  signInLineOf,
   shareMethodOf,
   tokenCheckedWords,
   tokenMethodOf,
@@ -205,7 +206,7 @@ function SignInCard({
         {alone ? null : <span className={`${TAG} border-sky-300 text-sky-800 dark:border-sky-800 dark:text-sky-300`}>{LISTING_COPY.quickest}</span>}
       </div>
       <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-        Pick the Google account that can see your property. YouGrow asks only to read your {listing.name} data.
+        {signInLineOf(listing)}
       </p>
       {org ? (
         <p id="connect-consent" className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">

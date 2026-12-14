@@ -123,6 +123,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
 /** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
 export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't change: only admins use it.";
+/** A files connector's sign in, its first step: the help page's steps and the Listing's card say it alike. */
+export const FILES_SIGN_IN_PICK = "Pick the Google account whose files you want to use.";
 /**
  * The buttons a connection's card offers, by the words on them, so a message that points to one names
  * it exactly: Reconnect on a connection that needs attention, and on a Google Drive and Slides card

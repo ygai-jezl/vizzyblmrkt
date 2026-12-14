@@ -1,5 +1,5 @@
 import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CARD_BUTTONS, CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
@@ -275,6 +275,20 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
 /** Whether a connector gives files a person picks (Google Drive and Slides) rather than numbers. */
 export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
   !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
+
+/**
+ * The Listing's Sign in with Google card, in a line: a files connector says what the help page's steps
+ * say (the account whose files, then what Google's screen asks); a numbers connector, the property
+ * it reads and that it asks to read only.
+ */
+export function signInLineOf(listing: Pick<ConnectorListing, "name" | "connect" | "produces">): string {
+  if (listingGivesFiles(listing)) {
+    const oauth = listing.connect.find((c) => c.method === "oauth_pkce");
+    const asks = oauth && oauth.method === "oauth_pkce" ? oauth.asks : undefined;
+    return asks ? `${FILES_SIGN_IN_PICK} ${asks}` : FILES_SIGN_IN_PICK;
+  }
+  return `Pick the Google account that can see your property. YouGrow asks only to read your ${listing.name} data.`;
+}
 
 /** The heading over what a connector reads, on its Listing and its help page: a files connector's is what it uses. */
 export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.filesReadsTitle : LISTING_COPY.readsTitle);

@@ -3,7 +3,7 @@ import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
 import { collectedStream, givesFiles, keepsWords, mcpMethod, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
-import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "./messages";
+import { CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "./messages";
 
 /**
  * The words of the Connected data help page, generated from the manifests so the page can't drift
@@ -55,7 +55,7 @@ function signInSteps(m: ConnectorManifest): string[] {
   const asks = oauthMethod(m)?.asks;
   const steps = [
     `Open ${m.name} under Settings › Connections › Browse, then press Sign in with Google.`,
-    givesFiles(m) ? "Pick the Google account whose files you want to use." : `Pick the Google account that can see your ${m.name} data.`,
+    givesFiles(m) ? FILES_SIGN_IN_PICK : `Pick the Google account that can see your ${m.name} data.`,
     asks ?? "On Google's screen, allow YouGrow to read it. It asks to read only, never to change anything.",
   ];
   if (m.hooks.accounts) steps.push("Back in YouGrow, pick which site or property this connection reads. Nothing is read until you do.");

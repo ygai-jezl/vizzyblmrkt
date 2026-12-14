@@ -129,7 +129,7 @@ describe("a session's row on a task (screen 8)", () => {
     const row = sessionRow({ session: cloud, keyName: "Laptop", notes: [removed], tasks: [], can: { ...CAN, close: false }, transcriptLine: "" }, ctx);
     expect(row.notes[0]).toMatchObject({ text: null, removed: "Text removed by you on 26 Nov.", canRemoveText: false });
     expect(row.cloud).toEqual({ href: "https://claude.ai/code/session_01AbC", label: "Open in claude.ai" });
-    expect(row.resume.line).toBe("claude --teleport session_01AbC");
+    expect(row.resume?.line).toBe("claude --teleport session_01AbC");
     expect(row.closedLine).toBe("Closed yesterday at 17:20");
     expect(row.tasks).toEqual([]);
   });

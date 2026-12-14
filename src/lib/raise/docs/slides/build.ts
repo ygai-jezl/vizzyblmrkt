@@ -609,7 +609,9 @@ export function buildDeck(input: BuildInput): BuiltDeck {
       else if (el.role === "chart") charts.push(imageRequest(id, page, el, s));
       else {
         logos.push(imageRequest(id, page, el, s));
-        if (el.fallback) logoFallback.push(...textRequests(`${id}_n`, page, el.fallback, input.fonts, s));
+        // The brand's name, if the logo can't go in, takes the logo's own id: Google refuses whichever
+        // of the two arrives second, so a corner never has both.
+        if (el.fallback) logoFallback.push(...textRequests(id, page, el.fallback, input.fonts, s));
       }
     }
     slides.push({ objectId: page, notes: speakerNotes(slide) });

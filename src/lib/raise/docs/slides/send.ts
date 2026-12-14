@@ -147,13 +147,15 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
    * timeout or a lost network, what reading the file back doesn't find (`known` false when the file
    * couldn't be read, so nothing is sent again on top of what may be there).
    */
-  const add = async (requests: SlidesRequest[]): Promise<{ missing: SlidesRequest[]; why: SaveFailure | null; known: boolean; timedOut: boolean }> => {
+  const add = async (requests: SlidesRequest[]): Promise<{ missing: SlidesRequest[]; why: SaveFailure | null; known: boolean; timedOut: boolean; already: boolean }> => {
     const r = await batch(requests);
-    if (r.ok || alreadyIn(r)) return { missing: [], why: null, known: true, timedOut: false };
-    if (!unsure(r)) return { missing: requests, why: failureOf(r), known: true, timedOut: false };
+    if (r.ok) return { missing: [], why: null, known: true, timedOut: false, already: false };
+    // Refused for an id the file already has: what holds that id went in on an earlier try.
+    if (alreadyIn(r)) return { missing: [], why: null, known: true, timedOut: false, already: true };
+    if (!unsure(r)) return { missing: requests, why: failureOf(r), known: true, timedOut: false, already: false };
     const have = await inFile();
-    if (!have) return { missing: requests, why: "failed", known: false, timedOut: true };
-    return { missing: requests.filter((q) => !have.has(objectIdOf(q) ?? "")), why: "failed", known: true, timedOut: true };
+    if (!have) return { missing: requests, why: "failed", known: false, timedOut: true, already: false };
+    return { missing: requests.filter((q) => !have.has(objectIdOf(q) ?? "")), why: "failed", known: true, timedOut: true, already: false };
   };
 
   const leftOut: LeftOut = { charts: 0, logo: null };
@@ -168,10 +170,13 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
   if (deck.logos.length) {
     const logos = await add(deck.logos);
     if (logos.missing.length) {
-      // The brand's name only where a logo isn't, and never on a guess.
+      // The brand's name only where a logo isn't, and never on a guess. Each name's box has its
+      // logo's id, so a logo batch Google finishes after we stopped waiting can't land beside a name:
+      // whichever arrives second is refused, and a names batch refused for that id means the logos are in.
       const gone = new Set(logos.missing.map(objectIdOf));
-      const names = logos.known ? deck.logoFallback.filter((q) => [...gone].some((id) => id && (objectIdOf(q) ?? "").startsWith(`${id}_n`))) : [];
-      leftOut.logo = names.length && !(await add(names)).missing.length ? "named" : "missing";
+      const names = logos.known ? deck.logoFallback.filter((q) => gone.has(objectIdOf(q))) : [];
+      const named = names.length ? await add(names) : null;
+      leftOut.logo = named?.already ? null : named && !named.missing.length ? "named" : "missing";
     }
   }
   return { ok: true, fileId, url, leftOut };

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectorResponse } from "@/lib/connectors/safeFetch";
-import type { BuiltDeck } from "./build";
+import { acmeSlides } from "../testing/view";
+import { loadDeckTheme } from "../theme";
+import { buildDeck, type BuiltDeck, type SlidesRequest } from "./build";
 import { BATCH_MAX, sendDeck, SLIDES_API, type SlidesCall } from "./send";
 
 // Saving a built deck through a stub of Google's Slides API: the order of calls, the fields masks,
@@ -25,7 +27,7 @@ function deck(over: Partial<BuiltDeck> = {}): BuiltDeck {
     requests: [{ createSlide: { objectId: "ygs01" } }, { createSlide: { objectId: "ygs02" } }],
     charts: [{ createImage: { objectId: "ygs02_e05", url: "https://app.yougrow.test/api/raise/slides-chart/t" } }],
     logos: [{ createImage: { objectId: "ygs02_e01", url: "https://app.yougrow.test/api/brand-logo/ten_acme/l.png" } }],
-    logoFallback: [{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }],
+    logoFallback: [{ insertText: { objectId: "ygs02_e01", text: "Acme" } }],
     slidesWithNeeds: 0,
     charted: 1,
     ...over,
@@ -129,7 +131,7 @@ describe("sending a deck to Google Slides", () => {
     expect(r).toMatchObject({ ok: true, leftOut: { charts: 0, logo: "named" } });
     const charts = calls.find((c) => hasImage(c, "ygs02_e05"))!;
     expect(requestsOf(charts).map((q) => (q.createImage as { objectId: string }).objectId)).toEqual(["ygs02_e05", "ygs03_e05"]);
-    expect(requestsOf(calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }]);
+    expect(requestsOf(calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01", text: "Acme" } }]);
   });
 
   it("tries the charts one by one when their batch fails, so one Google can't fetch leaves the others in", async () => {
@@ -142,7 +144,7 @@ describe("sending a deck to Google Slides", () => {
 
   it("saves with the words, tables and notes in when every picture batch is refused, busy or the sign in ends, saying what it left out", async () => {
     for (const status of [429, 500, 401]) {
-      const { call, calls } = stub((c) => (c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage || (q.insertText as { objectId?: string } | undefined)?.objectId === "ygs02_e01_n") ? refused(status) : undefined));
+      const { call, calls } = stub((c) => (c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage || (q.insertText as { objectId?: string } | undefined)?.objectId === "ygs02_e01") ? refused(status) : undefined));
       const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
       expect(r, String(status)).toEqual({ ok: true, fileId: FILE, url: `https://docs.google.com/presentation/d/${FILE}/edit`, leftOut: { charts: 2, logo: "missing" } });
       // Busy or signed out, every chart would fail the same way: no one by one tries. Anything else tries each.
@@ -154,6 +156,8 @@ describe("sending a deck to Google Slides", () => {
   /** Google's answer to reading the file's element ids back. */
   const elements = (ids: string[]): ConnectorResponse => ok({ slides: [{ objectId: "ygs02", pageElements: ids.map((objectId) => ({ objectId })) }] });
   const readBack = (c: Seen) => c.method === "GET" && c.url.includes(encodeURIComponent("slides(pageElements(objectId))"));
+  /** A batch with the brand's name in the logo's place. */
+  const named = (c: Seen) => c.url.includes(":batchUpdate") && requestsOf(c).some((q) => (q.insertText as { objectId?: string } | undefined)?.objectId === "ygs02_e01");
 
   it("reads the file back after a chart batch times out, and sends nothing again when Google applied it", async () => {
     let first = true;
@@ -193,14 +197,77 @@ describe("sending a deck to Google Slides", () => {
   it("never puts the brand's name on a logo Google inserted before a timeout, and names only where a logo isn't", async () => {
     const applied = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? elements(["ygs02_e05", "ygs02_e01"]) : undefined));
     expect(await sendDeck({ title: "T", build: () => deck() }, applied.call)).toMatchObject({ ok: true, leftOut: { charts: 0, logo: null } });
-    expect(JSON.stringify(applied.calls)).not.toContain("ygs02_e01_n");
+    expect(applied.calls.filter(named)).toHaveLength(0);
     const missing = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? elements(["ygs02_e05"]) : undefined));
     expect(await sendDeck({ title: "T", build: () => deck() }, missing.call)).toMatchObject({ ok: true, leftOut: { charts: 0, logo: "named" } });
-    expect(requestsOf(missing.calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }]);
+    expect(requestsOf(missing.calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01", text: "Acme" } }]);
     // The file can't be read back: no name on a guess, and the page says the logo may be missing.
     const unread = stub((c) => (hasImage(c, "ygs02_e01") ? timedOut : readBack(c) ? refused(500) : undefined));
     expect(await sendDeck({ title: "T", build: () => deck() }, unread.call)).toMatchObject({ ok: true, leftOut: { logo: "missing" } });
-    expect(JSON.stringify(unread.calls)).not.toContain("ygs02_e01_n");
+    expect(unread.calls.filter(named)).toHaveLength(0);
+  });
+
+  describe("a logo batch Google finishes after the save stopped waiting for it", () => {
+    // A made-up Google file: every batch is all or nothing, and an object id it already has refuses the whole batch.
+    async function race(order: "logos_first" | "names_first") {
+      const theme = await loadDeckTheme({ tenantId: "ten_acme", region: "us", source: "system" } as never, {
+        loadTenant: async () => ({ tenantName: "Acme Shops" }) as never,
+        logos: async () => [{ id: "lg", tenantId: "ten_acme", filename: "l.png", mimeType: "image/png", title: "L", byteSize: 1, isPrimary: true, createdAt: "2026-01-01T00:00:00.000Z" }] as never,
+        fonts: async () => [],
+      });
+      const file = new Map<string, string>();
+      let pending: SlidesRequest[] = [];
+      const logoIds = new Set<string>();
+      const made = (reqs: SlidesRequest[]) => reqs.filter((q) => Object.keys(q)[0]!.startsWith("create")).map((q) => [(Object.values(q)[0] as { objectId: string }).objectId, Object.keys(q)[0]!] as const);
+      const apply = (reqs: SlidesRequest[]): ConnectorResponse => {
+        const ids = made(reqs);
+        const taken = ids.find(([id]) => file.has(id));
+        if (taken) return refused(400, { error: { message: `Invalid requests: The object ID (${taken[0]}) should be unique among all pages and page elements.` } });
+        for (const [id, kind] of ids) file.set(id, kind);
+        return ok({ presentationId: FILE });
+      };
+      const r = await sendDeck(
+        {
+          title: "Acme, version 1",
+          build: (page) => buildDeck({ deckTitle: "Acme", audience: "investor", stage: "pre_seed", version: { n: 1, at: "2026-12-01T00:00:00.000Z", slides: acmeSlides() }, theme, fonts: { heading: "Inter", body: "Inter" }, logoUrl: "https://app.yougrow.test/api/brand-logo/ten_acme/l.png", chartUrl: () => "https://app.yougrow.test/c", page, monthRows: false, now: new Date("2026-12-14T00:00:00Z") }),
+        },
+        async (c) => {
+          if (c.url.startsWith(`${SLIDES_API}?`)) return ok({ presentationId: FILE, slides: [] });
+          if (readBack(c)) return elements([...file.keys()]);
+          if (c.method === "GET") return ok({ slides: Array.from({ length: 8 }, (_, i) => ({ objectId: `ygs0${i + 1}`, slideProperties: { notesPage: { notesProperties: { speakerNotesObjectId: `n${i}` } } } })) });
+          const reqs = requestsOf(c) as SlidesRequest[];
+          // The logos time out, and Google keeps working on them.
+          if (reqs.some((q) => (q.createImage as { url?: string } | undefined)?.url?.includes("brand-logo"))) {
+            for (const [id] of made(reqs)) logoIds.add(id);
+            pending = reqs;
+            return timedOut;
+          }
+          // Google lands the logo batch before the names arrive, or after.
+          if (order === "logos_first" && pending.length) {
+            apply(pending);
+            pending = [];
+          }
+          return apply(reqs);
+        },
+      );
+      if (pending.length) apply(pending);
+      expect(logoIds.size).toBeGreaterThan(0);
+      // Each logo's corner: what Google holds at that id now, a picture or the name's box.
+      const corners = [...logoIds].map((id) => file.get(id));
+      return { r, corners };
+    }
+
+    it("names first: the late logos are refused for the names' ids, so each corner has the name only", async () => {
+      const { r, corners } = await race("names_first");
+      expect(r).toMatchObject({ ok: true, leftOut: { logo: "named" } });
+      expect(new Set(corners)).toEqual(new Set(["createShape"]));
+    });
+
+    it("logos first: the names are refused for the logos' ids, so each corner has the logo only, and nothing says it's missing", async () => {
+      const { r, corners } = await race("logos_first");
+      expect(r).toMatchObject({ ok: true, leftOut: { logo: null } });
+      expect(new Set(corners)).toEqual(new Set(["createImage"]));
+    });
   });
 
   it("makes no picture batch when there are no pictures, and says none were left out", async () => {

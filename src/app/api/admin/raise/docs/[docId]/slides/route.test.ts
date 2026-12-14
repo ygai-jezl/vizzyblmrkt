@@ -224,8 +224,14 @@ describe("saving a deck to Google Slides", () => {
   });
 
   it("saves the copy with its words and notes when Google is busy for every picture, and keeps its line", async () => {
-    // The brand's name instead of the logo goes in boxes named after the logo's (…_eNN_n).
-    google = (c) => (pictureBatch(c) || /_e\d+_n"/.test(JSON.stringify(c.json ?? "")) ? refused(429) : undefined);
+    // The brand's name instead of the logo goes in boxes with the logo's own ids.
+    const logoIds = new Set<string>();
+    google = (c) => {
+      const reqs = (c.json as { requests?: Array<Record<string, { objectId?: string; url?: string }>> })?.requests ?? [];
+      if (logoBatch(c)) for (const q of reqs) if (q.createImage?.objectId) logoIds.add(q.createImage.objectId);
+      const names = reqs.some((q) => q.createShape?.objectId && logoIds.has(q.createShape.objectId));
+      return pictureBatch(c) || names ? refused(429) : undefined;
+    };
     const res = await save({ version: 1 }, withLogo());
     const body = (await res.json()) as { saved: { url: string }; notes: string[] };
     expect(res.status, JSON.stringify(body)).toBe(200);

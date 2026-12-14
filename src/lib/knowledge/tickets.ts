@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, TenantIsolationError } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type {
+  DriveKnowledgeFile,
   KnowledgeChunkSource,
   KnowledgeOwnerKind,
 } from "@/lib/types/knowledgeBase";
@@ -37,6 +38,8 @@ export interface EnqueueIngestionInput {
   /** Read a web source as one page, with no crawl. Left out = keep what the source already
    *  is (a re-ingest that doesn't say stays one page if it was). */
   onePage?: boolean;
+  /** A Google Drive source's file, as Drive described it (source `google_drive` only). */
+  driveFile?: DriveKnowledgeFile;
 }
 
 /**
@@ -103,6 +106,7 @@ export async function enqueueIngestionTicket(
       topic: input.topic,
       tags: input.tags,
       ...(input.onePage !== undefined ? { onePage: input.onePage } : {}),
+      ...(input.driveFile ? { driveFile: input.driveFile } : {}),
       lastError: null,
       claimedAt: null,
       chunksWritten: 0,
@@ -127,6 +131,7 @@ export async function enqueueIngestionTicket(
       topic: input.topic,
       tags: input.tags,
       ...(input.onePage !== undefined ? { onePage: input.onePage } : {}),
+      ...(input.driveFile ? { driveFile: input.driveFile } : {}),
       status: "pending",
       dedupeKey: ticketId,
       attempts: 0,

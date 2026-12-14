@@ -1,0 +1,345 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
+import { countEmbedding } from "@/lib/agents/embeddingTally";
+import { driveError, driveFile, driveTransport, seedDriveConnection, stubDriveEnv, type DriveExportAnswer } from "@/lib/connectors/testing/drive";
+import { CHUNK_CHARS, MAX_CHUNKS_PER_SOURCE } from "@/lib/search/text";
+import type { IngestionTicket } from "@/lib/types/ingestionTicket";
+import { addDriveFile, csvRows, driveChunks, driveTitle, DRIVE_CHUNK_CHARS, refreshDriveFile, storeDriveRead, type KnowledgeDriveDeps } from "./drive";
+import { DRIVE_READ_STALE_MS, driveSourceUri, isReadingNow, isStaleDriveRead, KNOWLEDGE_DRIVE_MESSAGES } from "./driveSource";
+import { ingestionDedupeKey } from "./tickets";
+
+// Google Drive files in Knowledge: the app reads a picked Doc, Slides deck or Sheet, cuts it into
+// chunks, embeds and stores them. Google is never called: a stub transport answers files.get and
+// files.export by file id, a stub embeds, and a stub stores. Every brand, person and file is made up.
+
+const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin", email: "founder@example.test" };
+const ACME_OTHER_ADMIN: TenantContext = { ...ACME, userId: "usr_sam", email: "sam@example.test" };
+const FERNHILL: TenantContext = { tenantId: "ten_fernhill", region: "eu", source: "idtoken", userId: "usr_admin", role: "admin", email: "fern@example.test" };
+const NOW = new Date("2026-12-14T10:00:00.000Z");
+const HOUR = 3_600_000;
+const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
+const FILE = "1AbCdEfGhIjKlMnOpQrStUv";
+const DOC = "application/vnd.google-apps.document";
+const SHEET = "application/vnd.google-apps.spreadsheet";
+const DOC_TEXT = "# Plans\n\nPro costs 9 dollars a month.\n\n## Support\n\nWe answer within a day.";
+
+let db: FakeFirestore;
+let transport: ReturnType<typeof driveTransport>;
+let clock: Date;
+let embed: ReturnType<typeof vi.fn>;
+let write: ReturnType<typeof vi.fn>;
+const vec = (n: number) => Array.from({ length: 768 }, (_, i) => (i === 0 ? n : 0));
+const deps = (extra: Partial<KnowledgeDriveDeps> = {}): KnowledgeDriveDeps => ({
+  db,
+  now: () => clock,
+  drive: { transport, limit: async () => false, log: () => {} },
+  embed: embed as never,
+  embeddingsReady: () => true,
+  write: write as never,
+  meter: { db, now: () => clock },
+  ...extra,
+});
+const files = (meta: Parameters<typeof driveFile>[1] = { mimeType: DOC, name: "Pricing notes" }, text: DriveExportAnswer = DOC_TEXT) => {
+  transport = driveTransport({ [FILE]: driveFile(FILE, meta) }, { [FILE]: text });
+};
+const add = (over: Record<string, unknown> = {}, ctx = ACME, extra: Partial<KnowledgeDriveDeps> = {}) =>
+  addDriveFile(ctx, { ownerKind: "workspace", ownerId: "ws1", connectionId: CONN, fileId: FILE, topic: null, tags: ["pricing"], ...over }, deps(extra));
+const ticketId = (ctx = ACME) => ingestionDedupeKey(ctx.tenantId, { ownerKind: "workspace", ownerId: "ws1", source: "google_drive", sourceUri: driveSourceUri(FILE), topic: null, tags: [] });
+const ticket = async (ctx = ACME, id = ticketId(ctx)) => (await forTenant(ctx, db).ingestionTickets.getById(id))!;
+/** Add and run the read after the response, as the route does. */
+const addAndRun = async (over: Record<string, unknown> = {}, ctx = ACME) => {
+  const r = await add(over, ctx);
+  expect(r.status, JSON.stringify(r.body)).toBe(202);
+  await r.run!();
+  return r;
+};
+
+beforeEach(async () => {
+  db = new FakeFirestore();
+  clock = NOW;
+  stubDriveEnv();
+  vi.stubEnv("KNOWLEDGE_GOOGLE_DRIVE_ENABLED", "true");
+  vi.stubEnv("USAGE_METER_ENABLED", "");
+  files();
+  embed = vi.fn(async (items: Array<{ content: string }>) => items.map((_, i) => vec(i + 1)));
+  write = vi.fn(async (_ctx: unknown, _kind: unknown, _owner: unknown, opts: { chunks: unknown[] }) => opts.chunks.length);
+  db.seed("workspaces", "ws1", { id: "ws1", tenantId: ACME.tenantId, name: "Newsletter" });
+  db.seed("workspaces", "ws1_fern", { id: "ws1_fern", tenantId: FERNHILL.tenantId, name: "Newsletter" });
+  // A token that stays fresh all day, so no test needs Google's token endpoint.
+  await seedDriveConnection(ACME, db, { id: CONN, now: NOW, tokenValidMs: 24 * HOUR });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("adding a file from Drive", () => {
+  it("reads Drive's details and text, keeps the file as Drive says, and stores the chunks after the response", async () => {
+    const r = await add();
+    expect(r).toMatchObject({ status: 202, body: { ticketId: ticketId(), status: "running" } });
+    // Nothing is embedded or stored until the read runs after the response.
+    expect(embed).not.toHaveBeenCalled();
+    expect(await ticket()).toMatchObject({
+      source: "google_drive",
+      sourceUri: `https://drive.google.com/open?id=${FILE}`,
+      status: "running",
+      startedAt: NOW.toISOString(),
+      tags: ["pricing"],
+      driveFile: { connectionId: CONN, fileId: FILE, name: "Pricing notes", mimeType: DOC, modifiedTime: "2026-12-12T09:30:00.000Z" },
+    });
+    await r.run!();
+    expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1, pagesProcessed: 1, finishedAt: NOW.toISOString(), lastError: null });
+    // Embedded with the file's name as the title, and stored under the programme as the worker stores a site.
+    expect(embed).toHaveBeenCalledWith([{ content: DOC_TEXT, title: "Pricing notes" }], "us");
+    expect(write).toHaveBeenCalledWith(ACME, "workspace", "ws1", expect.objectContaining({ ticketId: ticketId(), source: "google_drive", sourceUri: driveSourceUri(FILE), topic: null, tags: ["pricing"] }));
+    const stored = write.mock.calls[0]![3] as { chunks: Array<Record<string, unknown>> };
+    expect(stored.chunks).toEqual([{ title: "Pricing notes", heading: "Plans", content: DOC_TEXT, tokenCount: Math.ceil(DOC_TEXT.length / 4), embedding: vec(1) }]);
+  });
+
+  it("is only for the admin who signed in to the connection", async () => {
+    expect(await add({}, ACME_OTHER_ADMIN)).toEqual({ status: 403, body: { error: "not_signer" } });
+    expect(transport).not.toHaveBeenCalled();
+    expect(db.dump("ingestion_tickets")).toEqual([]);
+  });
+
+  it("refuses another brand's programme or connection, and leaves that brand's knowledge alone", async () => {
+    expect(await add({ ownerId: "ws1_fern" })).toEqual({ status: 404, body: { error: "owner_not_found" } });
+    // Fernhill's admin names Acme's connection: it isn't one of Fernhill's.
+    expect(await add({ ownerId: "ws1_fern" }, FERNHILL)).toEqual({ status: 403, body: { error: "not_signer" } });
+    expect(transport).not.toHaveBeenCalled();
+    expect(db.dump("ingestion_tickets")).toEqual([]);
+  });
+
+  it("never asks Drive when this copy can't embed", async () => {
+    expect(await add({}, ACME, { embeddingsReady: () => false })).toEqual({ status: 503, body: { error: "embeddings_unconfigured" } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file that isn't a Doc, Slides deck or Sheet before reading its text", async () => {
+    files({ mimeType: "application/pdf", name: "Price list.pdf" });
+    expect(await add()).toEqual({ status: 409, body: { error: "not_google_file" } });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(KNOWLEDGE_DRIVE_MESSAGES.not_google_file).toBe("YouGrow reads Google Docs, Slides and Sheets. Other files aren't read yet.");
+  });
+
+  it("says when a file has more text than one file gives, or none, and keeps nothing", async () => {
+    files(undefined, "x".repeat(512 * 1024 + 1));
+    expect(await add()).toEqual({ status: 409, body: { error: "too_large" } });
+    files(undefined, "\n \n");
+    expect(await add()).toEqual({ status: 409, body: { error: "empty" } });
+    files({ mimeType: SHEET, name: "Prices" }, ",,\n,,\n");
+    expect(await add()).toEqual({ status: 409, body: { error: "empty" } });
+    expect(db.dump("ingestion_tickets")).toEqual([]);
+    expect(KNOWLEDGE_DRIVE_MESSAGES.too_large).toBe("This file has more text than YouGrow reads from one file. Split it, or add the parts you need.");
+    expect(KNOWLEDGE_DRIVE_MESSAGES.empty).toBe("This file has no text to read.");
+  });
+
+  it("answers Drive's trouble with the file as the file's", async () => {
+    transport = driveTransport({ [FILE]: () => driveError(403, "appNotAuthorizedToFile") });
+    expect(await add()).toEqual({ status: 409, body: { error: "file_no_access" } });
+    transport = driveTransport({});
+    expect(await add()).toEqual({ status: 409, body: { error: "file_gone" } });
+    transport = driveTransport({ [FILE]: () => driveError(429, "rateLimitExceeded") });
+    expect(await add()).toEqual({ status: 503, body: { error: "drive_later" } });
+    expect(await add({ fileId: "../about?x" })).toEqual({ status: 400, body: { error: "invalid_input" } });
+  });
+
+  it("reads a file added again, as Refresh does, and says so while a read runs", async () => {
+    const first = await add();
+    expect(first.status).toBe(202);
+    // The first read hasn't finished: adding again changes nothing.
+    expect(await add()).toEqual({ status: 200, body: { ticketId: ticketId(), status: "duplicate" } });
+    await first.run!();
+    clock = new Date(NOW.getTime() + HOUR);
+    files({ mimeType: DOC, name: "Pricing notes 2027" }, "# Plans\n\nPro costs 12 dollars a month.");
+    await addAndRun({ tags: ["prices"] });
+    expect(await ticket()).toMatchObject({ status: "done", attempts: 2, tags: ["prices"], driveFile: { name: "Pricing notes 2027" } });
+    expect(db.dump("ingestion_tickets")).toHaveLength(1);
+  });
+
+  it("counts a read still running after 15 minutes as failed, so the file can be added again", async () => {
+    const first = await add();
+    clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS - 1000);
+    expect((await add()).body.status).toBe("duplicate");
+    clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS + 1000);
+    const again = await add();
+    expect(again.status).toBe(202);
+    await again.run!();
+    expect(await ticket()).toMatchObject({ status: "done", startedAt: clock.toISOString() });
+    // The first read, finishing late, finds it was replaced and writes nothing more.
+    write.mockClear();
+    await first.run!();
+    expect(write).not.toHaveBeenCalled();
+    expect(await ticket()).toMatchObject({ status: "done", startedAt: clock.toISOString() });
+  });
+
+  it("stops at the brand's limit of sources being read at once", async () => {
+    vi.stubEnv("KNOWLEDGE_MAX_ACTIVE_INGESTIONS", "1");
+    db.seed("ingestion_tickets", "tkt_busy", { id: "tkt_busy", tenantId: "ten_acme", status: "running", source: "website", createdAt: NOW.toISOString() });
+    expect(await add()).toEqual({ status: 429, body: { error: "too_many_active_ingestions" } });
+  });
+});
+
+describe("refreshing a file from Drive", () => {
+  it("lets any admin read the file again through the connection it was added with, and keeps its topic and tags", async () => {
+    await addAndRun();
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    files({ mimeType: DOC, name: "Pricing notes", modifiedTime: "2026-12-14T11:00:00.000Z" }, "# Plans\n\nPro costs 12 dollars a month.");
+    const r = await refreshDriveFile(ACME_OTHER_ADMIN, ticketId(), deps());
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    await r.run!();
+    expect(await ticket()).toMatchObject({ status: "done", tags: ["pricing"], driveFile: { connectionId: CONN, modifiedTime: "2026-12-14T11:00:00.000Z" }, finishedAt: clock.toISOString() });
+    expect((write.mock.calls[1]![3] as { chunks: Array<{ content: string }> }).chunks[0]!.content).toContain("12 dollars");
+  });
+
+  it("says the Google account is disconnected, and keeps the text read before", async () => {
+    await addAndRun();
+    await changeDataConnection(ACME, CONN, () => ({ patch: { status: "disconnected" }, activity: [] }), db);
+    expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 409, body: { error: "drive_disconnected" } });
+    expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1 });
+    expect(KNOWLEDGE_DRIVE_MESSAGES.drive_disconnected).toBe("The Google account this file came from is disconnected. Connect it again to refresh.");
+  });
+
+  it("is refused while a read runs, and allowed once it has run for 15 minutes", async () => {
+    await add();
+    expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 409, body: { error: "source_busy" } });
+    clock = new Date(NOW.getTime() + DRIVE_READ_STALE_MS + 1000);
+    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(202);
+  });
+
+  it("refuses a source that isn't from Drive, and another brand's source", async () => {
+    db.seed("ingestion_tickets", "tkt_site", { id: "tkt_site", tenantId: "ten_acme", ownerKind: "workspace", ownerId: "ws1", source: "website", status: "done", createdAt: NOW.toISOString() });
+    expect(await refreshDriveFile(ACME, "tkt_site", deps())).toEqual({ status: 409, body: { error: "not_a_drive_source" } });
+    await addAndRun();
+    expect(await refreshDriveFile(FERNHILL, ticketId(), deps())).toEqual({ status: 404, body: { error: "not_found" } });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks the read failed when a chunk doesn't embed, writing nothing and keeping the text read before", async () => {
+    await addAndRun();
+    embed.mockResolvedValueOnce([null]);
+    write.mockClear();
+    clock = new Date(NOW.getTime() + HOUR);
+    const r = await refreshDriveFile(ACME, ticketId(), deps());
+    await r.run!();
+    expect(write).not.toHaveBeenCalled();
+    expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed", chunksWritten: 1 });
+  });
+
+  it("marks the read failed when storing throws, and never throws itself", async () => {
+    write.mockRejectedValueOnce(new Error("UNAVAILABLE"));
+    const r = await add();
+    await expect(r.run!()).resolves.toBeUndefined();
+    expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
+    // Refresh then reads it again.
+    expect((await refreshDriveFile(ACME, ticketId(), deps())).status).toBe(202);
+  });
+
+  it("writes nothing for a source deleted while its text was embedded", async () => {
+    const r = await add();
+    embed.mockImplementationOnce(async (items: unknown[]) => {
+      await forTenant(ACME, db).ingestionTickets.delete(ticketId());
+      return items.map(() => vec(1));
+    });
+    await r.run!();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe("metering", () => {
+  it("counts the embedding under knowledge, once for the read", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    embed.mockImplementation(async (items: Array<{ content: string }>) => {
+      countEmbedding("text-embedding-005", 40);
+      return items.map(() => vec(1));
+    });
+    files(undefined, Array.from({ length: 12 }, (_, i) => `## Part ${i}\n\n${"word ".repeat(900)}`).join("\n\n"));
+    await addAndRun();
+    const meter = db.dump("usage_meters")[0] as { meters: { embedding_tokens: { total: number; calls: number; byPurpose: Record<string, number> } } };
+    const calls = embed.mock.calls.length;
+    expect(calls).toBeGreaterThan(1);
+    expect(embed.mock.calls.every((c) => (c[0] as unknown[]).length <= 8)).toBe(true);
+    expect(meter.meters.embedding_tokens).toMatchObject({ total: 40 * calls, calls, byPurpose: { knowledge: 40 * calls } });
+  });
+});
+
+describe("cutting a file's text", () => {
+  it("cuts a Doc at the worker's size, each chunk under the heading it falls in", () => {
+    const text = Array.from({ length: 6 }, (_, i) => `## Part ${i}\n\n${`Sentence ${i}. `.repeat(500)}`).join("\n\n");
+    const { chunks, whole } = driveChunks(text, "text/markdown");
+    expect(whole).toBe(true);
+    expect(chunks.length).toBeGreaterThan(3);
+    expect(chunks.every((c) => c.content.length <= DRIVE_CHUNK_CHARS)).toBe(true);
+    expect(DRIVE_CHUNK_CHARS).toBeGreaterThan(CHUNK_CHARS);
+    expect(chunks[0]!.heading).toBe("Part 0");
+    expect(chunks[chunks.length - 1]!.heading).toBe("Part 5");
+    expect(chunks.map((c) => c.heading)).toEqual([...chunks.map((c) => c.heading)].sort());
+  });
+
+  it("gives Slides text no headings", () => {
+    expect(driveChunks("# Not a heading in Slides\n\nOur plans", "text/plain").chunks).toEqual([{ content: "# Not a heading in Slides\n\nOur plans", heading: null }]);
+  });
+
+  it("calls text past the 200 chunks one source holds not whole", () => {
+    const text = Array.from({ length: 300 }, (_, i) => `${"word ".repeat(1000)}${i}.`).join("\n\n");
+    const { chunks, whole } = driveChunks(text, "text/plain");
+    expect(chunks).toHaveLength(MAX_CHUNKS_PER_SOURCE);
+    expect(whole).toBe(false);
+  });
+
+  it("keeps a Sheet's rows whole, each chunk starting with its header row", () => {
+    const header = "Plan,Price,Notes";
+    const rows = Array.from({ length: 400 }, (_, i) => `Plan ${i},${i} dollars,"Billed monthly. Cancel any time."`);
+    const { chunks, whole } = driveChunks([header, ...rows].join("\n"), "text/csv");
+    expect(whole).toBe(true);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      const [first, ...rest] = c.content.split("\n");
+      expect(first).toBe(header);
+      for (const row of rest) expect(rows).toContain(row);
+      expect(c.content.length).toBeLessThanOrEqual(DRIVE_CHUNK_CHARS);
+    }
+    expect(chunks.flatMap((c) => c.content.split("\n").slice(1))).toEqual(rows);
+  });
+
+  it("keeps a line break inside a quoted cell in its row, and leaves out rows with no value", () => {
+    expect(csvRows('Plan,Notes\nPro,"Line one\nline two"\n,,\nFree,None')).toEqual(["Plan,Notes", 'Pro,"Line one\nline two"', "Free,None"]);
+    expect(driveChunks("Plan,Price", "text/csv").chunks).toEqual([{ content: "Plan,Price", heading: null }]);
+  });
+
+  it("cuts only a row longer than a chunk, each piece under the header", () => {
+    const long = `Enterprise,"${"Custom terms and support. ".repeat(400)}"`;
+    const { chunks, whole } = driveChunks(`Plan,Notes\nPro,9\n${long}\nFree,0`, "text/csv");
+    expect(whole).toBe(true);
+    expect(chunks[0]!.content).toBe("Plan,Notes\nPro,9");
+    expect(chunks.length).toBeGreaterThan(3);
+    expect(chunks[1]!.content.startsWith("Plan,Notes\nEnterprise,")).toBe(true);
+    expect(chunks.slice(1, -1).every((c) => c.content.startsWith("Plan,Notes\n") && !c.content.includes("Pro,9") && !c.content.includes("Free,0"))).toBe(true);
+    expect(chunks[chunks.length - 1]!.content).toBe("Plan,Notes\nFree,0");
+  });
+
+  it("keeps a file's name to one clean line", () => {
+    expect(driveTitle("  Pricing\nnotes\t2027 ")).toBe("Pricing notes 2027");
+    expect(driveTitle("\u0000")).toBe("A file from Drive");
+    expect(driveTitle("x".repeat(300))).toHaveLength(200);
+  });
+});
+
+describe("a read still running", () => {
+  const t = (over: Partial<IngestionTicket>) => ({ source: "google_drive" as const, status: "running" as const, startedAt: NOW.toISOString(), createdAt: NOW.toISOString(), ...over });
+  it("counts as failed after 15 minutes, only for Drive, only while it runs", () => {
+    const later = NOW.getTime() + DRIVE_READ_STALE_MS + 1;
+    expect(isStaleDriveRead(t({}), later)).toBe(true);
+    expect(isStaleDriveRead(t({}), NOW.getTime() + DRIVE_READ_STALE_MS)).toBe(false);
+    expect(isStaleDriveRead(t({ status: "done" }), later)).toBe(false);
+    expect(isStaleDriveRead(t({ source: "website" }), later)).toBe(false);
+    expect(isStaleDriveRead(t({ status: "pending", startedAt: null }), later)).toBe(true);
+    expect(isReadingNow(t({}), later)).toBe(false);
+    expect(isReadingNow(t({ source: "website" }), later)).toBe(true);
+  });
+});
+
+describe("storeDriveRead", () => {
+  it("does nothing for a ticket with no start mark or file", async () => {
+    await storeDriveRead(ACME, { id: "tkt_x", startedAt: null } as unknown as IngestionTicket, [{ content: "x", heading: null }], deps());
+    expect(embed).not.toHaveBeenCalled();
+  });
+});

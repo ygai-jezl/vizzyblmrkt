@@ -78,6 +78,9 @@ describe("the MCP servers", () => {
     for (const s of ANTIGRAVITY_SERVERS) expect(read("README.md"), s.name).toContain(`\`${s.name}\``);
     // Stopping the hook leaves the servers and their key: the README says how to take them off.
     for (const line of ANTIGRAVITY_REMOVE_LINES) expect(read("README.md"), line).toContain(line);
+    // The SDK is its own package, so its uninstall message spells them out: it must say the same.
+    const sdkInstall = readFileSync(join(process.cwd(), "sdk", "node", "src", "workHook", "install.ts"), "utf8");
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(sdkInstall, line).toContain(line);
     expect(existsSync(join(process.cwd(), "src", "app", "api", "mcp", "sites", "route.ts"))).toBe(true);
   });
 });

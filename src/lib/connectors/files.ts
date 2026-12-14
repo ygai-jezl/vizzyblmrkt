@@ -29,8 +29,13 @@ export const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,200}$/;
 /** files.get's fields: the file's own details, and each permission's kind only (no names, no addresses). */
 const FIELDS = "id,name,mimeType,webViewLink,modifiedTime,trashed,permissions(type,allowFileDiscovery)";
 
-/** A 403's reasons that mean try again later, not this file refused (developers.google.com/workspace/drive/api/guides/handle-errors). */
-const LATER_REASONS = /ratelimit|quota|RESOURCE_EXHAUSTED|SERVICE_DISABLED|accessNotConfigured/i;
+/**
+ * A 403's reasons that mean try again later, not this file refused: Drive's usage limits
+ * (dailyLimitExceeded, rateLimitExceeded, userRateLimitExceeded, sharingRateLimitExceeded in
+ * developers.google.com/workspace/drive/api/guides/handle-errors), any quota, and the Drive API off
+ * on this copy's project.
+ */
+const LATER_REASONS = /ratelimit|dailyLimit|quota|RESOURCE_EXHAUSTED|SERVICE_DISABLED|accessNotConfigured/i;
 
 const fileUrl = (fileId: string) => `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=${encodeURIComponent(FIELDS)}`;
 
@@ -157,8 +162,8 @@ export async function pickedFileMeta(ctx: TenantContext, connectionId: string, f
     await changeDataConnection(ctx, o.conn.id, (cur) => outcomePlan(cur, failed, SYSTEM, now, null), deps.db);
     return { ok: false, why: "signin_ended" };
   }
-  // A 403 that isn't a rate limit (Drive says userRateLimitExceeded, rateLimitExceeded or a quota)
-  // or the Drive API being off on this copy: this file is refused.
+  // A 403 that isn't a usage limit (a rate limit, the project's daily limit or a quota) or the
+  // Drive API being off on this copy: this file is refused.
   if (res.status === 403 && !googleReasons(res.body).some((r) => LATER_REASONS.test(r))) return { ok: false, why: "no_access" };
   return { ok: false, why: "later" };
 }

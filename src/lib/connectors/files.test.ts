@@ -64,6 +64,16 @@ describe("pickedFileMeta", () => {
     expect(db.dump("data_connection_activity").map((a) => a.kind)).toEqual(["connected"]);
   });
 
+  it("calls each of Drive's usage limits later, never no access: the project's daily limit as much as a rate limit", async () => {
+    await seedDriveConnection(A, db, { id: ID, now: NOW });
+    // The 403 usage limits in developers.google.com/workspace/drive/api/guides/handle-errors.
+    const reasons = ["dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded"];
+    const ids = reasons.map((_, i) => `1UsageLimitFile${String(i).padStart(4, "0")}`);
+    transport = driveTransport(Object.fromEntries(ids.map((id, i) => [id, () => driveError(403, reasons[i]!)])));
+    for (const id of ids) expect(await pickedFileMeta(A, ID, id, "usr_admin", deps())).toEqual({ ok: false, why: "later" });
+    expect((await load())!.health.state).toBe("ok");
+  });
+
   it("marks the connection only when Google ended the sign in (a 401)", async () => {
     await seedDriveConnection(A, db, { id: ID, now: NOW });
     transport = driveTransport({ [FILE]: () => driveError(401, "authError") });

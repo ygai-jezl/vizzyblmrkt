@@ -510,6 +510,7 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
                 [help.signInReasons.other_google_account, "Press Reconnect and sign in with the Google account the connection shows. To use another account, connect it on its own."],
                 [FILES_ACCOUNT_MESSAGE, "The connection's Google account now signs in as another account. Press Reconnect and sign in with the Google address it shows."],
+                [help.signInReasons.save_unfinished, "Two sign ins for one Google account finished at the same moment. Sign in again: YouGrow keeps one connection for that account."],
                 [help.signInReasons.already_connected, `That Google account is on Connected already. Press the connection, then ${DRIVE_COPY.signInAgain} on its card. Or sign in with another account.`],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],

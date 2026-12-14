@@ -3120,7 +3120,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         brandPath("disconnect", "src/lib/connectors/service.ts", "an admin's Disconnect removes the sealed secrets, and on a files connection the signer's Google id and address (forgetSigner); the record stays, marked disconnected"),
-        brandPath("undoneAsTwin", "src/lib/connectors/signIn.ts", "a second files connection for a Google account the brand has connected already, saved by a sign in that raced another, is disconnected at once, its sealed secrets and the signer's Google id and address removed"),
+        brandPath("undoneAsTwin", "src/lib/connectors/signIn.ts", "when a brand has more than one files connection for one Google account (sign ins that raced), the sign in that finds them keeps the one with the smallest id and disconnects the others at once, their sealed secrets and the signer's Google id and address removed"),
         brandPath("deleteConnectionAddress", "src/lib/connectors/service.ts", "a shared connection's Google address is deleted at Google on Disconnect and on the purge, which retries a failed delete"),
         brandPath("purgeDataConnection", "src/lib/tenant/dataConnections.ts", "an operator purge removes the secrets, the recent list and the activity, and on a files connection the signer's Google id and address"),
         retention("ACTIVITY_KEEP_DAYS", "src/lib/tenant/dataConnections.ts", "activity rows go 90 days on, through the TTL on ttlAt"),

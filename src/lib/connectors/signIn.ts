@@ -397,7 +397,11 @@ export async function finishSignIn(
       ],
       limit: 1,
     });
-    if (existing.length) return fail("already_connected");
+    if (existing.length) {
+      // A finish that raced and couldn't tidy up left two: this sign in keeps one.
+      await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, now.toISOString(), deps));
+      return fail("already_connected");
+    }
   }
 
   const at = now.toISOString();
@@ -419,21 +423,41 @@ export async function finishSignIn(
           : null,
       deps.db,
     );
-    if (r.ok) return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
-    return fail("check_failed");
+    if (!r.ok) return fail("check_failed");
+    // Signing in again on one of two left behind keeps one too; a failure here is only logged.
+    if (named && (await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, at, deps)))) return fail("already_connected");
+    return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
   }
   await saveNew(ctx, m, id, uid, at, signedIn, named, address ?? m.name, deps);
   // Two finishes for one Google account can both pass the check above before either saves.
-  if (named && (await undoneAsTwin(ctx, m, id, named, uid, at, deps))) return fail("already_connected");
+  if (named) {
+    const undone = await tidiedQuietly(() => undoneAsTwin(ctx, m, id, named, uid, at, deps));
+    // Saved, but not tidied: never a 500 after the save, and the next sign in tidies up.
+    if (undone === null) return fail("save_unfinished");
+    if (undone) return fail("already_connected");
+  }
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
 }
 
+/** A tidy that throws gives null, logging only its error's code: never an address or an id. */
+async function tidiedQuietly(tidy: () => Promise<boolean>): Promise<boolean | null> {
+  try {
+    return await tidy();
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    const named = typeof code === "number" || (typeof code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(code)) ? String(code) : "error";
+    console.warn(`[connectors] keeping one connection per Google account didn't finish (${named}); the next sign in for that account tries again`);
+    return null;
+  }
+}
+
 /**
- * Just after a new files connection is saved: when the brand has another connected one for the
- * same Google account, the oldest is kept (by createdAt, then id, so finishes that raced agree on
- * it) and this one is disconnected at once, its sign in, Google id and address cleared as
- * Disconnect does. Google's revoke is never called here, as it would end the kept one's grant too.
- * True when this one was undone.
+ * One connection per Google account in a brand, without trusting any clock: when the brand has more
+ * than one connected files connection for this Google account, the one with the smallest id is kept
+ * and every other is disconnected at once, its sign in, Google id and address cleared as Disconnect
+ * does. Any finish that sees two picks the same keeper, so finishes that raced end with one, in
+ * whatever order they saved. Google's revoke is never called here, as it would end the kept one's
+ * grant too. True when `id` itself was one of those undone.
  */
 export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<boolean> {
   const same = await forTenant(ctx, deps.db).dataConnections.find({
@@ -445,18 +469,20 @@ export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id:
     limit: 20,
   });
   if (same.length < 2) return false;
-  const oldest = [...same].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0]!;
-  if (oldest.id === id) return false;
-  await changeDataConnection(
-    ctx,
-    id,
-    (cur) =>
-      cur.status === "connected"
-        ? { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, ...(forgetSigner(cur) ?? {}) }, activity: [{ kind: "disconnected", by: uid, at, code: "already_connected" }] }
-        : null,
-    deps.db,
-  );
-  return true;
+  const keep = same.reduce((a, b) => (b.id < a.id ? b : a));
+  for (const twin of same) {
+    if (twin.id === keep.id) continue;
+    await changeDataConnection(
+      ctx,
+      twin.id,
+      (cur) =>
+        cur.status === "connected" && cur.account === account
+          ? { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, ...(forgetSigner(cur) ?? {}) }, activity: [{ kind: "disconnected", by: uid, at, code: "already_connected" }] }
+          : null,
+      deps.db,
+    );
+  }
+  return keep.id !== id && same.some((c) => c.id === id);
 }
 
 async function saveNew(

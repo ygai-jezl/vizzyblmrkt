@@ -159,6 +159,7 @@ export const SIGNIN_REASONS = {
   files_scope_not_granted: "The permission to use the files you pick was left unticked on Google's screen. Sign in again and tick it.",
   other_google_account: "You signed in with another Google account. Sign in with the one this connection uses.",
   already_connected: "This Google account is already connected for your brand, so nothing new was saved. Open that connection on Connected and press Sign in again to pick its files.",
+  save_unfinished: "You signed in, but saving it didn't finish. Sign in again in a minute.",
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.
   not_owner: "Only an owner of your organisation can connect for it. Ask an owner, or connect for this brand instead.",
   sharing_off: "Sharing connections across brands is off in this copy, so nothing was connected.",

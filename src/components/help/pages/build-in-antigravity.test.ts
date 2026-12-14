@@ -10,6 +10,9 @@ import { EDITOR_DOOR_WORDS } from "@/lib/sites/words";
 import { WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
+import { STOPPED_LINES } from "@/lib/work/sessions/context";
+import { antigravityHookLine, HOOK_UNINSTALL_ANTIGRAVITY_LINE } from "@/lib/work/sessions/transcriptWords";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
 import BuildInAntigravityHelp, { SITES_TOOL_LINES } from "./build-in-antigravity";
 import WaitlistOnAnyPageHelp from "./waitlist-on-any-page";
 import WorkKeysHelp from "./work-keys";
@@ -90,6 +93,15 @@ describe("Build your page in Antigravity", () => {
     expect(connect).not.toMatch(/Sites\*\* and \*\*Work\*\* ticked/);
   });
 
+  it("says how to record these chats in Work, with the one line, and quotes why Work may not be recording", () => {
+    const text = md(BuildInAntigravityHelp({ ideaWords: true }));
+    const work = text.slice(text.indexOf("## Record these chats in Work"), text.indexOf("## Check it worked"));
+    expect(work).toContain("npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity");
+    expect(work).toContain(`**${SESSION_COPY.record}**`);
+    expect(work).toContain("with no transcript");
+    expect(text.slice(text.indexOf("## If you see a message"))).toContain(`"${STOPPED_LINES.sites_off}"`);
+  });
+
   it("keeps to house style and names no hosted copy", () => {
     const text = md(BuildInAntigravityHelp({ ideaWords: true }));
     expect(text).not.toMatch(/vizzybl/i);
@@ -115,6 +127,17 @@ describe("Work keys with the Sites tools on", () => {
     expect(off).not.toContain(WORK_KEY_APP_LABEL.antigravity);
     expect(off).not.toContain(KEYS_PAGE_COPY.opens);
     expect(off).not.toContain(KEY_CALL_MESSAGES.no_sites);
+  });
+
+  it("says how Antigravity conversations are recorded and how to stop, only while keys can open Sites", () => {
+    const on = md(WorkKeysHelp({ ideaWords: true, sitesKeys: true }));
+    expect(on).toContain(antigravityHookLine("https://your-yougrow-address"));
+    expect(on).toContain(HOOK_UNINSTALL_ANTIGRAVITY_LINE);
+    expect(on).toContain("### Record Antigravity conversations");
+    expect(on).toContain(`"${STOPPED_LINES.sites_off}"`);
+    const off = md(WorkKeysHelp({ ideaWords: true, sitesKeys: false }));
+    expect(off).not.toContain("--for antigravity");
+    expect(off).not.toContain(STOPPED_LINES.sites_off);
   });
 
   it("gets the switch from the shell in the drawer", () => {

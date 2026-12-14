@@ -138,6 +138,18 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     expect(await res.text()).toMatch(/^# Work for coding agents\n/);
   });
 
+  it("says how Antigravity conversations are recorded, only while the Sites tools are on (website builder slice 4)", async () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    const on = (await load(true)).pageMarkdown("work", ORIGIN)!;
+    expect(on).toMatch(/`npx -y @yougrowai\/node@0\.7\.0 work-hook install https?:\/\/[^`\s]+ --for antigravity`/);
+    expect(on).toContain("the key is for Claude Code or Antigravity");
+    expect(on).toContain("transcripts_app");
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    const off = (await load(true)).pageMarkdown("work", ORIGIN)!;
+    expect(off).not.toContain("--for antigravity");
+    expect(off).not.toContain("Claude Code or Antigravity");
+  });
+
   it("documents every tool, every read, every error, the generic steps and the skill", async () => {
     const { pageMarkdown } = await load(true);
     const md = pageMarkdown("work", ORIGIN)!;

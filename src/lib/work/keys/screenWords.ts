@@ -1,7 +1,7 @@
 import { dayWords } from "@/lib/connectors/period";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { possessive } from "../screenWords";
-import { hookUpdateLine } from "../sessions/transcriptWords";
+import { antigravityHookLine, hookUpdateLine } from "../sessions/transcriptWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_LIMITS, type WorkKeyApp } from "./types";
 
 /**
@@ -242,7 +242,7 @@ export interface ConnectLines {
   intro: string;
   /** What to run in a terminal, one command a line; or the file's text for an app with a file. */
   lines: string[];
-  /** The line among them that installs the hook, for a Claude Code key that records coding sessions. */
+  /** The line among them that installs the hook, for a Claude Code or Antigravity key that records coding sessions. */
   hookLine: string | null;
   /** The file the lines go in, for an app connected by a file. */
   file: string | null;
@@ -258,6 +258,10 @@ const PASTE =
  */
 export const MCP_REPLACE_NOTE =
   "The claude mcp remove line takes off a yougrow-work connection made earlier, for an older key or another copy, so this key replaces it. Chats already open keep the old one: start a new chat to use this key.";
+
+/** What the Antigravity lines' npx line does, for a key that records coding sessions. */
+export const ANTIGRAVITY_HOOK_NOTE =
+  "The npx line saves the key for the YouGrow plugin's hooks, which record each Antigravity conversation on this computer as a coding session, with no transcript. It checks the key with Work, asks first, changes no settings file, and keeps the key in your system keychain, apart from any Claude Code key.";
 
 /** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =
@@ -284,7 +288,8 @@ export function keyBlock(inner: string[]): string[] {
  * global file, and never a project's file, which is often committed.
  *
  * A Claude Code key that records coding sessions (decision S6, v3) also installs the hook, which
- * reads the key from the environment once, so the block exports it for that line.
+ * reads the key from the environment once, so the block exports it for that line. An Antigravity
+ * key that records them (website builder slice 4) saves the key for the plugin's hooks the same way.
  * `records` is on unless the key records none.
  */
 export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: boolean } = {}): ConnectLines {
@@ -356,15 +361,19 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
     // Antigravity asks for the plugin's two values in its own setup dialog when the plugin is
     // turned on (its mcp_config.json variables), so no line here holds the key.
     case "antigravity": {
-      const address = pluginAddress(urls.mcp.replace(/\/api\/mcp\/work$/, ""));
+      const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
+      const turnOn = `Then turn the YouGrow plugin on in Antigravity: it asks for your YouGrow address, ${pluginAddress(origin)}, without https:// (the plugin always uses https), and this key.`;
+      const install = urls.plugin ? [pluginInstallLine(urls.plugin)] : [];
+      if (o.records === false) return { app, label, intro: `Run this in a terminal on the computer where Antigravity is installed. ${turnOn}`, lines: install, hookLine: null, file: null, note: ANTIGRAVITY_NOTE };
+      const hookLine = antigravityHookLine(origin);
       return {
         app,
         label,
-        intro: `Run this in a terminal on the computer where Antigravity is installed. Then turn the YouGrow plugin on in Antigravity: it asks for your YouGrow address, ${address}, without https:// (the plugin always uses https), and this key.`,
-        lines: urls.plugin ? [pluginInstallLine(urls.plugin)] : [],
-        hookLine: null,
+        intro: `Run these in a terminal on the computer where Antigravity is installed. ${PASTE} ${turnOn}`,
+        lines: [...install, ...keyBlock([`export ${KEY_VARIABLE}`, hookLine])],
+        hookLine,
         file: null,
-        note: ANTIGRAVITY_NOTE,
+        note: `${ANTIGRAVITY_NOTE} ${ANTIGRAVITY_HOOK_NOTE}`,
       };
     }
   }

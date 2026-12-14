@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -28,7 +29,7 @@ import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
-import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
+import { antigravityHookLine, HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_ANTIGRAVITY_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
 
 /** A key's expiry as its row on Work keys says it, 6 days before: "expires in 6 days". */
 const EXPIRING_EXAMPLE = keyExpiryWords(
@@ -382,7 +383,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         computer is kept as a coding session: its name, who ran it, the repo and branch, its pull requests and commits, the line
         to resume it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
         days a week, so every chat he has about #42 Order cut-off time on the website stays on #42. A session records; it
-        approves, closes and builds nothing. Keys for Cursor, other MCP apps and scripts record none for now.
+        approves, closes and builds nothing.{" "}
+        {sitesKeys ? (
+          <>
+            An {WORK_KEY_APP_LABEL.antigravity} key with {WORK_KEY_PERMISSION_LABEL.work} ticked records each Antigravity
+            conversation the same way, without a transcript: see Record Antigravity conversations below.{" "}
+          </>
+        ) : null}
+        Keys for Cursor, other MCP apps and scripts record none for now.
       </P>
       <H3>Record the chats on your computer</H3>
       <P>
@@ -413,6 +421,31 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         Whatever goes wrong, the hook ends quietly and the chat carries on. To take it off your computer, with its key:{" "}
         <C>{HOOK_UNINSTALL_LINE}</C>. To update it, run the install line again.
       </P>
+      {sitesKeys ? (
+        <>
+          <H3>Record Antigravity conversations</H3>
+          <P>
+            For an {WORK_KEY_APP_LABEL.antigravity} key with {WORK_KEY_PERMISSION_LABEL.work} ticked and{" "}
+            <strong>{SESSION_COPY.record}</strong> on, the {WORK_KEY_APP_LABEL.antigravity} lines end with one more line:{" "}
+            <C>{antigravityHookLine("https://your-yougrow-address")}</C>. It checks the key with Work, asks first, and keeps the
+            key in your system keychain, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
+            hooks run it once the plugin is on (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
+          </P>
+          <UL>
+            <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>
+            <li>When the agent stops with nothing left running, at most once a minute, it sends the number of turns and the new commits.</li>
+            <li>
+              It keeps no transcript, summary or chat name, and says nothing about what the chat is doing now: Antigravity runs no
+              hook when you write again. A subagent&apos;s conversation counts as part of the one that started it.
+            </li>
+            <li>Work records Antigravity conversations only while your copy of YouGrow has the Sites tools on.</li>
+          </UL>
+          <P>
+            To take it off your computer, with its key: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays, and
+            the plugin keeps working for Sites.
+          </P>
+        </>
+      ) : null}
       <H3>Claude Code on the web</H3>
       <P>
         Your own settings don&apos;t reach a cloud session. To record those, commit the hooks that{" "}
@@ -690,6 +723,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           [STOPPED_LINES.key_revoked, "Make a new key on Work keys and run its lines again on that computer."],
           [STOPPED_LINES.read_only, "Make a Claude Code key with Read and write back, and Record coding sessions ticked."],
           [STOPPED_LINES.sessions_off, "Make a key with Record coding sessions ticked, and revoke the old one."],
+          ...(sitesKeys ? ([[STOPPED_LINES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>]] as Array<[string, ReactNode]>) : []),
           [KEY_CALL_MESSAGES.sessions_at_once, "Nothing to do: Work records the next chat once one of the others ends."],
           [KEY_CALL_MESSAGES.session_unknown, "Your agent's Work tools often use an older key, or another copy, than the hook that recorded the chat. Run your newest Claude Code key's lines again on that computer, then start a new chat."],
           [WORK_MESSAGES.session_tasks_full, "Unlink the session from a task it no longer works on, on that task."],

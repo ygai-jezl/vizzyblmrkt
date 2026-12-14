@@ -8,12 +8,15 @@ import { EDITOR_DOOR_WORDS, editorDoorLine } from "@/lib/sites/words";
 import { pluginInstallLine } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_PERMISSION_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { STOPPED_LINES } from "@/lib/work/sessions/context";
+import { antigravityHookLine } from "@/lib/work/sessions/transcriptWords";
+import { SESSION_COPY } from "@/lib/work/sessions/view";
 
 /**
  * Build your page in Antigravity (website builder slice 4, Work task 22, SITES_EDITOR_DOOR_ENABLED,
  * src/lib/help/pages.ts): the Build in Antigravity sheet on an idea's Page & widget tab, the YouGrow
  * plugin, the key that opens Sites (and Work when ticked), what the editor's AI reads and the two things it can
- * do, and the messages it can get. Every label and message is quoted from src/lib/sites/words.ts,
+ * do, recording its chats in Work (from SDK 0.7.0), and the messages it can get. Every label and message is quoted from src/lib/sites/words.ts,
  * src/lib/sites/mcp/words.ts and src/lib/work/keys/words.ts; help.test.ts checks the tool names
  * against SITES_TOOLS. It renders in the browser too (the How to drawer), so it imports only
  * words and plain data: the tools are named here, not imported.
@@ -178,11 +181,32 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
         &quot;{W.readOnly}&quot; A copy of YouGrow without plans lets every key write back.
       </P>
 
+      <H2 id="work">Record these chats in Work</H2>
+      <P>
+        If your team plans its work in YouGrow Work, each Antigravity conversation can show there as a coding session, like a
+        Claude Code chat, so the work on a task stays on the task.
+      </P>
+      <Steps>
+        <li>
+          On <Open href="/help/work-keys#make-a-key">Work keys</Open>, make an {WORK_KEY_APP_LABEL.antigravity} key with{" "}
+          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong> ticked and <strong>{SESSION_COPY.record}</strong> on, and use it for the
+          plugin.
+        </li>
+        <li>Run its lines in your own terminal. They end with the one that records your conversations:</li>
+      </Steps>
+      <Code title="Terminal">{antigravityHookLine("https://your-yougrow-address")}</Code>
+      <P>
+        From the next conversation on, Work shows each one as a session, with no transcript. The plugin&apos;s hook runs a small
+        script when a conversation starts and when the agent stops; on a computer without that line it does nothing. What
+        a session holds is in <Open href="/help/work-keys#sessions">Coding sessions</Open>.
+      </P>
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>Antigravity&apos;s AI names your brand when you ask what YouGrow brand it can see.</li>
         <li>Your page shows the waitlist, and a test sign up from localhost shows its place.</li>
         <li>Once connected, the page shows under Your pages with its last check.</li>
+        <li>With Work recording, a new conversation shows on Work&apos;s Today as a session from Antigravity.</li>
       </Checks>
 
       <H2 id="messages">If you see a message</H2>
@@ -202,6 +226,7 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
           [SITES_WRITE_WORDS.pagesOff, <>Whoever runs your copy of YouGrow turns on <C>SITES_PAGES_ENABLED</C>, or paste the address in Your pages later.</>],
           [SITES_READ_WORDS.lookOff, <>Nothing to do: the page keeps its own styles.</>],
           [KEY_CALL_MESSAGES.plan_read_only, <>Reading still works. To let the editor write, move the organisation to Pro.</>],
+          [STOPPED_LINES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
         ]}
       />
 

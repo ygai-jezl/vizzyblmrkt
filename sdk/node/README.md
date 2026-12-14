@@ -27,7 +27,7 @@ const { createVerifier, contextResponse } = require("@yougrowai/node/server");
 
 Server-side only: your secret must never reach a browser or app bundle. The one
 exception is the `work-hook` command, for a person's own computer: see
-[Record Claude Code chats in Work](#record-claude-code-chats-in-work-work-hook).
+[Record Claude Code and Antigravity chats in Work](#record-claude-code-and-antigravity-chats-in-work-work-hook).
 
 > Status: 0.x. The HTTP API is versioned (`/api/v2`); the SDK's own API may
 > still change before 1.0.
@@ -396,7 +396,7 @@ at https://yougrow.ai/developers.
 `test/vectors.json` (included in this package) holds reference tokens for
 checking your own verifier.
 
-## Record Claude Code chats in Work (`work-hook`)
+## Record Claude Code and Antigravity chats in Work (`work-hook`)
 
 The one part of this package for a person's own computer rather than a server.
 `work-hook` records each Claude Code chat as a coding session in YouGrow Work,
@@ -414,7 +414,7 @@ printf 'Paste your Work key, then press Enter: '
 read -rs YOUGROW_WORK_KEY
 echo
 export YOUGROW_WORK_KEY
-npx -y @yougrowai/node@0.6.1 work-hook install https://app.hearth.example
+npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example
 )
 ```
 
@@ -479,19 +479,55 @@ chat: the Work key on this computer was revoked. Make a new one on Work keys."
 To update the hook, run the `install` line again: without `YOUGROW_WORK_KEY` in
 the terminal, it uses the key it saved for that copy, so no new key is needed.
 To take it out, with its key and its
-files: `npx -y @yougrowai/node@0.6.1 work-hook uninstall`. Sessions already in
+files: `npx -y @yougrowai/node@0.7.0 work-hook uninstall`. Sessions already in
 Work stay there.
 
 ### Cloud sessions
 
 Your own settings don't reach Claude Code on the web, so a team that wants its
 cloud sessions recorded commits the hooks to its repo's `.claude/settings.json`.
-`npx -y @yougrowai/node@0.6.1 work-hook entries --cloud` prints them. They hold
+`npx -y @yougrowai/node@0.7.0 work-hook entries --cloud` prints them. They hold
 no key and run `work-hook run <event>`, which does nothing unless
 `YOUGROW_WORK_URL` is set on the cloud environment. Give the environment the
 key as a network secret for your copy's host, so the session never holds it.
 On a computer where the hook is installed, `work-hook run` does nothing, so no
 chat is recorded twice.
+
+### Antigravity conversations
+
+From 0.7.0, `work-hook` records Antigravity conversations too, through the
+YouGrow plugin for Antigravity. Make an Antigravity key on **Work keys** with
+Work ticked and Record coding sessions on, turn the YouGrow plugin on in
+Antigravity, then run the same block with `--for antigravity` on its last line:
+
+```sh
+npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example --for antigravity
+```
+
+- It checks the key is an Antigravity key, asks first, and saves it apart from
+  any Claude Code key: its own keychain entry, or `~/.yougrow/work-key.antigravity`,
+  and its own `~/.yougrow/work-hook.antigravity.json`.
+- It changes no settings file. The plugin's `hooks.json` runs
+  `work-hook antigravity start` on `SessionStart` and `work-hook antigravity stop`
+  on `Stop`, through the launcher in `~/.yougrow`; without this install they
+  print `{}` and send nothing.
+- A start sends what a Claude Code start sends, from the conversation's first
+  workspace folder. A stop goes only once the agent is fully idle, at most once
+  a minute, with the turns and the new commits. A subagent's conversation sends
+  nothing.
+- No transcript, summary, chat name or status: Antigravity's transcript format
+  isn't documented, and it runs no hook when its person writes again. Every
+  event prints exactly one JSON object, as Antigravity reads hook output
+  strictly.
+
+To take it out, with its key: `npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
+Each uninstall keeps the launcher while the other app's hook still uses it.
+
+## Upgrading from 0.6.2
+
+- New: `work-hook install --for antigravity` and `work-hook antigravity <start|stop>`,
+  for Antigravity conversations. Claude Code's hook works as before; running
+  its `install` line again updates it to 0.7.0.
 
 ## Upgrading from 0.6.0
 

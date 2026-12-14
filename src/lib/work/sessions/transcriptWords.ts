@@ -120,6 +120,14 @@ export function hookUpdateLine(origin: string | null): string {
 /** The line that takes the hook, its key and its files off a computer. */
 export const HOOK_UNINSTALL_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook uninstall`;
 
+/** The line that saves an Antigravity key for the YouGrow plugin's hooks (website builder slice 4, from 0.7.0). */
+export function antigravityHookLine(origin: string | null): string {
+  return `${hookUpdateLine(origin)} --for antigravity`;
+}
+
+/** The line that takes the Antigravity hook's key and files off a computer, and leaves Claude Code's. */
+export const HOOK_UNINSTALL_ANTIGRAVITY_LINE = `${HOOK_UNINSTALL_LINE} --for antigravity`;
+
 /** The line that prints the hooks a repo commits, so its cloud sessions are recorded. */
 export const HOOK_CLOUD_ENTRIES_LINE = `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook entries --cloud`;
 

@@ -4,6 +4,8 @@
  *   <script src="https://<yougrow>/sites.js" defer></script>
  *   <yg-waitlist key="ygp_..."></yg-waitlist>
  *
+ * In React, write `page-key` for `key`: React keeps `key` for itself and never sets it on the page.
+ *
  * Five custom elements: yg-waitlist (the form, then You're in), yg-count, yg-leaderboard, yg-status
  * (Check my place) and yg-share. They draw in a shadow root, inherit the page's font and colour, and
  * take CSS variables (--yg-accent, --yg-accent-text, --yg-radius, --yg-button-radius, --yg-border,
@@ -392,8 +394,9 @@ function defineParts(win: Win): void {
       this.box = h("div", { class: "yg", part: "box" });
       this.root.append(style, this.box);
     }
+    /** The page key: `key`, or `page-key` where a framework keeps `key` for itself (React does). */
     protected get key(): string {
-      return (this.getAttribute("key") ?? "").trim();
+      return (this.getAttribute("key") ?? this.getAttribute("page-key") ?? "").trim();
     }
     /** The part's `lang` attribute: the language to draw in, when the launch offers it. */
     protected get language(): string | null {

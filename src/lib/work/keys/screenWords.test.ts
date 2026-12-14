@@ -8,6 +8,7 @@ import {
   connectLines,
   KEY_PROMPT_LINES,
   copyOrigin,
+  pluginAddress,
   everyoneKeysTitle,
   freshUntilOf,
   KEY_CAN_WORDS,
@@ -17,6 +18,7 @@ import {
   keyUsedWords,
   KEYS_PAGE_COPY,
   maskedKey,
+  pluginInstallLine,
   revokeTitle,
   signInFresh,
   workKeyUrls,
@@ -89,9 +91,12 @@ describe("the lines that connect an app", () => {
   const urls = workKeyUrls("https://app.lumen.example");
 
   it("name this copy's MCP server and REST reads, from the address the page was opened on", () => {
-    expect(urls).toEqual({ mcp: "https://app.lumen.example/api/mcp/work", rest: "https://app.lumen.example/api/v2/work" });
+    expect(urls).toEqual({ mcp: "https://app.lumen.example/api/mcp/work", rest: "https://app.lumen.example/api/v2/work", sites: "https://app.lumen.example/api/mcp/sites" });
     expect(copyOrigin("http://localhost:3002")).toBe("http://localhost:3002");
     expect(copyOrigin("https://App.Lumen.Example/")).toBe("https://app.lumen.example");
+    expect(pluginAddress("https://App.Lumen.Example/")).toBe("app.lumen.example");
+    expect(pluginAddress("http://localhost:3002")).toBe("localhost:3002");
+    expect(pluginAddress("javascript:alert(1)")).toBe("your-yougrow-address");
     // The lines go into a shell, so anything but a plain host is a placeholder.
     for (const bad of ["https://app.lumen.example;rm -rf ~", "https://$(whoami).example", "https://a b.example", "ftp://app.lumen.example", "", "https://.example", "https://a..example"]) {
       expect(copyOrigin(bad), bad).toBe(ADDRESS_PLACEHOLDER);
@@ -165,6 +170,23 @@ describe("the lines that connect an app", () => {
       expect(all, app).not.toMatch(/ygw_[a-z2-7]{20}_/);
       expect(all, app).not.toContain("--scope project ");
     }
+  });
+
+  it("for Antigravity, install the plugin and let Antigravity ask for the address and the key, never a line with the key", () => {
+    const plugin = "https://github.com/acme/yougrow-plugin";
+    const ag = connectLines("antigravity", { ...urls, plugin });
+    expect(ag.label).toBe("Antigravity");
+    expect(ag.lines).toEqual([pluginInstallLine(plugin)]);
+    expect(ag.lines).toEqual(["agy plugin install https://github.com/acme/yougrow-plugin"]);
+    // The plugin asks for the host alone and always puts https:// in front.
+    expect(ag.intro).toContain("address, app.lumen.example, without https://");
+    expect(ag.intro).not.toContain("https://app.lumen.example");
+    expect(ag.intro).not.toContain("/api/mcp");
+    expect(ag.note).toContain("Never paste the key into a chat");
+    expect(ag.hookLine).toBeNull();
+    expect(ag.file).toBeNull();
+    // Without a plugin source (the Sites tools off) there's nothing to run.
+    expect(connectLines("antigravity", urls).lines).toEqual([]);
   });
 });
 

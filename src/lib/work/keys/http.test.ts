@@ -9,7 +9,7 @@ import { storedKey } from "../testing/keys";
 import { makeWorld, PEOPLE, T0, type World } from "../testing/world";
 import type { WorkTask } from "../types";
 import { __resetWorkKeyCaches } from "./auth";
-import { handleWorkMcp, handleWorkRead, queryArgs, WORK_KEY_BODY_MAX, type WorkKeyHttpDeps } from "./http";
+import { handleWorkMcp, handleWorkRead, handleWorkSessionEvent, openKeyCall, queryArgs, WORK_KEY_BODY_MAX, type WorkKeyHttpDeps } from "./http";
 import { KEY_CALL_MESSAGES, KEY_NOTE } from "./words";
 
 // The one gate a Work key opens (K's Work slice, plan section 5), for the MCP server and the REST
@@ -155,6 +155,72 @@ describe("the key", () => {
     const r = await handleWorkMcp(mcp(header, rpc("ping")), deps);
     expect(r.status).toBe(403);
     expect(await json(r)).toMatchObject({ error: "not_on_team" });
+  });
+});
+
+describe("what the key opens (slice 4)", () => {
+  it("answers a Sites only key on Work's MCP server quietly: no tools, and the refusal as its words", async () => {
+    // One plugin connects both servers with one key, so a key without Work isn't an error there.
+    const { header, key } = await storedKey(w.control, NINA, LUMEN_US, { app: "antigravity", permissions: ["sites"] });
+    const init = await handleWorkMcp(mcp(header, rpc("initialize", { protocolVersion: MCP_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: "t", version: "1" } })), deps);
+    expect(init.status).toBe(200);
+    expect((await json(init)).result).toMatchObject({ serverInfo: { name: "YouGrow Work" }, instructions: KEY_CALL_MESSAGES.no_work });
+    const listed = await handleWorkMcp(mcp(header, rpc("tools/list")), deps);
+    expect((await json(listed)).result).toEqual({ tools: [] });
+    const called = await json(await handleWorkMcp(mcp(header, call("get_task", { ref: t.ref })), deps));
+    expect(called.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.no_work }] });
+    expect(JSON.stringify(called)).not.toContain(t.title);
+    expect(lines.at(-1)).toMatchObject({ event: "work_key_call", keyId: key.id, tool: "get_task", status: 200 });
+    // It still counted against the key's limits, and noted no use.
+    expect(limited.filter((l) => l.subject === `key:${key.id}`)).toHaveLength(3);
+    expect((await getWorkKey(key.id, w.control))?.lastTool ?? null).toBeNull();
+  });
+
+  it("still refuses a Sites only key on Work's REST reads and session hook with 403 no_work", async () => {
+    const { header } = await storedKey(w.control, NINA, LUMEN_US, { permissions: ["sites"] });
+    const hook = new Request(`https://${HOST}/api/v2/work/sessions/events`, { method: "POST", headers: { host: HOST, authorization: header, "content-type": "application/json" }, body: "{}" });
+    for (const r of [await handleWorkRead(rest(header, "/me"), "whoami", {}, deps), await handleWorkSessionEvent(hook, deps)]) {
+      expect(r.status).toBe(403);
+      expect(await json(r)).toMatchObject({ error: "no_work", message: KEY_CALL_MESSAGES.no_work });
+    }
+  });
+
+  it("gives a closed door no quiet answer for a bad key: that stays 401", async () => {
+    const r = await handleWorkMcp(mcp("Bearer ygw_not_a_key", rpc("tools/list")), deps);
+    expect(r.status).toBe(401);
+  });
+
+  it("lets a key made before slice 4 (nothing stored) and a Work and Sites key into Work", async () => {
+    const old = await storedKey(w.control, NINA, LUMEN_US);
+    expect(old.key.permissions).toBeUndefined();
+    expect((await handleWorkMcp(mcp(old.header, rpc("ping")), deps)).status).toBe(200);
+    const both = await storedKey(w.control, NINA, LUMEN_US, { app: "antigravity", permissions: ["work", "sites"] });
+    expect((await handleWorkMcp(mcp(both.header, rpc("ping")), deps)).status).toBe(200);
+  });
+
+  it("opens Sites only for a key with Sites ticked, sharing the key's limits with Work's server", async () => {
+    const old = await storedKey(w.control, NINA, LUMEN_US);
+    const refused = await openKeyCall(mcp(old.header, rpc("ping")), deps, { readBody: true, need: "sites" });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.response.status).toBe(403);
+      expect(await json(refused.response)).toEqual({ error: "no_sites", message: KEY_CALL_MESSAGES.no_sites });
+      expect(refused.closed?.why).toBe("no_sites");
+      expect(JSON.parse(refused.closed!.body)).toMatchObject({ method: "ping" });
+    }
+    const sites = await storedKey(w.control, NINA, LUMEN_US, { permissions: ["sites"] });
+    const opened = await openKeyCall(mcp(sites.header, rpc("ping")), deps, { readBody: true, need: "sites" });
+    expect(opened).toMatchObject({ ok: true, organisationId: "org_ten_lumen", ctx: { tenantId: LUMEN_US, userId: NINA, source: "work_key" } });
+    if (opened.ok) expect(JSON.parse(opened.body)).toMatchObject({ method: "ping" });
+    expect(limited.filter((l) => l.subject === `key:${sites.key.id}`)).toEqual([{ subject: `key:${sites.key.id}`, prefix: "work_key_call" }]);
+  });
+
+  it("has whoami say what the key opens only while the Sites tools are on", async () => {
+    const { header } = await storedKey(w.control, NINA, LUMEN_US, { permissions: ["work", "sites"] });
+    const said = async () => (await json(await handleWorkRead(rest(header, "/me"), "whoami", {}, deps))) as Body;
+    expect(await said()).not.toHaveProperty("opens");
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    expect((await said()).opens).toBe("This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.");
   });
 });
 

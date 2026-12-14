@@ -1,7 +1,7 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesMcpEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -20,7 +20,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups" | "sites" | "work_keys" | "lists_api";
+  onlyWhen?: "site_signups" | "sites" | "sites_mcp" | "work_keys" | "lists_api";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -86,6 +86,14 @@ export const DOC_PAGES: DocPage[] = [
     onlyWhen: "work_keys",
   },
   {
+    slug: "editor-tools",
+    path: "/developers/editor-tools",
+    label: "Tools for your editor",
+    summary:
+      "Let the AI in Antigravity or another editor build a page for a brand's idea: the Sites MCP server, the YouGrow plugin, the key, each tool's arguments, the waitlist kit, the errors and the limits.",
+    onlyWhen: "sites_mcp",
+  },
+  {
     slug: "lists",
     path: "/developers/lists",
     label: "Lists over API v2",
@@ -112,6 +120,7 @@ export const DOC_PAGES: DocPage[] = [
 export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
   if (page.onlyWhen === "site_signups") return isSiteSignupsEnabled();
   if (page.onlyWhen === "sites") return isSitesPanelEnabled();
+  if (page.onlyWhen === "sites_mcp") return isSitesMcpEnabled();
   if (page.onlyWhen === "work_keys") return isWorkKeysEnabled();
   if (page.onlyWhen === "lists_api") return isListsApiEnabled();
   return true;

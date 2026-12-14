@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { Button, Tabs } from "@/components/admin/connect/ui";
-import { connectLines, KEYS_PAGE_COPY, maskedKey } from "@/lib/work/keys/screenWords";
+import { connectLines, KEYS_PAGE_COPY, maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APPS, type WorkKeyApp } from "@/lib/work/keys/types";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 
@@ -36,7 +36,7 @@ function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { val
 }
 
 /** The lines that connect one app, with Copy; for a Claude Code key that records sessions, with the hook's line. */
-export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
+export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {
   const c = connectLines(app, urls, { records });
   const body = c.lines.join("\n");
   return (
@@ -61,7 +61,7 @@ export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; 
   );
 }
 
-export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: { mcp: string; rest: string }; records?: boolean }) {
+export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {
   const [tab, setTab] = useState<WorkKeyApp>(app);
   const [shown, setShown] = useState(false);
   return (
@@ -77,7 +77,7 @@ export function KeyShownOnce({ token, app, urls, records = false }: { token: str
         <li>{WORK_KEY_LINES.shownOnce}</li>
         <li className="font-medium">{WORK_KEY_LINES.keepItOut}</li>
       </ul>
-      <Tabs tabs={WORK_KEY_APPS.map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
+      <Tabs tabs={WORK_KEY_APPS.filter((a) => a !== "antigravity" || urls.plugin).map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
       <div role="tabpanel">
         <ConnectSteps app={tab} urls={urls} records={records && tab === app} />
       </div>

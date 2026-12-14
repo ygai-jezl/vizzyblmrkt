@@ -12,6 +12,7 @@ import {
   type WorkKeyReservation,
 } from "@/lib/tenant";
 import { sessionSignedInAt } from "@/lib/auth/session";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { teamMembersNow } from "@/lib/team/names";
@@ -24,6 +25,7 @@ import {
   DEFAULT_WORK_KEY_EXPIRY,
   isExpiringWorkKey,
   isLiveWorkKey,
+  keyPermissions,
   recordsSessions,
   WORK_KEY_ACCESS,
   WORK_KEY_ACCESS_LABEL,
@@ -32,6 +34,8 @@ import {
   WORK_KEY_EXPIRY_DAYS,
   WORK_KEY_ID,
   WORK_KEY_LIMITS,
+  WORK_KEY_PERMISSION_LABEL,
+  WORK_KEY_PERMISSIONS,
   WORK_KEY_REVOKE_LABEL,
   WORK_KEY_REVOKE_WHY,
   WorkKeyNameSchema,
@@ -39,6 +43,7 @@ import {
   type WorkKeyAccess,
   type WorkKeyApp,
   type WorkKeyDayCounter,
+  type WorkKeyPermission,
   type WorkKeyRevokeWhy,
 } from "./types";
 import { keySeesLine, keyStoppedLine, keyWaitsLine, otherBrandsKeysLine, WORK_KEY_LINES, WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
@@ -102,6 +107,8 @@ export const MakeWorkKeyBodySchema = z
     sessions: z.boolean().default(true),
     /** Keep full transcripts of them, where the organisation keeps them (group 8). Off unless ticked. */
     transcripts: z.boolean().default(false),
+    /** What the key opens (slice 4): Work, Sites or both, while SITES_MCP_ENABLED is on. Left out: Work, or both for Antigravity. */
+    permissions: z.array(z.enum(WORK_KEY_PERMISSIONS)).min(1).max(WORK_KEY_PERMISSIONS.length).optional(),
   })
   .strict();
 export type MakeWorkKeyBody = z.infer<typeof MakeWorkKeyBodySchema>;
@@ -150,6 +157,10 @@ export interface WorkKeyView {
   sessions: number | null;
   /** It was made to keep full transcripts of its sessions (they're kept only while the organisation keeps them). */
   transcripts: boolean;
+  /** What it opens: Work, Sites or both. A key made before slice 4 opens Work only. */
+  opens: readonly WorkKeyPermission[];
+  /** "Work and Sites", for the list. */
+  opensLabel: string;
 }
 
 export interface WorkKeysPage {
@@ -171,6 +182,8 @@ export interface WorkKeysPage {
   everyone: { scope: "organisation" | "brand"; keys: WorkKeyView[]; leavers: string; otherBrands: string | null } | null;
   expiryDays: readonly number[];
   defaultExpiryDays: number;
+  /** Keys may open Sites and be made for Antigravity (SITES_MCP_ENABLED). */
+  sites: boolean;
 }
 
 // --- Live data ---------------------------------------------------------------------------------
@@ -275,6 +288,8 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       records: recordsSessions(k) && writeBack.get(k.brandId) === true,
       sessions: k.app === "claude_code" ? (counts.get(k.id) ?? 0) : null,
       transcripts: k.transcripts === true,
+      opens: keyPermissions(k),
+      opensLabel: keyPermissions(k).map((p) => WORK_KEY_PERMISSION_LABEL[p]).join(" and "),
     };
   });
 }
@@ -314,6 +329,7 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
       : null,
     expiryDays: WORK_KEY_EXPIRY_DAYS,
     defaultExpiryDays: DEFAULT_WORK_KEY_EXPIRY,
+    sites: isSitesMcpEnabled(),
   });
 }
 
@@ -327,6 +343,16 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
 }
 
 /**
+ * What a new key opens: what was ticked, else Sites alone for Antigravity and Work for the rest.
+ * Null when it asks for Sites, or is for Antigravity, while SITES_MCP_ENABLED is off.
+ */
+export function permissionsToMake(input: Pick<MakeWorkKeyBody, "app" | "permissions">, sitesOn: boolean): WorkKeyPermission[] | null {
+  const asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => input.permissions!.includes(p)) : input.app === "antigravity" ? ["sites"] : ["work"];
+  if (!sitesOn && (input.app === "antigravity" || asked.includes("sites"))) return null;
+  return asked;
+}
+
+/**
  * Make a key in the brand the person is in, shown once: the answer holds the whole key, and Work
  * keeps only its hash and last 4 characters. Refused without a fresh sign in, and past the live
  * caps (5 a person in an organisation, 50 an organisation, counted from the brands it lists now).
@@ -334,8 +360,12 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
  */
 export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps: WorkKeyDeps = {}): Promise<WorkKeyResult<{ key: string; record: WorkKeyView }>> {
   const now = nowOf(deps);
+  const sitesOn = isSitesMcpEnabled();
+  const permissions = permissionsToMake(input, sitesOn);
+  if (!permissions) return refuse("sites_off");
   const signed = await (deps.signedInAt ?? sessionSignedInAt)();
   if (!freshSignIn(signed, scope, now)) return refuse("sign_in_again");
+  const opensWork = permissions.includes("work");
 
   const orgBrands = await organisationBrandIds(scope, deps);
   const writeBack = input.app !== "script" && input.access === "read_write" && (await brandMayWriteBack(scope.session.id, deps));
@@ -363,12 +393,14 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
     revokedBy: null,
     revokedWhy: null,
     revokedMark: null,
-    // Only a Claude Code key that writes back records sessions (decision S15); a transcript needs a session.
-    sessions: input.app === "claude_code" && writeBack && input.sessions,
-    transcripts: input.app === "claude_code" && writeBack && input.sessions && input.transcripts,
+    // Only a Claude Code key that opens Work and writes back records sessions (decision S15); a transcript needs a session.
+    sessions: input.app === "claude_code" && opensWork && writeBack && input.sessions,
+    transcripts: input.app === "claude_code" && opensWork && writeBack && input.sessions && input.transcripts,
+    // Kept only while Sites is on, so a copy with it off stores keys exactly as before.
+    ...(sitesOn ? { permissions } : {}),
   };
   await createWorkKey(record, deps.controlDb);
-  console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] made", event: "work_key_made", keyId: record.id, organisationId: scope.organisationId, app: record.app, access: record.access, sessions: record.sessions }));
+  console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] made", event: "work_key_made", keyId: record.id, organisationId: scope.organisationId, app: record.app, access: record.access, sessions: record.sessions, permissions: keyPermissions(record) }));
   const [view] = await viewsOf(scope, [record], orgBrands, deps);
   return ok({ key: made.token, record: view! }, 201);
 }

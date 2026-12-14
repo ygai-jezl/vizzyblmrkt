@@ -56,6 +56,7 @@ import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizz
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -276,6 +277,7 @@ export default async function AdminLayout({
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
+              sitesKeys={isSitesMcpEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

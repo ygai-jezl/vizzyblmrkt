@@ -1,7 +1,8 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
-import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyTranscriptsWords, keyUsedWords, revokeTitle, workKeyUrls, type KeyTone } from "./screenWords";
+import { pluginSource } from "@/lib/sites/mcp/plugin";
+import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyTranscriptsWords, keyUsedWords, revokeTitle, workKeyUrls, type ConnectUrls, type KeyTone } from "./screenWords";
 import type { WorkKeyApp } from "./types";
 import { transcriptsRowFor, type TranscriptsRow } from "../sessions/page";
 
@@ -49,20 +50,22 @@ export interface KeysScreen {
   everyone: { title: string; rows: KeyRow[] } | null;
   /** When the person's sign in stops being fresh enough to make a key; null when it isn't now. */
   freshUntil: string | null;
-  urls: { mcp: string; rest: string };
+  /** This copy's addresses for the lines; `plugin` only while keys may open Sites. */
+  urls: ConnectUrls;
   can: string[];
   never: string[];
   /** Keep full transcripts of coding sessions, the organisation's owners' choice; null while WORK_TRANSCRIPTS_ENABLED is off. */
   transcripts?: TranscriptsRow | null;
 }
 
-function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean; transcripts: TranscriptsRow | null }): KeyRow {
+function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean; transcripts: TranscriptsRow | null; sites: boolean }): KeyRow {
   const state = keyExpiryWords(k, o.now, o.timeZone);
   return {
     id: k.id,
     name: k.name,
     app: k.app,
-    meta: [k.appLabel, k.accessLabel, ...(o.brands ? [k.brandName] : [])].join(" · "),
+    // What it opens shows only while keys may open Sites; until then every key opens Work alone.
+    meta: [k.appLabel, ...(o.sites ? [k.opensLabel] : []), k.accessLabel, ...(o.brands ? [k.brandName] : [])].join(" · "),
     title: keyTitle(k),
     used: keyUsedWords(k.lastUsedAt, o.now, o.timeZone),
     tool: k.lastUsedAt ? k.lastTool : null,
@@ -75,6 +78,12 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
     sessions: keySessionsWords(k.records, k.sessions),
     transcripts: o.transcripts && k.records ? keyTranscriptsWords(k.transcripts, o.transcripts.keysMayKeep && k.mine) : null,
   };
+}
+
+/** This copy's addresses for the connect lines, with the plugin's source while keys may open Sites. */
+export function connectUrlsFor(origin: string, sites: boolean): ConnectUrls {
+  const { mcp, rest } = workKeyUrls(origin);
+  return sites ? { mcp, rest, plugin: pluginSource() } : { mcp, rest };
 }
 
 /** The keys page for the person, with this copy's own address for the lines they run. */
@@ -91,15 +100,15 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   return {
     page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
     view: scope.view,
-    yours: yours.map((k) => rowOf(k, { now, timeZone, brands, transcripts })),
+    yours: yours.map((k) => rowOf(k, { now, timeZone, brands, transcripts, sites: page.sites })),
     everyone: everyone
       ? {
           title: everyoneKeysTitle(everyone.scope === "organisation" ? page.name : page.brand.name),
-          rows: everyone.keys.map((k) => rowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation", transcripts })),
+          rows: everyone.keys.map((k) => rowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation", transcripts, sites: page.sites })),
         }
       : null,
     freshUntil: freshUntil && Date.parse(freshUntil) > now.getTime() ? freshUntil : null,
-    urls: workKeyUrls(o.origin),
+    urls: connectUrlsFor(o.origin, page.sites),
     can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write] : [KEY_CAN_WORDS.read],
     never: [...KEY_CAN_WORDS.never],
     transcripts,

@@ -159,11 +159,10 @@ describe("POST /api/admin/knowledge/drive", () => {
   });
 
   it("says when the text couldn't be stored, and marks the read failed", async () => {
-    embeddings.embedDocuments.mockResolvedValueOnce([null] as never);
+    chunks.writeKnowledgeChunks.mockRejectedValueOnce(new Error("UNAVAILABLE"));
     const res = await post(addBody);
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "drive_store_failed" });
     expect(tickets()[0]).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
-    expect(chunks.writeKnowledgeChunks).not.toHaveBeenCalled();
   });
 });

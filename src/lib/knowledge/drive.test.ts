@@ -29,6 +29,7 @@ let transport: ReturnType<typeof driveTransport>;
 let clock: Date;
 let embed: ReturnType<typeof vi.fn>;
 let write: ReturnType<typeof vi.fn>;
+let sleep: ReturnType<typeof vi.fn>;
 const vec = (n: number) => Array.from({ length: 768 }, (_, i) => (i === 0 ? n : 0));
 const deps = (extra: Partial<KnowledgeDriveDeps> = {}): KnowledgeDriveDeps => ({
   db,
@@ -38,6 +39,7 @@ const deps = (extra: Partial<KnowledgeDriveDeps> = {}): KnowledgeDriveDeps => ({
   embeddingsReady: () => true,
   write: write as never,
   meter: { db, now: () => clock },
+  sleep: sleep as never,
   ...extra,
 });
 const files = (meta: Parameters<typeof driveFile>[1] = { mimeType: DOC, name: "Pricing notes" }, text: DriveExportAnswer = DOC_TEXT) => {
@@ -73,6 +75,7 @@ beforeEach(async () => {
   files();
   embed = vi.fn(async (items: Array<{ content: string }>) => items.map((_, i) => vec(i + 1)));
   write = vi.fn(async (_ctx: unknown, _kind: unknown, _owner: unknown, opts: { chunks: unknown[] }) => ({ ok: true, written: opts.chunks.length }));
+  sleep = vi.fn(async () => {});
   db.seed("workspaces", "ws1", { id: "ws1", tenantId: ACME.tenantId, name: "Newsletter" });
   db.seed("workspaces", "ws1_fern", { id: "ws1_fern", tenantId: FERNHILL.tenantId, name: "Newsletter" });
   // A token that stays fresh all day, so no test needs Google's token endpoint.
@@ -287,9 +290,22 @@ describe("refreshing a file from Drive", () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
-  it("marks the read failed when a chunk doesn't embed, writing nothing and keeping the text read before", async () => {
+  it("tries a batch that didn't embed again, after a short wait, so one blip doesn't fail the file", async () => {
+    embed.mockResolvedValueOnce([null]).mockResolvedValueOnce([null]);
+    expect((await add()).status).toBe(200);
+    expect(embed).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenCalledTimes(2);
+    const [first, second] = sleep.mock.calls.map((c) => c[0] as number);
+    expect(first).toBeGreaterThanOrEqual(600);
+    expect(first).toBeLessThan(850);
+    expect(second).toBeGreaterThanOrEqual(1200);
+    expect(second).toBeLessThan(1450);
+    expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1 });
+  });
+
+  it("marks the read failed when a chunk doesn't embed after its tries, writing nothing and keeping the text read before", async () => {
     await addAndRun();
-    embed.mockResolvedValueOnce([null]);
+    embed.mockResolvedValueOnce([null]).mockResolvedValueOnce([null]).mockResolvedValueOnce([null]);
     write.mockClear();
     clock = new Date(NOW.getTime() + HOUR);
     expect(await refreshDriveFile(ACME, ticketId(), deps())).toEqual({ status: 502, body: { ticketId: ticketId(), error: "drive_store_failed" } });

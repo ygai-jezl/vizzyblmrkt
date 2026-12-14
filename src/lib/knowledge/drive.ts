@@ -45,6 +45,13 @@ export const DRIVE_CHUNK_OVERLAP = 720;
 const EMBED_BATCH = 8;
 /** Embedding requests at once, so a 200 chunk file waits for about 9 rounds, not 25. */
 const EMBED_CONCURRENCY = 3;
+/**
+ * A batch that didn't embed is tried again twice, after 600 ms then 1.2 s and a little jitter: the
+ * knowledge worker's backoff for rate limits and server errors. embedDocuments doesn't say which
+ * error it met, so any failed batch is tried again.
+ */
+const EMBED_RETRIES = 2;
+const EMBED_BACKOFF_MS = 600;
 /** The most a file's name is kept to, as each chunk's title. */
 const NAME_MAX = 200;
 
@@ -171,6 +178,8 @@ export interface KnowledgeDriveDeps {
   write?: typeof writeKnowledgeChunks;
   /** The usage meter's store (tests pass the fake one). */
   meter?: MeterDeps;
+  /** Waits before a batch is tried again (tests pass their own). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** A route's answer. */
@@ -306,8 +315,18 @@ export async function refreshDriveFile(ctx: TenantContext, ticketId: string, dep
  */
 async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: string, deps: KnowledgeDriveDeps): Promise<number[][] | null> {
   const embed = deps.embed ?? embedDocuments;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const batches: DriveChunk[][] = [];
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) batches.push(chunks.slice(i, i + EMBED_BATCH));
+  /** One batch's vectors, tried again after a short wait when any didn't come back; null if none of the tries worked. */
+  const embedBatch = async (batch: DriveChunk[]): Promise<number[][] | null> => {
+    for (let attempt = 0; ; attempt++) {
+      const vectors = await embed(batch.map((c) => ({ content: c.content, title })), ctx.region);
+      if (vectors.length === batch.length && vectors.every((v) => v)) return vectors as number[][];
+      if (attempt >= EMBED_RETRIES) return null;
+      await sleep(EMBED_BACKOFF_MS * 2 ** attempt + Math.floor(Math.random() * 250));
+    }
+  };
   return embeddingBatch(
     ctx,
     "knowledge",
@@ -319,12 +338,12 @@ async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: stri
         while (!failed && next < batches.length) {
           const at = next++;
           const batch = batches[at]!;
-          const vectors = await embed(batch.map((c) => ({ content: c.content, title })), ctx.region);
-          if (vectors.length !== batch.length || vectors.some((v) => !v)) {
+          const vectors = await embedBatch(batch);
+          if (!vectors) {
             failed = true;
             return;
           }
-          out[at] = vectors as number[][];
+          out[at] = vectors;
         }
       };
       await Promise.all(Array.from({ length: Math.min(EMBED_CONCURRENCY, batches.length) }, worker));

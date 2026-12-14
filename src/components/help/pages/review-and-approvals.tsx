@@ -137,7 +137,9 @@ export default function ReviewAndApprovalsHelp({
           <li>
             <strong>Data sources that need you</strong>: a connected tool that can&apos;t be read, has no property chosen, has
             failed to collect for 3 days, or was paused a week ago, so no new numbers are collected for it. Admins only. Its
-            link opens it on Connected (<Open href="/help/connected-data#collected">Collected numbers</Open>).
+            link opens it on Connected (<Open href="/help/connected-data#collected">Collected numbers</Open>). Google Drive and
+            Slides collects no numbers, so it shows only when its sign in stopped working, with Sign in with Google again to pick
+            files, or when it was paused a week ago.
             {sharing ? (
               <>
                 {" "}

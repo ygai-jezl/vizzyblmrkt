@@ -417,7 +417,7 @@ What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the i
 
 ### Data connection (`data_connection`)
 
-A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand: which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.
+A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand, or to an admin's own files (Google Drive and Slides): which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A files connection gives no numbers: its account is the signer's Google id and its label their Google address, its owner is the one admin who opens its Picker, and Disconnect and the purge clear that stored Google id and address (its account and label), never its own id. Its own id is a hash of its brand, connector and Google account, never the Google id itself, so a brand holds one per Google account and a sign in for it later connects that record again. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.
 
 - Status: built
 - Home: the brand's region
@@ -430,12 +430,14 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
 - Links: `brand` through tenantId; `settings_version` through the connections:shared subject, one version per part given, changed or ended (many); `member` through ownerUid, and by on each activity row; `connector_manifest` through connectorId; `organisation_connection` through source, on a part its organisation gave it
 - States: `connected`, `disconnected`
 - Erase:
-  - `disconnect` in `src/lib/connectors/service.ts`, on removing the record (an admin's Disconnect removes the sealed secrets; the record stays, marked disconnected)
+  - `disconnect` in `src/lib/connectors/service.ts`, on removing the record (an admin's Disconnect removes the sealed secrets, and on a files connection the stored Google id and address, its account and label (forgetSigner); the record stays under its own id, marked disconnected)
   - `deleteConnectionAddress` in `src/lib/connectors/service.ts`, on removing the record (a shared connection's Google address is deleted at Google on Disconnect and on the purge, which retries a failed delete)
-  - `purgeDataConnection` in `src/lib/tenant/dataConnections.ts`, on removing the record (an operator purge removes the secrets, the recent list and the activity)
+  - `purgeDataConnection` in `src/lib/tenant/dataConnections.ts`, on removing the record (an operator purge removes the secrets, the recent list and the activity, and on a files connection the stored Google id and address, its account and label; the record stays under its own id)
   - `ACTIVITY_KEEP_DAYS` in `src/lib/tenant/dataConnections.ts`, on retention (activity rows go 90 days on, through the TTL on ttlAt)
   - `consumeConnectionState` in `src/lib/tenant/dataConnectionStates.ts`, on retention (a sign in state is deleted once used, and by the TTL on ttlAt 10 minutes after it was made)
   - Gap: a team member's user id in ownerUid and in by stays after they leave the brand, as settings history does
+  - Gap: a files connection keeps its signer's Google id and address while it is connected, also after that admin leaves the brand, until an admin disconnects it
+  - Gap: a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge
 - Export: none. A sealed secret and its settings, never exported.
 - Search: none. Credentials and settings, never searched.
 - Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, through `read_connected_live`
@@ -2490,6 +2492,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: planned: piece J decides how an import's rows are exported with the person
 - Data connection (`data_connection`):
   - Erase: a team member's user id in ownerUid and in by stays after they leave the brand, as settings history does
+  - Erase: a files connection keeps its signer's Google id and address while it is connected, also after that admin leaves the brand, until an admin disconnects it
+  - Erase: a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge
 - Organisation connection (`organisation_connection`):
   - Erase: an owner's user id in createdBy, signerUid, givenBy and by stays after they stop being an owner, as settings history does
 - Agent action (`agent_action`):

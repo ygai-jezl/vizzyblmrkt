@@ -1,4 +1,4 @@
-import { isCloudflareConnectorEnabled, isConnectorMonthsEnabled, isGa4ConnectorEnabled, isGa4SignInEnabled, isMcpConnectorsEnabled, isSearchConsoleConnectorEnabled, isStripeConnectorEnabled, isVizzyblConnectorEnabled } from "./flags";
+import { isCloudflareConnectorEnabled, isConnectorMonthsEnabled, isGa4ConnectorEnabled, isGa4SignInEnabled, isGoogleDriveConnectorEnabled, isMcpConnectorsEnabled, isSearchConsoleConnectorEnabled, isStripeConnectorEnabled, isVizzyblConnectorEnabled } from "./flags";
 import { isGoogleSignInConfigured } from "./google";
 import { isShareAccessConfigured } from "./shareAccess";
 import { allConnectors, knownConnector } from "./catalog";
@@ -44,6 +44,7 @@ export const CONNECTOR_SWITCHES: Readonly<Record<string, () => boolean>> = {
   CONNECTOR_GA4_ENABLED: isGa4ConnectorEnabled,
   CONNECTOR_VIZZYBL_ENABLED: isVizzyblConnectorEnabled,
   CONNECTOR_STRIPE_ENABLED: isStripeConnectorEnabled,
+  CONNECTOR_GOOGLE_DRIVE_ENABLED: isGoogleDriveConnectorEnabled,
 };
 
 /** The switches a sign-in method may name for itself, read through src/lib/connectors/flags.ts. */

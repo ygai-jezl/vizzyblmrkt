@@ -804,6 +804,31 @@ describe("data sources that need you", () => {
     expect(dataSourceItem(conn({ account: "" }), NOW)).toBeNull();
   });
 
+  it("gives a Google Drive connection its own words: sign in again to pick files, never numbers", () => {
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_ID", "made-up-client.example.test");
+    vi.stubEnv("CONNECTOR_GOOGLE_CLIENT_SECRET", "made-up-client-secret");
+    const drive = (over: Partial<DataConnection> = {}) =>
+      conn({ connectorId: "google-drive", method: "oauth_pkce", label: "sam@example.com", account: "01234567890123456789", ...over });
+    const broken = dataSourceItem(drive({ health: { ...health, state: "broken", lastErrorCode: "token_refused", failures: 1, since: "2026-11-19T09:12:00.000Z" } }), NOW);
+    expect(broken).toEqual({
+      id: "data_source:dcn_aaaaaaaaaaaaaaaaaaaa",
+      kind: "data_source",
+      title: "Google Drive and Slides for sam@example.com needs you",
+      detail: "Its sign in stopped working on 19 Nov. Sign in with Google again to pick files.",
+      href: "/admin/account/connections/connected?c=dcn_aaaaaaaaaaaaaaaaaaaa",
+      action: "Fix",
+    });
+    const paused = dataSourceItem(drive({ pausedAt: "2026-11-12T09:00:00.000Z", pausedBy: "usr_admin" }), NOW);
+    expect(paused).toMatchObject({ title: "Google Drive and Slides for sam@example.com is paused", detail: expect.stringContaining("no one can pick files") });
+    for (const item of [broken, paused]) expect(item?.detail).not.toMatch(/numbers|property/);
+    // No property, no collecting: a healthy one, or one with nothing collected, needs no one.
+    expect(dataSourceItem(drive(), NOW)).toBeNull();
+    expect(dataSourceItem(drive({ account: "" }), NOW)).toBeNull();
+    expect(dataSourceItem(drive({ collect: { ...freshCollect(), failedSince: "2026-11-01T09:00:00.000Z" } }), NOW)).toBeNull();
+    expect(dataSourceItem(drive({ pausedAt: "2026-11-20T09:00:00.000Z", pausedBy: "usr_admin" }), NOW)).toBeNull();
+  });
+
   it("shows only to admins, only while collected numbers are on, in its own section after Connection problems", async () => {
     const db = new FakeFirestore();
     const { id, ...stored } = conn({ account: "" });

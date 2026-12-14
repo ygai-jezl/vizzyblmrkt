@@ -25,7 +25,7 @@ describe("connector hooks", () => {
   it("has code for every hook a manifest names", () => {
     for (const m of allConnectors()) {
       expect(VERIFY_HOOKS[m.verify.hook], m.verify.hook).toBeDefined();
-      expect(LIVE_HOOKS[m.hooks.live], m.hooks.live).toBeDefined();
+      if (m.hooks.live) expect(LIVE_HOOKS[m.hooks.live], m.hooks.live).toBeDefined();
       if (m.hooks.accounts) expect(ACCOUNT_HOOKS[m.hooks.accounts], m.hooks.accounts).toBeDefined();
       if (m.hooks.collect) expect(COLLECT_HOOKS[m.hooks.collect], m.hooks.collect).toBeDefined();
     }

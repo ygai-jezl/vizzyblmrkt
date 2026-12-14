@@ -7,7 +7,7 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { LIVE_BY, LIVE_LIMITS } from "./manifest";
+import { givesFiles, LIVE_BY, LIVE_LIMITS } from "./manifest";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage } from "./messages";
 import { getConnector, knownConnector, withOfferedStreams } from "./registry";
@@ -37,15 +37,24 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const NO_AGENT_GRANT = "Vizzy isn't allowed to read this connection. An admin can allow it on the connection in Settings › Connections › Connected.";
 export const NO_MEMBER_READ =
   "Members aren't allowed to read this connection's numbers, so Vizzy can't read them for you. An admin can allow members to read it, or ask an admin to look.";
+/** A files connection (Google Drive and Slides) has no numbers: the files a person picks come later. */
+export const FILES_NOT_NUMBERS = "This connection gives files a person picks in Google's Picker, not numbers, so there is nothing here to read live.";
 
 /** Why Vizzy can't read a connection it can see right now, in words, or null when it can. */
-function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state: ReturnType<typeof shownState>, partRefused: string | null): string | null {
+function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state: ReturnType<typeof shownState>, partRefused: string | null, files: boolean): string | null {
+  if (files) return FILES_NOT_NUMBERS;
   if (!can(actor, "read_live", c.grants)) return NO_MEMBER_READ;
   if (partRefused) return partRefused;
   if (!on) return "This connector is turned off in this copy of YouGrow.";
   if (!c.account) return connectorMessage("account_needed");
   if (state === "paused") return connectorMessage("paused");
   return null;
+}
+
+/** Whether a connection could be shared with Vizzy at all: never a files one (setGrants refuses its grants). */
+function sharable(c: Pick<DataConnection, "connectorId">): boolean {
+  const m = knownConnector(c.connectorId);
+  return !(m && givesFiles(m));
 }
 
 /** list_connections: the brand's connections Vizzy may see, their health and what each gives. */
@@ -67,17 +76,21 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
     const known = on ? null : knownConnector(c.connectorId);
     const m = on ?? (known ? withOfferedStreams(known) : null);
     const state = shownState(c, now);
-    const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null);
+    const files = !!m && givesFiles(m);
+    const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null, files);
     return {
       id: c.id,
       connector: m?.name ?? c.connectorId,
-      label: c.label,
+      // A files connection's label is the signer's Google address: Vizzy never gets it.
+      ...(files ? {} : { label: c.label }),
       health: state,
       // Vizzy reads this, so it reads connected data: a turned down token names its tool and Vizzy.
-      problem: c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null }) : null,
+      problem: c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null, files }) : null,
       canRead: why === null,
       cannotReadBecause: why,
-      streams: (m?.produces ?? []).map((p) => ({
+      ...(files ? { gives: "files" as const } : {}),
+      // Only streams of numbers: a files stream has nothing to read live.
+      streams: (m?.produces ?? []).filter((p) => p.shape !== "files").map((p) => ({
         stream: p.stream,
         description: p.description,
         by: p.liveBy,
@@ -92,7 +105,8 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
     status: 200,
     body: {
       connections,
-      notShared: rows.length > seen.length,
+      // A files connection is never shared with Vizzy (no grant can allow it), so it never counts as one an admin could share.
+      notShared: rows.filter(sharable).length > seen.filter(sharable).length,
       meanings: meaningsOf(connections.flatMap((c) => c.streams.flatMap((s) => s.measures))),
       asOf: now.toISOString(),
     },

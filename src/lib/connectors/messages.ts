@@ -120,8 +120,39 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
  * connection's tool and whether Vizzy reads connected data, a turned down token names its tool,
  * and lost access is dated by `since`, when the failures began.
  */
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null }): string {
+/** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
+/** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
+export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't change: only admins use it.";
+/** A files connector's sign in, its first step: the help page's steps and the Listing's card say it alike. */
+export const FILES_SIGN_IN_PICK = "Pick the Google account whose files you want to use.";
+/**
+ * The buttons a connection's card offers, by the words on them, so a message that points to one names
+ * it exactly: Reconnect on a connection that needs attention, and on a Google Drive and Slides card
+ * Try Google's Picker for its signer and Sign in again to pick files for any other admin.
+ */
+export const CARD_BUTTONS = { reconnect: "Reconnect", pick: "Try Google's Picker", signInAgain: "Sign in again to pick files" } as const;
+// Written out in full, as the help pages quote them; a test keeps each in step with CARD_BUTTONS.
+export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
+
+/**
+ * A files connection's own words (Google Drive and Slides), where the general ones talk about
+ * numbers, days or reading: it has no numbers, only Google's Picker to open on its account. The
+ * codes its sign in and its check can reach; any other code keeps the general words.
+ */
+export const FILES_ERRORS = {
+  account_refused: FILES_ACCOUNT_MESSAGE,
+  disconnected: "This connection was disconnected. Connect again to pick its files.",
+  redirect_refused: "Google sent the call somewhere else. YouGrow never follows that with your sign in, so nothing changed.",
+  body_too_large: "Google's answer was bigger than YouGrow takes, so nothing changed. Try again in a minute.",
+  bad_response: "Google's answer wasn't what YouGrow expected, so nothing changed.",
+  query_refused: "Google refused the call, so nothing changed. Try again in a minute, and if it happens again, connect again.",
+} as const satisfies Partial<Record<ConnectorErrorCode, string>>;
+
+const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
+
+export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";
 }
@@ -149,6 +180,10 @@ export const SIGNIN_REASONS = {
   no_refresh_token: "Google didn't give YouGrow a lasting sign in. Start again, and if it happens again, remove YouGrow in your Google account first.",
   check_failed: "You signed in, but the first check didn't go through, so nothing was saved. Try again in a minute.",
   site_not_visible: "This Google account can't see the site this connection reads. Sign in with the account that has access to it.",
+  // Google Drive and Slides: its account is the Google account itself.
+  files_scope_not_granted: "The permission for the Drive files you use with YouGrow was left unticked on Google's screen. Sign in again and tick it.",
+  other_google_account: "You signed in with another Google account. Sign in with the one this connection uses.",
+  save_failed: "You signed in, but saving it didn't go through, so nothing changed. Try again in a minute.",
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.
   not_owner: "Only an owner of your organisation can connect for it. Ask an owner, or connect for this brand instead.",
   sharing_off: "Sharing connections across brands is off in this copy, so nothing was connected.",

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS } from "@/lib/metrics/meanings";
-import { collectedStream, ConnectorManifestSchema, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, shareMethod, streamOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
+import { collectedStream, ConnectorManifestSchema, givesFiles, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, shareMethod, streamOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
+import { googleDriveManifest } from "./manifests/googleDrive";
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { MANIFESTS } from "./registry";
 import { testMcpManifest } from "./testing/mcpServer";
@@ -77,7 +78,8 @@ describe("connector manifests", () => {
       const parsed = parseManifest(m);
       const stream = collectedStream(parsed);
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
-      if (parsed.id === "stripe") {
+      // Google Drive and Slides gives files, so it has nothing to collect.
+      if (parsed.id === "stripe" || givesFiles(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -185,6 +187,7 @@ describe("connector manifests", () => {
       ["cloudflare", "Cloudflare, Inc.", "/marks/connectors/cloudflare/icon.png"],
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
+      ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");
     // Only Google Analytics asks for its wide logo beside its data, linked to it, at least 154 by 50.
@@ -362,6 +365,68 @@ describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
         expect(p.liveBy, `${m.id} ${p.stream}`).not.toContain("month");
         expect(p.maxMonths, `${m.id} ${p.stream}`).toBeUndefined();
       }
+    }
+  });
+});
+
+describe("files connectors (Google Drive and Slides)", () => {
+  const drive = (): ConnectorManifestInput => clone(googleDriveManifest);
+  const stream = () => clone(googleDriveManifest.produces[0]!);
+
+  it("gives files, not numbers, and number connectors are unchanged", () => {
+    expect(issues(drive())).toEqual([]);
+    expect(givesFiles(parseManifest(drive()))).toBe(true);
+    for (const m of MANIFESTS.filter((x) => (x as { id: string }).id !== "google-drive")) expect(givesFiles(parseManifest(m))).toBe(false);
+  });
+
+  it("refuses a files stream with measures, live groupings, caps, an mcp block or people in it", () => {
+    expect(issues({ ...drive(), produces: [{ ...stream(), measures: ["clicks"] }] }).join()).toContain("only a numbers stream has measures");
+    expect(issues({ ...drive(), produces: [{ ...stream(), liveBy: ["day"], joins: { file: "day" } }] }).join()).toContain("a files stream is never read live");
+    expect(issues({ ...drive(), produces: [{ ...stream(), maxDays: 30 }] }).join()).toContain("no days or months to cap");
+    // An MCP connector's stream reads its numbers through a tool: a files stream never does.
+    const mcp = clone(testMcpManifest.produces.find((p) => p.mcp)!.mcp!);
+    expect(issues({ ...drive(), produces: [{ ...stream(), mcp }] }).join()).toContain("a files stream has no mcp block");
+    expect(issues({ ...drive(), produces: [{ ...stream(), personal: true }] }).join()).toContain("never about a person");
+  });
+
+  it("refuses a numbers use, a live or accounts hook, a shared connection, a pasted token or a numbers stream on a files connector", () => {
+    expect(issues({ ...drive(), uses: ["files.pick", "vizzy.read"] }).join()).toContain("files uses only, not vizzy.read");
+    expect(issues({ ...drive(), uses: [] }).join()).toContain("names its files uses");
+    expect(issues({ ...drive(), hooks: { live: "googleDrive.live" } }).join()).toContain("no live or collect hook");
+    expect(issues({ ...drive(), hooks: { accounts: "googleDrive.accounts" } }).join()).toContain("not hooks.accounts");
+    const shared = drive();
+    shared.api.limits.source = { perMinute: 60, perHour: 1200, holds: "connection" };
+    expect(issues(shared).join()).toContain("never shared");
+    const cf = clone(cloudflareManifest);
+    expect(issues({ ...drive(), connect: [...drive().connect, cf.connect[0]!] }).join()).toContain("oauth_pkce) only");
+    const numbers = clone(cloudflareManifest.produces[0]!);
+    expect(issues({ ...drive(), produces: [stream(), numbers] }).join()).toContain("files or numbers, not both");
+  });
+
+  it("keeps the files category and the asks line to files connectors, so a numbers manifest can't borrow them", () => {
+    const sc = clone(searchConsoleManifest);
+    expect(issues({ ...sc, category: "files" }).join()).toContain("only a files connector is in the files category");
+    const ga4 = clone(ga4Manifest);
+    const asks = ga4.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: "On Google's screen, allow YouGrow to change your analytics settings." } : c));
+    expect(issues({ ...ga4, connect: asks }).join()).toContain("only a files connector says what Google's screen asks");
+    expect(issues({ ...drive(), category: "search" }).join()).toContain("a files connector is in the files category");
+    // A numbers stream turned into files on a numbers connector is refused too.
+    const turned = { ...sc, produces: [{ ...sc.produces[0]!, shape: "files" as const, measures: [], liveBy: [], collect: undefined, joins: {} }] };
+    expect(issues(turned).length).toBeGreaterThan(0);
+  });
+
+  it("refuses a files use, a write line or a missing live hook on a numbers connector, and a numbers stream with no grouping", () => {
+    const m = base();
+    expect(issues({ ...m, uses: [...m.uses, "files.pick"] }).join()).toContain("files.pick is for a files connector");
+    expect(issues({ ...m, shares: [...m.shares, { what: "Pages", direction: "write", where: "Saved there.", needs: [] }] }).join()).toContain("only a files connector has a write line");
+    expect(issues({ ...m, hooks: { accounts: m.hooks.accounts, collect: m.hooks.collect } }).join()).toContain("a numbers connector needs hooks.live");
+    expect(issues({ ...m, produces: [{ ...m.produces[0]!, liveBy: [], collect: undefined }], hooks: { live: m.hooks.live, accounts: m.hooks.accounts } }).join()).toContain("at least one liveBy grouping");
+  });
+
+  it("keeps its words in house style", () => {
+    for (const s of stringsIn(drive())) {
+      expect(dashesIn(s), s).toEqual([]);
+      expect(aiTellsIn(s), s).toEqual([]);
     }
   });
 });

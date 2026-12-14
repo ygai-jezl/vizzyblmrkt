@@ -251,12 +251,13 @@ export type { AddEntriesInput, AddEntriesResult, AddEntriesError, MoveEntryInput
 export {
   createDataConnection,
   changeDataConnection,
+  claimDataConnection,
   purgeDataConnection,
   countDataConnectionActivity,
   ACTIVITY_KEEP_DAYS,
   RECENT_LIMIT,
 } from "./dataConnections";
-export type { ActivityWrite, NewDataConnection, DataConnectionPatch, ChangePlan, ChangeResult, PurgeCounts } from "./dataConnections";
+export type { ActivityWrite, NewDataConnection, DataConnectionPatch, ChangePlan, ChangeResult, ConnectionClaim, PurgeCounts } from "./dataConnections";
 // Organisation connections (Connectors 3): an organisation's sign in in the region it was
 // connected from, and each brand's part as a brand record in its own region, given, changed and
 // ended in three steps over two databases. The stage variants stay in src/lib/tenant.

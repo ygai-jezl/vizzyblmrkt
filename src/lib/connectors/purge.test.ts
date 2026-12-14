@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changeDataConnection, createDataConnection, type NewDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, forTenant, type NewDataConnection, type TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { retryPendingErases } from "./erase";
 import { purgeActor, purgeConnections, purgeLines } from "./purge";
 import { brandTag, copyTag, shareDescription } from "./shareAccess";
 import { sealConnectorSecret } from "./vault";
@@ -86,6 +87,15 @@ describe("purgeConnections", () => {
     expect(db.raw("data_connections", THEIRS)?.status).toBe("connected");
   });
 
+  it("clears a Google Drive and Slides connection's signer: its Google id and address go, a numbers connection's account stays", async () => {
+    const DRIVE = "dcn_dddddddddddddddddddd";
+    await createDataConnection(A, { ...conn(DRIVE), connectorId: "google-drive", method: "oauth_pkce", label: "alex@example.com", account: "01234567890123456789" }, [{ kind: "connected", by: "usr_admin", at: T0 }], db);
+    await purgeConnections(A, { apply: true, by: "ops", now: new Date(T1), db });
+    expect(db.raw("data_connections", DRIVE)).toMatchObject({ status: "disconnected", secrets: {}, account: "", label: "Google Drive and Slides" });
+    expect(JSON.stringify(db.raw("data_connections", DRIVE))).not.toMatch(/alex@example\.com|01234567890123456789/);
+    expect(db.raw("data_connections", ONE)).toMatchObject({ status: "disconnected", account: "0123456789abcdef0123456789abcdef", label: "Cloudflare" });
+  });
+
   it("finds nothing for another brand's id, and needs a label to apply", async () => {
     const r = await purgeConnections(A, { connectionId: THEIRS, apply: true, by: "ops", db });
     expect(r).toMatchObject({ items: [], removed: [], missing: THEIRS });
@@ -93,6 +103,60 @@ describe("purgeConnections", () => {
     await expect(purgeConnections(A, { apply: true, db })).rejects.toThrow("--by takes a short label");
     expect(() => purgeActor("someone@example.com")).toThrow();
     expect(purgeActor("ops_1")).toBe("purge:ops_1");
+  });
+});
+
+// Only a files sign in can bring back a record the purge stopped. Anything else that writes on the
+// way (the lane's erase of what the stop left pending, a live read or a check finishing) leaves the
+// purge to finish.
+describe("writes landing between the purge's stop and its last step", () => {
+  let landed = 0;
+  /** Run `fn` just before the second transaction commit from now: the first is the purge's stop. */
+  const afterTheStop = (fn: () => Promise<void>) => {
+    landed = 0;
+    db.onBeforeCommit = () => {
+      db.onBeforeCommit = async () => {
+        await fn();
+        landed += 1;
+      };
+    };
+  };
+  const laneErase = async () => {
+    await retryPendingErases(A, await forTenant(A, db).dataConnections.find(), { db, now: new Date("2026-11-21T12:00:05.000Z") });
+  };
+  const failedRead = (id: string) => async () => {
+    await changeDataConnection(A, id, () => ({ patch: {}, activity: [{ kind: "failed", by: "agent:vizzy", at: "2026-11-21T12:00:03.000Z", code: "provider_error" }] }), db);
+  };
+
+  it("a lane's erase on a Cloudflare connection: purged, not skipped", async () => {
+    afterTheStop(laneErase);
+    const r = await purgeConnections(A, { connectionId: ONE, apply: true, by: "ops", now: new Date(T1), db });
+    expect(r.removed).toMatchObject([{ connectionId: ONE, found: true, secretsDeleted: 1 }]);
+    expect(r.removed[0]!.changed).toBeUndefined();
+    expect(db.raw("data_connections", ONE)).toMatchObject({ secrets: {}, status: "disconnected" });
+    expect(activityOf("ten_a", ONE)).toEqual(["purged"]);
+    expect(purgeLines(r).join("\n")).toContain(`${ONE} purged:`);
+    expect(landed).toBe(1);
+  });
+
+  it("a live read's failure on a Cloudflare connection: purged, not skipped", async () => {
+    afterTheStop(failedRead(ONE));
+    const r = await purgeConnections(A, { connectionId: ONE, apply: true, by: "ops", now: new Date(T1), db });
+    expect(r.removed[0]).toMatchObject({ found: true, secretsDeleted: 1 });
+    expect(r.removed[0]!.changed).toBeUndefined();
+    expect(db.raw("data_connections", ONE)?.secrets).toEqual({});
+    expect(landed).toBe(1);
+  });
+
+  it("a row on a Google Drive and Slides connection that stays disconnected: purged, not skipped", async () => {
+    const DRIVE = "dcn_dddddddddddddddddddd";
+    await createDataConnection(A, { ...conn(DRIVE), connectorId: "google-drive", method: "oauth_pkce", label: "alex@example.com", account: "01234567890123456789" }, [{ kind: "connected", by: "usr_admin", at: T0 }], db);
+    afterTheStop(failedRead(DRIVE));
+    const r = await purgeConnections(A, { connectionId: DRIVE, apply: true, by: "ops", now: new Date(T1), db });
+    expect(r.removed[0]).toMatchObject({ found: true, secretsDeleted: 1 });
+    expect(r.removed[0]!.changed).toBeUndefined();
+    expect(db.raw("data_connections", DRIVE)).toMatchObject({ secrets: {}, status: "disconnected", account: "", label: "Google Drive and Slides" });
+    expect(landed).toBe(1);
   });
 });
 

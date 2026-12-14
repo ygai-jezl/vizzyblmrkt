@@ -274,31 +274,90 @@ export async function changeDataConnection(
   });
 }
 
+export type ConnectionClaim = (ChangeResult & { ok: true; created: boolean }) | Exclude<ChangeResult, { ok: true }>;
+
+/**
+ * Create a connection whose id is fixed by what it connects (a files connection: its brand,
+ * connector and Google account), or change the one already there, in ONE transaction on that one
+ * document, so two at once can never make two. Missing: `input` is created with `activity`.
+ * There: `plan` sees the freshest record, as in changeDataConnection. Another brand's record under
+ * the id reads as not found and is never touched.
+ */
+export async function claimDataConnection(
+  ctx: TenantContext,
+  input: NewDataConnection,
+  activity: ActivityWrite[],
+  plan: (current: DataConnection) => ChangePlan,
+  db?: FirestoreLike,
+): Promise<ConnectionClaim> {
+  const checked = checkedNew(ctx, input, activity, {});
+  const store = regionalStoreFor(ctx, db);
+  const ref = store.collection(DATA_CONNECTIONS).doc(checked.id);
+  return store.runTransaction(async (txn): Promise<ConnectionClaim> => {
+    const snap = await txn.get(ref);
+    if (!snap.exists) {
+      stageDataConnectionCreate(ctx, checked, activity, txn, store);
+      return { ok: true, connection: checked, created: true };
+    }
+    const prepared = await prepareDataConnectionChange(ctx, checked.id, plan, txn, store);
+    prepared.stage();
+    return prepared.result.ok ? { ...prepared.result, created: false } : prepared.result;
+  });
+}
+
 export interface PurgeCounts {
   found: boolean;
+  /**
+   * It changed after the purge's first step (a sign in connected it again): nothing was removed and
+   * the sign in stands, so run the purge again.
+   */
+  changed?: true;
   activityDeleted: number;
   secretsDeleted: number;
   recentDeleted: number;
 }
 
+/** A files connection as the purge's first step left it: disconnected, and the account it had. */
+export type PurgeMark = Pick<DataConnection, "status" | "account">;
+
 /**
  * The operator purge (src/lib/connectors/purge.ts): delete a connection's activity rows, then, in
  * one transaction, empty its secrets and recent list, mark it disconnected and leave a single
- * "purged" row as the trace. Only this brand's rows for this connection are touched.
+ * "purged" row as the trace. Only this brand's rows for this connection are touched. `forget`, from
+ * the caller that knows the connector, also replaces its account and label: a files connection's
+ * stored Google id and address (its own id stays).
+ *
+ * `since`, for a files connection only, is the record as the purge's first step left it. A sign in
+ * for the same Google account connects it again under its fixed id, so when its status has moved
+ * off that (or its account changed) it is skipped, before the activity is touched and again in the
+ * transaction, and a sign in is never wiped while its admin is told Connected. Other writes on the
+ * way (a lane's erase, a live read or a check finishing) don't skip it. A sign in landing while the
+ * old activity rows are being deleted keeps its sign in, though its own row may go with them, and
+ * the count of rows already deleted comes back with `changed`.
  */
-export async function purgeDataConnection(ctx: TenantContext, id: string, by: string, at: string, db?: FirestoreLike): Promise<PurgeCounts> {
+export async function purgeDataConnection(
+  ctx: TenantContext,
+  id: string,
+  by: string,
+  at: string,
+  db?: FirestoreLike,
+  opts: { forget?: { account: string; label: string } | null; since?: PurgeMark } = {},
+): Promise<PurgeCounts> {
   checkActivity({ kind: "purged", by, at });
   const store = regionalStoreFor(ctx, db);
+  const moved = (cur: DataConnection) => opts.since !== undefined && (cur.status !== opts.since.status || cur.account !== opts.since.account);
+  const skipped = { found: true, changed: true, activityDeleted: 0, secretsDeleted: 0, recentDeleted: 0 } as const;
   const first = await store.collection(DATA_CONNECTIONS).doc(id).get();
-  if (!first.exists || parseStored(ctx.tenantId, id, first.data()) === null) {
-    return { found: false, activityDeleted: 0, secretsDeleted: 0, recentDeleted: 0 };
-  }
+  const before = first.exists ? parseStored(ctx.tenantId, id, first.data()) : null;
+  if (!before) return { found: false, activityDeleted: 0, secretsDeleted: 0, recentDeleted: 0 };
+  if (moved(before)) return { ...skipped };
   const activityDeleted = await new TenantCollection<DataConnectionActivity>(store, DATA_CONNECTION_ACTIVITY, ctx.tenantId).deleteWhere([["connectionId", "==", id]]);
   const ref = store.collection(DATA_CONNECTIONS).doc(id);
   return store.runTransaction(async (txn): Promise<PurgeCounts> => {
     const snap = await txn.get(ref);
     const current = snap.exists ? parseStored(ctx.tenantId, id, snap.data()) : null;
     if (!current) return { found: false, activityDeleted, secretsDeleted: 0, recentDeleted: 0 };
+    if (moved(current)) return { ...skipped, activityDeleted };
     const purged: ActivityWrite = { kind: "purged", by, at };
     txn.update(ref, {
       secrets: {},
@@ -306,6 +365,7 @@ export async function purgeDataConnection(ctx: TenantContext, id: string, by: st
       status: "disconnected",
       disconnectedAt: current.disconnectedAt ?? at,
       updatedAt: at,
+      ...(opts.forget ? { account: opts.forget.account, label: opts.forget.label } : {}),
     });
     stageActivity(txn, store, ctx.tenantId, current, [purged]);
     return { found: true, activityDeleted, secretsDeleted: Object.keys(current.secrets).length, recentDeleted: current.recent.length };

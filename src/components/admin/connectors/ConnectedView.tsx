@@ -7,6 +7,7 @@ import type { ConnectionView } from "@/lib/connectors/service";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
 import { ConnectorTile } from "./ConnectorTile";
 import { DialogFrame } from "./GivePartDialog";
+import { DrivePickCheck } from "./DrivePicker";
 import {
   BUTTON,
   BUTTON_PRIMARY,
@@ -22,6 +23,7 @@ import {
   TAG,
   TONE_CLASS,
   COLLECTED_COPY,
+  DRIVE_COPY,
   NOTE_SOFT,
   ORGANISATION_PATH,
   PART_COPY,
@@ -215,7 +217,7 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
       {isAdmin ? (
         <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
           {selected ? (
-            <ManageCard c={selected} chat={chat} collect={collect} planning={planning} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
+            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
           ) : live.length ? (
             <p className={NOTE_PLAIN}>{CONNECTED_COPY.chooseRow}</p>
           ) : null}
@@ -324,7 +326,8 @@ export function ConnectionRow({
               <span className="font-medium">{c.connectorName}</span>
             )}
             {c.label !== c.connectorName ? <span className={`block ${HINT}`}>{c.label}</span> : null}
-            {c.details && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
+            {/* A files connection's account is a Google id; its label already names the Google address. */}
+            {c.details && c.gives !== "files" && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
           </span>
         </span>
       </td>
@@ -355,6 +358,26 @@ export function ConnectionRow({
         <span className={`${TAG} ${TONE_CLASS[state.tone]}`}>{state.label}</span>
       </td>
     </tr>
+  );
+}
+
+/**
+ * A files connection's Picker, on its Manage card. Google's Picker opens on the signed in account's
+ * whole Drive, so only for its signer. Another admin who can sign in to that Google account too
+ * presses Sign in again, which makes them the signer (a teammate who left, or one Google account the
+ * team shares); while its sign in is broken, its banner's Reconnect does the same.
+ */
+export function DriveFiles({ c, uid, busy, paused, onSignInAgain }: { c: ConnectionView; uid: string; busy: string | null; paused: boolean; onSignInAgain: (c: ConnectionView) => void }) {
+  if (c.details?.ownerUid === uid) return <DrivePickCheck connectionId={c.id} disabled={busy !== null || paused} />;
+  return (
+    <div className="space-y-2">
+      <p className={HINT}>{DRIVE_COPY.notYours}</p>
+      {c.health.state === "broken" ? null : (
+        <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => onSignInAgain(c)}>
+          {busy === `reconnect:${c.id}` ? DRIVE_COPY.openingGoogle : DRIVE_COPY.signInAgain}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -432,6 +455,7 @@ export function AttentionBanner({
 
 function ManageCard({
   c,
+  uid,
   chat,
   collect,
   planning,
@@ -442,6 +466,8 @@ function ManageCard({
   cardRef,
 }: {
   c: ConnectionView;
+  /** The signed in person: only the admin who signed a Drive connection in opens its Picker. */
+  uid: string;
   chat: boolean;
   collect: boolean;
   planning: boolean;
@@ -450,6 +476,7 @@ function ManageCard({
   /** So a row pick on a narrow screen can bring the card into view. */
   cardRef?: Ref<HTMLElement>;
   actions: {
+    reconnect: (c: ConnectionView) => void;
     check: (c: ConnectionView) => void;
     checkAccess: (c: ConnectionView) => void;
     pause: (c: ConnectionView, paused: boolean) => void;
@@ -470,7 +497,10 @@ function ManageCard({
   const state = stateOf(c);
   const line = healthLine(c, now);
   const sa = !part && c.details?.method === "share_access" && c.details.serviceAccount && !c.details.serviceAccount.deletedAt ? c.details.serviceAccount.email : null;
-  const picks = !part && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
+  // A files connection names its Google account at sign in: no property to pick, no readers to
+  // choose, and Google's Picker to try instead.
+  const files = c.gives === "files";
+  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
   const any = busy !== null;
   const lines = collect && acts ? collectedLines(c, { planning, chat }) : [];
   const region = part ? partRegionWords(c) : null;
@@ -481,7 +511,8 @@ function ManageCard({
       <h3 id="manage-title" className="flex items-center gap-2 text-sm font-semibold">
         <Tile c={c} />
         <span>
-          {c.connectorName} · {readsWords(c) || accountWords("")}
+          {c.connectorName}
+          {files ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
         </span>
       </h3>
       <p className="text-sm">
@@ -496,7 +527,7 @@ function ManageCard({
           {region ? <p className={HINT}>{region}</p> : null}
         </div>
       ) : null}
-      {c.connectorOn && acts ? (
+      {c.connectorOn && acts && !files ? (
         <fieldset className="space-y-2" disabled={any}>
           <legend className={HINT}>{CONNECTED_COPY.grantsLead}</legend>
           <label className="flex items-center gap-2 text-sm">
@@ -525,6 +556,7 @@ function ManageCard({
           ))}
         </div>
       ) : null}
+      {files && c.connectorOn && c.status === "connected" ? <DriveFiles c={c} uid={uid} busy={busy} paused={paused} onSignInAgain={actions.reconnect} /> : null}
       {sa ? (
         <div className="space-y-1">
           <p className={HINT}>{CONNECTED_COPY.address}</p>

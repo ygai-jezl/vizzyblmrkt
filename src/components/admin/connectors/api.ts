@@ -63,6 +63,7 @@ export const ROUTES = {
   check: (id: string) => `${ROOT}/connections/${encodeURIComponent(id)}/check`,
   pause: (id: string) => `${ROOT}/connections/${encodeURIComponent(id)}/pause`,
   grants: (id: string) => `${ROOT}/connections/${encodeURIComponent(id)}/grants`,
+  picker: (id: string) => `${ROOT}/connections/${encodeURIComponent(id)}/picker`,
 } as const;
 
 const ORG_ROOT = "/api/admin/organisation/connections";

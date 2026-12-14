@@ -1,5 +1,6 @@
 import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from "./cloudflare";
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
+import { aboutCheck } from "./googleDrive";
 import { collectDays as searchConsoleCollect, searchAnalytics, siteCheck, sites } from "./searchConsole";
 import { mcpCollect, mcpLive, mcpVerify } from "../mcp/hooks";
 import { MCP_HOOKS } from "../manifest";
@@ -14,6 +15,7 @@ export const VERIFY_HOOKS: Readonly<Record<string, VerifyHook>> = {
   "cloudflare.zoneProbe": zoneProbe,
   "searchConsole.siteCheck": siteCheck,
   "googleAnalytics.propertyCheck": propertyCheck,
+  "googleDrive.aboutCheck": aboutCheck,
   [MCP_HOOKS.verify]: mcpVerify,
 };
 

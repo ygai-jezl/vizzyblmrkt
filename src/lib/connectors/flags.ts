@@ -64,6 +64,16 @@ export function isConnectorMonthsEnabled(): boolean {
 }
 
 /**
+ * Google Drive and Slides in the catalogue (Google Drive plan, piece 5a): a files connector, by
+ * signing in with Google with drive.file only. People pick their own files in Google's Picker.
+ * Needs CONNECTORS_ENABLED and a Google sign in client;
+ * the Picker also needs CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER.
+ */
+export function isGoogleDriveConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED === "true";
+}
+
+/**
  * Google Search Console in the catalogue (Connectors 1b). Needs CONNECTORS_ENABLED, and a Google
  * sign in client (CONNECTOR_GOOGLE_CLIENT_ID and its secret) before Sign in with Google is offered.
  */

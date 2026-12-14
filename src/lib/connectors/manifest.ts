@@ -60,11 +60,17 @@ export type ConnectMethodName = (typeof CONNECT_METHODS)[number];
 /**
  * What a connector is about, kept fine grained in the manifest. Browse groups them only for display
  * (src/components/admin/connectors/words.ts, CATEGORY_GROUPS): analytics and search under "Search
- * and analytics", traffic under "Website and traffic", payments under "Payments and sales".
+ * and analytics", traffic under "Website and traffic", payments under "Payments and sales", files
+ * under "Files and documents".
  */
-export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop", "payments"] as const;
+export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop", "payments", "files"] as const;
 export type ConnectorCategory = (typeof CONNECTOR_CATEGORIES)[number];
-export const STREAM_SHAPES = ["numbers", "events", "records", "text"] as const;
+/**
+ * What a stream gives. numbers are read live and may be collected; files are a person's own files
+ * at the provider, picked in the provider's own picker and never read live or collected here (a
+ * files connector gives no numbers, and features use its files through its files uses).
+ */
+export const STREAM_SHAPES = ["numbers", "events", "records", "text", "files"] as const;
 /** The shared keys a stream may join on (ontology rule: one way of writing each). */
 export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea"] as const;
 export type JoinKey = (typeof JOIN_KEYS)[number];
@@ -92,8 +98,14 @@ export const LIVE_FILTERS = ["page"] as const;
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
  * which the Raise kit's decks read).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick"] as const;
 export type ConnectorUse = (typeof USES)[number];
+/**
+ * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
+ * provider's picker for a feature to use). Saving a file there comes with its own use.
+ */
+export const FILES_USES = ["files.pick"] as const satisfies readonly ConnectorUse[];
+const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includes(u);
 
 /**
  * Hard caps on every live read, whatever a manifest says: 93 days, or, for a read by month, 13
@@ -234,6 +246,11 @@ const OAuthMethodSchema = z
     client: z.literal("google"),
     /** One scope per connection (decision 3 of the Connectors 1 plan). */
     scopes: z.array(HttpsUrl).length(1),
+    /**
+     * What Google's screen asks for, in plain words, when it isn't to read only: the help page's
+     * step says it instead of "It asks to read only, never to change anything".
+     */
+    asks: Copy(200).optional(),
     /**
      * A switch of its own that holds this sign in back, for a scope Google treats as sensitive:
      * Sign in waits for Google's review of the app while share access can go on. Read through
@@ -413,7 +430,8 @@ export const ShareSchema = z
     /** What is read, from the provider's side. */
     what: Copy(120),
     detail: Copy(160).optional(),
-    direction: z.enum(["read", "never"]),
+    /** read; write, only for a files connector, which saves new files a person asks for; never. */
+    direction: z.enum(["read", "write", "never"]),
     /** Where it goes in YouGrow and how long it is kept. */
     where: Copy(160),
     /** The permissions or scopes this line relies on: every one a sign-in asks for is named by a line. */
@@ -472,8 +490,8 @@ export const ProduceSchema = z
     days: Copy().optional(),
     /** True when a row is about a person. Refused until the data processing agreement covers it. */
     personal: z.boolean(),
-    /** The dimensions a live read of this stream may group by. */
-    liveBy: z.array(z.enum(LIVE_BY)).min(1).max(LIVE_BY.length),
+    /** The dimensions a live read of this stream may group by: at least one, or none for a files stream, which is never read live. */
+    liveBy: z.array(z.enum(LIVE_BY)).max(LIVE_BY.length),
     /** The filters a live read of this stream may use. */
     liveFilters: z.array(z.enum(LIVE_FILTERS)).max(LIVE_FILTERS.length).optional(),
     /** Collected once a day and kept (Connectors 2); without it the stream is read live only. */
@@ -489,6 +507,13 @@ export const ProduceSchema = z
   .superRefine((p, ctx) => {
     if (p.shape === "numbers" && p.measures.length === 0) ctx.addIssue({ code: "custom", message: "a numbers stream needs at least one measure" });
     if (p.shape !== "numbers" && p.measures.length > 0) ctx.addIssue({ code: "custom", message: "only a numbers stream has measures" });
+    if (p.shape === "files") {
+      // A person's own files, picked in the provider's picker: never read live, collected or read through an MCP tool here.
+      if (p.liveBy.length || p.liveFilters?.length) ctx.addIssue({ code: "custom", message: "a files stream is never read live (no liveBy or liveFilters)" });
+      if (p.maxDays !== undefined || p.maxMonths !== undefined) ctx.addIssue({ code: "custom", message: "a files stream has no days or months to cap" });
+      if (p.mcp) ctx.addIssue({ code: "custom", message: "a files stream has no mcp block" });
+      if (p.personal) ctx.addIssue({ code: "custom", message: "a files stream is a brand's own files, never about a person" });
+    } else if (p.liveBy.length === 0) ctx.addIssue({ code: "custom", message: "a stream needs at least one liveBy grouping" });
     for (const k of Object.keys(p.joins)) {
       if (!p.keys.includes(k)) ctx.addIssue({ code: "custom", message: `joins names ${k}, which is not one of its keys` });
     }
@@ -570,9 +595,10 @@ export const ConnectorManifestSchema = z
     /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
-     * needs accounts, and so does a token method that picks from a list.
+     * needs accounts, and so does a token method that picks from a list. A files connector has no
+     * live read, and names its account (the signed in Google account) from its verify request.
      */
-    hooks: z.object({ live: HookId, accounts: HookId.optional(), collect: HookId.optional() }).strict(),
+    hooks: z.object({ live: HookId.optional(), accounts: HookId.optional(), collect: HookId.optional() }).strict(),
     /** What Disconnect can and can't do at the provider, for the screen and help. */
     disconnect: Copy(),
   })
@@ -599,7 +625,7 @@ export const ConnectorManifestSchema = z
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
     } else {
-      for (const hook of [m.verify.hook, m.hooks.live, ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {
+      for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {
         if (!hook.startsWith(`${m.id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}.`)) {
           ctx.addIssue({ code: "custom", message: `hook ${hook} must start with the connector's own name` });
         }
@@ -626,11 +652,31 @@ export const ConnectorManifestSchema = z
         for (const s of c.scopes) if (!needs.has(s)) ctx.addIssue({ code: "custom", message: `the scope ${s} has no shares line` });
       }
       // A sign in or a shared address can see many sites or properties: an admin picks one.
-      if ((c.method === "oauth_pkce" || c.method === "share_access") && !m.hooks.accounts) {
+      if ((c.method === "oauth_pkce" || c.method === "share_access") && !m.hooks.accounts && !m.produces.some((p) => p.shape === "files")) {
         ctx.addIssue({ code: "custom", message: `${c.method} needs hooks.accounts, the picker` });
       }
     }
     if (!m.shares.some((s) => s.direction === "never")) ctx.addIssue({ code: "custom", message: "shares needs a line saying what is never read or written" });
+    // Connectors read: only a files connector writes, and only the new files a person asks it to save.
+    if (m.shares.some((s) => s.direction === "write") && !m.produces.some((p) => p.shape === "files")) ctx.addIssue({ code: "custom", message: "only a files connector has a write line" });
+    const files = m.produces.some((p) => p.shape === "files");
+    if (files) {
+      // A files connector (a person's own files, picked in the provider's picker) gives files only.
+      if (!m.produces.every((p) => p.shape === "files")) ctx.addIssue({ code: "custom", message: "a connector gives files or numbers, not both" });
+      if (m.connect.some((c) => c.method !== "oauth_pkce")) ctx.addIssue({ code: "custom", message: "a files connector signs in with Google (oauth_pkce) only" });
+      for (const u of m.uses) if (!isFilesUse(u)) ctx.addIssue({ code: "custom", message: `a files connector has files uses only, not ${u}` });
+      if (!m.uses.some(isFilesUse)) ctx.addIssue({ code: "custom", message: "a files connector names its files uses (files.pick)" });
+      if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
+      if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
+      if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
+      if (m.category !== "files") ctx.addIssue({ code: "custom", message: "a files connector is in the files category" });
+    } else {
+      for (const u of m.uses) if (isFilesUse(u)) ctx.addIssue({ code: "custom", message: `${u} is for a files connector` });
+      if (!m.hooks.live) ctx.addIssue({ code: "custom", message: "a numbers connector needs hooks.live" });
+      if (m.category === "files") ctx.addIssue({ code: "custom", message: "only a files connector is in the files category" });
+      // A numbers sign in asks to read only: the help page says so, in its own words.
+      if (m.connect.some((c) => c.method === "oauth_pkce" && c.asks)) ctx.addIssue({ code: "custom", message: "only a files connector says what Google's screen asks (asks)" });
+    }
     const streams = m.produces.map((p) => p.stream);
     if (new Set(streams).size !== streams.length) ctx.addIssue({ code: "custom", message: "a stream is listed twice" });
     // A connection keeps one collect cursor, so at most one stream is collected, through hooks.collect.
@@ -699,6 +745,11 @@ export function pastedFieldsOf(m: Pick<ConnectorManifest, "connect">): { fields:
   if (token) return { fields: token.fields, bearer: token.auth.field, account: token.account };
   const mcp = mcpMethod(m);
   return mcp ? { fields: [mcp.auth.field], bearer: mcp.auth.field.key, account: null } : null;
+}
+
+/** True for a files connector: a person's own files, picked in the provider's picker, and no numbers. */
+export function givesFiles(m: Pick<ConnectorManifest, "produces">): boolean {
+  return m.produces.length > 0 && m.produces.every((p) => p.shape === "files");
 }
 
 /** A stream of a manifest by name. */

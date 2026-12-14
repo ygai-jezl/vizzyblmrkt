@@ -3089,7 +3089,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "data_connection",
     name: "Data connection",
     description:
-      "A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand: which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.",
+      "A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand, or to an admin's own files (Google Drive and Slides): which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A files connection gives no numbers: its account is the signer's Google id and its label their Google address, its owner is the one admin who opens its Picker, and Disconnect and the purge clear that stored Google id and address (its account and label), never its own id. Its own id is a hash of its brand, connector and Google account, never the Google id itself, so a brand holds one per Google account and a sign in for it later connects that record again. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.",
     place: "signals",
     status: "built",
     madeBy: [],
@@ -3119,13 +3119,17 @@ export const ONTOLOGY: readonly OntologyType[] = [
     states: ["connected", "disconnected"],
     erase: {
       paths: [
-        brandPath("disconnect", "src/lib/connectors/service.ts", "an admin's Disconnect removes the sealed secrets; the record stays, marked disconnected"),
+        brandPath("disconnect", "src/lib/connectors/service.ts", "an admin's Disconnect removes the sealed secrets, and on a files connection the stored Google id and address, its account and label (forgetSigner); the record stays under its own id, marked disconnected"),
         brandPath("deleteConnectionAddress", "src/lib/connectors/service.ts", "a shared connection's Google address is deleted at Google on Disconnect and on the purge, which retries a failed delete"),
-        brandPath("purgeDataConnection", "src/lib/tenant/dataConnections.ts", "an operator purge removes the secrets, the recent list and the activity"),
+        brandPath("purgeDataConnection", "src/lib/tenant/dataConnections.ts", "an operator purge removes the secrets, the recent list and the activity, and on a files connection the stored Google id and address, its account and label; the record stays under its own id"),
         retention("ACTIVITY_KEEP_DAYS", "src/lib/tenant/dataConnections.ts", "activity rows go 90 days on, through the TTL on ttlAt"),
         retention("consumeConnectionState", "src/lib/tenant/dataConnectionStates.ts", "a sign in state is deleted once used, and by the TTL on ttlAt 10 minutes after it was made"),
       ],
-      gaps: ["a team member's user id in ownerUid and in by stays after they leave the brand, as settings history does"],
+      gaps: [
+        "a team member's user id in ownerUid and in by stays after they leave the brand, as settings history does",
+        "a files connection keeps its signer's Google id and address while it is connected, also after that admin leaves the brand, until an admin disconnects it",
+        "a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge",
+      ],
     },
     export: { none: "a sealed secret and its settings, never exported" },
     search: { none: "credentials and settings, never searched" },

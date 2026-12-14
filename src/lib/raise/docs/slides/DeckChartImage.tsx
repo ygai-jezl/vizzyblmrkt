@@ -44,10 +44,15 @@ function labelBox(key: string, label: ChartLabel, scale: number, size: number, c
   );
 }
 
+/** Room above the plot: 8 more than the studio's SVG, since next/og draws a label's text a touch higher. */
+export const PICTURE_INSET = 16;
+
+/** The picture's geometry: the studio chart's, with no source line (the slide has it) and PICTURE_INSET at the top. */
+export const pictureGeometry = (block: MetricBlock, width: number, height: number) => chartGeometry(block, width, height, { withSource: false, inset: PICTURE_INSET });
+
 /** The picture, `scale` times the frame's pixels (2 keeps it sharp on a large screen). */
 export function DeckChartImage({ block, colours, width, height, scale = 2 }: { block: MetricBlock; colours: ChartColours; width: number; height: number; scale?: number }): ReactElement {
-  // A little more room at the top than the studio's SVG: next/og draws a label's text a touch higher.
-  const g = chartGeometry(block, width, height, { withSource: false, inset: 16 });
+  const g = pictureGeometry(block, width, height);
   const s = scale;
   const path = g.points.map((p, i) => `${i ? "L" : "M"}${(p.x * s).toFixed(1)} ${(p.y * s).toFixed(1)}`).join(" ");
   return (

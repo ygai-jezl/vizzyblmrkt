@@ -4,7 +4,7 @@ import { renderPng } from "@/lib/content/imageStyle/render/render";
 import { bundledFontPlan } from "@/lib/content/imageStyle/render/renderFonts";
 import { chartGeometry } from "../chartGeometry";
 import type { MetricBlock } from "../types";
-import { DeckChartImage } from "./DeckChartImage";
+import { DeckChartImage, PICTURE_INSET, pictureGeometry } from "./DeckChartImage";
 
 // The Google Slides chart picture: the studio chart's geometry, labels as boxes (no SVG text, which
 // Satori can't draw), and a real PNG from next/og with the bundled Inter.
@@ -36,11 +36,14 @@ function typesIn(node: ReactNode, out: string[] = []): string[] {
 describe("the chart picture", () => {
   it("shares the studio chart's geometry, leaving the source line to the slide", () => {
     const withSource = chartGeometry(block, 760, 360);
-    const without = chartGeometry(block, 760, 328, { withSource: false, inset: 8 });
+    // What the picture really draws: 32 px shorter, with no source line and more room at the top.
+    const without = pictureGeometry(block, 760, 328);
     expect(withSource.source?.text).toBe("Sign-ups a week, 12 weeks to 23 Nov. Seen by YouGrow.");
     expect(without.source).toBeNull();
-    // The plot is the same size: the picture is the chart without its source line.
-    expect(without.plot).toEqual(withSource.plot);
+    // The same width and axis; the plot starts PICTURE_INSET down, so it is that much less the studio's 8 shorter.
+    const extra = PICTURE_INSET - withSource.plot.y;
+    expect(extra).toBe(8);
+    expect(without.plot).toEqual({ ...withSource.plot, y: PICTURE_INSET, h: withSource.plot.h - extra });
     expect(without.labels.map((l) => l.text)).toEqual(["W1", "W6", "W12"]);
   });
 

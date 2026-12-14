@@ -86,6 +86,15 @@ describe("purgeConnections", () => {
     expect(db.raw("data_connections", THEIRS)?.status).toBe("connected");
   });
 
+  it("clears a Google Drive and Slides connection's signer: its Google id and address go, a numbers connection's account stays", async () => {
+    const DRIVE = "dcn_dddddddddddddddddddd";
+    await createDataConnection(A, { ...conn(DRIVE), connectorId: "google-drive", method: "oauth_pkce", label: "alex@example.com", account: "01234567890123456789" }, [{ kind: "connected", by: "usr_admin", at: T0 }], db);
+    await purgeConnections(A, { apply: true, by: "ops", now: new Date(T1), db });
+    expect(db.raw("data_connections", DRIVE)).toMatchObject({ status: "disconnected", secrets: {}, account: "", label: "Google Drive and Slides" });
+    expect(JSON.stringify(db.raw("data_connections", DRIVE))).not.toMatch(/alex@example\.com|01234567890123456789/);
+    expect(db.raw("data_connections", ONE)).toMatchObject({ status: "disconnected", account: "0123456789abcdef0123456789abcdef", label: "Cloudflare" });
+  });
+
   it("finds nothing for another brand's id, and needs a label to apply", async () => {
     const r = await purgeConnections(A, { connectionId: THEIRS, apply: true, by: "ops", db });
     expect(r).toMatchObject({ items: [], removed: [], missing: THEIRS });

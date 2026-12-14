@@ -26,7 +26,7 @@ import { isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken, type GoogleDeps } from "./google";
 import { searchTextRef } from "./keys";
 import { searchConsoleManifest } from "./manifests/searchConsole";
-import { deleteConnectionAddress } from "./service";
+import { deleteConnectionAddress, forgetSigner } from "./service";
 import { countSignals } from "./signals/store";
 import { countSnapshots } from "./snapshots";
 import { brandTag, copyTag, deleteShareAccount, identitiesProject, listShareAccounts, orgTag, type ShareDeps } from "./shareAccess";
@@ -265,7 +265,7 @@ export async function purgeConnections(
     const erased = await eraseConnectionData(ctx, c.id, "all", { by, now: opts.now, db: opts.db, record: false, searchIndex: opts.searchIndex, lastTry: true });
     const snapshotsDeleted = erased.snapshots;
     const searchRemoved = erased.search === "skipped" ? null : erased.search === "removed";
-    const counts = await purgeDataConnection(ctx, c.id, by, at, opts.db);
+    const counts = await purgeDataConnection(ctx, c.id, by, at, opts.db, forgetSigner(c));
     const revoked = signIn ? await revokeGoogleToken(signIn, { transport: opts.transport, log: opts.log }) : false;
     const addressDeleted = sa ? await deleteConnectionAddress(ctx, c.id, sa, by, { db: opts.db, ...share }) : null;
     report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), addressDeleted, snapshotsDeleted, signalsDeleted: erased.signals, suggestionsDeclined: erased.declined, questionsWithdrawn: erased.withdrawn, searchRemoved });

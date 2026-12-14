@@ -88,7 +88,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * it may 409; this copy missing a key, a Google
  * client or its identities project, or that project being full, 503; the rest 502.
  */
-export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean }): ServiceResult<never> {
+export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean }): ServiceResult<never> {
   const status = code === "busy" ? 429 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
@@ -106,7 +106,20 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
 }
 
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
-const aboutOf = (connectorId: string) => ({ name: knownConnector(connectorId)?.name ?? connectorId, chat: isConnectorsChatEnabled() });
+const aboutOf = (connectorId: string) => {
+  const known = knownConnector(connectorId);
+  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known) };
+};
+
+/**
+ * What Disconnect and the purge clear on a files connection (Google Drive and Slides): its account
+ * is the signer's Google id and its label their Google address, so neither outlives the sign in.
+ * Null for any other connection, whose account is a site, property or zone.
+ */
+export function forgetSigner(conn: Pick<DataConnection, "connectorId">): { account: string; label: string } | null {
+  const known = knownConnector(conn.connectorId);
+  return known && givesFiles(known) ? { account: "", label: known.name } : null;
+}
 
 /**
  * A stored connection's call refused: a turned down token names its tool, as Check now and the
@@ -861,7 +874,18 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
   if (!verified.ok && verified.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const outcome = verified.ok ? verified : { ...verified, code: await partFailure(u.conn, verified.code, byOf(actor), deps) };
-  const r = await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, "verified"), deps.db);
+  // A files connection's label is its Google account's address: renewed when the person changed it.
+  const relabel = verified.ok && givesFiles(u.manifest) && verified.label ? verified.label : null;
+  const r = await changeDataConnection(
+    ctx,
+    id,
+    (cur) => {
+      const plan = outcomePlan(cur, outcome, actor, now, "verified");
+      if (!relabel || relabel === cur.label) return plan;
+      return { patch: { ...(plan?.patch ?? {}), label: relabel }, activity: plan?.activity ?? [] };
+    },
+    deps.db,
+  );
   const conn = r.ok ? r.connection : r.why === "unchanged" ? r.connection : u.conn;
   const view = await viewFor(ctx, conn, actor, { ...deps, now });
   // A part whose organisation's sign in needs attention says who can fix it, by name.
@@ -1426,7 +1450,9 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       address = cur.method === "share_access" && cur.serviceAccount && !cur.serviceAccount.deletedAt ? cur.serviceAccount : null;
       // What it collected is marked for erasing in the same change, so a failed erase is retried.
       const collect = { ...(cur.collect ?? freshCollect()), erasePending: "all" as const, nextAt: null, leaseId: null, leaseUntil: null };
-      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
+      // A files connection's Google id and address go with its sign in.
+      const forget = forgetSigner(cur) ?? {};
+      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect, ...forget }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
     },
     deps,
   );

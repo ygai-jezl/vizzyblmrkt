@@ -17,10 +17,12 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
 const startRoute = await import("./[connectorId]/start/route");
 const callbackRoute = await import("./callback/route");
 const pickerRoute = await import("./connections/[connectionId]/picker/route");
+const connectionRoute = await import("./connections/[connectionId]/route");
+const checkRoute = await import("./connections/[connectionId]/check/route");
 const { forTenant, changeDataConnection, createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE } = await import("@/lib/connectors/picker");
-const { SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE } = await import("@/lib/connectors/messages");
 const { getForActor } = await import("@/lib/connectors/service");
 
 const ORIGIN = "https://app.yougrow.test";
@@ -30,13 +32,17 @@ const admin2 = { ...admin, userId: "usr_admin2" };
 const otherBrand = { ...admin, tenantId: "ten_B" };
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
+const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)";
+// Drive's stable ids for two made-up Google accounts.
+const ALEX = "01234567890123456789";
+const SAM = "98765432109876543210";
 const PICKER_KEY = "made-up-picker-key-0123456789abcdef";
 const PROJECT_NUMBER = "123456789012";
 
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let tokenAnswer: () => Response;
 let address: string;
+let googleId: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 let db: FakeFirestore;
 const logged: string[] = [];
@@ -48,10 +54,11 @@ beforeEach(() => {
   db = new FakeFirestore();
   store.db = db;
   address = "alex@example.com";
+  googleId = ALEX;
   tokenAnswer = () => answer({ access_token: "made-up-access", refresh_token: "made-up-refresh", expires_in: 3599, scope: SCOPE, token_type: "Bearer" });
   fetchMock = vi.fn(async (url: string | URL) => {
     if (String(url) === TOKEN_URL) return tokenAnswer();
-    if (String(url) === ABOUT_URL) return answer({ user: { emailAddress: address } });
+    if (String(url) === ABOUT_URL) return answer({ user: { emailAddress: address, permissionId: googleId } });
     return answer({}, 404);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -105,40 +112,88 @@ function pick(id: string, headers: Record<string, string> = {}) {
 }
 
 describe("signing in to Google Drive and Slides", () => {
-  it("asks Google for drive.file alone, and saves the Google account as the account, with nothing to pick", async () => {
+  it("asks Google for drive.file alone, and saves the Google account's id as the account and its address as the label, with nothing to pick", async () => {
     const s = await start();
     expect(s.url.searchParams.get("scope")).toBe(SCOPE);
     const to = where(await callback({ state: s.state, code: "made-up-code" }, s.cookie));
     expect(to.pathname).toBe("/admin/account/connections/google-drive");
     const id = to.searchParams.get("connection")!;
     const conn = (await forTenant(admin as never, db).dataConnections.getById(id))!;
-    expect(conn).toMatchObject({ connectorId: "google-drive", method: "oauth_pkce", account: "alex@example.com", status: "connected", grants: [] });
+    expect(conn).toMatchObject({ connectorId: "google-drive", method: "oauth_pkce", account: ALEX, label: "alex@example.com", ownerUid: "usr_admin", status: "connected", grants: [] });
     expect(JSON.stringify(db.raw("data_connections", id))).not.toMatch(/made-up-(access|refresh)/);
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([TOKEN_URL, ABOUT_URL]);
     // So the Listing doesn't send it on to a picker of sites, and Connected offers the Picker instead.
     const view = await getForActor(admin as never, { kind: "human", uid: "usr_admin", role: "admin" }, id, { db });
-    expect(view).toMatchObject({ ok: true, value: { gives: "files", needsAccount: false, canReadLive: false, details: { account: "alex@example.com" } } });
+    expect(view).toMatchObject({ ok: true, value: { gives: "files", label: "alex@example.com", needsAccount: false, canReadLive: false, details: { account: ALEX } } });
   });
 
-  it("connects one Google account once per brand", async () => {
+  it("connects one Google account once per brand, known by its id whatever its address says", async () => {
+    address = "Alex@Example.com";
     await connect();
+    address = "alex@example.com";
     const s = await start();
     expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reason")).toBe("already_connected");
     expect(connections()).toHaveLength(1);
     address = "sam@example.com";
+    googleId = SAM;
     await connect();
     expect(connections()).toHaveLength(2);
   });
 
   it("signs in again only as the same Google account, in its own words", async () => {
     const id = await connect();
-    address = "sam@example.com";
+    googleId = SAM;
     const s = await start({ connectionId: id });
     expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reason")).toBe("other_google_account");
     expect(SIGNIN_REASONS.other_google_account).toContain("another Google account");
-    address = "alex@example.com";
+    googleId = ALEX;
     const again = await start({ connectionId: id });
     expect(Object.fromEntries(where(await callback({ state: again.state, code: "made-up-code" }, again.cookie)).searchParams)).toEqual({ status: "connected", connection: id, reconnected: "1" });
+  });
+
+  it("makes the admin who signs in again the signer, so the Picker moves to them", async () => {
+    const id = await connect();
+    session.getAdminContext.mockResolvedValue(admin2);
+    const s = await start({ connectionId: id });
+    expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reconnected")).toBe("1");
+    expect(db.raw("data_connections", id)).toMatchObject({ ownerUid: "usr_admin2", account: ALEX });
+    expect((await pick(id)).status).toBe(200);
+    session.getAdminContext.mockResolvedValue(admin);
+    const before = await pick(id);
+    expect(before.status).toBe(403);
+    expect(await before.json()).toMatchObject({ error: "not_signer" });
+  });
+
+  it("keeps a renamed address as the same account, and renews its label on a sign in again and on Check now", async () => {
+    const id = await connect();
+    address = "alex.new@example.com";
+    const s = await start({ connectionId: id });
+    expect(where(await callback({ state: s.state, code: "made-up-code" }, s.cookie)).searchParams.get("reconnected")).toBe("1");
+    expect(db.raw("data_connections", id)).toMatchObject({ account: ALEX, label: "alex.new@example.com" });
+    address = "alex.newer@example.com";
+    const checked = await checkRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/check`, { method: "POST", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toMatchObject({ check: { ok: true }, connection: { label: "alex.newer@example.com" } });
+    expect(db.raw("data_connections", id)).toMatchObject({ account: ALEX, label: "alex.newer@example.com" });
+  });
+
+  it("says plainly when the sign in has become another Google account, never to check a pasted ID", async () => {
+    const id = await connect();
+    googleId = SAM;
+    const checked = await checkRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}/check`, { method: "POST", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+    expect(await checked.json()).toMatchObject({ check: { ok: false, code: "account_refused", message: FILES_ACCOUNT_MESSAGE } });
+    expect(db.raw("data_connections", id)).toMatchObject({ account: ALEX, label: "alex@example.com" });
+  });
+
+  it("forgets the signer's Google id and address on Disconnect", async () => {
+    const id = await connect();
+    const res = await connectionRoute.DELETE(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}`, { method: "DELETE", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+    expect(res.status).toBe(200);
+    expect(db.raw("data_connections", id)).toMatchObject({ status: "disconnected", secrets: {}, account: "", label: "Google Drive and Slides" });
+    expect(JSON.stringify(db.raw("data_connections", id))).not.toMatch(new RegExp(`alex@example\\.com|${ALEX}`));
+    // The same Google account can connect again afterwards.
+    await connect();
+    expect(connections().filter((c) => c.status === "connected")).toHaveLength(1);
   });
 
   it("says the files permission was left unticked when Google didn't grant drive.file", async () => {

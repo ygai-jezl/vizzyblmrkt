@@ -284,9 +284,18 @@ export interface PurgeCounts {
 /**
  * The operator purge (src/lib/connectors/purge.ts): delete a connection's activity rows, then, in
  * one transaction, empty its secrets and recent list, mark it disconnected and leave a single
- * "purged" row as the trace. Only this brand's rows for this connection are touched.
+ * "purged" row as the trace. Only this brand's rows for this connection are touched. `forget`, from
+ * the caller that knows the connector, also replaces its account and label: a files connection's
+ * signer's Google id and address.
  */
-export async function purgeDataConnection(ctx: TenantContext, id: string, by: string, at: string, db?: FirestoreLike): Promise<PurgeCounts> {
+export async function purgeDataConnection(
+  ctx: TenantContext,
+  id: string,
+  by: string,
+  at: string,
+  db?: FirestoreLike,
+  forget?: { account: string; label: string } | null,
+): Promise<PurgeCounts> {
   checkActivity({ kind: "purged", by, at });
   const store = regionalStoreFor(ctx, db);
   const first = await store.collection(DATA_CONNECTIONS).doc(id).get();
@@ -306,6 +315,7 @@ export async function purgeDataConnection(ctx: TenantContext, id: string, by: st
       status: "disconnected",
       disconnectedAt: current.disconnectedAt ?? at,
       updatedAt: at,
+      ...(forget ? { account: forget.account, label: forget.label } : {}),
     });
     stageActivity(txn, store, ctx.tenantId, current, [purged]);
     return { found: true, activityDeleted, secretsDeleted: Object.keys(current.secrets).length, recentDeleted: current.recent.length };

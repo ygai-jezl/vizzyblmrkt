@@ -182,6 +182,17 @@ describe("what a key opens (slice 4)", () => {
     expect(await getWorkKey(made.record.id, w.control)).toMatchObject({ sessions: false, transcripts: false });
   });
 
+  it("records sessions on an Antigravity key with Work ticked, never keeps its transcripts, and records none with Sites alone", async () => {
+    sitesOn();
+    const nina = await w.scope(PEOPLE.nina);
+    const both = value(await makeWorkKey(nina, body({ name: "Antigravity", app: "antigravity", permissions: ["sites", "work"], sessions: true, transcripts: true }), deps));
+    expect(w.control.raw(WORK_KEYS, both.record.id)).toMatchObject({ sessions: true, transcripts: false });
+    expect(both.record).toMatchObject({ records: true, sessions: 0 });
+    const sites = value(await makeWorkKey(nina, body({ name: "Pages", app: "antigravity", sessions: true }), deps));
+    expect(w.control.raw(WORK_KEYS, sites.record.id)).toMatchObject({ sessions: false, transcripts: false });
+    expect(sites.record.records).toBe(false);
+  });
+
   it("works out what to make before anything is read", () => {
     expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(["sites"]);
     expect(permissionsToMake({ app: "claude_code" }, true)).toEqual(["work"]);

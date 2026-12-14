@@ -124,7 +124,7 @@ export function SessionRow({ row, taskRef }: { row: SessionRowView; taskRef: num
           ))}
         </div>
       ) : null}
-      <ResumeLine line={row.resume.line} label={row.resume.label} />
+      {row.resume ? <ResumeLine line={row.resume.line} label={row.resume.label} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {row.cloud ? (
           <a href={row.cloud.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-2.5 py-1 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">

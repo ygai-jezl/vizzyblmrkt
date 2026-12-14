@@ -158,6 +158,46 @@ describe("the hook's door", () => {
   });
 });
 
+describe("Antigravity conversations (website builder slice 4)", () => {
+  const ag = { app: "antigravity" as const, permissions: ["work" as const, "sites" as const] };
+
+  it("starts an Antigravity session while the Sites tools are on: its app from the key, local, and no transcript", async () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    const { header, key } = await storedKey(w.control, NINA, LUMEN_US, { ...ag, transcripts: true });
+    // A cloud id in the event is Claude Code's alone: it is left out for an Antigravity key.
+    const r = await handleWorkSessionEvent(post(header, start({ branch: `feat/work-${t.ref}-export`, where: "cloud", cloudId: "session_abc123" })), deps);
+    expect(r.status).toBe(201);
+    const b = await json(r);
+    expect(b.transcript).toMatchObject({ on: false });
+    expect(b.context).toContain(`This chat is recorded in Work as session ${b.session} for Work task ${t.ref}`);
+    expect(await getWorkSession(ORG, b.session, "us", w.deps as WorkSessionStores)).toMatchObject({ keyId: key.id, app: "antigravity", where: "local", cloudId: null });
+    const stop = await handleWorkSessionEvent(post(header, { v: 1, event: "stop", agentSessionId: agentId(1), status: "waiting" }), deps);
+    expect(stop.status).toBe(200);
+  });
+
+  it("refuses an Antigravity key's events while the Sites tools are off, with its own line", async () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    const { header } = await storedKey(w.control, NINA, LUMEN_US, ag);
+    const r = await handleWorkSessionEvent(post(header, start()), deps);
+    expect(r.status).toBe(403);
+    expect(await json(r)).toMatchObject({ error: "sites_off", context: STOPPED_LINES.sites_off });
+  });
+
+  it("still refuses a script's key and Record coding sessions off, and a key without Work never reaches sessions", async () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    for (const over of [{ app: "script" as const, access: "read" as const }, { app: "script" as const }]) {
+      const script = await storedKey(w.control, NINA, LUMEN_US, over);
+      expect(await json(await handleWorkSessionEvent(post(script.header, start()), deps))).toMatchObject({ error: "sessions_app", context: STOPPED_LINES.sessions_app });
+    }
+    const off = await storedKey(w.control, NINA, LUMEN_US, { ...ag, sessions: false });
+    expect(await json(await handleWorkSessionEvent(post(off.header, start()), deps))).toMatchObject({ error: "sessions_off" });
+    const sitesOnly = await storedKey(w.control, NINA, LUMEN_US, { app: "antigravity", permissions: ["sites"] });
+    const r = await handleWorkSessionEvent(post(sitesOnly.header, start()), deps);
+    expect(r.status).toBe(403);
+    expect(await json(r)).toMatchObject({ error: "no_work" });
+  });
+});
+
 describe("the session read", () => {
   it("reads get_session by its id for a script", async () => {
     const { header } = await storedKey(w.control, NINA, LUMEN_US);

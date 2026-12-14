@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
-import { isDay, WhoSchema, WORK_KEY_ID, WORK_SESSION_ID, WORK_TASK_ID, WorkSourceSchema } from "../types";
+import { isDay, SESSION_APPS, WhoSchema, WORK_KEY_ID, WORK_SESSION_ID, WORK_TASK_ID, WorkSourceSchema } from "../types";
 
 export { WORK_SESSION_ID };
 
 /**
- * Coding sessions (K's Work slice, plan decisions S1 to S19): one Claude Code chat, recorded by the
- * hook on a person's computer through their Work key, kept on the tasks it worked on.
+ * Coding sessions (K's Work slice, plan decisions S1 to S19): one Claude Code chat, or from website
+ * builder slice 4 one Antigravity conversation, recorded by the hook on a person's computer through
+ * their Work key, kept on the tasks it worked on.
  *
  * - `work_sessions`: one document a session, in the regional database of the brand its key was
  *   made in, written only through src/lib/tenant/workSessions.ts. Its id is worked out from the key
@@ -23,8 +24,9 @@ export { WORK_SESSION_ID };
 
 export const WORK_SESSION_NOTE_ID = /^wn_[a-z2-7]{20}$/;
 /**
- * Claude Code's own session id (a UUID on a computer); never shown as anything but the resume line.
- * It starts with a letter or a digit, so the resume line can never carry one of Claude Code's flags.
+ * Claude Code's own session id (a UUID on a computer), or Antigravity's conversation id; never shown
+ * as anything but Claude Code's resume line. It starts with a letter or a digit, so the resume line
+ * can never carry one of Claude Code's flags.
  */
 export const AGENT_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 /** A cloud session's id on claude.ai, `session_` and its letters. */
@@ -191,7 +193,8 @@ export const WorkSessionSchema = z
     region: z.enum(["us", "eu", "asia"]),
     keyId: z.string().regex(WORK_KEY_ID),
     userId: z.string().regex(PLAIN_ID),
-    app: z.literal("claude_code"),
+    /** The app the chat ran in, from its key: Claude Code, or Antigravity (website builder slice 4). */
+    app: z.enum(SESSION_APPS),
     agentSessionId: AgentSessionIdSchema,
     where: z.enum(["local", "cloud"]),
     cloudId: z.string().regex(CLOUD_SESSION_ID).nullable(),

@@ -25,6 +25,7 @@ import {
   DEFAULT_WORK_KEY_EXPIRY,
   isExpiringWorkKey,
   isLiveWorkKey,
+  isSessionApp,
   keyPermissions,
   recordsSessions,
   WORK_KEY_ACCESS,
@@ -235,10 +236,10 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
   if (!keys.length) return [];
   const now = nowOf(deps);
   const brands = await brandFacts(scope, keys.map((k) => k.brandId), deps);
-  // Each Claude Code key's sessions, counted in its brand's region; a count that fails reads as none.
+  // Each Claude Code and Antigravity key's sessions, counted in its brand's region; a count that fails reads as none.
   const counts = new Map<string, number>();
   await mapLimit(
-    keys.filter((k) => k.app === "claude_code"),
+    keys.filter((k) => isSessionApp(k.app)),
     5,
     async (k) => counts.set(k.id, await countWorkSessionsOfKey(k.id, brands.get(k.brandId)!.region, deps).catch(() => 0)),
   );
@@ -286,7 +287,7 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       revokedWhyLabel: k.revokedWhy ? WORK_KEY_REVOKE_LABEL[k.revokedWhy] : null,
       canRevoke: state !== "revoked" && mayRevoke(scope, k, orgBrands),
       records: recordsSessions(k) && writeBack.get(k.brandId) === true,
-      sessions: k.app === "claude_code" ? (counts.get(k.id) ?? 0) : null,
+      sessions: isSessionApp(k.app) ? (counts.get(k.id) ?? 0) : null,
       transcripts: k.transcripts === true,
       opens: keyPermissions(k),
       opensLabel: keyPermissions(k).map((p) => WORK_KEY_PERMISSION_LABEL[p]).join(" and "),
@@ -393,8 +394,9 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
     revokedBy: null,
     revokedWhy: null,
     revokedMark: null,
-    // Only a Claude Code key that opens Work and writes back records sessions (decision S15); a transcript needs a session.
-    sessions: input.app === "claude_code" && opensWork && writeBack && input.sessions,
+    // Only a Claude Code or Antigravity key that opens Work and writes back records sessions (decision S15);
+    // a transcript needs a session, and comes from Claude Code only.
+    sessions: isSessionApp(input.app) && opensWork && writeBack && input.sessions,
     transcripts: input.app === "claude_code" && opensWork && writeBack && input.sessions && input.transcripts,
     // Kept only while Sites is on, so a copy with it off stores keys exactly as before.
     ...(sitesOn ? { permissions } : {}),

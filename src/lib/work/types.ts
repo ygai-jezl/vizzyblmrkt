@@ -95,6 +95,13 @@ export const WORK_SESSION_ID = /^ws_[a-z2-7]{20}$/;
 /** The apps a Work key is made for. A script is always read only. */
 export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script", "antigravity"] as const;
 export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
+/**
+ * The apps whose chats Work records as coding sessions: Claude Code, and from website builder
+ * slice 4 Antigravity (its keys exist only while SITES_MCP_ENABLED is on, and the session routes
+ * check the switch again). Transcripts come from Claude Code only.
+ */
+export const SESSION_APPS = ["claude_code", "antigravity"] as const satisfies readonly WorkKeyApp[];
+export type SessionApp = (typeof SESSION_APPS)[number];
 /** The largest ref; the task page's address takes 1 to 6 digits. */
 export const MAX_WORK_REF = 999_999;
 

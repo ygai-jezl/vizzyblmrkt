@@ -44,6 +44,7 @@ describe("a session's name on rows", () => {
     expect(sessionWhoWords(tom, "Studio Mac", "uid_priya", {})).toBe("Claude Code, with a former team member's key");
     expect(sessionWhoWords({ ...tom, where: "cloud" }, "Laptop", "uid_tom", names)).toBe("Claude Code in the cloud, with your key Laptop");
     expect(sessionWhoWords(tom, null, "uid_priya", names)).toBe("Claude Code, with Tom's key");
+    expect(sessionWhoWords({ ...tom, app: "antigravity" }, "Studio Mac", "uid_priya", names)).toBe("Antigravity, with Tom's key Studio Mac");
   });
 
   it("says last active as minutes under an hour, then a time, then a date, in the brand's time zone", () => {
@@ -57,6 +58,8 @@ describe("a session's name on rows", () => {
     const s = hearth({ keyId: TOM_KEY });
     expect(resumeLineOf(s)).toBe(`claude --resume ${s.agentSessionId}`);
     expect(resumeLineOf({ ...s, where: "cloud", cloudId: "session_01AbC" })).toBe("claude --teleport session_01AbC");
+    // An Antigravity conversation reopens from Antigravity's own list: no line.
+    expect(resumeLineOf({ ...s, app: "antigravity" })).toBeNull();
   });
 
   it("never puts one of Claude Code's flags in the resume line: an id must start with a letter or a digit", () => {
@@ -65,7 +68,7 @@ describe("a session's name on rows", () => {
     expect(HookEventSchema.safeParse({ v: 1, event: "start", source: "startup", agentSessionId: "_abcdefgh" }).success).toBe(false);
     expect(HookEventSchema.safeParse({ v: 1, event: "start", source: "startup", agentSessionId: "0b6f2c1e-6a0f-4c3e-9d2b-7e1f00aa5c11" }).success).toBe(true);
     // A record that holds one anyway (written before this check) gives the plain line.
-    expect(resumeLineOf({ where: "local", agentSessionId: flag, cloudId: null })).toBe("claude --resume");
+    expect(resumeLineOf({ app: "claude_code", where: "local", agentSessionId: flag, cloudId: null })).toBe("claude --resume");
   });
 
   it("says who opens a transcript, with you for its own person and no owners for a brand on its own", () => {

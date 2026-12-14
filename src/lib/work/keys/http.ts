@@ -16,7 +16,8 @@ import { HookEventSchema, WORK_SESSION_LIMITS } from "../sessions/types";
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
-import { keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
+import { isSessionApp, keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
 /**
@@ -342,7 +343,8 @@ async function withStoppedLine(response: Response): Promise<Response> {
 
 /**
  * POST /api/v2/work/sessions/events: one of the hook's events (start, stop, compact or end) for a
- * person's Claude Code chat, through their Work key (plan section 6b). It answers the session, its
+ * person's Claude Code chat, or from website builder slice 4 their Antigravity conversation (start
+ * and stop, while SITES_MCP_ENABLED is on), through their Work key (plan section 6b). It answers the session, its
  * task, the lines the model reads first, the facts PreCompact prints, and where the transcript
  * stands; or a refusal with the line the hook shows when Work isn't recording.
  */
@@ -358,7 +360,9 @@ export async function handleWorkSessionEvent(req: Request, deps: WorkKeyHttpDeps
   const answer = async (): Promise<Response> => {
     const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
     if (await limit(`key:${call.key.id}`, KEY_HOOK_LIMIT)) return hookSaid("hook_limited", 429, { "retry-after": "60" });
-    if (call.key.app !== "claude_code") return hookSaid("sessions_app", 403);
+    if (!isSessionApp(call.key.app)) return hookSaid("sessions_app", 403);
+    // Antigravity's chats follow the Sites tools' switch (website builder slice 4): its keys exist only while it is on.
+    if (call.key.app === "antigravity" && !isSitesMcpEnabled()) return hookSaid("sites_off", 403);
     const access = await call.access();
     if (access !== "write") return hookSaid(access, 403);
     if (!recordsSessions(call.key)) return hookSaid("sessions_off", 403);
@@ -423,7 +427,9 @@ export async function handleWorkTranscriptPart(req: Request, id: string, part: s
   }
   const { call } = g;
   const answer = async (): Promise<Response> => {
-    if (call.key.app !== "claude_code") return hookSaid("sessions_app", 403);
+    if (!isSessionApp(call.key.app)) return hookSaid("sessions_app", 403);
+    // Antigravity's transcript format isn't documented, so its chats are recorded without one.
+    if (call.key.app !== "claude_code") return hookSaid("transcripts_app", 403);
     const access = await call.access();
     if (access !== "write") return hookSaid(access, 403);
     if (!recordsSessions(call.key)) return hookSaid("sessions_off", 403);

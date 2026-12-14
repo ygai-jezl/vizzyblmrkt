@@ -6,7 +6,7 @@ import { Button, inputClass } from "@/components/admin/connect/ui";
 import { useSignOut } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
-import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
+import { isSessionApp, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
@@ -61,15 +61,19 @@ export function appsFor(sites: boolean | undefined): WorkKeyApp[] {
   return WORK_KEY_APPS.filter((a) => a !== "antigravity" || sites === true);
 }
 
-/** A key keeps transcripts only when it records sessions and the organisation keeps them (decision S15). */
+/** A key keeps transcripts only when it records sessions, is Claude Code's, and the organisation keeps them (decision S15). */
 export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts" | "permissions">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
-  return recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
+  return form.app === "claude_code" && recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
 }
 
-/** Only a Claude Code key that opens Work and writes back records coding sessions (decision S15). */
+/**
+ * Only a Claude Code or Antigravity key that opens Work and writes back records coding sessions
+ * (decision S15). An Antigravity key opens Sites alone until Work is ticked.
+ */
 export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "permissions">, writeBack: boolean): boolean | null {
-  if (form.permissions && !form.permissions.includes("work")) return null;
-  return form.app === "claude_code" && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
+  const opens = form.permissions ?? (form.app === "antigravity" ? ["sites"] : ["work"]);
+  if (!opens.includes("work")) return null;
+  return isSessionApp(form.app) && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
 }
 
 /** The access a key gets: a script, and every key where the plan connects read only, reads only. */
@@ -164,7 +168,7 @@ export function MakeKeyFields({
           <input type="checkbox" className="mt-0.5" checked={records} onChange={(e) => onChange({ ...form, sessions: e.target.checked })} />
           <span>
             <span className="font-medium">{SESSION_COPY.record}</span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{SESSION_COPY.recordHint}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{form.app === "antigravity" ? SESSION_COPY.recordHintAntigravity : SESSION_COPY.recordHint}</span>
           </span>
         </label>
       ) : null}

@@ -25,7 +25,7 @@ import {
 import type { Tenant } from "@/lib/types/tenant";
 import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
-import { recordsSessions, WORK_KEY_LIMITS, type WorkKey } from "../keys/types";
+import { isSessionApp, recordsSessions, WORK_KEY_LIMITS, type SessionApp, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
 import { ok, refuse, type WorkResult } from "../result";
 import { dayIn } from "../schedule";
@@ -35,7 +35,7 @@ import { WORK_LIMITS, type EntryState, type WorkTask, type WorkWho } from "../ty
 import { compactFacts, contextLines, type ContextTask, type LastSession } from "./context";
 import { workSessionId } from "./ids";
 import { scanNoteText } from "./lines";
-import { linkPlan, refFromBranch, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
+import { linkPlan, refFromBranch, startedNote, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
 import { transcriptAnswer, type TranscriptAnswer } from "./transcript";
 import { BranchSchema, FolderSchema, WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
 import { SESSION_AGENT_LINES, type SessionCan } from "./view";
@@ -221,7 +221,7 @@ export async function linkSessionTo(scope: WorkScope, session: WorkSession, task
   if (plan.already) return ok({ outcome: "linked_already", session: r.ok ? r.session : session, stream: plan.stream });
   if (!r.ok) return refuse("session_missing");
   await noteOnTask(scope, plan.stream, session.id, "linked", tool, deps);
-  if (r.session.state !== "closed") await writeStreamRows(scope, r.session, [plan.stream], r.session.state === "active" ? "doing" : "waiting", r.session.state === "active" ? STREAM_NOTES.started : STREAM_NOTES.paused, deps, tool);
+  if (r.session.state !== "closed") await writeStreamRows(scope, r.session, [plan.stream], r.session.state === "active" ? "doing" : "waiting", r.session.state === "active" ? startedNote(r.session.app) : STREAM_NOTES.paused, deps, tool);
   return ok({ outcome: "linked", session: r.session, stream: plan.stream });
 }
 
@@ -308,7 +308,9 @@ const refuseEvent = (error: SessionEventRefusal, status: 404 | 409 | 429): Sessi
 /** A new session's record, as its first start makes it. */
 function newSession(call: SessionCall, id: string, e: StartEvent, now: Date, day: string): WorkSession {
   const at = now.toISOString();
-  const cloud = e.where === "cloud" && e.cloudId ? e.cloudId : null;
+  // The app comes from the key, never the event. Only Claude Code runs in claude.ai's cloud.
+  const app: SessionApp = isSessionApp(call.key.app) ? call.key.app : "claude_code";
+  const cloud = app === "claude_code" && e.where === "cloud" && e.cloudId ? e.cloudId : null;
   return {
     id,
     organisationId: call.scope.organisationId,
@@ -316,7 +318,7 @@ function newSession(call: SessionCall, id: string, e: StartEvent, now: Date, day
     region: call.brand.region,
     keyId: call.key.id,
     userId: call.key.userId,
-    app: "claude_code",
+    app,
     agentSessionId: e.agentSessionId,
     where: cloud ? "cloud" : "local",
     cloudId: cloud,
@@ -505,7 +507,7 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
     );
     if (!r.ok) return refuseEvent("session_not_started", 404);
     let s = r.session;
-    if (resumed && s.streams.length) await writeStreamRows(scope, s, s.streams, "doing", STREAM_NOTES.started, deps, "work_hook");
+    if (resumed && s.streams.length) await writeStreamRows(scope, s, s.streams, "doing", startedNote(s.app), deps, "work_hook");
     s = await linkByBranch(scope, s, deps);
     return { ok: true, status: r.before ? 200 : 201, value: await answerFor(call, scope, s, deps, { context: true }) };
   }
@@ -795,8 +797,8 @@ export async function sessionsInFlight(scope: WorkScope, sessionIds: readonly st
 export function keySessionWords(key: Pick<WorkKey, "app" | "access" | "sessions">, s: CallSession, access: "write" | "read_only" | "plan_read_only" = "write"): { records: string; session: string | null } {
   if (!recordsSessions(key) || access !== "write") {
     const why =
-      key.app !== "claude_code"
-        ? "Work records coding sessions from Claude Code only, for now."
+      !isSessionApp(key.app)
+        ? KEY_CALL_MESSAGES.sessions_app
         : key.access !== "read_write"
           ? "A Read only key records none."
           : !key.sessions
@@ -804,7 +806,10 @@ export function keySessionWords(key: Pick<WorkKey, "app" | "access" | "sessions"
             : KEY_CALL_MESSAGES.plan_read_only;
     return { records: `This key records no coding sessions. ${why}`, session: null };
   }
-  const records = `This key records each Claude Code chat its hook sees as a coding session, with its summaries and closing note. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`;
+  const records =
+    key.app === "antigravity"
+      ? `This key records each Antigravity conversation its hook sees as a coding session, with its closing note, and no transcript. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`
+      : `This key records each Claude Code chat its hook sees as a coding session, with its summaries and closing note. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`;
   if (!s.ok) return { records, session: null };
   return { records, session: s.session ? `This call is session ${s.session.id}.` : s.ambiguous ? SESSION_AGENT_LINES.passSession : SESSION_AGENT_LINES.quietCall };
 }

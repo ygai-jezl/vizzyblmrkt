@@ -3,6 +3,7 @@ import { partWords, partsLeftWords } from "../parts";
 import { dayIn } from "../schedule";
 import { possessive, whenWords } from "../screenWords";
 import { dayOf, timeOf } from "../words";
+import { WORK_KEY_APP_LABEL } from "../keys/types";
 import { AGENT_SESSION_ID, CLOUD_SESSION_ID, WORK_SESSION_LIMITS, type WorkSession, type WorkSessionActivity, type WorkSessionNote, type WorkSessionNoteKind, type WorkSessionState } from "./types";
 
 /**
@@ -30,6 +31,7 @@ export const SESSION_COPY = {
   closingNote: "Closing note",
   record: "Record coding sessions",
   recordHint: "Each Claude Code chat on this computer is kept on its task: who ran it, the branch, its pull requests, summaries and closing note.",
+  recordHintAntigravity: "Each Antigravity conversation on this computer is kept on its task once the hook is installed: who ran it, the branch, its pull requests and closing note. No transcript is kept.",
   keepTranscripts: "Keep full transcripts of coding sessions",
   removeTitle: "Remove this coding session?",
   removeAbout: "Its record, summaries and notes go now, and its transcript with them. Each task it worked on keeps a line saying a session was removed, with no words from it.",
@@ -103,21 +105,24 @@ export function cloudAddressOf(cloudId: string | null): string | null {
 /**
  * The line that resumes a session: from the same folder on the same computer, or a cloud session in
  * any terminal. An id that isn't Claude Code's own shape (one starting with a dash would read as a
- * flag) gives the plain line, which lists the folder's chats to pick from.
+ * flag) gives the plain line, which lists the folder's chats to pick from. An Antigravity
+ * conversation has none: it reopens from Antigravity's own list.
  */
-export function resumeLineOf(s: Pick<WorkSession, "where" | "agentSessionId" | "cloudId">): string {
+export function resumeLineOf(s: Pick<WorkSession, "app" | "where" | "agentSessionId" | "cloudId">): string | null {
+  if (s.app === "antigravity") return null;
   if (s.where === "cloud" && s.cloudId && CLOUD_SESSION_ID.test(s.cloudId)) return `claude --teleport ${s.cloudId}`;
   return AGENT_SESSION_ID.test(s.agentSessionId) ? `claude --resume ${s.agentSessionId}` : "claude --resume";
 }
 
 /**
  * Who ran a session, on rows: "Claude Code, with Tom's key Studio Mac", "with your key Laptop" for
- * its own person, "with a former team member's key" once they left, and "Claude Code in the
- * cloud" for a cloud session. A key that couldn't be read leaves the key out. A session with its
- * chat's name shows the name first, and these words after it.
+ * its own person, "with a former team member's key" once they left, "Claude Code in the cloud"
+ * for a cloud session, and "Antigravity" for an Antigravity conversation. A key that couldn't be
+ * read leaves the key out. A session with its chat's name shows the name first, and these words
+ * after it.
  */
-export function sessionWhoWords(s: Pick<WorkSession, "where" | "userId">, keyName: string | null, me: string, names: Readonly<Record<string, string>>): string {
-  const app = s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code";
+export function sessionWhoWords(s: Pick<WorkSession, "app" | "where" | "userId">, keyName: string | null, me: string, names: Readonly<Record<string, string>>): string {
+  const app = s.app === "antigravity" ? WORK_KEY_APP_LABEL.antigravity : s.where === "cloud" ? "Claude Code in the cloud" : WORK_KEY_APP_LABEL.claude_code;
   if (s.userId === me) return keyName ? `${app}, with your key ${keyName}` : `${app}, with your key`;
   if (!Object.hasOwn(names, s.userId)) return `${app}, with a former team member's key`;
   const whose = `${possessive(names[s.userId]!)} key`;
@@ -208,7 +213,8 @@ export interface SessionRowView {
   closedLine: string | null;
   /** The tasks it works on that the reader sees: "#42". */
   tasks: string[];
-  resume: { line: string; label: string };
+  /** Claude Code's resume line; null for an Antigravity conversation. */
+  resume: { line: string; label: string } | null;
   cloud: { href: string; label: string } | null;
   notes: SessionNoteView[];
   closing: SessionNoteView | null;
@@ -299,7 +305,7 @@ export function sessionRow(
     stateLabel: SESSION_STATE_LABEL[s.state],
     closedLine: s.closed ? `Closed ${closedWhen(s.closed.at, o)}` : null,
     tasks: s.taskIds.flatMap((id) => (refs.has(id) ? [`#${refs.get(id)}`] : [])),
-    resume: { line: resumeLineOf(s), label: SESSION_COPY.copyResume },
+    resume: ((line) => (line ? { line, label: SESSION_COPY.copyResume } : null))(resumeLineOf(s)),
     cloud: cloud ? { href: cloud, label: SESSION_COPY.openCloud } : null,
     notes: views,
     closing: views.find((v) => v.id === s.notes.closingId) ?? null,
@@ -415,7 +421,7 @@ export function sessionAgentLine(input: { session: WorkSession; summary: WorkSes
   const preview = (n: WorkSessionNote | null) => (n && !n.textRemoved ? quoted(clip(n.text, WORK_SESSION_LIMITS.previewChars), o.by) : null);
   return {
     id: s.id,
-    app: s.where === "cloud" ? "Claude Code in the cloud" : "Claude Code",
+    app: s.app === "antigravity" ? WORK_KEY_APP_LABEL.antigravity : s.where === "cloud" ? "Claude Code in the cloud" : WORK_KEY_APP_LABEL.claude_code,
     by: o.by,
     person: o.person,
     ...(s.repo ? { repo: s.repo.name } : {}),

@@ -1833,6 +1833,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Google Docs, Slides and Sheets picked from Drive in a programme's Knowledge, read
+  # by the app itself (needs CONNECTOR_GOOGLE_DRIVE_ENABLED).
+  - variable: KNOWLEDGE_GOOGLE_DRIVE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Disconnect also cancels YouGrow's access at GitLab and on an older GitHub connection.
   - variable: CONNECTOR_REVOKE_ENABLED
     value: "false"

@@ -412,6 +412,8 @@ export const SLIDES_WORDS = {
   /** The file's name in Drive. */
   fileName: (title: string, n: number) => `${title}, version ${n}`,
   eachSave: (title: string, n: number) => `Each save makes a new file in your Drive named "${title}, version ${n}". YouGrow never changes it afterwards.`,
+  /** Under eachSave: whose Drive, by the connection's Google account. */
+  goesIn: (account: string) => `It goes in the Drive of ${account}.`,
   needs: (n: number) => `${n} ${n === 1 ? "slide still has" : "slides still have"} Needs. They go in each slide's speaker notes, not on the slide.`,
   save: "Save to Google Slides",
   cancel: "Cancel",

@@ -26,6 +26,18 @@ describe("Save to Google Slides: what the dialog says", () => {
     expect(r.lines).toHaveLength(2);
   });
 
+  it("names the Google account a save goes to, under the line on each save, only when its address is known", () => {
+    const r = slidesDialogLines({ ...base, account: "alex@example.com", needs: 1 });
+    expect(r.lines[1]).toBe('Each save makes a new file in your Drive named "Acme pre-seed, version 5". YouGrow never changes it afterwards.');
+    expect(r.lines[2]).toBe("It goes in the Drive of alex@example.com.");
+    expect(r.lines[3]).toBe(SLIDES_WORDS.needs(1));
+    expect(slidesDialogLines({ ...base, account: null }).lines).toHaveLength(2);
+    expect(slidesDialogLines({ ...base, account: "" }).lines).toHaveLength(2);
+    // The account is for a ready save only: no connection, someone else's or changes not saved say only that.
+    expect(slidesDialogLines({ ...base, account: "alex@example.com", state: "not_signer" }).lines).toEqual([SLIDES_WORDS.notSigner]);
+    expect(slidesDialogLines({ ...base, account: "alex@example.com", dirty: true }).lines).toEqual([SLIDES_WORDS.saveFirst]);
+  });
+
   it("shows no UK reminder for a lender pack, and says where Needs go", () => {
     const r = slidesDialogLines({ ...base, audience: "lender", needs: 2 });
     expect(r.lines).not.toContain(UK_PROMOTION_REMINDER);
@@ -62,6 +74,13 @@ describe("Save to Google Slides on the deck page", () => {
     expect(studio()).not.toContain(SLIDES_WORDS.button);
     expect(studio({ slidesSave: { state: "ready" } })).toContain(SLIDES_WORDS.button);
     expect(studio({ slidesSave: { state: "connect" } })).toContain(SLIDES_WORDS.button);
+  });
+
+  it("renders the Google account's line under the line on each save", () => {
+    const props = { open: true, busy: false, onSave: () => {}, onCancel: () => {} };
+    const out = clean(renderToStaticMarkup(createElement(SlidesDialog, { ...base, ...props, account: "alex@example.com" })));
+    expect(out).toContain(SLIDES_WORDS.goesIn("alex@example.com"));
+    expect(out.indexOf("Each save makes")).toBeLessThan(out.indexOf(SLIDES_WORDS.goesIn("alex@example.com")));
   });
 
   it("lists the copies in the Versions drawer, each with Open, and says they stay in Drive", () => {
@@ -107,6 +126,8 @@ describe("Save to Google Slides in the help", () => {
     expect(on).toContain('id="slides"');
     expect(on).toContain(SLIDES_WORDS.notSigner);
     expect(on).toContain(SLIDES_WORDS.copiesStay);
+    expect(on).toContain(SLIDES_WORDS.goesIn("alex@example.com"));
+    expect(on).toContain("a save uses the one you connected most recently");
     // An ended sign in names the button the connection's card shows, and the help row says the same.
     const { CARD_BUTTONS } = await import("@/lib/connectors/messages");
     expect(SLIDES_WORDS.signInRefused).toContain(`Press ${CARD_BUTTONS.reconnect} on it in Connected data`);

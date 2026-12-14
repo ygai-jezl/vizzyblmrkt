@@ -299,13 +299,15 @@ describe("saving a deck to Google Slides", () => {
 
 describe("the deck page's Save to Google Slides state", () => {
   const theme = { loadTenant: async () => null, logos: async () => [], fonts: async () => [] };
-  const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none", granted = true) => {
+  const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none", granted = true, label: string | null = "alex@example.com") => {
     const doc = (await readRaiseDoc(ACME, docId, { db }))!;
-    return (await deckView(ctx, doc, { db, theme, granted: async () => granted, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" } : { state }) })).slidesSave;
+    return (await deckView(ctx, doc, { db, theme, granted: async () => granted, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label } : { state }) })).slidesSave;
   };
 
   it("tells an admin whether they can save, must connect, or aren't the signer, and tells a member nothing", async () => {
-    expect(await view(ACME, "ready")).toEqual({ state: "ready" });
+    // Ready names the Google account the save goes to, when Google named its address.
+    expect(await view(ACME, "ready")).toEqual({ state: "ready", account: "alex@example.com" });
+    expect(await view(ACME, "ready", true, null)).toEqual({ state: "ready", account: null });
     expect(await view(ACME, "not_signer")).toEqual({ state: "not_signer" });
     expect(await view(ACME, "none")).toEqual({ state: "connect" });
     expect(await view(ACME_MEMBER, "ready")).toBeNull();

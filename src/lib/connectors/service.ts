@@ -880,12 +880,15 @@ function savesFiles(conn: DataConnection, m: ConnectorManifest | null): m is Con
 }
 
 /**
- * Where this admin can save a file, without opening any token: ready with the connection they last
- * signed in to (the newest when there are several), not_signer when the brand has one but someone
- * else signed in to it, none when it has none. Only for an admin who may check connections; a
- * connector turned off on this copy counts as none.
+ * Where this admin can save a file, without opening any token: ready with the connection they
+ * signed in to (the one made most recently when there are several), not_signer when the brand has
+ * one but someone else signed in to it, none when it has none. Only for an admin who may check
+ * connections; a connector turned off on this copy counts as none. Chosen by createdAt, which never
+ * changes, then by id, so Check now or a sign in again never moves a save to another Drive. Its
+ * label is the Google account's address, null when Google named none (the label is the connector's
+ * name then).
  */
-export type SaveTarget = { state: "ready"; connectionId: string; label: string } | { state: "not_signer" } | { state: "none" };
+export type SaveTarget = { state: "ready"; connectionId: string; label: string | null } | { state: "not_signer" } | { state: "none" };
 
 export async function saveTargetFor(ctx: TenantContext, actor: ConnectorActor, deps: ServiceDeps = {}): Promise<SaveTarget> {
   const rows = (await forTenant(ctx, deps.db).dataConnections.find({ limit: LIST_LIMIT })).filter(
@@ -893,8 +896,10 @@ export async function saveTargetFor(ctx: TenantContext, actor: ConnectorActor, d
   );
   if (!rows.length) return { state: "none" };
   const mine = actor.kind === "human" && actor.uid ? rows.filter((c) => c.ownerUid === actor.uid) : [];
-  const newest = mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  return newest ? { state: "ready", connectionId: newest.id, label: newest.label } : { state: "not_signer" };
+  const newest = mine.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))[0];
+  if (!newest) return { state: "not_signer" };
+  const named = newest.label && newest.label !== getConnector(newest.connectorId)?.name ? newest.label : null;
+  return { state: "ready", connectionId: newest.id, label: named };
 }
 
 /**

@@ -493,6 +493,11 @@ export default function RaiseKitHelp({
               Each save makes a new file named after the deck and its version, such as Acme pre-seed, version 5. YouGrow never
               changes or deletes it afterwards.
             </li>
+            <li>
+              <strong>{SLIDES_WORDS.title}</strong> names the Google account whose Drive it goes in, such as:{" "}
+              {SLIDES_WORDS.goesIn("alex@example.com")} With two of your Google accounts connected, a save uses the one you connected most
+              recently.
+            </li>
             <li>The words, tables and speaker notes are text you can change in Slides. Charts are pictures.</li>
             <li>
               Needs don&apos;t go on the slides: each slide&apos;s speaker notes list them under {SLIDES_WORDS.stillToAdd}. A number

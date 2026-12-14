@@ -637,6 +637,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           open={panel === "slides"}
           busy={busy === "slides"}
           state={view.slidesSave.state}
+          account={view.slidesSave.account ?? null}
           dirty={dirty}
           audience={view.audience}
           title={view.title}

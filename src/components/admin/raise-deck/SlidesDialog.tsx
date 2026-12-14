@@ -20,11 +20,13 @@ export interface SlidesDialogState {
   version: number;
   /** Slides that still have Needs. */
   needs: number;
+  /** The Google account a save goes to, when its address is known. */
+  account?: string | null;
 }
 
 /**
  * What the dialog says, and whether it offers Save: the UK reminder first (investor decks only),
- * then what each save makes and where Needs go. With no connection, someone else's, or changes not
+ * then what each save makes, whose Drive it goes in (when the address is known) and where Needs go. With no connection, someone else's, or changes not
  * saved yet, it says that instead and offers no Save. Pure.
  */
 export function slidesDialogLines(s: SlidesDialogState): { lines: string[]; canSave: boolean; connect: boolean } {
@@ -32,7 +34,12 @@ export function slidesDialogLines(s: SlidesDialogState): { lines: string[]; canS
   if (s.state === "not_signer") return { lines: [SLIDES_WORDS.notSigner], canSave: false, connect: false };
   if (s.dirty) return { lines: [SLIDES_WORDS.saveFirst], canSave: false, connect: false };
   return {
-    lines: [...(showsUkReminder(s.audience) ? [UK_PROMOTION_REMINDER] : []), SLIDES_WORDS.eachSave(s.title, s.version), ...(s.needs > 0 ? [SLIDES_WORDS.needs(s.needs)] : [])],
+    lines: [
+      ...(showsUkReminder(s.audience) ? [UK_PROMOTION_REMINDER] : []),
+      SLIDES_WORDS.eachSave(s.title, s.version),
+      ...(s.account ? [SLIDES_WORDS.goesIn(s.account)] : []),
+      ...(s.needs > 0 ? [SLIDES_WORDS.needs(s.needs)] : []),
+    ],
     canSave: true,
     connect: false,
   };

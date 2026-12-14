@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import type { DataConnection } from "@/lib/types/dataConnection";
 
 // Google Drive and Slides through the routes: Sign in with Google names the Google account as the
 // connection's account (nothing to pick), and the picker route hands the brand's admins what
@@ -528,5 +529,57 @@ describe("saving with a Drive connection (files.save)", () => {
     // Turned off on this copy, a connection saves nothing.
     vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
     expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
+  });
+
+  it("keeps saving to the Google account connected most recently, however recently the older one was checked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
+      const alex = await connect();
+      vi.setSystemTime(new Date("2026-12-10T09:00:00.000Z"));
+      address = "sam@example.com";
+      googleId = SAM;
+      const sam = await connect();
+      // Check now on the older connection moves its updatedAt past the newer one's, never the choice.
+      vi.setSystemTime(new Date("2026-12-14T09:00:00.000Z"));
+      address = "alex@example.com";
+      googleId = ALEX;
+      const check = (cid: string) => checkRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${cid}/check`, { method: "POST", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: cid }) });
+      expect((await check(alex)).status).toBe(200);
+      const [older, newer] = [db.raw("data_connections", alex) as DataConnection, db.raw("data_connections", sam) as DataConnection];
+      expect(older.createdAt < newer.createdAt).toBe(true);
+      expect(older.updatedAt > newer.updatedAt).toBe(true);
+      expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "ready", connectionId: sam, label: "sam@example.com" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names no account when Google gave no address: the label is then the connector's name", async () => {
+    address = "";
+    const id = await connect();
+    expect(db.raw("data_connections", id)).toMatchObject({ label: "Google Drive and Slides" });
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "ready", connectionId: id, label: null });
+  });
+
+  it("breaks a tie in creation time by id, so the choice never moves", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
+      const alex = await connect();
+      address = "sam@example.com";
+      googleId = SAM;
+      const sam = await connect();
+      const first = [alex, sam].sort()[0];
+      expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toMatchObject({ state: "ready", connectionId: first });
+      vi.setSystemTime(new Date("2026-12-14T09:00:00.000Z"));
+      const check = (cid: string) => checkRoute.POST(new Request(`${ORIGIN}/api/admin/connectors/connections/${cid}/check`, { method: "POST", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: cid }) });
+      googleId = first === alex ? SAM : ALEX;
+      address = first === alex ? "sam@example.com" : "alex@example.com";
+      expect((await check(first === alex ? sam : alex)).status).toBe(200);
+      expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toMatchObject({ state: "ready", connectionId: first });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

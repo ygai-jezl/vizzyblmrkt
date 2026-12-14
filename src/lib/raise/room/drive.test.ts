@@ -8,9 +8,9 @@ import { roomAdminChange, roomRead, type RoomRead } from "./api";
 import { ROOM_CHECK_BATCH, ROOM_CHECK_LIMIT, checkRoomFiles, checkStaleInBackground, staleFiles } from "./drive";
 import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, roomDocId } from "./store";
-import { ROOM_FILE_ANYONE, readyForInvestors, type RoomItemView } from "./types";
+import { ROOM_FILE_ANYONE, carriedFrom, readyForInvestors, type RoomItemView } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
-import { ROOM_DRIVE_WORDS, ROOM_MESSAGES, fileCheckLines } from "./words";
+import { ROOM_DRIVE_WORDS, ROOM_MESSAGES, fileCheckLines, shortDay } from "./words";
 import { DRIVE_SHARING, pickedFileMeta } from "@/lib/connectors/files";
 import { readRoomPack } from "./chat/pack";
 import { roomPageView } from "./pageView";
@@ -440,13 +440,13 @@ describe("Vizzy's read of a picked file", () => {
     for (const secret of [LINK, "docs.google.com", CONN, FILE]) expect(all).not.toContain(secret);
   });
 
-  it("gives the information line, and no check time when the connection couldn't be used", async () => {
+  it("gives the information line, and when Drive last answered while the connection couldn't be used", async () => {
     await ok(pick());
     expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ warning: null, info: ROOM_DRIVE_WORDS.people });
     await patchConnection({ status: "disconnected" });
     clock = new Date(NOW.getTime() + 7 * HOUR);
     await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } });
-    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: null, warning: null, info: ROOM_DRIVE_WORDS.disconnected });
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: NOW.toISOString(), warning: null, info: ROOM_DRIVE_WORDS.disconnected });
   });
 
   it("keeps a known link or internet warning, as of the last check, when the connection can't be used", async () => {
@@ -455,13 +455,15 @@ describe("Vizzy's read of a picked file", () => {
     await patchConnection({ status: "disconnected" });
     clock = new Date(NOW.getTime() + 7 * HOUR);
     await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } });
-    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "disconnected", anyone: "link" });
-    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: null, warning: ROOM_DRIVE_WORDS.lastLink, info: ROOM_DRIVE_WORDS.disconnected });
-    // The Room tab shows both lines, the warning first.
-    const check = (state: "paused" | "disconnected" | "signin_ended", anyone: "public" | "link" | "domain" | "people" | "unknown") => fileCheckLines({ at: clock.toISOString(), state, anyone });
-    expect(check("disconnected", "link")).toEqual([{ text: ROOM_DRIVE_WORDS.lastLink, warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
-    expect(check("paused", "public")).toEqual([{ text: ROOM_DRIVE_WORDS.lastPublic, warning: true }, { text: ROOM_DRIVE_WORDS.paused, warning: false }]);
-    expect(check("signin_ended", "link")[0]).toEqual({ text: ROOM_DRIVE_WORDS.lastLink, warning: true });
+    expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "disconnected", anyone: "link", drive: "ok", driveAt: NOW.toISOString() });
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: NOW.toISOString(), warning: ROOM_DRIVE_WORDS.lastLink(shortDay(NOW.toISOString())), info: ROOM_DRIVE_WORDS.disconnected });
+    // The Room tab shows both lines, the warning first, with the day Drive last answered.
+    const day = shortDay(NOW.toISOString());
+    const check = (state: "paused" | "disconnected" | "signin_ended", anyone: "public" | "link" | "domain" | "people" | "unknown") => fileCheckLines({ at: clock.toISOString(), state, anyone, drive: "ok", driveAt: NOW.toISOString() });
+    expect(check("disconnected", "link")).toEqual([{ text: ROOM_DRIVE_WORDS.lastLink(day), warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
+    expect(check("disconnected", "link")[0]!.text).toMatch(/^At the check on \d{1,2} [A-Z][a-z]{2}, anyone with the link could open this file\./);
+    expect(check("paused", "public")).toEqual([{ text: ROOM_DRIVE_WORDS.lastPublic(day), warning: true }, { text: ROOM_DRIVE_WORDS.paused, warning: false }]);
+    expect(check("signin_ended", "link")[0]).toEqual({ text: ROOM_DRIVE_WORDS.lastLink(day), warning: true });
     // Only people added, an organisation, or unknown: no warning, as before.
     for (const anyone of ["people", "domain", "unknown"] as const) expect(check("paused", anyone)).toEqual([{ text: ROOM_DRIVE_WORDS.paused, warning: false }]);
   });
@@ -521,12 +523,13 @@ describe("what investors are told is ready", () => {
     vi.stubEnv("RAISE_ROOM_VIZZY_ENABLED", "true");
     await checkAgainWith({ [FILE]: driveFile(FILE, { trashed: true }) });
     const cap = await checkAgainWhile({ status: "disconnected" });
-    expect(cap.file!.check).toMatchObject({ state: "disconnected", drive: "trashed" });
+    const trashedAt = new Date(NOW.getTime() + 7 * HOUR).toISOString();
+    expect(cap.file!.check).toMatchObject({ state: "disconnected", drive: "trashed", driveAt: trashedAt });
     expect((await page()).ready).toBe(1);
     expect((await capOnPage()).link).toBeNull();
     expect(await askLines()).toEqual(expect.arrayContaining(["Cap table: On its way", "Forecast or model: Ready"]));
-    expect(fileCheckLines(cap.file!.check)).toEqual([{ text: ROOM_DRIVE_WORDS.lastTrashed, warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
-    expect(await vizzyFile()).toMatchObject({ checkedAt: null, warning: ROOM_DRIVE_WORDS.lastTrashed, info: ROOM_DRIVE_WORDS.disconnected });
+    expect(fileCheckLines(cap.file!.check)).toEqual([{ text: ROOM_DRIVE_WORDS.lastTrashed(shortDay(trashedAt)), warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
+    expect(await vizzyFile()).toMatchObject({ checkedAt: trashedAt, warning: ROOM_DRIVE_WORDS.lastTrashed(shortDay(trashedAt)), info: ROOM_DRIVE_WORDS.disconnected });
     // The Room tab still counts what the team marked.
     expect((await ok(roomRead(ACME, deps()))).ready).toBe(2);
     // With Drive off: as before Drive.
@@ -538,13 +541,14 @@ describe("what investors are told is ready", () => {
   it("keeps a file last seen gone out of ready after its connection is paused", async () => {
     await checkAgainWith({});
     const cap = await checkAgainWhile({ pausedAt: clock.toISOString(), pausedBy: "usr_admin" });
-    expect(cap.file!.check).toMatchObject({ state: "paused", drive: "gone" });
+    const goneAt = new Date(NOW.getTime() + 7 * HOUR).toISOString();
+    expect(cap.file!.check).toMatchObject({ state: "paused", drive: "gone", driveAt: goneAt });
     expect((await page()).ready).toBe(1);
     expect((await capOnPage()).link).toBeNull();
     expect(await askLines()).toEqual(expect.arrayContaining(["Cap table: On its way"]));
-    expect(fileCheckLines(cap.file!.check)).toEqual([{ text: ROOM_DRIVE_WORDS.lastGone, warning: true }, { text: ROOM_DRIVE_WORDS.paused, warning: false }]);
-    // Paused again on the next check: what Drive last said still stays.
-    expect((await checkAgainWhile({})).file!.check).toMatchObject({ state: "paused", drive: "gone" });
+    expect(fileCheckLines(cap.file!.check)).toEqual([{ text: ROOM_DRIVE_WORDS.lastGone(shortDay(goneAt)), warning: true }, { text: ROOM_DRIVE_WORDS.paused, warning: false }]);
+    // Paused again on the next check: what Drive last said, and when, still stays.
+    expect((await checkAgainWhile({})).file!.check).toMatchObject({ state: "paused", drive: "gone", driveAt: goneAt });
   });
 
   it("offers Open for a file last seen ok after its connection is disconnected", async () => {
@@ -572,13 +576,20 @@ describe("what investors are told is ready", () => {
     await ok(pick());
     expect((await stored()).items.s_cap_table!.file!.check).toMatchObject({ state: "ok" });
     expect((await stored()).items.s_cap_table!.file!.check).not.toHaveProperty("drive");
+    expect((await stored()).items.s_cap_table!.file!.check).not.toHaveProperty("driveAt");
     expect((await page()).ready).toBe(2);
   });
 
-  it("reads a check kept before Drive's last answer was kept, as before", async () => {
+  it("reads a check kept before Drive's last answer, or its day, was kept, as before", async () => {
     const was = { at: clock.toISOString(), state: "disconnected" as const, anyone: "link" as const };
-    expect(fileCheckLines(was)).toEqual([{ text: ROOM_DRIVE_WORDS.lastLink, warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
+    expect(fileCheckLines(was)).toEqual([{ text: ROOM_DRIVE_WORDS.lastLink(""), warning: true }, { text: ROOM_DRIVE_WORDS.disconnected, warning: false }]);
+    expect(ROOM_DRIVE_WORDS.lastLink("")).toMatch(/^At the last check, /);
     expect(readyForInvestors({ status: "ready", file: { name: "", mimeType: "", editedAt: null, check: was } })).toBe(true);
+    // What Drive last said, kept without its day: said as at the last check, and still not ready.
+    const noDay = { ...was, drive: "trashed" as const };
+    expect(fileCheckLines(noDay)[0]).toEqual({ text: ROOM_DRIVE_WORDS.lastTrashed(""), warning: true });
+    expect(readyForInvestors({ status: "ready", file: { name: "", mimeType: "", editedAt: null, check: noDay } })).toBe(false);
+    expect(carriedFrom(noDay, "paused")).toEqual({ anyone: "link", drive: "trashed" });
   });
 
   it("is as before Drive with Drive off", async () => {
@@ -726,7 +737,7 @@ describe("recording checks", () => {
     expect((await stored()).items.s_cap_table!.file!.check.state).toBe("ok");
     await checkRoomFiles(ACME, ["s_forecast", "s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport: slow, limit: async () => false, log: () => {} } });
     const after = await stored();
-    expect(after.items.s_cap_table!.file!.check).toMatchObject({ state: "paused", anyone: "people", drive: "trashed" });
+    expect(after.items.s_cap_table!.file!.check).toMatchObject({ state: "paused", anyone: "people", drive: "trashed", driveAt: new Date(NOW.getTime() + 7 * HOUR + 1000).toISOString() });
     const page = roomPageView(after, { brand: "Acme", logo: null, name: null, firm: null }, { files: true });
     expect(page.sections.flatMap((s) => s.items).find((i) => i.name === "Cap table")!.link).toBeNull();
     expect(page.ready).toBe(1);

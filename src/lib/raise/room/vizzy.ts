@@ -11,8 +11,8 @@ import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "./flags";
 import { ROOM_HREF } from "./paths";
 import { readRoomChecked } from "./store";
 import { ROOM_SUGGEST_STATUSES, openRoomSuggestions, roomItemHref, suggestRoomChange, type SuggestRoomError } from "./suggestions";
-import { ROOM_ITEM_ID, ROOM_LIMITS as L, roomView, type RoomItemView, type RoomKit, type RoomStatus } from "./types";
-import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, checkedByDrive, fileCheckLines, fileKind } from "./words";
+import { ROOM_ITEM_ID, ROOM_LIMITS as L, driveAnsweredAt, roomView, type RoomItemView, type RoomKit, type RoomStatus } from "./types";
+import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, fileCheckLines, fileKind } from "./words";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED with VIZZY_RAISE_ENABLED), for Raise Ops'
@@ -109,7 +109,7 @@ export interface RoomFileForVizzy {
   /** "Google Slides", "PDF" and so on. */
   kind: string;
   editedAt: string | null;
-  /** When Drive last answered about it; null when the connection couldn't be used. */
+  /** When Drive last answered about it, even while the connection can't be used; null when that isn't known (checks kept before it was). */
   checkedAt: string | null;
   /** The Room tab's warning: anyone can open it, it is in the trash (where people it's shared with can still open it), Drive can't find it, or Drive no longer lets YouGrow check it; while the connection can't be used, what the last check found (in the trash, gone, no access, or anyone with the link or on the internet could open it). */
   warning: string | null;
@@ -193,7 +193,7 @@ function fileForVizzy(f: NonNullable<RoomItemView["file"]>): RoomFileForVizzy {
     name: f.name,
     kind: fileKind(f.mimeType),
     editedAt: f.editedAt,
-    checkedAt: checkedByDrive(f.check) ? f.check.at : null,
+    checkedAt: driveAnsweredAt(f.check),
     warning: lines.find((l) => l.warning)?.text ?? null,
     info: lines.find((l) => !l.warning)?.text ?? null,
   };

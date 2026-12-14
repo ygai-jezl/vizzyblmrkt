@@ -165,6 +165,8 @@ const RoomFileCheckSchema = z.object({
    * and in checks kept before it was.
    */
   drive: z.enum(ROOM_DRIVE_STATES).optional(),
+  /** When Drive gave that answer, beside `drive`. Absent in checks kept before it was. */
+  driveAt: z.string().max(40).optional(),
 });
 export type RoomFileCheck = z.infer<typeof RoomFileCheckSchema>;
 
@@ -176,17 +178,24 @@ export function driveSaid(check: RoomFileCheck | null | undefined): RoomDriveSta
   return isDriveState(check.state) ? check.state : (check.drive ?? null);
 }
 
+/** When Drive last answered about a file: the check's own time when Drive answered it, else the time it kept, or null. */
+export function driveAnsweredAt(check: RoomFileCheck | null | undefined): string | null {
+  if (!check) return null;
+  return isDriveState(check.state) ? check.at : (check.driveAt ?? null);
+}
+
 /**
  * What a check that didn't learn everything from Drive keeps from the check before it: who could open
- * the file (Drive didn't say), and, when the connection couldn't be used, what Drive last said. The
- * store works it out from the check kept at write time, so a slow round never brings back an older
- * answer under a newer time.
+ * the file (Drive didn't say), and, when the connection couldn't be used, what Drive last said and
+ * when. The store works it out from the check kept at write time, so a slow round never brings back
+ * an older answer under a newer time.
  */
-export function carriedFrom(was: RoomFileCheck | null | undefined, state: RoomFileState): Pick<RoomFileCheck, "anyone" | "drive"> {
+export function carriedFrom(was: RoomFileCheck | null | undefined, state: RoomFileState): Pick<RoomFileCheck, "anyone" | "drive" | "driveAt"> {
   const anyone = was?.anyone ?? "unknown";
   if (isDriveState(state)) return { anyone };
   const drive = driveSaid(was);
-  return { anyone, ...(drive ? { drive } : {}) };
+  const driveAt = drive ? driveAnsweredAt(was) : null;
+  return { anyone, ...(drive ? { drive } : {}), ...(driveAt ? { driveAt } : {}) };
 }
 
 const RoomFileSchema = z.object({

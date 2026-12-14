@@ -230,6 +230,9 @@ export function fileKind(mimeType: string): string {
   return KINDS[mimeType] ?? (mimeType.startsWith("image/") ? "Image" : mimeType.startsWith("video/") ? "Video" : "File");
 }
 
+/** "At the check on 12 Dec", or "At the last check" when the day isn't known. */
+const atCheck = (day: string) => (day ? `At the check on ${day}` : "At the last check");
+
 /** Pick from Drive in the data room (isRoomDriveEnabled): the Room tab's file lines. */
 export const ROOM_DRIVE_WORDS = {
   pick: "Pick from Drive",
@@ -249,12 +252,15 @@ export const ROOM_DRIVE_WORDS = {
   trashed: "This file is in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever, after 30 days. Restore it and change its sharing, or delete it forever in Drive.",
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
-  /** While the connection can't be used: what the last check Drive answered found, said as then. */
-  lastTrashed: "At the last check, this file was in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever.",
-  lastGone: "At the last check, Drive couldn't find this file for the Google account it came from. It may be deleted, or that account lost access.",
-  lastNoAccess: "At the last check, Drive no longer let YouGrow check this file.",
-  lastPublic: "At the last check, anyone on the internet could find and open this file.",
-  lastLink: "At the last check, anyone with the link could open this file. Investors you didn't invite could see it.",
+  /**
+   * While the connection can't be used: what the last check Drive answered found, said as then, with
+   * that check's day ("12 Dec"), or "At the last check" for a check kept before its day was.
+   */
+  lastTrashed: (day: string) => `${atCheck(day)}, this file was in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever.`,
+  lastGone: (day: string) => `${atCheck(day)}, Drive couldn't find this file for the Google account it came from. It may be deleted, or that account lost access.`,
+  lastNoAccess: (day: string) => `${atCheck(day)}, Drive no longer let YouGrow check this file.`,
+  lastPublic: (day: string) => `${atCheck(day)}, anyone on the internet could find and open this file.`,
+  lastLink: (day: string) => `${atCheck(day)}, anyone with the link could open this file. Investors you didn't invite could see it.`,
   paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",
   disconnected: "Not checked: the Google account this file came from is disconnected.",
   signinEnded: "Not checked: Google ended this connection's sign in. Sign in again in Settings › Connections › Connected.",
@@ -269,12 +275,13 @@ export const ROOM_DRIVE_WORDS = {
  */
 export function fileCheckLines(check: RoomFileCheck): Array<{ text: string; warning: boolean }> {
   const D = ROOM_DRIVE_WORDS;
+  const day = check.driveAt ? shortDay(check.driveAt) : "";
   const lastSaid = (): Array<{ text: string; warning: boolean }> => {
-    if (check.drive === "trashed") return [{ text: D.lastTrashed, warning: true }];
-    if (check.drive === "gone") return [{ text: D.lastGone, warning: true }];
-    if (check.drive === "no_access") return [{ text: D.lastNoAccess, warning: true }];
-    if (check.anyone === "public") return [{ text: D.lastPublic, warning: true }];
-    if (check.anyone === "link") return [{ text: D.lastLink, warning: true }];
+    if (check.drive === "trashed") return [{ text: D.lastTrashed(day), warning: true }];
+    if (check.drive === "gone") return [{ text: D.lastGone(day), warning: true }];
+    if (check.drive === "no_access") return [{ text: D.lastNoAccess(day), warning: true }];
+    if (check.anyone === "public") return [{ text: D.lastPublic(day), warning: true }];
+    if (check.anyone === "link") return [{ text: D.lastLink(day), warning: true }];
     return [];
   };
   switch (check.state) {
@@ -372,6 +379,7 @@ export const ALL_ROOM_STRINGS: readonly string[] = [
   ROOM_VIZZY_WORDS.waiting("IP assignments"),
   ...Object.values(ROOM_DRIVE_WORDS).flatMap((v) => (typeof v === "function" ? [] : [v])),
   ROOM_DRIVE_WORDS.pickFrom("alex@example.com"),
+  ...(["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).flatMap((k) => [ROOM_DRIVE_WORDS[k]("12 Dec"), ROOM_DRIVE_WORDS[k]("")]),
   ROOM_DRIVE_WORDS.file("Seed deck v7", "Google Slides", "2 days ago"),
   ROOM_DRIVE_WORDS.file("Seed deck v7", "PDF", ""),
   ROOM_DRIVE_WORDS.checked("3 hours ago"),

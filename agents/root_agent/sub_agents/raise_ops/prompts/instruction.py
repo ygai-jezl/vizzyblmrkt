@@ -274,8 +274,8 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   While the connection can't be used, a warning says what the last check
   found: the file was in the Drive trash, Drive couldn't find it or no longer
   let YouGrow check it, or anyone with the link or on the internet could open
-  it. Say it is from the last check, not now. Never say a file in the trash
-  is safe from investors. Mention an `info`
+  it. Say it is from the last check, on the day in `checkedAt`, not now.
+  Never say a file in the trash is safe from investors. Mention an `info`
   line (only people added in Drive or anyone at your organisation can open
   it) when they ask who can open their files. You never change who can open
   a file.

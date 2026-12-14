@@ -119,7 +119,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
             </li>
             <li>
               While the connection is paused, disconnected or signed out, YouGrow can&apos;t check the file. What Drive said at the last
-              check stays, as of the last check: the file was in the trash, Drive couldn&apos;t find it or didn&apos;t let YouGrow check it,
+              check stays, with that check&apos;s date: the file was in the trash, Drive couldn&apos;t find it or didn&apos;t let YouGrow check it,
               or anyone with the link or anyone on the internet could open it. A check Drive answers, or picking the file again, replaces
               it.
             </li>
@@ -138,11 +138,11 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               [D.trashed, "Restore it and change its sharing, or delete it forever. Then press Check again."],
               [D.gone, "Pick the file again, or paste a new link with Edit."],
               [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
-              [D.lastTrashed, "Restore it and change its sharing, or delete it forever. Once the connection works again, press Check again."],
-              [D.lastGone, "Pick the file again, or paste a new link with Edit."],
-              [D.lastNoAccess, "Once the connection works again, pick the file again so Drive lets YouGrow check it."],
-              [D.lastPublic, "Change the file's sharing in Drive. Once the connection works again, press Check again."],
-              [D.lastLink, "Change the file's sharing in Drive to only the people you add. Once the connection works again, press Check again."],
+              [D.lastTrashed("12 Dec"), "Restore it and change its sharing, or delete it forever. Once the connection works again, press Check again."],
+              [D.lastGone("12 Dec"), "Pick the file again, or paste a new link with Edit."],
+              [D.lastNoAccess("12 Dec"), "Once the connection works again, pick the file again so Drive lets YouGrow check it."],
+              [D.lastPublic("12 Dec"), "Change the file's sharing in Drive. Once the connection works again, press Check again."],
+              [D.lastLink("12 Dec"), "Change the file's sharing in Drive to only the people you add. Once the connection works again, press Check again."],
               [D.paused, "Resume the connection on Settings › Connections › Connected, then press Check again."],
               [D.disconnected, "Connect the account again from Browse, then pick the file again."],
               [D.signinEnded, "Press Sign in again on the connection's card, then press Check again."],

@@ -37,8 +37,8 @@ describe("the data room's Drive help switch", () => {
     expect(on).toContain("never who by name");
     expect(on).toContain("YouGrow never changes who can open a file");
     expect(on).toContain("for up to 10 files not checked for 6 hours");
-    for (const line of [D.link, D.public, D.people, D.domain, D.trashed, D.gone, D.noAccess, D.lastTrashed, D.lastGone, D.lastNoAccess, D.lastPublic, D.lastLink, D.paused, D.disconnected, D.signinEnded]) expect(on).toContain(line);
-    expect(on).toContain("What Drive said at the last check stays, as of the last check");
+    for (const line of [D.link, D.public, D.people, D.domain, D.trashed, D.gone, D.noAccess, D.lastTrashed("12 Dec"), D.lastGone("12 Dec"), D.lastNoAccess("12 Dec"), D.lastPublic("12 Dec"), D.lastLink("12 Dec"), D.paused, D.disconnected, D.signinEnded]) expect(on).toContain(line);
+    expect(on).toContain("What Drive said at the last check stays, with that check's date");
     expect(on).toContain("It reads the last check Drive answered, even while the connection can't be used");
     expect(on).toContain("Clearing where it lives keeps the file.");
     // A file in the trash: Drive offers only Restore and Delete forever, so the fix says what the tab says.

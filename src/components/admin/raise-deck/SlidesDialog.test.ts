@@ -125,6 +125,7 @@ describe("Save to Google Slides in the help", () => {
       SLIDES_WORDS.logoMissing,
       SLIDES_WORDS.webpLogo,
       SLIDES_WORDS.notFilled,
+      SLIDES_WORDS.notListed,
       SLIDES_WORDS.signInRefused,
       SLIDES_WORDS.driveFull,
       SLIDES_WORDS.refused,

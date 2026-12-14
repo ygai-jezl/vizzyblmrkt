@@ -432,6 +432,8 @@ export const SLIDES_WORDS = {
   logoOff: "This copy of YouGrow can't send pictures to Google, so the slides use your brand's name instead of your logo.",
   fontSwap: (from: string, to: string) => `Slides doesn't have ${from}, so the slides use ${to}.`,
   notFilled: "Google made the file but couldn't fill it. Open it in Drive to delete it, then try again.",
+  /** Saved, but its line on the deck couldn't be written: the link here is the way to it. */
+  notListed: "The copy is in your Drive, but YouGrow couldn't list it in this deck's Versions. Open it from here, or find it in Drive.",
   signInRefused: "Google ended the sign in for this connection. Press Reconnect on it in Connected data, then save again.",
   driveFull: "Your Google Drive is full, so Google couldn't make the file. Free up space in Drive, then save again.",
   refused: "Google refused to make the file.",

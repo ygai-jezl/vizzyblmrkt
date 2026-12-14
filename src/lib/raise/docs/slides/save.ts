@@ -57,6 +57,8 @@ export interface SlidesDeps extends ApiDeps {
   saveTarget?: (ctx: TenantContext) => Promise<SaveTarget>;
   /** filesSaveAccess for the connection, for tests. */
   saveAccess?: (ctx: TenantContext, connectionId: string) => Promise<ServiceResult<FilesSaveAccess>>;
+  /** recordDeckExport, for tests. */
+  record?: typeof recordDeckExport;
   /** recordSaveSignInEnded for the connection, for tests. */
   signInEnded?: (ctx: TenantContext, connectionId: string) => Promise<void>;
   isGoogleFont?: (family: string) => Promise<boolean>;
@@ -159,12 +161,14 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   if (logo === "named") notes.push(SLIDES_WORDS.logoNamed);
   if (logo === "missing") notes.push(SLIDES_WORDS.logoMissing);
   const entry = { kind: "google_slides" as const, fileId: result.fileId, url: result.url, version: version.n, at: now.toISOString(), by: ctx.userId ?? "unknown" };
-  // The file is in their Drive either way: a deck deleted meanwhile just keeps no line for it.
-  const recorded = await recordDeckExport(ctx, doc.id, entry, deps);
-  const exports = recorded.ok ? (recorded.value.exports ?? []) : [];
+  // The file is in their Drive either way. If its line can't be written (the deck deleted meanwhile,
+  // or the database refusing), the save still answers with its link, so no one saves a second copy to
+  // get one, and leaves the deck's list as it was.
+  const recorded = await (deps.record ?? recordDeckExport)(ctx, doc.id, entry, deps).catch(() => null);
+  if (!recorded?.ok) notes.push(SLIDES_WORDS.notListed);
   return json({
     saved: { version: version.n, url: result.url, message: SLIDES_WORDS.saved(version.n) },
     notes,
-    copies: exports.map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), url: e.url })),
+    ...(recorded?.ok ? { copies: (recorded.value.exports ?? []).map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), url: e.url })) } : {}),
   });
 }

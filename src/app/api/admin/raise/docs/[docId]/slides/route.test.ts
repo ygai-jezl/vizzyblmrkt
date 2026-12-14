@@ -187,6 +187,20 @@ describe("saving a deck to Google Slides", () => {
     expect((await readRaiseDoc(ACME, docId, { db }))!.exports).toBeUndefined();
   });
 
+  it("still answers saved with the link when the deck's line can't be written, and says the copy isn't listed", async () => {
+    const res = await save({ version: 1 }, deps({ record: async () => Promise.reject(new Error("made-up database outage")) }));
+    const body = (await res.json()) as { saved: { url: string; message: string }; notes: string[]; copies?: unknown };
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.saved).toMatchObject({ url: `https://docs.google.com/presentation/d/${FILE}/edit`, message: "Saved version 1 to Google Slides." });
+    expect(body.notes).toContain(SLIDES_WORDS.notListed);
+    // The page keeps the copies it lists: none are sent to replace them.
+    expect(body).not.toHaveProperty("copies");
+    // A deck deleted meanwhile is the same.
+    calls = [];
+    const gone = (await (await save({ version: 1 }, deps({ record: async () => ({ ok: false, status: 404, error: "not_found" }) }))).json()) as { notes: string[] };
+    expect(gone.notes).toContain(SLIDES_WORDS.notListed);
+  });
+
   it("gives the link to a file Google made but couldn't fill, and keeps no line for it", async () => {
     google = (c, i) => (i === 1 ? refused(500) : undefined);
     const res = await save();

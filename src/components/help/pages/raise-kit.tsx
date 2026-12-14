@@ -516,6 +516,7 @@ export default function RaiseKitHelp({
           <Messages
             rows={[
               [SLIDES_WORDS.saved(5), `Choose ${SLIDES_WORDS.open} to open the new file in Google Slides.`],
+              [SLIDES_WORDS.notListed, "Nothing is lost. Open the file from here, or find it in your Drive by its name. Saving again makes a second copy."],
               [SLIDES_WORDS.saveFirst, "Choose Save changes, then save to Google Slides again."],
               [SLIDES_WORDS.connectFirst, "Choose Connect Google Drive and Slides, sign in with your Google account and allow it, then come back to the deck."],
               [SLIDES_WORDS.notSigner, "Connect your own Google account from Browse on Connected data, or ask the admin who signed in to save it."],

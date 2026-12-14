@@ -317,8 +317,8 @@ export interface PurgeCounts {
   recentDeleted: number;
 }
 
-/** A connection as the purge's first step left it: its status and when it last changed. */
-export type PurgeMark = Pick<DataConnection, "status" | "updatedAt">;
+/** A files connection as the purge's first step left it: disconnected, and the account it had. */
+export type PurgeMark = Pick<DataConnection, "status" | "account">;
 
 /**
  * The operator purge (src/lib/connectors/purge.ts): delete a connection's activity rows, then, in
@@ -327,11 +327,13 @@ export type PurgeMark = Pick<DataConnection, "status" | "updatedAt">;
  * the caller that knows the connector, also replaces its account and label: a files connection's
  * stored Google id and address (its own id stays).
  *
- * `since` is the record as the purge's first step left it. When its status or updatedAt has moved
- * on (a sign in for the same Google account connects a files connection again under its fixed id),
- * it is skipped, before the activity is touched and again in the transaction, so a sign in is never
- * wiped while its admin is told Connected. One landing while the old activity rows are being
- * deleted keeps its sign in, though its own row may go with them.
+ * `since`, for a files connection only, is the record as the purge's first step left it. A sign in
+ * for the same Google account connects it again under its fixed id, so when its status has moved
+ * off that (or its account changed) it is skipped, before the activity is touched and again in the
+ * transaction, and a sign in is never wiped while its admin is told Connected. Other writes on the
+ * way (a lane's erase, a live read or a check finishing) don't skip it. A sign in landing while the
+ * old activity rows are being deleted keeps its sign in, though its own row may go with them, and
+ * the count of rows already deleted comes back with `changed`.
  */
 export async function purgeDataConnection(
   ctx: TenantContext,
@@ -343,7 +345,7 @@ export async function purgeDataConnection(
 ): Promise<PurgeCounts> {
   checkActivity({ kind: "purged", by, at });
   const store = regionalStoreFor(ctx, db);
-  const moved = (cur: DataConnection) => opts.since !== undefined && (cur.status !== opts.since.status || cur.updatedAt !== opts.since.updatedAt);
+  const moved = (cur: DataConnection) => opts.since !== undefined && (cur.status !== opts.since.status || cur.account !== opts.since.account);
   const skipped = { found: true, changed: true, activityDeleted: 0, secretsDeleted: 0, recentDeleted: 0 } as const;
   const first = await store.collection(DATA_CONNECTIONS).doc(id).get();
   const before = first.exists ? parseStored(ctx.tenantId, id, first.data()) : null;

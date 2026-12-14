@@ -6,7 +6,7 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
-import { forTenant, getRoomLink } from "@/lib/tenant";
+import { changeDataConnection, forTenant, getRoomLink } from "@/lib/tenant";
 import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { checkRoomFiles } from "./drive";
@@ -298,6 +298,18 @@ describe("the investor's room page with a file picked from Drive", () => {
     expect(items).toHaveLength(1);
     expect(items[0]!.detail).toBe(ROOM_REVIEW_WORDS.rowDetail(missing));
     expect(items[0]!.detail).not.toContain("Cap table");
+  });
+
+  it("Send the room keeps a file last seen in the trash on its way after its connection is disconnected", async () => {
+    await picked(driveFile(FILE, { trashed: true }));
+    await changeDataConnection(ACME, CONN, () => ({ patch: { status: "disconnected" } as never, activity: [] }), db);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => new Date(NOW.getTime() + 60_000), drive: drive(driveFile(FILE)) });
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toContain("Cap table");
+    expect(send.ready).toBe(0);
+    const page = await visit(tokenOf(send.link!));
+    expect(page.html).not.toContain("docs.google.com/presentation");
+    expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
   });
 
   it("Send the room counts a picked file that opens as ready, and with Drive off is as before Drive", async () => {

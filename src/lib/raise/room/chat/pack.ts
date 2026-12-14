@@ -163,7 +163,7 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
   const approved = faq.filter(approvedAnswer);
   for (const q of approved) add({ kind: "faq", context: q.q, faqId: q.id, lines: [q.answer!] });
 
-  // As the investor's room page says it: with Drive on, a file the last check found in the trash or gone is on its way.
+  // As the investor's room page says it: with Drive on, a file Drive last said is in the trash or gone is on its way, even while the connection can't be used.
   const view = roomView(room, undefined, { files: isRoomDriveEnabled() });
   const items = view.items.filter((i) => i.status !== "not_needed");
   if (items.length) add({ kind: "room", lines: items.map((i) => `${i.name}: ${readyForInvestors(i) ? ROOM_STATUS_WORDS.ready : ROOM_PAGE_WORDS.onItsWay}`) });

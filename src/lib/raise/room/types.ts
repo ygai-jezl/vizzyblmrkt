@@ -147,6 +147,10 @@ export function cleanRoomText(raw: string, max: number): string {
 export const ROOM_FILE_STATES = ["ok", "trashed", "gone", "no_access", "paused", "disconnected", "signin_ended"] as const;
 export type RoomFileState = (typeof ROOM_FILE_STATES)[number];
 
+/** The states Drive itself answers about a file. */
+export const ROOM_DRIVE_STATES = ["ok", "trashed", "gone", "no_access"] as const;
+export type RoomDriveState = (typeof ROOM_DRIVE_STATES)[number];
+
 /** Who can open a picked file, by kind only (as src/lib/connectors/files.ts reads it): never who by name. */
 export const ROOM_FILE_ANYONE = ["public", "link", "domain", "people", "unknown"] as const;
 export type RoomFileAnyone = (typeof ROOM_FILE_ANYONE)[number];
@@ -155,8 +159,21 @@ const RoomFileCheckSchema = z.object({
   at: z.string().max(40),
   state: z.enum(ROOM_FILE_STATES),
   anyone: z.enum(ROOM_FILE_ANYONE),
+  /**
+   * While the connection can't be used (paused, disconnected, sign in ended): what Drive itself last
+   * said about the file, kept until a check Drive answers or a pick replaces it. Absent otherwise,
+   * and in checks kept before it was.
+   */
+  drive: z.enum(ROOM_DRIVE_STATES).optional(),
 });
 export type RoomFileCheck = z.infer<typeof RoomFileCheckSchema>;
+
+/** What Drive itself last said about a file: the check's own state when Drive answered it, else what it kept, or null. */
+export function driveSaid(check: RoomFileCheck | null | undefined): RoomDriveState | null {
+  if (!check) return null;
+  const state = check.state as string;
+  return (ROOM_DRIVE_STATES as readonly string[]).includes(state) ? (state as RoomDriveState) : (check.drive ?? null);
+}
 
 const RoomFileSchema = z.object({
   /** The brand's Google Drive and Slides connection it was picked with. Server only. */
@@ -273,18 +290,22 @@ export function opensFile(item: Pick<RoomItemView, "status" | "link">): boolean 
 }
 
 /**
- * A picked file the last check found in the trash or gone: the investor page offers no Open for it,
- * and it doesn't count as ready there or in Ask the room. Someone who already has the link may still
- * open a trashed file until Drive deletes it forever, so the Room tab says so.
+ * A picked file Drive last said is in the trash or gone, even when the connection couldn't be used
+ * since: the investor page offers no Open for it, and it doesn't count as ready there, in Ask the room
+ * or in Send the room. Someone who already has the link may still open a trashed file until Drive
+ * deletes it forever, so the Room tab says so.
  */
-export const fileCantOpen = (file: RoomFileView | null | undefined) => !!file && (file.check.state === "trashed" || file.check.state === "gone");
+export const fileCantOpen = (file: RoomFileView | null | undefined) => {
+  const said = driveSaid(file?.check);
+  return said === "trashed" || said === "gone";
+};
 
-/** Whether an investor's room page offers Open: as opensFile, but never for a file the last check found in the trash or gone. */
+/** Whether an investor's room page offers Open: as opensFile, but never for a file Drive last said is in the trash or gone. */
 export function pageOpens(item: Pick<RoomItemView, "status" | "link" | "file">): boolean {
   return opensFile(item) && !fileCantOpen(item.file);
 }
 
-/** Whether an investor, or Ask the room, counts an item as ready: Ready, and not a file the last check found in the trash or gone. */
+/** Whether an investor, Ask the room or Send the room counts an item as ready: Ready, and not a file Drive last said is in the trash or gone. */
 export function readyForInvestors(item: Pick<RoomItemView, "status" | "file">): boolean {
   return item.status === "ready" && !fileCantOpen(item.file);
 }

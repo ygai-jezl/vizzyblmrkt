@@ -37,8 +37,9 @@ describe("the data room's Drive help switch", () => {
     expect(on).toContain("never who by name");
     expect(on).toContain("YouGrow never changes who can open a file");
     expect(on).toContain("for up to 10 files not checked for 6 hours");
-    for (const line of [D.link, D.public, D.people, D.domain, D.trashed, D.gone, D.noAccess, D.lastPublic, D.lastLink, D.paused, D.disconnected, D.signinEnded]) expect(on).toContain(line);
-    expect(on).toContain("that warning stays, as of the last check");
+    for (const line of [D.link, D.public, D.people, D.domain, D.trashed, D.gone, D.noAccess, D.lastTrashed, D.lastGone, D.lastNoAccess, D.lastPublic, D.lastLink, D.paused, D.disconnected, D.signinEnded]) expect(on).toContain(line);
+    expect(on).toContain("What Drive said at the last check stays, as of the last check");
+    expect(on).toContain("It reads the last check Drive answered, even while the connection can't be used");
     expect(on).toContain("Clearing where it lives keeps the file.");
     // A file in the trash: Drive offers only Restore and Delete forever, so the fix says what the tab says.
     expect(on).toContain("Restore it and change its sharing, or delete it forever. Then press Check again.");
@@ -72,6 +73,7 @@ describe("the data room's Drive help switch", () => {
     const on = text(html(HELP_BODIES["send-the-room"] as never, { roomDrive: true }));
     expect(on).toContain("in your Drive trash, or one Drive can't find");
     expect(on).toContain("The note lists it as still on its way");
+    expect(on).toContain("even while the connection is paused or disconnected, until Drive answers again");
     expect(dashesIn(on)).toEqual([]);
     expect(aiTellsIn(on)).toEqual([]);
     expect(text(html(HELP_BODIES["send-the-room"] as never, { roomDrive: false }))).not.toContain("Drive trash");

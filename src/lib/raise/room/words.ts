@@ -250,6 +250,9 @@ export const ROOM_DRIVE_WORDS = {
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
   /** While the connection can't be used: what the last check Drive answered found, said as then. */
+  lastTrashed: "At the last check, this file was in your Drive trash. Anyone it's shared with can still open it until Drive deletes it forever.",
+  lastGone: "At the last check, Drive couldn't find this file for the Google account it came from. It may be deleted, or that account lost access.",
+  lastNoAccess: "At the last check, Drive no longer let YouGrow check this file.",
   lastPublic: "At the last check, anyone on the internet could find and open this file.",
   lastLink: "At the last check, anyone with the link could open this file. Investors you didn't invite could see it.",
   paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",
@@ -259,13 +262,21 @@ export const ROOM_DRIVE_WORDS = {
 
 /**
  * What a picked file's last check says, as lines: a warning (anyone can open it, or no investor can)
- * or information. While the connection can't be used (paused, disconnected, sign in ended), a link or
- * internet warning the last check found stays, said as of then, above why it wasn't checked. Empty
- * when there is nothing to say (who can open it is unknown).
+ * or information. While the connection can't be used (paused, disconnected, sign in ended), what Drive
+ * last said stays, as of the last check, above why it wasn't checked: in the trash, gone, or no
+ * access, else a link or internet warning. Empty when there is nothing to say (who can open it is
+ * unknown).
  */
 export function fileCheckLines(check: RoomFileCheck): Array<{ text: string; warning: boolean }> {
   const D = ROOM_DRIVE_WORDS;
-  const known = check.anyone === "public" ? [{ text: D.lastPublic, warning: true }] : check.anyone === "link" ? [{ text: D.lastLink, warning: true }] : [];
+  const lastSaid = (): Array<{ text: string; warning: boolean }> => {
+    if (check.drive === "trashed") return [{ text: D.lastTrashed, warning: true }];
+    if (check.drive === "gone") return [{ text: D.lastGone, warning: true }];
+    if (check.drive === "no_access") return [{ text: D.lastNoAccess, warning: true }];
+    if (check.anyone === "public") return [{ text: D.lastPublic, warning: true }];
+    if (check.anyone === "link") return [{ text: D.lastLink, warning: true }];
+    return [];
+  };
   switch (check.state) {
     case "trashed":
       return [{ text: D.trashed, warning: true }];
@@ -274,11 +285,11 @@ export function fileCheckLines(check: RoomFileCheck): Array<{ text: string; warn
     case "no_access":
       return [{ text: D.noAccess, warning: true }];
     case "paused":
-      return [...known, { text: D.paused, warning: false }];
+      return [...lastSaid(), { text: D.paused, warning: false }];
     case "disconnected":
-      return [...known, { text: D.disconnected, warning: false }];
+      return [...lastSaid(), { text: D.disconnected, warning: false }];
     case "signin_ended":
-      return [...known, { text: D.signinEnded, warning: false }];
+      return [...lastSaid(), { text: D.signinEnded, warning: false }];
     case "ok":
       if (check.anyone === "public") return [{ text: D.public, warning: true }];
       if (check.anyone === "link") return [{ text: D.link, warning: true }];

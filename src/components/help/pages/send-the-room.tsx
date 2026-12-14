@@ -75,8 +75,8 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
         {roomDrive ? (
           <li>
             A Ready item whose file from Google Drive is in your Drive trash, or one Drive can&apos;t find, shows &quot;
-            {ROOM_PAGE_WORDS.onItsWay}&quot; and doesn&apos;t count as ready. The note lists it as still on its way, and the count on the
-            panel says what they will see. See <Open href="/help/data-room#drive-checks">Files picked from Drive</Open>.
+            {ROOM_PAGE_WORDS.onItsWay}&quot; and doesn&apos;t count as ready, even while the connection is paused or disconnected, until
+            Drive answers again. The note lists it as still on its way, and the count on the panel says what they will see. See <Open href="/help/data-room#drive-checks">Files picked from Drive</Open>.
           </li>
         ) : null}
         <li>It is live: mark an item Ready and it is there the next time they open the link.</li>

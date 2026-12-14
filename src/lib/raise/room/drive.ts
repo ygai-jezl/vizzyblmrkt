@@ -5,7 +5,7 @@ import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/t
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, type RoomCheckWrite, type RoomState } from "./store";
-import { ROOM_LIMITS as L, cleanRoomText, type RoomFile, type RoomFileCheck } from "./types";
+import { ROOM_LIMITS as L, cleanRoomText, driveSaid, type RoomFile, type RoomFileCheck } from "./types";
 
 /**
  * Checking the data room's picked Drive files again (isRoomDriveEnabled): on pick, on Check again,
@@ -36,17 +36,24 @@ export interface RoomDriveDeps {
   limited?: (ctx: TenantContext) => Promise<boolean>;
 }
 
-/** The check a file read gives, keeping who could open it from the last check when Drive didn't say. */
+/**
+ * The check a file read gives, keeping who could open it from the last check when Drive didn't say.
+ * When the connection can't be used, it also keeps what Drive itself last said about the file, so a
+ * file last seen in the trash or gone stays out of ready for investors until Drive answers again.
+ */
 export function checkOf(read: DriveFileRead, was: RoomFileCheck | null, at: string): RoomFileCheck | null {
   if (read.ok) return { at, state: read.file.trashed ? "trashed" : "ok", anyone: read.file.sharing };
   const anyone = was?.anyone ?? "unknown";
   switch (read.why) {
     case "gone":
     case "no_access":
+      return { at, state: read.why, anyone };
     case "paused":
     case "disconnected":
-    case "signin_ended":
-      return { at, state: read.why, anyone };
+    case "signin_ended": {
+      const drive = driveSaid(was);
+      return { at, state: read.why, anyone, ...(drive ? { drive } : {}) };
+    }
     default:
       // held, later, busy, off, bad_file: nothing to record.
       return null;

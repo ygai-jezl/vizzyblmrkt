@@ -8,7 +8,7 @@ import { pageOpens, readyForInvestors, roomLink, roomView, type RoomDoc, type Ro
  *
  * Shows: the brand, who it was shared with, "N of M ready", and each section's items. A Ready item
  * with a link shows Open (pageOpens); every other item that counts shows "On its way". With Drive on
- * (`files`), a Ready item whose picked file the last check found in the trash or gone shows no Open
+ * (`files`), a Ready item whose picked file Drive last said is in the trash or gone shows no Open
  * and doesn't count as ready: the page reads the kept check and never calls Drive. Never: items marked Not needed, hidden items,
  * notes, where a file lives, a picked file's name or check, who changed what, or anything about other
  * investors or the board.

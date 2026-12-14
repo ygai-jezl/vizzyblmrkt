@@ -170,7 +170,7 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
   // Only someone on the board (they have a Stage) is offered the room.
   if (!rf.stage || !str(values[rf.stage.field.key])) return null;
   const shared = rf.byPreset["raise.room_shared"];
-  // As the investor's page will say it: with Drive on, a Ready item whose file the last check found
+  // As the investor's page will say it: with Drive on, a Ready item whose file Drive last said is
   // in the trash or gone is still on its way, in the note's list and in the panel's count beside it.
   const view = roomView(room, undefined, { files: isRoomDriveEnabled() });
   const counted = view.items.filter((i) => i.status !== "not_needed");

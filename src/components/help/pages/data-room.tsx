@@ -102,7 +102,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           <H2 id="drive-checks">Files picked from Drive</H2>
           <P>
             Under an item with a picked file, the Room tab shows the file, for example &quot;
-            {D.file("Seed deck v7", "Google Slides", "2 days ago")}&quot;, when it was last checked, and one line about who can open it.
+            {D.file("Seed deck v7", "Google Slides", "2 days ago")}&quot;, when it was last checked, and what the check found.
           </P>
           <UL>
             <li>
@@ -118,13 +118,15 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               open it.
             </li>
             <li>
-              While the connection is paused, disconnected or signed out, YouGrow can&apos;t check the file. If the last check found that
-              anyone with the link, or anyone on the internet, could open it, that warning stays, as of the last check.
+              While the connection is paused, disconnected or signed out, YouGrow can&apos;t check the file. What Drive said at the last
+              check stays, as of the last check: the file was in the trash, Drive couldn&apos;t find it or didn&apos;t let YouGrow check it,
+              or anyone with the link or anyone on the internet could open it. A check Drive answers, or picking the file again, replaces
+              it.
             </li>
             <li>
               An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find, and doesn&apos;t
-              count it as ready. It reads the last check and never asks Drive. Someone who already has a trashed file&apos;s link can still
-              open it until Drive deletes it forever.
+              count it as ready. It reads the last check Drive answered, even while the connection can&apos;t be used, and never asks
+              Drive. Someone who already has a trashed file&apos;s link can still open it until Drive deletes it forever.
             </li>
           </UL>
           <Messages
@@ -136,6 +138,9 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               [D.trashed, "Restore it and change its sharing, or delete it forever. Then press Check again."],
               [D.gone, "Pick the file again, or paste a new link with Edit."],
               [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
+              [D.lastTrashed, "Restore it and change its sharing, or delete it forever. Once the connection works again, press Check again."],
+              [D.lastGone, "Pick the file again, or paste a new link with Edit."],
+              [D.lastNoAccess, "Once the connection works again, pick the file again so Drive lets YouGrow check it."],
               [D.lastPublic, "Change the file's sharing in Drive. Once the connection works again, press Check again."],
               [D.lastLink, "Change the file's sharing in Drive to only the people you add. Once the connection works again, press Check again."],
               [D.paused, "Resume the connection on Settings › Connections › Connected, then press Check again."],

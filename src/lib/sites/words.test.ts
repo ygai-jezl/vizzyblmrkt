@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { EDITOR_DOOR_WORDS, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
@@ -42,5 +42,11 @@ describe("the Build in Antigravity sheet", () => {
     const long = editorKeyName("A very long launch name that goes on and on past the limit");
     expect(long.length).toBeLessThanOrEqual(60);
     expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("fills the idea word, the brand and the name as typed, even with $ signs in them", () => {
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "idea", brand: "Fernhill Plants", name: "Spring seed box" })).toBe("Build the page for my YouGrow idea “Spring seed box”");
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "launch", brand: "B", name: "Save $& and $' now" })).toBe("Build the page for my YouGrow launch “Save $& and $' now”");
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.connectText, { one: "idea", brand: "A $1 shop", name: "x" })).toContain("Make a key for A $1 shop.");
   });
 });

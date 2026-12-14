@@ -31,7 +31,12 @@ import { SITES_READ_WORDS as W } from "./words";
  * addresses. Each says plainly when its own switch is off.
  */
 
-/** The search kinds an editor may read: what the brand wrote for the public, never people or private papers. */
+/**
+ * The search kinds an editor may read: what the brand wrote, and the pages and files its programmes
+ * read (knowledge), never people, private papers, competitors' articles or research from outside
+ * (Google results, imported files, Search Console terms), so a page never takes another business's
+ * words or figures as the brand's own.
+ */
 export const SITE_SEARCH_KINDS = [
   "article",
   "newsletter",
@@ -43,11 +48,12 @@ export const SITE_SEARCH_KINDS = [
   "situation",
   "question",
   "note",
-  "research",
   "knowledge",
-  "competitor",
   "image",
 ] as const satisfies readonly SearchKind[];
+
+/** Kinds that hold what the brand's programmes read rather than what the brand wrote: marked so in each hit. */
+const READ_KINDS: ReadonlySet<string> = new Set(["knowledge"]);
 
 const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
 
@@ -241,7 +247,8 @@ const getPageResults = sitesTool({
 const searchBrandTool = sitesTool({
   name: "search_brand",
   title: "Search what the brand wrote",
-  description: "Search the brand's articles, posts, research, knowledge, brand map and ideas for words or a meaning, for facts and phrases to use on a page. Never searches people.",
+  description:
+    "Search the brand's articles, posts, brand map and ideas, and the pages and files it reads from, for words or a meaning, for facts and phrases to use on a page. Never searches people, competitors or outside research.",
   kind: "read",
   input: z
     .object({
@@ -251,16 +258,20 @@ const searchBrandTool = sitesTool({
     .strict(),
   run: async (call, args) => {
     if (!isSearchEnabled()) return sitesDone({ hits: [], off: W.searchOff });
-    // The kinds are fixed here, so no people kinds are ever asked for; the viewer is an agent, as Vizzy is.
+    // The kinds are fixed here, so no people kinds are ever asked for. No viewer: an outside editor
+    // borrows no connection's grant (Vizzy's included), so no connection's searches come back.
     const out = await searchBrand(
       call.ctx,
       args.query,
-      { kinds: [...SITE_SEARCH_KINDS], limit: args.limit ?? 5, viewer: { agent: "vizzy", forRole: call.ctx.role } },
+      { kinds: [...SITE_SEARCH_KINDS], limit: args.limit ?? 5 },
       { db: dbOf(call), controlDb: call.deps.controlDb, regionDb: call.deps.regionDb },
     );
     if (!out.ok) return sitesDone({ hits: [], off: out.error === "search_disabled" ? W.searchOff : W.searchNotGranted });
     const hits = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
-    return sitesDone({ hits: hits.map((h) => ({ kind: h.kind, title: h.title, snippet: h.snippet, url: h.url })) });
+    return sitesDone({
+      hits: hits.map((h) => ({ kind: h.kind, by: READ_KINDS.has(h.kind) ? "read" : "brand", title: h.title, snippet: h.snippet, url: h.url })),
+      about: W.searchRead,
+    });
   },
 });
 

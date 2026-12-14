@@ -194,6 +194,14 @@ export const EDITOR_DOOR_WORDS = {
 } as const;
 
 /** The key's name: the editor and the launch, cut to a key name's 60 characters. */
+/**
+ * A line of the Build in Antigravity sheet with its names filled in: {one} (idea or launch), {brand}
+ * and {name}. A function fills each, so a name holding $& or $' stays as it was typed.
+ */
+export function editorDoorLine(text: string, names: { one: string; brand: string; name: string }): string {
+  return text.replace(/\{(one|brand|name)\}/g, (_all, k: "one" | "brand" | "name") => names[k]);
+}
+
 export function editorKeyName(launchName: string): string {
   const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;

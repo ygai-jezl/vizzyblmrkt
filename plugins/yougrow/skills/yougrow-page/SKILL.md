@@ -14,7 +14,8 @@ description: >-
    Read it with `get_idea`: what the team expects and for whom, its goal, audience and tone.
 3. Plan the page with your person before you write it: the headline, the sections, and where the
    waitlist goes. Write the words in the brand's voice. Use only facts from YouGrow's tools or your
-   person; `search_brand` finds the brand's own articles and research.
+   person; `search_brand` finds the brand's own articles and the pages it reads from
+   (hits marked `by: read` aren't the brand's words: check a fact before you use it).
 4. Get the waitlist with `get_page_kit`, naming this project's stack: `html`, `react`, `next` or
    `astro`. Put its code where it says, as it is. Link the look's CSS when it gives one.
 5. Build the page in this project and show it to your person. Sign ups work only on the brand's

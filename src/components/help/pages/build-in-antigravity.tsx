@@ -4,7 +4,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
-import { EDITOR_DOOR_WORDS, panelWords } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, editorDoorLine } from "@/lib/sites/words";
 import { pluginInstallLine } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_PERMISSION_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
@@ -29,7 +29,7 @@ export const SITES_TOOL_LINES: ReadonlyArray<{ name: string; kind: "read" | "wri
   { name: "get_idea", kind: "read", line: "one idea in full, with the pages connected to it" },
   { name: "get_waitlist", kind: "read", line: "what the waitlist asks for, its page key and the sites it takes sign ups from" },
   { name: "get_page_results", kind: "read", line: "visits, sign ups and the sign up rate as totals, never who signed up" },
-  { name: "search_brand", kind: "read", line: "the brand's articles, posts, research and ideas, for facts and phrases. Never people" },
+  { name: "search_brand", kind: "read", line: "the brand's articles, posts, brand map and ideas, and the pages it reads from, for facts and phrases. Never people, competitors or outside research" },
   { name: "get_page_kit", kind: "write", line: "the code that puts the waitlist on the page, for plain HTML, React, Next.js or Astro. Makes the page key if there isn't one" },
   { name: "connect_page", kind: "write", line: "connects the live page to the idea, so its visits and sign ups show on the Page card" },
 ];
@@ -41,7 +41,7 @@ const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
 export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
-  const say = (t: string) => panelWords(t, { one: w.one }).replace("{brand}", "Fernhill Plants").replace("{name}", "Spring seed box");
+  const say = (t: string) => editorDoorLine(t, { one: w.one, brand: "Fernhill Plants", name: "Spring seed box" });
   return (
     <article>
       <H1>Build your page in Antigravity</H1>

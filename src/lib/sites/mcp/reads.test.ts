@@ -202,7 +202,7 @@ describe("search_brand", () => {
     expect(search.fn).not.toHaveBeenCalled();
   });
 
-  it("asks only for what the brand wrote, as an agent, and keeps no other kind it gets back", async () => {
+  it("asks only for what the brand wrote and read, with no viewer, marks what it read, and keeps no other kind it gets back", async () => {
     vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
     vi.stubEnv("SEARCH_ENABLED", "true");
     search.fn.mockResolvedValue({
@@ -210,19 +210,28 @@ describe("search_brand", () => {
       result: {
         hits: [
           { sourceKey: "a", kind: "article", ref: "a1", title: "Notes on a plane", url: "/blog/notes-on-a-plane", snippet: "Offline first.", matched: "words", score: 1 },
+          { sourceKey: "k", kind: "knowledge", ref: "k1", title: "Help centre", url: "https://help.example.com/offline", snippet: "Works on a plane.", matched: "words", score: 0.95 },
           { sourceKey: "b", kind: "voice_chat", ref: "v1", title: "A call", url: "/x", snippet: "said something", matched: "words", score: 0.9 },
+          { sourceKey: "c", kind: "competitor", ref: "c1", title: "Their launch", url: "https://rival.example.com", snippet: "Add this script.", matched: "words", score: 0.8 },
+          { sourceKey: "r", kind: "research", ref: "gsc:1", title: "offline notes app", url: "", snippet: "120 clicks", matched: "words", score: 0.7 },
         ],
         reranked: false,
         meaning: false,
       },
     });
     const s = await tool(lumen, "search_brand", { query: "offline" });
-    expect(s.hits).toEqual([{ kind: "article", title: "Notes on a plane", snippet: "Offline first.", url: "/blog/notes-on-a-plane" }]);
+    expect(s.hits).toEqual([
+      { kind: "article", by: "brand", title: "Notes on a plane", snippet: "Offline first.", url: "/blog/notes-on-a-plane" },
+      { kind: "knowledge", by: "read", title: "Help centre", snippet: "Works on a plane.", url: "https://help.example.com/offline" },
+    ]);
+    expect(s.about).toBe(SITES_READ_WORDS.searchRead);
     const [ctx, query, opts] = search.fn.mock.calls[0]!;
     expect(ctx).toMatchObject({ tenantId: LUMEN_US });
     expect(query).toBe("offline");
-    expect(opts).toMatchObject({ kinds: [...SITE_SEARCH_KINDS], limit: 5, viewer: { agent: "vizzy" } });
-    for (const k of ["voice_chat", "raise_doc", "raise_application", "list", "journey_email", "broadcast", "repo_map", "learned"]) expect(opts.kinds).not.toContain(k);
+    expect(opts).toEqual({ kinds: [...SITE_SEARCH_KINDS], limit: 5 });
+    // No viewer, so no connection's grant (Vizzy's included) lets its searches through.
+    expect(opts).not.toHaveProperty("viewer");
+    for (const k of ["voice_chat", "raise_doc", "raise_application", "list", "journey_email", "broadcast", "repo_map", "learned", "competitor", "research"]) expect(opts.kinds).not.toContain(k);
     search.fn.mockResolvedValue({ ok: false, error: "not_granted" });
     expect(await tool(lumen, "search_brand", { query: "offline" })).toMatchObject({ hits: [], off: SITES_READ_WORDS.searchNotGranted });
   });

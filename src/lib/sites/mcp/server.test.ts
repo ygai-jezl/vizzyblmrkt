@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { RateLimitConfig } from "@/lib/tenant";
+import { KEY_WRITE_LIMIT } from "@/lib/work/keyTools";
 import { LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, T0, type World } from "@/lib/work/testing/world";
@@ -198,6 +199,19 @@ describe("the server", () => {
     const { header } = await sitesKey({ access: "read" });
     const r = await json(await handleSitesMcp(mcp(header, call("write_thing")), deps));
     expect(r.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.read_only }] });
+  });
+
+  it("holds writes to Work's write limit, under the same name so both servers count once, and leaves reads to the call limit", async () => {
+    const { header, key } = await sitesKey();
+    expect((await json(await handleSitesMcp(mcp(header, call("write_thing")), deps))).result.isError).toBe(false);
+    expect(limited).toContainEqual({ subject: `key:${key.id}`, prefix: KEY_WRITE_LIMIT.prefix });
+    limited = [];
+    await handleSitesMcp(mcp(header, call("read_thing")), deps);
+    expect(limited.map((l) => l.prefix)).not.toContain(KEY_WRITE_LIMIT.prefix);
+    over.add(KEY_WRITE_LIMIT.prefix);
+    const r = await json(await handleSitesMcp(mcp(header, call("write_thing")), deps));
+    expect(r.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.writes_limited }] });
+    expect((await json(await handleSitesMcp(mcp(header, call("read_thing")), deps))).result.isError).toBe(false);
   });
 
   it("answers bad arguments, a tool's refusal and an unknown tool plainly", async () => {

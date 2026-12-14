@@ -8,7 +8,7 @@ import { workCall, workErrorText } from "@/components/admin/work/api";
 import { WorkDialog } from "@/components/admin/work/WorkDialog";
 import { maskedKey } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import { EDITOR_DOOR_WORDS as W, editorKeyName, panelWords } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS as W, editorDoorLine, editorKeyName } from "@/lib/sites/words";
 
 /**
  * Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, website builder 4 of 11): the sheet on a launch's
@@ -70,7 +70,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: boolean; onClose: () => void; door: EditorDoor; ideaWord: string }) {
-  const say = (t: string) => panelWords(t, { one: ideaWord }).replace("{brand}", door.brandName).replace("{name}", door.launch.name);
+  const say = (t: string) => editorDoorLine(t, { one: ideaWord, brand: door.brandName, name: door.launch.name });
   const signOut = useSignOut(door.afterSignIn);
   const [key, setKey] = useState<{ token: string; readOnly: boolean } | null>(null);
   const [signIn, setSignIn] = useState(false);

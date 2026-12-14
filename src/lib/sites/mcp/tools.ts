@@ -3,7 +3,8 @@ import type { TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { PageReader } from "../pageCheck";
-import type { KeyAccess, KeyToolDeps } from "@/lib/work/keyTools";
+import { isRateLimited, type RateLimitConfig } from "@/lib/tenant";
+import { KEY_WRITE_LIMIT, type KeyAccess, type KeyToolDeps } from "@/lib/work/keyTools";
 import type { WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
@@ -81,6 +82,9 @@ export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[],
   if (t.kind === "write") {
     const access = await call.access();
     if (access !== "write") return { ok: false, status: 403, error: access, message: KEY_CALL_MESSAGES[access] };
+    // The same write limit as Work's tools, under the same name, so a key's writes count once across both servers.
+    const limit = call.deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: call.deps.controlDb }));
+    if (await limit(`key:${call.key.id}`, KEY_WRITE_LIMIT)) return { ok: false, status: 429, error: "writes_limited", message: KEY_CALL_MESSAGES.writes_limited };
   }
   const parsed = t.input.safeParse(args);
   if (!parsed.success) return invalid(parsed.error);

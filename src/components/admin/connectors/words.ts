@@ -488,6 +488,10 @@ export const CONNECTED_COPY = {
   pausedByAdmin: "Paused by an admin. Press Resume to read it again.",
   /** A files connection reads nothing: Resume lets its signer pick files again, as the Listing's banner says. */
   filesPausedByAdmin: "Paused by an admin. Press Resume to pick its files again.",
+  // A files connection (Google Drive and Slides) has no numbers to read: these say what is true of it.
+  filesTurnedOff: "This connector is turned off in this copy of YouGrow, so no one can pick its files. It works again when it is turned back on.",
+  filesConfirmDisconnect: "YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are.",
+  filesManageHint: "Disconnect deletes the sign in YouGrow keeps for it. Pause keeps Google's Picker closed until you resume.",
   chooseRow: "Choose a connection in the table to manage it.",
 } as const;
 
@@ -526,7 +530,8 @@ export function nameAmong(
 }
 
 /** Disconnect's confirm, naming the connection it disconnects. */
-export const confirmDisconnectWords = (c: Named) => `Disconnect ${connectionWords(c)}? ${CONNECTED_COPY.confirmDisconnect}`;
+export const confirmDisconnectWords = (c: Named) =>
+  `Disconnect ${connectionWords(c)}? ${c.gives === "files" ? CONNECTED_COPY.filesConfirmDisconnect : CONNECTED_COPY.confirmDisconnect}`;
 
 export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   token_fields: "API token",
@@ -753,7 +758,8 @@ function readersOf(c: Pick<ConnectionView, "details">): { members: boolean; vizz
  * The Manage card's last line: what Disconnect deletes, with collected numbers when they are on, and
  * the suggestions they made only when the connection is used for planning (members and Vizzy read it).
  */
-export function manageHintOf(c: Pick<ConnectionView, "details">, opts: { collect: boolean; planning?: boolean }): string {
+export function manageHintOf(c: Pick<ConnectionView, "details"> & Partial<Pick<ConnectionView, "gives">>, opts: { collect: boolean; planning?: boolean }): string {
+  if (c.gives === "files") return CONNECTED_COPY.filesManageHint;
   if (!opts.collect || !c.details?.collect) return CONNECTED_COPY.manageHint;
   const { members, vizzy } = readersOf(c);
   return opts.planning && c.details.collect.feedsPlanning && members && vizzy ? COLLECTED_COPY.manageHintPlanning : COLLECTED_COPY.manageHint;
@@ -831,7 +837,12 @@ const SHORT: Readonly<Record<string, string>> = {
   part_ended: "its organisation doesn't give it now",
   sharing_off: "sharing is off in this copy",
 };
-const shortWhy = (code: string | null) => (code && SHORT[code]) || "it didn't go through";
+/** A files connection's own short words, where the general ones talk about reading or questions. */
+const FILES_SHORT: Readonly<Record<string, string>> = {
+  account_refused: "another Google account signed in",
+  query_refused: "Google refused the call",
+};
+const shortWhy = (code: string | null, files = false) => (code && ((files && FILES_SHORT[code]) || SHORT[code])) || "it didn't go through";
 
 const GRANT_WORDS: Readonly<Record<string, string>> = {
   "members,agent:vizzy": "Members and Vizzy may read",
@@ -849,6 +860,7 @@ export function activityWords(
   name: string,
   method: ConnectMethodName | undefined,
   part?: Pick<NonNullable<ConnectionView["part"]>, "organisation" | "brand"> | null,
+  files = false,
 ): string {
   const org = orgOf(part?.organisation);
   switch (e.kind) {
@@ -859,9 +871,9 @@ export function activityWords(
     case "verified":
       return `${name} checked: working`;
     case "failed":
-      return `${name} check failed: ${shortWhy(e.code)}`;
+      return `${name} check failed: ${shortWhy(e.code, files)}`;
     case "paused":
-      return e.code ? `Calls to ${name} paused for a while: ${shortWhy(e.code)}` : `${name} paused`;
+      return e.code ? `Calls to ${name} paused for a while: ${shortWhy(e.code, files)}` : `${name} paused`;
     case "resumed":
       return `${name} resumed`;
     case "grants_changed":
@@ -903,7 +915,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
     .flatMap((c) =>
       (c.details?.recent ?? []).map((e, i) => ({
         at: e.at,
-        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part),
+        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files"),
         by: e.kind === "purged" ? "operator" : e.by,
         key: `${c.id}:${i}`,
       })),
@@ -915,7 +927,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
 /** The line under a connection's state: paused and why, the problem in its own words, or when it last worked. */
 export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "status" | "details" | "part" | "connectorName" | "label"> & Partial<Pick<ConnectionView, "gives">>, now: Date): string | null {
   if (c.status !== "connected") return null;
-  if (!c.connectorOn) return CONNECTED_COPY.turnedOff;
+  if (!c.connectorOn) return c.gives === "files" ? CONNECTED_COPY.filesTurnedOff : CONNECTED_COPY.turnedOff;
   if (c.part) {
     const quiet = partLineWords(c.part.reads);
     if (quiet) return quiet;

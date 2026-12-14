@@ -38,7 +38,7 @@ export const PICKER_UNCONFIGURED = "Google's Picker isn't set up on this copy of
  * it opens only for the person who last signed in, never on a teammate's Google account. An admin
  * who can sign in to that account too signs in again on the connection, which makes them its signer.
  */
-export const PICKER_NOT_YOURS = "Only the admin who last signed in to this Google account can open its files. To open them yourself, press Sign in again to pick files on the connection, or connect your own Google account.";
+export const PICKER_NOT_YOURS = "Only the admin who last signed in to this Google account can open its Picker. To pick its files yourself, press Sign in again to pick files on the connection, or connect your own Google account.";
 /** The words when the connection isn't one that picks files. */
 export const PICKER_NOT_FILES = "This connection doesn't pick files.";
 /** The words when Google Drive and Slides is off on this copy. */

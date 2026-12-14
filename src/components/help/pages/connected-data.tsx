@@ -4,7 +4,7 @@ import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
-import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
+import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -248,6 +248,7 @@ export default function ConnectedDataHelp({
           <P>{help.signIn.reconnect}</P>
           <P>{help.signIn.removeAccess}</P>
           <P>{help.signIn.disconnect}</P>
+          {files.length ? <P>{filesSignInLine(files.map((c) => c.name))}</P> : null}
 
           <H2 id="share-access">Sharing access instead</H2>
           <P>{help.share.what}</P>
@@ -269,6 +270,7 @@ export default function ConnectedDataHelp({
         </li>
         <li>
           Press <strong>{CONNECTED_COPY.checkNow}</strong> on it any time. &quot;{CONNECTED_COPY.checkedOk}&quot; means it reads.
+          {files.length ? ` For ${names(files)}, it means its sign in still works.` : null}
         </li>
       </Checks>
       <Pairs
@@ -288,6 +290,12 @@ export default function ConnectedDataHelp({
         what it leaves at the tool. {health.disconnected} The activity on Connected shows the latest changes, and the
         activity log is kept for 90 days.
       </P>
+      {files.length ? (
+        <P>
+          For {names(files)}: {CONNECTED_COPY.filesManageHint} When your copy turns it off, no one can pick its files until it is
+          turned back on.
+        </P>
+      ) : null}
       <P>
         When your brand has two connections to one tool, such as two Cloudflare zones, each banner and activity line on
         Connected says which one, as in &quot;{activityWords({ kind: "paused", code: null }, "Cloudflare for acme.example", "token_fields")}&quot;.

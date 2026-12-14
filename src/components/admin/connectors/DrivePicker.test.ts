@@ -11,12 +11,15 @@ vi.mock("next/link", () => ({
 const { ConnectedView, DriveFiles } = await import("./ConnectedView");
 const { ListingView } = await import("./ListingView");
 const { connectedActions } = await import("./connectedActions");
-const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, FILES_SIGN_IN_PICK, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_ERRORS, FILES_GRANTS_MESSAGE, FILES_SIGN_IN_PICK, KEPT_AT_GOOGLE_MESSAGE, SIGNIN_REASONS, connectorMessage } = await import(
+  "@/lib/connectors/messages"
+);
+const { FILES_UNLOCKS, filesGrantsLine, filesSignInLine } = await import("@/lib/connectors/helpText");
+const { googleDriveManifest } = await import("@/lib/connectors/manifests/googleDrive");
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
-const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
-const { FILES_UNLOCKS } = await import("@/lib/connectors/helpText");
+const { DRIVE_OFF_MESSAGE, PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
-const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, bannerWords, confirmDisconnectWords, connectionWords, healthLine, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
+const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, activityWords, activityOf, bannerWords, confirmDisconnectWords, manageHintOf, connectionWords, healthLine, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
 
 // google.picker's constants as Google's script defines them, for the callback's answer.
@@ -269,5 +272,117 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain("A new connection starts with only admins. Not for Google Drive and Slides, which only admins use.");
     expect(help).toContain("The admin who connected gets nothing extra, and the connection stays when they leave the team.");
     expect(help).toContain("Google Drive and Slides is the exception: only the admin who last signed in to its Google account opens its Picker, since the Picker shows that account's whole Drive. Members and Vizzy never use it.");
+  });
+
+  it("talks about picking files, never numbers, reading or YouGrow opening a file, on every path a Drive connection can show", () => {
+    const about = { name: "Google Drive and Slides", chat: true, files: true };
+    // Every code its sign in, Check now and Google's Picker can reach (usable, the token keeper,
+    // safeFetch and googleDrive.aboutCheck). Never token_refused (Google's 401 and 403 become
+    // signin_refused and provider_error), account_needed (no live read), tool_missing (no MCP), or a
+    // share or part code (a files connection is never shared).
+    const reachable = [
+      "disconnected",
+      "paused",
+      "busy",
+      "secret_unopenable",
+      "signin_refused",
+      "signin_unconfigured",
+      "vault_unconfigured",
+      "rate_limited",
+      "provider_error",
+      "timeout",
+      "network",
+      "host_not_allowed",
+      "redirect_refused",
+      "body_too_large",
+      "bad_response",
+      "query_refused",
+      "account_refused",
+    ] as const;
+    const reasons = [
+      "forbidden",
+      "bad_state",
+      "wrong_admin",
+      "wrong_browser",
+      "state_expired",
+      "state_used",
+      "denied",
+      "google_error",
+      "missing_code",
+      "connector_off",
+      "signin_unconfigured",
+      "vault_unconfigured",
+      "exchange_failed",
+      "scope_too_wide",
+      "no_refresh_token",
+      "check_failed",
+      "files_scope_not_granted",
+      "other_google_account",
+      "save_failed",
+    ] as const;
+    const off = { ...DRIVE, connectorOn: false };
+    const paused = { ...DRIVE, details: { ...DRIVE.details!, pausedAt: NOW.toISOString(), pausedBy: "usr_alex" } };
+    const kinds = ["connected", "verified", "paused", "resumed", "disconnected", "purged"];
+    const activity = [
+      ...kinds.map((kind) => activityWords({ kind, code: null }, DRIVE.connectorName, "oauth_pkce", null, true)),
+      activityWords({ kind: "connected", code: "signed_in_again" }, DRIVE.connectorName, "oauth_pkce", null, true),
+      ...reachable.map((code) => activityWords({ kind: "failed", code }, DRIVE.connectorName, "oauth_pkce", null, true)),
+      ...reachable.map((code) => activityWords({ kind: "paused", code }, DRIVE.connectorName, "oauth_pkce", null, true)),
+    ];
+    const listing = listingFor("google-drive", ["oauth_pkce"]);
+    const listingText = textOf(renderToStaticMarkup(createElement(ListingView, { listing, connections: [], isAdmin: true, chat: true, banner: null, replace: null } as never)));
+    const lines: string[] = [
+      ...reachable.map((code) => connectorMessage(code, about)),
+      ...reasons.map((r) => SIGNIN_REASONS[r]),
+      PICKER_NOT_YOURS,
+      PICKER_NOT_FILES,
+      PICKER_UNCONFIGURED,
+      DRIVE_OFF_MESSAGE,
+      FILES_GRANTS_MESSAGE,
+      KEPT_AT_GOOGLE_MESSAGE,
+      googleDriveManifest.disconnect,
+      googleDriveManifest.summary,
+      healthLine(off, NOW)!,
+      healthLine(paused, NOW)!,
+      manageHintOf(DRIVE, { collect: true, planning: true }),
+      confirmDisconnectWords(DRIVE),
+      ...activity,
+      ...activityOf([{ ...DRIVE, details: { ...DRIVE.details!, recent: [{ kind: "failed", code: "account_refused", by: "usr_alex", at: NOW.toISOString() }] } }]).map((r) => r.text),
+      ...Object.values(DRIVE_COPY).filter((v): v is string => typeof v === "string"),
+      DRIVE_COPY.picked(["Pitch deck"]),
+      LISTING_COPY.filesConnectedBanner,
+      LISTING_COPY.filesReconnectedBanner,
+      LISTING_COPY.filesReconnectedPausedBanner,
+      youNeedOf(listing),
+      ...limitsOf(listing, true),
+      whoCanSeeOf(true, true),
+      FILES_UNLOCKS,
+      filesSignInLine(["Google Drive and Slides"]),
+      filesGrantsLine(["Google Drive and Slides"]),
+      draw(),
+      draw(off),
+      draw(paused),
+      listingText,
+    ];
+    for (const l of lines) {
+      expect(l, l).not.toMatch(/numbers|read its|reads nothing|nothing (more )?(was|is) read|YouGrow opens|for YouGrow to (open|use)|\bopen (its|the|your) files|to open them|every read|fewer days|the question|can't read that account/i);
+      expect(dashesIn(l), l).toEqual([]);
+      expect(aiTellsIn(l), l).toEqual([]);
+    }
+    // Its own words where the general ones talk about numbers, and a numbers connection keeps those exactly.
+    expect(draw()).toContain(CONNECTED_COPY.filesManageHint);
+    expect(draw(off)).toContain(CONNECTED_COPY.filesTurnedOff);
+    expect(connectorMessage("disconnected", about)).toBe("This connection was disconnected. Connect again to pick its files.");
+    for (const code of Object.keys(FILES_ERRORS) as Array<keyof typeof FILES_ERRORS>) {
+      expect(connectorMessage(code, { ...about, name: "Cloudflare", files: false })).toBe(CONNECTOR_ERRORS[code]);
+    }
+    expect(CONNECTOR_ERRORS.disconnected).toBe("This connection was disconnected. Connect again to read its numbers.");
+    const zone = connectionView({ connectorId: "cloudflare", connectorName: "Cloudflare", label: "acme.example", details: { account: "0123456789abcdef0123456789abcdef" } });
+    expect(healthLine({ ...zone, connectorOn: false }, NOW)).toBe(CONNECTED_COPY.turnedOff);
+    expect(CONNECTED_COPY.turnedOff).toBe("This connector is turned off in this copy of YouGrow, so it reads nothing. It works again when it is turned back on.");
+    expect(confirmDisconnectWords(zone)).toBe("Disconnect Cloudflare for acme.example? YouGrow deletes what it stored for it, and it reads nothing more.");
+    expect(manageHintOf(zone, { collect: false })).toBe("Disconnect deletes what YouGrow stored for it. Pause stops every read until you resume.");
+    expect(activityWords({ kind: "failed", code: "account_refused" }, "Cloudflare", "token_fields")).toBe("Cloudflare check failed: it can't read that account");
+    expect(activityWords({ kind: "failed", code: "account_refused" }, DRIVE.connectorName, "oauth_pkce", null, true)).toBe("Google Drive and Slides check failed: another Google account signed in");
   });
 });

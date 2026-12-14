@@ -153,6 +153,15 @@ export function filesGrantsLine(names: readonly string[]): string {
 export const FILES_UNLOCKS = "Picking your own Google Docs, Slides and Sheets in Google's Picker";
 
 /**
+ * Signing in with Google for a files connector (Google Drive and Slides), named from its manifests:
+ * it has no site to read and no readers, so signing in again and Disconnect say what is true of it.
+ */
+export function filesSignInLine(names: readonly string[]): string {
+  const which = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${which} ${names.length > 1 ? "have" : "has"} no site to read. Signing in again keeps its Google account and its history, and Disconnect deletes the sign in YouGrow keeps, so no one picks its files here until it is connected again. Your files stay in your Drive as they are.`;
+}
+
+/**
  * Signing in with Google, for every connector that can (Connectors 1b). Google's own rules,
  * from developers.google.com/identity/protocols/oauth2: at most 100 live sign ins per Google
  * account for one app, the oldest ended without warning; 7 days for an app still in testing;

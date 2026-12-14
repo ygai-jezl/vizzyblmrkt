@@ -20,7 +20,7 @@ import { roomGapReviewItems } from "./review";
 import { roomLinkRequest, roomSendContext, roomSentRequest } from "./sendApi";
 import { roomDocId } from "./store";
 import { ROOM_TOKEN } from "./types";
-import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS } from "./words";
+import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS, ROOM_SEND_WORDS } from "./words";
 
 /**
  * Data room links (RAISE_ROOM_LINKS_ENABLED, room PR 3): one private room page per investor, Send the
@@ -257,6 +257,33 @@ describe("the investor's room page with a file picked from Drive", () => {
     const page = await visit(token);
     expect(page.html).toContain("docs.google.com/presentation");
     expect(page.html).toMatch(/>1 of \d+ ready</);
+  });
+
+  it("Send the room's note and count say what the page says: a trashed or gone file is still on its way", async () => {
+    await picked(driveFile(FILE, { trashed: true }));
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    const page = await visit(tokenOf(send.link!));
+    expect(send.gaps).toContain("Cap table");
+    expect(send.gaps).toHaveLength(send.counted);
+    expect(send.ready).toBe(0);
+    expect(page.html).toContain(ROOM_PAGE_WORDS.title("Acme"));
+    expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
+    expect(ROOM_SEND_WORDS.body(send.firstName, send.link!, send.gaps)).toMatch(/Still on their way: [^\n]*Cap table/);
+  });
+
+  it("Send the room counts a picked file that opens as ready, and with Drive off is as before Drive", async () => {
+    await picked(driveFile(FILE));
+    let send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).not.toContain("Cap table");
+    expect(send.ready).toBe(1);
+    const missing = send.gaps;
+    // A trashed file with Drive off: the team's Ready, as on dev.
+    __resetRateLimitState();
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => new Date(NOW.getTime() + 60_000), drive: drive(driveFile(FILE, { trashed: true })) });
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.gaps).toEqual(missing);
+    expect(send.ready).toBe(1);
   });
 });
 

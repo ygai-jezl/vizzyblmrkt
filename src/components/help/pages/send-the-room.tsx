@@ -2,14 +2,17 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
+import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
 import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
  * /help/send-the-room, shown only while RAISE_ROOM_LINKS_ENABLED is on. The panel's and the room
  * page's words are quoted from src/lib/raise/room/words.ts, so the page says what the screens say.
  * The examples use a made-up app, Acme, and a made-up investor, Jo Example at Meadow Seed Fund.
+ * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), what a file in the trash or gone looks like
+ * to them, in the note and on the panel.
  */
-export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled() }: HelpBodyProps = {}) {
+export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Send your data room</H1>
@@ -69,6 +72,13 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
           Each section with its items. A Ready item with a link shows <strong>{ROOM_PAGE_WORDS.open}</strong>, which opens your file in
           your own tool. A Missing item shows &quot;{ROOM_PAGE_WORDS.onItsWay}&quot;.
         </li>
+        {roomDrive ? (
+          <li>
+            A Ready item whose file from Google Drive is in your Drive trash, or one Drive can&apos;t find, shows &quot;
+            {ROOM_PAGE_WORDS.onItsWay}&quot; and doesn&apos;t count as ready. The note lists it as still on its way, and the count on the
+            panel says what they will see. See <Open href="/help/data-room#drive-checks">Files picked from Drive</Open>.
+          </li>
+        ) : null}
         <li>It is live: mark an item Ready and it is there the next time they open the link.</li>
         {roomChat ? (
           <li>

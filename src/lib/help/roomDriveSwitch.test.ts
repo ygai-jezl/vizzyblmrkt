@@ -59,6 +59,16 @@ describe("the data room's Drive help switch", () => {
     expect(text(html(HELP_BODIES["connected-data"] as never, { roomDrive: false }))).not.toContain("In your data room");
   });
 
+  it("the Send the room page says a trashed or gone file is still on its way, only with the room's Drive on", async () => {
+    const { HELP_BODIES } = await load(false);
+    const on = text(html(HELP_BODIES["send-the-room"] as never, { roomDrive: true }));
+    expect(on).toContain("in your Drive trash, or one Drive can't find");
+    expect(on).toContain("The note lists it as still on its way");
+    expect(dashesIn(on)).toEqual([]);
+    expect(aiTellsIn(on)).toEqual([]);
+    expect(text(html(HELP_BODIES["send-the-room"] as never, { roomDrive: false }))).not.toContain("Drive trash");
+  });
+
   it("on the server, each page reads the switch itself", async () => {
     expect(html((await load(true)).HELP_BODIES["data-room"] as never)).toContain('id="drive-checks"');
     expect(html((await load(false)).HELP_BODIES["data-room"] as never)).not.toContain('id="drive-checks"');

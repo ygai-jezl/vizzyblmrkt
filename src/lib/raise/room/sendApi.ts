@@ -12,12 +12,12 @@ import { clearFollowUpsAfterWrite } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isRaiseRoomLinksEnabled } from "./flags";
+import { isRaiseRoomLinksEnabled, isRoomDriveEnabled } from "./flags";
 import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
 import { isRoomChatEnabled } from "./chat/flags";
 import { eraseRoomQuestions } from "./chat/store";
 import { readRoom } from "./store";
-import { ROOM_PERSON_ID, roomView } from "./types";
+import { ROOM_PERSON_ID, readyForInvestors, roomView } from "./types";
 
 /**
  * Send the room on a person (RAISE_ROOM_LINKS_ENABLED), for admins of a brand with the Raise kit:
@@ -145,8 +145,9 @@ export interface RoomSendContext {
   email: string | null;
   brand: string;
   link: string | null;
-  /** The room's Missing items that count, by name, in the room's order. */
+  /** The items an investor sees as on their way, by name, in the room's order: Missing, and with Drive on a Ready item whose file is in the trash or gone. */
   gaps: string[];
+  /** How many an investor sees as ready (readyForInvestors), of `counted`. */
   ready: number;
   counted: number;
   roomShared: string | null;
@@ -169,7 +170,10 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
   // Only someone on the board (they have a Stage) is offered the room.
   if (!rf.stage || !str(values[rf.stage.field.key])) return null;
   const shared = rf.byPreset["raise.room_shared"];
-  const view = roomView(room);
+  // As the investor's page will say it: with Drive on, a Ready item whose file the last check found
+  // in the trash or gone is still on its way, in the note's list and in the panel's count beside it.
+  const view = roomView(room, undefined, { files: isRoomDriveEnabled() });
+  const counted = view.items.filter((i) => i.status !== "not_needed");
   const link = links[personId];
   // A routing row lost to a failed write comes back as the panel opens, so the link it shows works.
   if (link) await ensureRoutingRow(ctx, personId, link, deps).catch(() => {});
@@ -179,8 +183,8 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
     email: str(person.email)?.includes("@") ? str(person.email) : null,
     brand: tenant?.tenantName ?? "",
     link: link ? roomUrl(deps.origin ?? platformOrigin(), link.token) : null,
-    gaps: view.items.filter((i) => i.status === "missing").map((i) => i.name),
-    ready: view.ready,
+    gaps: counted.filter((i) => !readyForInvestors(i)).map((i) => i.name),
+    ready: counted.filter(readyForInvestors).length,
     counted: view.counted,
     roomShared: shared ? str(values[shared.key]) : null,
     setUp: !!shared && shared.type === "date" && !!rf.byPreset["raise.last_touch"],

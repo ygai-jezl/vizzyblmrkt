@@ -80,14 +80,14 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   suggestion_stale: "This item changed after Vizzy suggested it. Ask again.",
   suggestion_gone: "That suggestion isn't waiting any more. Reload the page.",
   no_user: "Your sign in couldn't be read, so nothing was changed. Sign out and in again, then try again.",
-  not_signer: "Only the person who connected that Google account can pick files with it. Connect your own in Settings › Connected data.",
+  not_signer: "Only the person who connected that Google account can pick files with it. Connect your own in Settings › Connections › Browse.",
   file_gone: "Drive can't find that file. Pick it again.",
   file_no_access: "Drive won't let YouGrow read that file. Pick it again.",
   file_no_link: "Drive gave no link for that file, so it can't be kept. Pick another file.",
   no_file: "That item has no file from Drive any more. Reload the page.",
-  drive_paused: "Drive checks are paused for this connection. Resume it in Settings › Connected data, then try again.",
-  drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connected data.",
-  drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connected data, then try again.",
+  drive_paused: "Drive checks are paused for this connection. Resume it in Settings › Connections › Connected, then try again.",
+  drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connections › Browse.",
+  drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connections › Connected, then try again.",
   drive_later: "Drive is busy right now. Try again in a minute.",
 };
 
@@ -232,12 +232,13 @@ export function fileKind(mimeType: string): string {
 export const ROOM_DRIVE_WORDS = {
   pick: "Pick from Drive",
   pickFrom: (address: string) => `Pick from Drive (${address})`,
-  connectOwn: "To pick a file from Drive, connect your own Google account in Settings › Connected data.",
+  /** For an admin with no Drive connection of their own: the lead, then the page it links to. */
+  connectOwnLead: "To pick a file from Drive, connect your own Google account in",
+  connectOwnPage: "Settings › Connections › Browse",
   unnamed: "A file from Drive",
   file: (name: string, kind: string, edited: string) => (edited ? `${name} (${kind}), edited ${edited}` : `${name} (${kind})`),
   checked: (when: string) => `Checked ${when}.`,
   checkAgain: "Check again",
-  checking: "Checking",
   public: "Anyone on the internet can find and open this file.",
   link: "Anyone with the link can open this file. Investors you didn't invite could see it.",
   domain: "Anyone at your organisation can open this file. Investors outside it need access from you in Drive.",
@@ -247,7 +248,7 @@ export const ROOM_DRIVE_WORDS = {
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
   paused: "Drive checks are paused for this connection. The link still works for anyone who could open it.",
   disconnected: "Not checked: the Google account this file came from is disconnected.",
-  signinEnded: "Not checked: Google ended this connection's sign in. Sign in again in Settings › Connected data.",
+  signinEnded: "Not checked: Google ended this connection's sign in. Sign in again in Settings › Connections › Connected.",
 } as const;
 
 /**

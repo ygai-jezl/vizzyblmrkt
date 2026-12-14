@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import {
   bytesAfterNextSave,
@@ -38,6 +38,7 @@ let db: FakeFirestore;
 beforeEach(() => {
   db = new FakeFirestore();
 });
+afterEach(() => vi.unstubAllEnvs());
 
 async function made(over: Partial<NewDeck> = {}): Promise<RaiseDoc> {
   const r = await createRaiseDoc(ACME, newDeck(over), { db, now: at(0) });
@@ -229,7 +230,28 @@ describe("copies saved as Google Slides", () => {
     expect(parseRaiseDoc({ ...doc, exports: [{ ...copy(1), fileId: "no spaces allowed here" }] })).toBeNull();
   });
 
-  it("puts the copies in the data download, never in a fund's deck, and keeps room for 20 in the byte budget", async () => {
+  it("keeps room in the byte budget for one more copy only while saving is on, and none with 20", async () => {
+    const doc = await made();
+    const off = bytesAfterNextSave(doc, []);
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    const on = bytesAfterNextSave(doc, []);
+    // One line, not 20: about 550 bytes.
+    expect(on - off).toBeGreaterThan(400);
+    expect(on - off).toBeLessThan(700);
+    const full = { ...doc, exports: Array.from({ length: 20 }, (_, i) => copy(i + 1)) };
+    const fullOn = bytesAfterNextSave(full, []);
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
+    expect(bytesAfterNextSave(full, [])).toBe(fullOn);
+  });
+
+  it("puts the copies in the data download, never in a fund's deck, and a recorded copy takes the room kept for it", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
     const doc = await made();
     const before = bytesAfterNextSave(doc, []);
     await recordDeckExport(ACME, doc.id, copy(1), { db });
@@ -238,8 +260,10 @@ describe("copies saved as Google Slides", () => {
     const fund = await copyRaiseDoc(ACME, doc.id, { fund: "Northwind Ventures", look: "clean", by: "usr_admin" }, { db });
     if (!fund.ok) throw new Error(fund.error);
     expect(fund.value.exports).toBeUndefined();
-    // A recorded copy takes room bytesAfterNextSave had already kept for it.
+    // The copy took the line kept for it, and the budget now keeps one for the next: about one line more.
     const stored = (await readRaiseDoc(ACME, doc.id, { db }))!;
-    expect(bytesAfterNextSave(stored, [])).toBeLessThanOrEqual(before);
+    const grew = bytesAfterNextSave(stored, []) - before;
+    expect(grew).toBeGreaterThan(0);
+    expect(grew).toBeLessThan(700);
   });
 });

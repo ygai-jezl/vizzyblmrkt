@@ -3,6 +3,7 @@ import { forTenant } from "@/lib/tenant";
 import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { WhereClause } from "@/lib/tenant";
+import { isRaiseSlidesExportEnabled } from "./flags";
 import { kindLabel } from "./outlines";
 import { indexDeckAfterSave, removeDeckAfterDelete, type SearchableDeck } from "./search";
 import { talkSeconds, wordsOf } from "./text";
@@ -63,14 +64,17 @@ const changeLineMax = (by: string) => bytesOf({ n: 999_999, note: "x".repeat(L.n
 const SOURCE_LINE_MAX = bytesOf({ id: "P30", text: "x".repeat(L.sourceText), label: "brand_strategy", url: "x".repeat(600), at: AT }) + 1;
 /** A saved copy's line as big as one can be. */
 const EXPORT_LINE_MAX = bytesOf({ kind: "google_slides", fileId: "x".repeat(128), url: "x".repeat(200), version: 999_999, at: AT, by: "x".repeat(128) }) + 1;
-/** Room for the saved copies to grow to their 20. */
+/** How far recording copies may take a deck past its budget before the oldest go: their 20 lines. */
 const EXPORTS_ROOM = L.exports * EXPORT_LINE_MAX;
 
 /**
  * The most the deck can be after more saves with `pins` sent: everything but the versions, version
  * 1 and the pinned versions, room for one more version the size of the newest, and room for
- * `changes` to grow to its 200 lines, `sources` to its 30 and `exports` to its 20, each as big as a
- * line can be. While this is within the budget, every later save of the same size fits. Pure.
+ * `changes` to grow to its 200 lines and `sources` to its 30, each as big as a line can be. The
+ * copies saved to Google Slides count as they are, plus room for one more only while saving is on
+ * (RAISE_SLIDES_EXPORT_ENABLED) and the deck has fewer than 20, so a deck that never saves one
+ * keeps its room for versions. While this is within the budget, every later save of the same size
+ * fits. Pure but for that switch.
  */
 export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): number {
   const keep = new Set<number>([1, ...pins]);
@@ -80,7 +84,7 @@ export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): numb
   const by = doc.changes.reduce((a, c) => (c.by.length > a.length ? c.by : a), "x".repeat(40));
   const changesRoom = Math.max(0, L.changes - doc.changes.length) * changeLineMax(by);
   const sourcesRoom = Math.max(0, L.sources - doc.sources.length) * SOURCE_LINE_MAX;
-  const exportsRoom = Math.max(0, L.exports - (doc.exports?.length ?? 0)) * EXPORT_LINE_MAX;
+  const exportsRoom = isRaiseSlidesExportEnabled() && (doc.exports?.length ?? 0) < L.exports ? EXPORT_LINE_MAX : 0;
   return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + changesRoom + sourcesRoom + exportsRoom + SAVE_ROOM;
 }
 

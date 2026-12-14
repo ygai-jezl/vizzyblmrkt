@@ -380,8 +380,9 @@ needs the identities project above, and `npm run selfhost` keeps the switch off.
 try Google's Picker on their own files: the card names the file they pick, and YouGrow doesn't open
 it or keep it. It uses the same Google sign
 in client and project as Search Console above, and asks for one permission,
-`https://www.googleapis.com/auth/drive.file`: YouGrow sees only the files someone picks in the
-Picker, never the rest of anyone's Drive. Google classes it as non
+`https://www.googleapis.com/auth/drive.file`, which lets YouGrow see, edit, create and delete only
+the files someone uses with it (here, the files they pick in the Picker), never the rest of anyone's
+Drive. Google classes it as non
 sensitive, so publishing needs only Google's brand check. `npm run selfhost` keeps the switch off.
 
 1. Turn on the two APIs it calls (these change only the project named): `gcloud services enable

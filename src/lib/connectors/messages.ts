@@ -181,7 +181,7 @@ export const SIGNIN_REASONS = {
   check_failed: "You signed in, but the first check didn't go through, so nothing was saved. Try again in a minute.",
   site_not_visible: "This Google account can't see the site this connection reads. Sign in with the account that has access to it.",
   // Google Drive and Slides: its account is the Google account itself.
-  files_scope_not_granted: "The permission to use the files you pick was left unticked on Google's screen. Sign in again and tick it.",
+  files_scope_not_granted: "The permission for the Drive files you use with YouGrow was left unticked on Google's screen. Sign in again and tick it.",
   other_google_account: "You signed in with another Google account. Sign in with the one this connection uses.",
   save_failed: "You signed in, but saving it didn't go through, so nothing changed. Try again in a minute.",
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.

@@ -203,7 +203,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
     };
     const drive = card("google-drive", ["oauth_pkce"]);
     expect(drive).toContain(FILES_SIGN_IN_PICK);
-    expect(drive).toContain("Google's screen asks you to let YouGrow see, edit, create and delete only the Drive files you use with it: here, only the files you pick in Google's Picker. It never sees the rest of your Drive.");
+    expect(drive).toContain("Google's screen asks you to let YouGrow see, edit, create and delete only the Drive files you use with it: here, only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
     expect(drive).not.toMatch(/property/i);
     expect(drive).not.toMatch(/read your Google Drive/i);
     // The help page's steps for it say the same two things.
@@ -370,7 +370,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
       listingText,
     ];
     for (const l of lines) {
-      expect(l, l).not.toMatch(/numbers|read its|reads nothing|nothing (more )?(was|is) read|YouGrow opens|for YouGrow to (open|use)|YouGrow (to )?uses?\b|want YouGrow to|used for what|\bopen (its|the|your) files|to open them|every read|fewer days|the question|can't read that account/i);
+      expect(l, l).not.toMatch(/numbers|read its|reads nothing|nothing (more )?(was|is) read|YouGrow opens|for YouGrow to (open|use)|YouGrow (to )?uses?\b|want YouGrow to|used for what|permission to use the files|It never sees|\bopen (its|the|your) files|to open them|every read|fewer days|the question|can't read that account/i);
       expect(dashesIn(l), l).toEqual([]);
       expect(aiTellsIn(l), l).toEqual([]);
     }

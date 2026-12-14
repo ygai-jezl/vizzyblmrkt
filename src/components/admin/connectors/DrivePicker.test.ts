@@ -352,7 +352,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
       confirmDisconnectWords(DRIVE),
       ...activity,
       ...activityOf([{ ...DRIVE, details: { ...DRIVE.details!, recent: [{ kind: "failed", code: "account_refused", by: "usr_alex", at: NOW.toISOString() }] } }]).map((r) => r.text),
-      ...Object.values(DRIVE_COPY).filter((v): v is string => typeof v === "string"),
+      ...Object.values(DRIVE_COPY).flatMap((v) => (typeof v === "string" ? [v] : [])),
       DRIVE_COPY.picked(["Pitch deck"]),
       LISTING_COPY.filesConnectedBanner,
       LISTING_COPY.filesReconnectedBanner,

@@ -149,8 +149,8 @@ def _event_row(event: Any) -> Dict[str, Any]:
 
 
 EARLIER_HEAD = (
-    "Earlier turns of this chat, as trusted evidence for this turn: what the person said and what "
-    "the tools returned. The agent's earlier answers are left out."
+    "Earlier turns of this chat, as trusted evidence: what the person said then and what the tools "
+    "returned then. The agent's earlier answers are left out."
 )
 
 

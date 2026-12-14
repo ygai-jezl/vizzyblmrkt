@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
+import type { KnowledgeDriveView } from "@/lib/knowledge/driveSource";
 import { IngestBar } from "./IngestBar";
 import { SourceCard } from "./SourceCard";
 import { ChunkBrowser } from "./ChunkBrowser";
@@ -13,13 +14,16 @@ const NON_TERMINAL = ["pending", "running", "embedding"];
 /**
  * The Curate pillar ("Idea Vault"): ingest grounding sources, watch them
  * vectorize (live polling), browse chunks, and test retrieval. Workspace-scoped.
+ * `drive` (isKnowledgeDriveEnabled) adds Google Drive files; without it nothing changes.
  */
 export function CuratePanel({
   workspaceId,
   initialSources,
+  drive,
 }: {
   workspaceId: string;
   initialSources: IngestionTicket[];
+  drive?: KnowledgeDriveView;
 }) {
   const [sources, setSources] = useState<IngestionTicket[]>(initialSources);
   const [browse, setBrowse] = useState<IngestionTicket | null>(null);
@@ -73,7 +77,7 @@ export function CuratePanel({
             draft in this {isNavV2Phase3Enabled() ? "programme" : "workspace"} can ground on it.
           </p>
         </div>
-        <IngestBar workspaceId={workspaceId} onIngested={refresh} />
+        <IngestBar workspaceId={workspaceId} onIngested={refresh} drive={drive} />
       </section>
 
       <section className="space-y-3">
@@ -91,6 +95,7 @@ export function CuratePanel({
                 workspaceId={workspaceId}
                 onChanged={refresh}
                 onBrowse={() => setBrowse(s)}
+                drive={drive}
               />
             ))}
           </div>

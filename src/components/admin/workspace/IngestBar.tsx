@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { CONTENT_MATRIX_TOPICS } from "@/lib/content/contentMatrix";
 import { CITE_TAG, isCiteSourcesUiEnabled, isWebSource, withCiteTag } from "@/lib/knowledge/cite";
+import { KNOWLEDGE_DRIVE_MESSAGES, KNOWLEDGE_DRIVE_WORDS as DW, knowledgeDriveMessage, type KnowledgeDriveView } from "@/lib/knowledge/driveSource";
+import { DrivePicker, GOOGLE_FILE_TYPES } from "@/components/admin/connectors/DrivePicker";
 import { GitConnectHint, gitRepoDatalistId } from "./GitConnectHint";
 
 const SOURCE_TYPES = [
@@ -21,13 +24,22 @@ const ERRORS: Record<string, string> = {
   job_trigger_failed: "Couldn't start the ingestion worker.",
 };
 
-/** The "Ingest Grounding Source" bar — vectorizes a URL into the workspace KB. */
+/** The choice for a file from Google Drive (KNOWLEDGE_GOOGLE_DRIVE_ENABLED), beside the web and repo sources. */
+const DRIVE = "google_drive";
+
+/**
+ * The "Ingest Grounding Source" bar — vectorizes a URL into the workspace KB. With Google Drive on
+ * (`drive`, isKnowledgeDriveEnabled), a Google Drive choice picks a Doc, Slides deck or Sheet in
+ * Google's Picker on the admin's own Drive connection, and the server reads it.
+ */
 export function IngestBar({
   workspaceId,
   onIngested,
+  drive,
 }: {
   workspaceId: string;
   onIngested: () => void | Promise<void>;
+  drive?: KnowledgeDriveView;
 }) {
   const [source, setSource] = useState<string>("docs_url");
   const [url, setUrl] = useState("");
@@ -41,6 +53,7 @@ export function IngestBar({
   const [note, setNote] = useState<string | null>(null);
 
   const isRepo = source === "github" || source === "gitlab";
+  const isDrive = !!drive && source === DRIVE;
   // A cite source is the `cite` tag, shown as a tick-box so it can't be mistyped. Only a
   // page on the web can be one.
   const canCite = isCiteSourcesUiEnabled() && isWebSource(source);
@@ -66,8 +79,39 @@ export function IngestBar({
     setTagDraft("");
   }
 
+  /** Add a file picked in Google's Picker: only its id and the connection go; Drive says the rest. */
+  async function addFromDrive(connectionId: string, fileId: string) {
+    setBusy(true);
+    setNote(null);
+    try {
+      const body: Record<string, unknown> = { op: "add", ownerKind: "workspace", ownerId: workspaceId, connectionId, fileId, tags };
+      if (topic) body.topic = topic;
+      const res = await fetch("/api/admin/knowledge/drive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
+      if (!res.ok) {
+        setNote(data.error === "invalid_topic" || data.error === "invalid_input" ? ERRORS[data.error]! : knowledgeDriveMessage(data.error));
+        return;
+      }
+      if (data.status === "duplicate") setNote(KNOWLEDGE_DRIVE_MESSAGES.source_busy!);
+      else {
+        setTags([]);
+        setTagDraft("");
+      }
+      await onIngested();
+    } catch {
+      setNote(knowledgeDriveMessage(null));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (isDrive) return;
     if (!url.trim()) return setNote("Add a source URL.");
     setBusy(true);
     setNote(null);
@@ -133,14 +177,22 @@ export function IngestBar({
               {s.label}
             </option>
           ))}
+          {drive ? <option value={DRIVE}>{DW.tab}</option> : null}
         </select>
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          list={isRepo ? gitRepoDatalistId(source as "github" | "gitlab") : undefined}
-          placeholder="https://… (docs page, site, or repo URL)"
-          className="min-w-[16rem] flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-        />
+        {isDrive ? (
+          <div className="min-w-[16rem] flex-1 space-y-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+            <p>{DW.lead}</p>
+            <p>{DW.kinds}</p>
+          </div>
+        ) : (
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            list={isRepo ? gitRepoDatalistId(source as "github" | "gitlab") : undefined}
+            placeholder="https://… (docs page, site, or repo URL)"
+            className="min-w-[16rem] flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          />
+        )}
         {isRepo ? (
           <input
             value={gitRef}
@@ -203,14 +255,46 @@ export function IngestBar({
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-2 text-sm text-white disabled:opacity-50 dark:border-white dark:bg-white dark:text-neutral-900"
-        >
-          {busy ? "Ingesting…" : "Ingest"}
-        </button>
+        {isDrive ? null : (
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-2 text-sm text-white disabled:opacity-50 dark:border-white dark:bg-white dark:text-neutral-900"
+          >
+            {busy ? "Ingesting…" : "Ingest"}
+          </button>
+        )}
       </div>
+      {isDrive && drive ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {!drive.admin ? (
+            <p className="text-neutral-600 dark:text-neutral-400">{DW.adminsOnly}</p>
+          ) : drive.mine.length ? (
+            <>
+              {drive.mine.map((c) => (
+                <DrivePicker
+                  key={c.id}
+                  connectionId={c.id}
+                  mimeTypes={GOOGLE_FILE_TYPES}
+                  label={drive.mine.length > 1 ? DW.pickFrom(c.label) : DW.pick}
+                  disabled={busy}
+                  onPicked={(files) => void addFromDrive(c.id, files[0]!.fileId)}
+                  onError={(message) => setNote(message)}
+                />
+              ))}
+              {busy ? <span className="text-neutral-500">{DW.adding}</span> : null}
+            </>
+          ) : (
+            <p className="text-neutral-600 dark:text-neutral-400">
+              {DW.connectOwnLead}{" "}
+              <Link href="/admin/account/connections/browse" className="text-blue-700 underline dark:text-blue-300">
+                {DW.connectOwnPage}
+              </Link>
+              .
+            </p>
+          )}
+        </div>
+      ) : null}
       {canCite ? (
         <div className="space-y-1 text-xs">
           <div className="flex flex-wrap gap-x-4 gap-y-1">

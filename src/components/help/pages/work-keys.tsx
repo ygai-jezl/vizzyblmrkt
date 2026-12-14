@@ -435,8 +435,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>
             <li>
               When the agent stops with nothing left running, it sends the number of turns and the new commits, and the session
-              waits for you. Antigravity never says a conversation closed, so on Today it shows Doing when it starts and Waiting
-              each time the agent stops, until a closing note or Close ends it.
+              waits for you. Antigravity runs no hook when you write again and never says a conversation closed, so on Today it
+              shows Doing when it starts, then Waiting from the agent&apos;s first stop, with when it last stopped, until a closing
+              note or Close ends it. Work tools the agent calls in later turns still land on the session.
             </li>
             <li>
               It keeps no transcript, summary or chat name, and says nothing about what the chat is doing now: Antigravity runs no

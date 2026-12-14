@@ -37,6 +37,8 @@ import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender 
 export const START_TIMEOUT_MS = 6_000;
 export const END_TIMEOUT_MS = 3_000;
 export const ASYNC_TIMEOUT_MS = 15_000;
+/** An Antigravity stop's send: short, so the end after it fits the event's 8 seconds (cli.ts). */
+export const ANTIGRAVITY_STOP_TIMEOUT_MS = 4_000;
 export const PART_TIMEOUT_MS = 60_000;
 /** A stop goes to Work at most once a minute a chat. */
 export const STOP_EVERY_MS = 60_000;
@@ -406,7 +408,7 @@ async function ensureSession(input: HookInput, c: Connection, d: RunDeps, s: Ses
   // A start sent again keeps what it said; the stop after it sends the name if it changed.
   const name = s.retryStart || input.title ? null : chatNameOf(s);
   const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env, name?.raw);
-  const a = await post(c, body, ASYNC_TIMEOUT_MS, d);
+  const a = await post(c, body, d.app === "antigravity" ? ANTIGRAVITY_STOP_TIMEOUT_MS : ASYNC_TIMEOUT_MS, d);
   return set(d, s.agentSessionId, (cur) => {
     if (ok(a)) return { ...withAnswer(cur, a.body, bindingOf(c)), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
     return { ...cur, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
@@ -456,7 +458,7 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
       // The chat's name and its status go only when they changed since the ones Work took.
       const name = chatNameOf(s);
       const title = name && name.text !== s.titleSent ? name.raw : null;
-      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), ASYNC_TIMEOUT_MS, d);
+      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), d.app === "antigravity" ? ANTIGRAVITY_STOP_TIMEOUT_MS : ASYNC_TIMEOUT_MS, d);
       if (ok(a)) {
         set(d, id, (cur) => ({ ...withAnswer(cur, a.body, bindingOf(c)), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name), ...(status ? { statusSent: status } : {}) }));
         break;

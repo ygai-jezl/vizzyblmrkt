@@ -38,8 +38,8 @@ Work ticked, the YouGrow Work server lists no tools.
    npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity
    ```
 
-3. Start a new conversation. It shows on Work's Today, Doing when it starts and Waiting each time
-   the agent stops, and lands on a task once its branch or a `link_session` call names the task.
+3. Start a new conversation. It shows on Work's Today, Doing when it starts and then Waiting from
+   the agent's first stop, and lands on a task once its branch or a `link_session` call names the task.
 
 The plugin's hook runs one small script, `hooks/work-session.mjs`, when a conversation starts and
 when the agent stops. It runs Work's hook from `~/.yougrow` if that is installed, and otherwise does

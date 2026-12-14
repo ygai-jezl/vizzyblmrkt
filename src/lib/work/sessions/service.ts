@@ -129,9 +129,24 @@ async function activeSessionsOf(key: Pick<WorkKey, "id">, region: WorkSession["r
 }
 
 /**
+ * The sessions a tool call that names none may be from: the key's active ones, and for an
+ * Antigravity key also those paused in the last 2 hours. Antigravity runs no hook when its person
+ * writes again, so its hook pauses the session at each stop (website builder slice 4), and the
+ * conversation's later turns still come from it.
+ */
+async function callableSessionsOf(key: Pick<WorkKey, "id" | "app">, region: WorkSession["region"], now: Date, deps: WorkDeps): Promise<WorkSession[]> {
+  const active = await activeSessionsOf(key, region, now, deps);
+  if (key.app !== "antigravity") return active;
+  const days = lastDaysBetween(new Date(now.getTime() - WORK_SESSION_LIMITS.activeWindowMs), now);
+  const paused = (await listWorkSessionsOfKey(key.id, region, { state: "paused", days }, deps)).filter((s) => now.getTime() - Date.parse(s.lastAt) <= WORK_SESSION_LIMITS.activeWindowMs);
+  return [...active, ...paused];
+}
+
+/**
  * Which session a tool call is (decision S5): the one it names, which must be this key's; else
- * the key's only session active in the last 2 hours; with two or more, none, and the answer asks
- * for `session`. A key that records no sessions has none.
+ * the key's only session active in the last 2 hours (for Antigravity, active or paused by its
+ * hook); with two or more, none, and the answer asks for `session`. A key that records no sessions
+ * has none.
  */
 export async function callSession(call: SessionCall, sent: string | null): Promise<CallSession> {
   const now = nowOf(call.deps);
@@ -140,7 +155,7 @@ export async function callSession(call: SessionCall, sent: string | null): Promi
     return s && s.keyId === call.key.id ? { ok: true, session: s, ambiguous: false } : { ok: false, error: "session_unknown" };
   }
   if (!recordsSessions(call.key)) return { ok: true, session: null, ambiguous: false };
-  const active = (await activeSessionsOf(call.key, call.brand.region, now, call.deps)).filter((s) => s.organisationId === call.scope.organisationId);
+  const active = (await callableSessionsOf(call.key, call.brand.region, now, call.deps)).filter((s) => s.organisationId === call.scope.organisationId);
   return active.length === 1 ? { ok: true, session: active[0]!, ambiguous: false } : { ok: true, session: null, ambiguous: active.length > 1 };
 }
 

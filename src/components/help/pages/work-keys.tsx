@@ -10,7 +10,7 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_REMOVE_LINES, connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -449,8 +449,15 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             <li>Work records Antigravity conversations only while your copy of YouGrow has the Sites tools on.</li>
           </UL>
           <P>
-            To take it off your computer, with its key: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays, and
-            the plugin keeps working for Sites.
+            To stop recording, with the key the hook keeps: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays,
+            and the YouGrow tools keep working in Antigravity. To take those off too, with their key:{" "}
+            {ANTIGRAVITY_REMOVE_LINES.map((l, i) => (
+              <span key={l}>
+                {i > 0 ? ", " : ""}
+                <C>{l}</C>
+              </span>
+            ))}
+            .
           </P>
         </>
       ) : null}

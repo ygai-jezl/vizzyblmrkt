@@ -7,7 +7,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { ANTIGRAVITY_EVENTS } from "../../../../sdk/node/src/workHook/run";
 import { pathsFor } from "../../../../sdk/node/src/workHook/state";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
-import { ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_REMOVE_LINES, ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginSource } from "./plugin";
@@ -76,6 +76,8 @@ describe("the MCP servers", () => {
       { name: "yougrow-work", path: new URL(paths.mcp).pathname },
     ]);
     for (const s of ANTIGRAVITY_SERVERS) expect(read("README.md"), s.name).toContain(`\`${s.name}\``);
+    // Stopping the hook leaves the servers and their key: the README says how to take them off.
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(read("README.md"), line).toContain(line);
     expect(existsSync(join(process.cwd(), "src", "app", "api", "mcp", "sites", "route.ts"))).toBe(true);
   });
 });

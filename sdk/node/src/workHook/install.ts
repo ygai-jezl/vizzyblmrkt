@@ -451,7 +451,8 @@ async function uninstallForAntigravity(o: { yes: boolean }, d: InstallDeps): Pro
     fs.rmSync(d.paths.hookFile, { force: true });
     fs.rmSync(d.paths.hookRoot, { recursive: true, force: true });
   }
-  d.out("The Work hook no longer records Antigravity on this computer. Sessions already in Work stay there. Turn the YouGrow plugin off in Antigravity, or leave it on for Sites.");
+  d.out("The Work hook no longer records Antigravity on this computer. Sessions already in Work stay there.");
+  d.out("Antigravity still has YouGrow's tools and their key. To take those off too: agy mcp remove yougrow-sites, agy mcp remove yougrow-work, then agy plugin uninstall yougrow.");
   return 0;
 }
 

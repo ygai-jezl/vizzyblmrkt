@@ -22,8 +22,8 @@ with the idea's waitlist on it. Then connect the live page and read how it is do
 2. Paste those lines in a terminal on the computer where Antigravity is installed. When they ask
    for the key, paste it and press Enter. They install this plugin, then add YouGrow's two servers,
    `yougrow-sites` and `yougrow-work`, with `agy mcp add`. The key goes in Antigravity's own
-   settings, `~/.gemini/config/mcp_config.json`, a file only you can read, which the Antigravity
-   app, IDE and CLI share.
+   settings, `~/.gemini/config/mcp_config.json`, which the Antigravity app, IDE and CLI share. The
+   lines need a macOS or Linux terminal, or Git Bash on Windows.
 3. Open Antigravity, or restart it if it's open. There's nothing to fill in.
 
 The lines use https for every address except your own computer's, so the key never travels
@@ -48,6 +48,17 @@ new key, run the lines again: `agy mcp add` replaces the old one.
 The plugin's hook runs one small script, `hooks/work-session.mjs`, when a conversation starts and
 when the agent stops. It runs Work's hook from `~/.yougrow` if that is installed, and otherwise does
 nothing. To stop recording, run `npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
+
+## Take it off a computer
+
+Stopping the recording leaves YouGrow's servers and their key in Antigravity. To take everything
+off, run these, then revoke the key in YouGrow on **Work keys**:
+
+```
+agy mcp remove yougrow-sites
+agy mcp remove yougrow-work
+agy plugin uninstall yougrow
+```
 
 ## What it never does
 

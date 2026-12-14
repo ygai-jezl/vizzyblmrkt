@@ -226,6 +226,12 @@ export function antigravityMcpLines(origin: string): string[] {
   return ANTIGRAVITY_SERVERS.map((s) => `agy mcp add --header "Authorization: Bearer $${KEY_VARIABLE}" ${s.name} ${base}${s.path}`);
 }
 
+/**
+ * What takes YouGrow out of Antigravity on a computer: both servers, with the key they hold, then the
+ * plugin. Stopping the recording hook alone leaves these (website builder 4).
+ */
+export const ANTIGRAVITY_REMOVE_LINES: readonly string[] = [...ANTIGRAVITY_SERVERS.map((s) => `agy mcp remove ${s.name}`), "agy plugin uninstall yougrow"];
+
 /** Work's MCP server and its REST reads on this copy. */
 export function workKeyUrls(origin: string): { mcp: string; rest: string; sites: string } {
   const base = copyOrigin(origin);
@@ -242,7 +248,7 @@ export function pluginInstallLine(source: string): string {
 
 /** What the Antigravity lines say about where the key goes. */
 export const ANTIGRAVITY_NOTE =
-  "The agy mcp add lines keep the key in Antigravity's own settings on this computer, a file only you can read, and Antigravity sends it only to your YouGrow. Run them again with a new key and it replaces this one. Never paste the key into a chat or a file in a project.";
+  "The agy mcp add lines keep the key in Antigravity's own settings on this computer, and Antigravity sends it only to your YouGrow. Run them again with a new key and the YouGrow tools use it; the recording hook changes only when the new key records too. They need a macOS or Linux terminal, or Git Bash on Windows. Never paste the key into a chat or a file in a project.";
 
 /** What the Antigravity lines say to do once they have run. */
 export const ANTIGRAVITY_READY = "Then open Antigravity, or restart it if it's open: the YouGrow tools are there, with nothing to fill in.";

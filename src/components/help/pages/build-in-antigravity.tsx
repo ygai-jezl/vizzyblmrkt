@@ -5,7 +5,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS, editorDoorLine } from "@/lib/sites/words";
-import { ADDRESS_PLACEHOLDER, ANTIGRAVITY_READY, connectLines, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ADDRESS_PLACEHOLDER, ANTIGRAVITY_READY, ANTIGRAVITY_REMOVE_LINES, connectLines, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_PERMISSION_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
@@ -128,13 +128,15 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
       <P>
         They install the YouGrow plugin (its skills, rules and hooks), then add YouGrow&apos;s two servers, <C>yougrow-sites</C> and{" "}
         <C>yougrow-work</C>, with <C>agy mcp add</C>. The key goes in Antigravity&apos;s own settings,{" "}
-        <C>~/.gemini/config/mcp_config.json</C>, a file only you can read, which the Antigravity app, IDE and CLI share. Antigravity
-        sends it only to your YouGrow.
+        <C>~/.gemini/config/mcp_config.json</C>, which the Antigravity app, IDE and CLI share. Antigravity sends it only to your
+        YouGrow. The lines need a macOS or Linux terminal, or Git Bash on Windows.
       </P>
       <P>
         The lines use https for every address except your own computer&apos;s, so the key never travels unencrypted to another machine,
         and a test copy on your computer works too. For a new key, run its lines again: <C>agy mcp add</C> replaces the old one.
       </P>
+      <P>To take YouGrow out of Antigravity on a computer, with the key it holds, run these, then revoke the key on Work keys:</P>
+      <Code title="Terminal">{ANTIGRAVITY_REMOVE_LINES.join("\n")}</Code>
 
       <H2 id="ask">Ask for the page</H2>
       <Steps>

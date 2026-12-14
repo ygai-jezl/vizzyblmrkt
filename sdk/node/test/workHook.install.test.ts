@@ -371,6 +371,9 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
 
     expect(await uninstall({ yes: true }, ag)).toBe(0);
     for (const p of [ag.paths.hookFile, ag.paths.hookRoot, ag.paths.keyFile, ag.paths.config]) expect(existsSync(p)).toBe(false);
+    // The servers and their key are Antigravity's, added by agy mcp add: the last lines say how to take them off.
+    expect(claude.out.at(-2)).toBe("The Work hook no longer records Antigravity on this computer. Sessions already in Work stay there.");
+    expect(claude.out.at(-1)).toBe("Antigravity still has YouGrow's tools and their key. To take those off too: agy mcp remove yougrow-sites, agy mcp remove yougrow-work, then agy plugin uninstall yougrow.");
   });
 });
 

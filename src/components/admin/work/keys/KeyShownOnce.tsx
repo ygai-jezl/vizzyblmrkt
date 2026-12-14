@@ -77,7 +77,8 @@ export function KeyShownOnce({ token, app, urls, records = false }: { token: str
         <li>{WORK_KEY_LINES.shownOnce}</li>
         <li className="font-medium">{WORK_KEY_LINES.keepItOut}</li>
       </ul>
-      <Tabs tabs={WORK_KEY_APPS.filter((a) => a !== "antigravity" || urls.plugin).map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
+      {/* Antigravity's lines replace both of its YouGrow servers, so only an Antigravity key shows them: another app's key would switch its Sites tools off. */}
+      <Tabs tabs={WORK_KEY_APPS.filter((a) => a !== "antigravity" || (urls.plugin && app === "antigravity")).map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
       <div role="tabpanel">
         <ConnectSteps app={tab} urls={urls} records={records && tab === app} />
       </div>

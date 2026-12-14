@@ -283,6 +283,18 @@ describe("a key shown once", () => {
     expect(none).not.toContain("export YOUGROW_WORK_KEY");
   });
 
+  it("shows Antigravity's lines only for an Antigravity key: they replace both of its YouGrow servers", () => {
+    const { token } = newWorkKey();
+    const withPlugin = { ...urls, plugin: "https://github.com/acme/yougrow/tree/main/plugins/yougrow" };
+    const claude = html(createElement(KeyShownOnce, { token, app: "claude_code", urls: withPlugin }));
+    expect(claude).not.toContain(">Antigravity</button>");
+    expect(claude).not.toContain("agy mcp add");
+    const ag = html(createElement(KeyShownOnce, { token, app: "antigravity", urls: withPlugin }));
+    expect(ag).toContain(">Antigravity</button>");
+    expect(ag).toContain("agy mcp add --header &quot;Authorization: Bearer $YOUGROW_WORK_KEY&quot; yougrow-sites");
+    expect(ag).not.toContain(token);
+  });
+
   it("opens on the tab for the key's app", () => {
     const { token } = newWorkKey();
     const out = html(createElement(KeyShownOnce, { token, app: "cursor", urls }));

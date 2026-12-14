@@ -895,8 +895,12 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
     ctx,
     id,
     (cur) => {
+      // Disconnected or purged while Google answered: nothing is written, so a signer's address
+      // never comes back, and no row says it was verified.
+      if (cur.status !== "connected") return null;
       const plan = outcomePlan(cur, outcome, actor, now, "verified");
-      if (!relabel || relabel === cur.label) return plan;
+      // Only the account the check asked about is relabelled.
+      if (!relabel || relabel === cur.label || cur.account !== u.conn.account) return plan;
       return { patch: { ...(plan?.patch ?? {}), label: relabel }, activity: plan?.activity ?? [] };
     },
     deps.db,

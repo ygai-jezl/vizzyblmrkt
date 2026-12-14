@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { GOOGLE_REVOKE_URL } from "./google";
 import { purgeConnections, purgeLines } from "./purge";
 import { finishSignIn, startSignIn, type FinishedSignIn } from "./signIn";
-import { filesConnectionId, newDataConnectionId } from "./service";
+import { check, disconnect, filesConnectionId, newDataConnectionId } from "./service";
 
 // One Google Drive and Slides connection per brand and Google account, however two admins' sign
 // ins for it interleave: its id is fixed by the brand, the connector and the Google account, and
@@ -23,17 +23,20 @@ const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body
 let db: FakeFirestore;
 /** Runs when Google's about.get is asked, before it answers: a test's hold or hook. */
 let onAbout: () => Promise<void> | void;
+/** The address about.get answers with. */
+let address: string;
 
 beforeEach(() => {
   db = new FakeFirestore();
   onAbout = () => {};
+  address = "alex@example.com";
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string | URL) => {
       if (String(url) === TOKEN_URL) return answer({ access_token: "made-up-access", refresh_token: "made-up-refresh", expires_in: 3599, scope: SCOPE, token_type: "Bearer" });
       if (String(url) === ABOUT_URL) {
         await onAbout();
-        return answer({ user: { emailAddress: "alex@example.com", permissionId: ALEX } });
+        return answer({ user: { emailAddress: address, permissionId: ALEX } });
       }
       return answer({}, 404);
     }),
@@ -183,9 +186,57 @@ describe("a purge racing a sign in for the same Google account", { timeout: 20_0
     });
     const r = await purgeConnections(ctx, { apply: true, by: "ops", connectionId: ID, db });
     expect(during).toMatchObject({ ok: true, connectionId: ID, reconnected: false });
-    expect(r.removed).toMatchObject([{ connectionId: ID, changed: true, secretsDeleted: 0, revoked: false }]);
+    expect(r.removed).toMatchObject([{ connectionId: ID, changed: true, activityDeleted: 1, secretsDeleted: 0, revoked: false }]);
+    // The first sign in's row went before the sign in landed, and the line says so.
+    expect(purgeLines(r).join("\n")).toContain(`${ID} skipped: changed while purging; run the purge again (1 activity rows, 0 collected snapshots and 0 suggestions were removed first)`);
     expect(revokes()).toHaveLength(0);
     expect(await records()).toMatchObject([{ id: ID, status: "connected", ownerUid: "usr_admin2", account: ALEX }]);
     expect(await rowsBy("usr_admin2")).toEqual(["connected"]);
+  });
+});
+
+// Check now asks Google who the account is, then writes what it found. Disconnect or the purge can
+// land while Google answers: then it writes nothing, so the signer's address never comes back.
+describe("Check now still asking Google when the connection goes", { timeout: 20_000 }, () => {
+  const admin = { kind: "human" as const, uid: "usr_admin", role: "admin" as const };
+  const rows = () => db.dump("data_connection_activity").filter((r) => r.connectionId === ID).map((r) => r.kind);
+
+  it("Disconnect lands: it stays disconnected with no Google id, no address and no verified row", async () => {
+    await (await begin("usr_admin"))();
+    onAbout = async () => {
+      onAbout = () => {};
+      expect((await disconnect(ctx, admin, ID, { db })).ok).toBe(true);
+    };
+    const c = await check(ctx, admin, ID, { db });
+    expect(c.ok).toBe(true);
+    expect(await records()).toMatchObject([{ id: ID, status: "disconnected", account: "", label: "Google Drive and Slides" }]);
+    expect(JSON.stringify(db.raw("data_connections", ID))).not.toContain("alex@example.com");
+    expect(rows()).not.toContain("verified");
+  });
+
+  it("the purge lands: the same, and the purged row is the only one", async () => {
+    await (await begin("usr_admin"))();
+    onAbout = async () => {
+      onAbout = () => {};
+      await purgeConnections(ctx, { apply: true, by: "ops", connectionId: ID, db });
+    };
+    await check(ctx, admin, ID, { db });
+    expect(await records()).toMatchObject([{ id: ID, status: "disconnected", account: "", label: "Google Drive and Slides", secrets: {} }]);
+    expect(JSON.stringify(db.raw("data_connections", ID))).not.toContain("alex@example.com");
+    expect(rows()).toEqual(["purged"]);
+  });
+
+  it("renews the address only on the account it asked about", async () => {
+    await (await begin("usr_admin"))();
+    address = "alex.new@example.com";
+    await check(ctx, admin, ID, { db });
+    expect(await records()).toMatchObject([{ label: "alex.new@example.com" }]);
+    address = "alex.newer@example.com";
+    onAbout = async () => {
+      onAbout = () => {};
+      await changeDataConnection(ctx, ID, () => ({ patch: { account: "98765432109876543210" }, activity: [] }), db);
+    };
+    await check(ctx, admin, ID, { db });
+    expect(await records()).toMatchObject([{ status: "connected", account: "98765432109876543210", label: "alex.new@example.com" }]);
   });
 });

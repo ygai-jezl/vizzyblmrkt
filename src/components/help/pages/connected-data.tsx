@@ -162,6 +162,8 @@ export default function ConnectedDataHelp({
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
   const files = help.connectors.filter((c) => c.gives === "files");
+  // Choosing who can read it isn't for a files connector: only admins use one.
+  const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
   const health = help.health;
   return (
@@ -215,6 +217,7 @@ export default function ConnectedDataHelp({
         <li>Connect it the way that page offers, as below for each tool.</li>
         <li>
           On <Open href="/admin/account/connections/connected">Connected</Open>, choose who can read it.
+          {notForFiles ? ` ${notForFiles}` : null}
         </li>
       </Steps>
       <P>
@@ -373,6 +376,7 @@ export default function ConnectedDataHelp({
           </>
         ) : null}
         . A new connection starts with only admins.
+        {notForFiles ? ` ${notForFiles}` : null}
       </P>
       {raiseNumbers ? (
         <P>

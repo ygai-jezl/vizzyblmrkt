@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { NO_AGENT_GRANT } from "./agentApi";
-import { connectedDataHelp, connectorHelp, SHARE_ACCESS_HELP, SIGN_IN_HELP, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
+import { connectedDataHelp, connectorHelp, filesGrantsLine, GRANTS_HELP, SHARE_ACCESS_HELP, SIGN_IN_HELP, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
@@ -96,7 +96,12 @@ describe("the connected data help words", () => {
     const help = connectedDataHelp();
     for (const state of help.healthOrder) expect(help.health[state], state).toBeTruthy();
     expect(Object.keys(help.messages).length).toBeGreaterThan(10);
-    expect(help.grants.length).toBe(5);
+    // The five rules for every connection, then the exception for a files connector this build knows.
+    expect(help.grants.length).toBe(6);
+    expect(help.grants.slice(0, 5)).toEqual([...GRANTS_HELP]);
+    expect(help.grants[5]).toBe(filesGrantsLine(["Google Drive and Slides"]));
+    // A build with no files connector has no exception.
+    expect(connectedDataHelp([parseManifest(cloudflareManifest), parseManifest(searchConsoleManifest)]).grants).toEqual(GRANTS_HELP);
   });
 
   it("sends people to the screens by their real names, never to a Connected data screen", () => {

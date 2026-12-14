@@ -15,7 +15,7 @@ const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, FILES_SIGN_IN_PICK, SIGNIN_REASONS 
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
-const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, bannerWords, confirmDisconnectWords, connectionWords, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
+const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, bannerWords, confirmDisconnectWords, connectionWords, healthLine, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
 
 // google.picker's constants as Google's script defines them, for the callback's answer.
@@ -228,7 +228,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
   });
 
   it("keeps its words in house style", () => {
-    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.save_failed, LISTING_COPY.filesReconnectedPausedBanner, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner, LISTING_COPY.filesReadsTitle];
+    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.save_failed, LISTING_COPY.filesReconnectedPausedBanner, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner, LISTING_COPY.filesReadsTitle, CONNECTED_COPY.filesPausedByAdmin, DRIVE_COPY.notYours];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);
@@ -251,4 +251,19 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing/);
   });
 
+  it("says Resume lets a paused Drive card pick files again, while a numbers card keeps its words", () => {
+    const paused = { ...DRIVE, details: { ...DRIVE.details!, pausedAt: NOW.toISOString(), pausedBy: "usr_alex" } };
+    expect(healthLine(paused, NOW)).toBe("Paused by an admin. Press Resume to pick its files again.");
+    expect(draw(paused)).toContain(CONNECTED_COPY.filesPausedByAdmin);
+    const zone = connectionView({ connectorId: "cloudflare", connectorName: "Cloudflare", label: "Cloudflare", details: { account: "0123456789abcdef0123456789abcdef", pausedAt: NOW.toISOString(), pausedBy: "usr_alex" } });
+    expect(healthLine(zone, NOW)).toBe("Paused by an admin. Press Resume to read it again.");
+  });
+
+  it("tells the help page reader that choosing who can read isn't for Drive, and that its last signer alone opens the Picker", () => {
+    const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
+    expect(help).toContain("choose who can read it. Not for Google Drive and Slides, which only admins use.");
+    expect(help).toContain("A new connection starts with only admins. Not for Google Drive and Slides, which only admins use.");
+    expect(help).toContain("The admin who connected gets nothing extra, and the connection stays when they leave the team.");
+    expect(help).toContain("Google Drive and Slides is the exception: only the admin who last signed in to its Google account opens its Picker, since the Picker shows that account's whole Drive. Members and Vizzy never use it.");
+  });
 });

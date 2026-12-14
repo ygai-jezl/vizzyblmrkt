@@ -486,6 +486,8 @@ export const CONNECTED_COPY = {
   readsYou: "You can read it",
   readsAdmins: "Admins only",
   pausedByAdmin: "Paused by an admin. Press Resume to read it again.",
+  /** A files connection reads nothing: Resume lets its signer pick files again, as the Listing's banner says. */
+  filesPausedByAdmin: "Paused by an admin. Press Resume to pick its files again.",
   chooseRow: "Choose a connection in the table to manage it.",
 } as const;
 
@@ -911,7 +913,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
 }
 
 /** The line under a connection's state: paused and why, the problem in its own words, or when it last worked. */
-export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "status" | "details" | "part" | "connectorName" | "label">, now: Date): string | null {
+export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "status" | "details" | "part" | "connectorName" | "label"> & Partial<Pick<ConnectionView, "gives">>, now: Date): string | null {
   if (c.status !== "connected") return null;
   if (!c.connectorOn) return CONNECTED_COPY.turnedOff;
   if (c.part) {
@@ -919,7 +921,7 @@ export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "s
     if (quiet) return quiet;
     if (!c.details?.pausedAt && c.health.state === "broken") return c.part.reads === "source" ? partSourceWords(c.connectorName, c.part.organisation) : partCantReadWords(c);
   }
-  if (c.details?.pausedAt) return CONNECTED_COPY.pausedByAdmin;
+  if (c.details?.pausedAt) return c.gives === "files" ? CONNECTED_COPY.filesPausedByAdmin : CONNECTED_COPY.pausedByAdmin;
   if (c.health.state === "paused" && c.health.pausedUntil && Date.parse(c.health.pausedUntil) > now.getTime()) {
     const min = Math.max(1, Math.ceil((Date.parse(c.health.pausedUntil) - now.getTime()) / 60_000));
     const left = `Calls start again by themselves in about ${min === 1 ? "1 minute" : `${min} minutes`}.`;

@@ -141,6 +141,15 @@ export const GRANTS_HELP: readonly string[] = [
 ];
 
 /**
+ * The exception for a files connector (Google Drive and Slides), named from its manifests: the admin
+ * who last signed in is the only one who opens its Picker, and no one else reads it.
+ */
+export function filesGrantsLine(names: readonly string[]): string {
+  const which = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${which} ${names.length > 1 ? "are" : "is"} the exception: only the admin who last signed in to its Google account opens its Picker, since the Picker shows that account's whole Drive. Members and Vizzy never use it.`;
+}
+
+/**
  * Signing in with Google, for every connector that can (Connectors 1b). Google's own rules,
  * from developers.google.com/identity/protocols/oauth2: at most 100 live sign ins per Google
  * account for one app, the oldest ended without warning; 7 days for an app still in testing;
@@ -312,7 +321,7 @@ export function connectedDataHelp(manifests: readonly ConnectorManifest[] = allC
     signInReasons: SIGNIN_REASONS,
     health: HEALTH_HELP,
     healthOrder: [...HEALTH_STATES, "disconnected"],
-    grants: GRANTS_HELP,
+    grants: manifests.some(givesFiles) ? [...GRANTS_HELP, filesGrantsLine(manifests.filter(givesFiles).map((m) => m.name))] : GRANTS_HELP,
     messages: CONNECTOR_ERRORS,
   };
 }

@@ -531,7 +531,7 @@ describe("saving with a Drive connection (files.save)", () => {
     expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
   });
 
-  it("keeps saving to the Google account connected most recently, however recently the older one was checked", async () => {
+  it("keeps saving to the connection made most recently, however recently the older one was checked", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
@@ -549,6 +549,31 @@ describe("saving with a Drive connection (files.save)", () => {
       const [older, newer] = [db.raw("data_connections", alex) as DataConnection, db.raw("data_connections", sam) as DataConnection];
       expect(older.createdAt < newer.createdAt).toBe(true);
       expect(older.updatedAt > newer.updatedAt).toBe(true);
+      expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "ready", connectionId: sam, label: "sam@example.com" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the same target when the older account is signed in to again, or disconnected and connected again, in place", async () => {
+    // The help says only this: checking or signing in again yourself doesn't change where a save goes.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
+      const alex = await connect();
+      vi.setSystemTime(new Date("2026-12-10T09:00:00.000Z"));
+      address = "sam@example.com";
+      googleId = SAM;
+      const sam = await connect();
+      vi.setSystemTime(new Date("2026-12-14T09:00:00.000Z"));
+      address = "alex@example.com";
+      googleId = ALEX;
+      expect(await connect()).toBe(alex);
+      expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toMatchObject({ state: "ready", connectionId: sam });
+      const off = await connectionRoute.DELETE(new Request(`${ORIGIN}/api/admin/connectors/connections/${alex}`, { method: "DELETE", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: alex }) });
+      expect(off.status).toBe(200);
+      expect(await connect()).toBe(alex);
+      expect(db.raw("data_connections", alex)).toMatchObject({ status: "connected", createdAt: "2026-12-01T09:00:00.000Z" });
       expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "ready", connectionId: sam, label: "sam@example.com" });
     } finally {
       vi.useRealTimers();

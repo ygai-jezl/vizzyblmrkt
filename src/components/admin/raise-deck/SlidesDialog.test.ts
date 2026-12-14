@@ -127,7 +127,8 @@ describe("Save to Google Slides in the help", () => {
     expect(on).toContain(SLIDES_WORDS.notSigner);
     expect(on).toContain(SLIDES_WORDS.copiesStay);
     expect(on).toContain(SLIDES_WORDS.goesIn("alex@example.com"));
-    expect(on).toContain("a save uses the one you connected most recently");
+    expect(on).toContain("With two of your Google accounts connected, it names the one a save uses.");
+    expect(on).not.toContain("most recently");
     // An ended sign in names the button the connection's card shows, and the help row says the same.
     const { CARD_BUTTONS } = await import("@/lib/connectors/messages");
     expect(SLIDES_WORDS.signInRefused).toContain(`Press ${CARD_BUTTONS.reconnect} on it in Connected data`);

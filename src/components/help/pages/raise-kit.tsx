@@ -495,8 +495,8 @@ export default function RaiseKitHelp({
             </li>
             <li>
               <strong>{SLIDES_WORDS.title}</strong> names the Google account whose Drive it goes in, such as:{" "}
-              {SLIDES_WORDS.goesIn("alex@example.com")} With two of your Google accounts connected, a save uses the one you connected most
-              recently.
+              {SLIDES_WORDS.goesIn("alex@example.com")} With two of your Google accounts connected, it names the one a save uses.
+              Checking a connection, or signing in to it again yourself, doesn&apos;t change it.
             </li>
             <li>The words, tables and speaker notes are text you can change in Slides. Charts are pictures.</li>
             <li>

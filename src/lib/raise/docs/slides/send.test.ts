@@ -58,12 +58,13 @@ describe("sending a deck to Google Slides", () => {
     let page: unknown = null;
     const { call, calls } = stub(() => undefined);
     const r = await sendDeck({ title: "Acme pre-seed, version 5", build: (p) => ((page = p), deck()) }, call);
-    expect(r).toEqual({ ok: true, fileId: FILE, url: `https://docs.google.com/presentation/d/${FILE}/edit`, picturesLeftOut: false });
+    expect(r).toEqual({ ok: true, fileId: FILE, url: `https://docs.google.com/presentation/d/${FILE}/edit`, leftOut: { charts: 0, logo: null } });
     expect(page).toEqual({ width: 720, height: 405 });
     expect(calls.map((c) => `${c.method} ${c.url.replace(SLIDES_API, "")}`)).toEqual([
       `POST ?fields=${encodeURIComponent("presentationId,pageSize,slides(objectId)")}`,
       `POST /${FILE}:batchUpdate?fields=presentationId`,
       `GET /${FILE}?fields=${encodeURIComponent("slides(objectId,slideProperties(notesPage(notesProperties(speakerNotesObjectId))))")}`,
+      `POST /${FILE}:batchUpdate?fields=presentationId`,
       `POST /${FILE}:batchUpdate?fields=presentationId`,
       `POST /${FILE}:batchUpdate?fields=presentationId`,
     ]);
@@ -72,7 +73,9 @@ describe("sending a deck to Google Slides", () => {
     expect(requestsOf(calls[1]!).at(-1)).toEqual({ deleteObject: { objectId: "p" } });
     // Notes only where a slide has some.
     expect(requestsOf(calls[3]!)).toEqual([{ insertText: { objectId: "n1", insertionIndex: 0, text: "Say the count first." } }]);
-    expect(requestsOf(calls[4]!).map((q) => Object.keys(q)[0])).toEqual(["createImage", "createImage"]);
+    // The charts, then the logos, each in its own batch.
+    expect(requestsOf(calls[4]!).map((q) => (q.createImage as { objectId: string }).objectId)).toEqual(["ygs02_e05"]);
+    expect(requestsOf(calls[5]!).map((q) => (q.createImage as { objectId: string }).objectId)).toEqual(["ygs02_e01"]);
   });
 
   it("splits a long batch, keeping the order", async () => {
@@ -84,11 +87,14 @@ describe("sending a deck to Google Slides", () => {
     expect(batches[1]!.map((q) => (q.createShape as { objectId: string } | undefined)?.objectId ?? "delete")).toEqual([...many.slice(BATCH_MAX).map((m) => m.createShape.objectId), "delete"]);
   });
 
-  it("says what a refusal to make the file means: a sign in, the API off, Google busy, or anything else", async () => {
+  it("says what a refusal to make the file means: a sign in, the API off, a full Drive, another refusal, Google busy, or anything else", async () => {
     const create = (r: ConnectorResponse) => stub((c, i) => (i === 0 ? r : undefined)).call;
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(401)))).toEqual({ ok: false, made: false, why: "sign_in" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(403, { error: { status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } })))).toEqual({ ok: false, made: false, why: "api_off" });
-    expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(403, { error: { message: "Request had insufficient authentication scopes." } })))).toEqual({ ok: false, made: false, why: "sign_in" });
+    // Only a 401 is the sign in: a 403 is the API off, a full Drive, a rate limit, or a plain refusal.
+    expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(403, { error: { message: "Request had insufficient authentication scopes." } })))).toEqual({ ok: false, made: false, why: "refused" });
+    expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(403, { error: { errors: [{ reason: "storageQuotaExceeded" }], message: "The user's Drive storage quota has been exceeded." } })))).toEqual({ ok: false, made: false, why: "drive_full" });
+    expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(403, { error: { errors: [{ reason: "userRateLimitExceeded" }] } })))).toEqual({ ok: false, made: false, why: "busy" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(429)))).toEqual({ ok: false, made: false, why: "busy" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create({ ok: false, code: "busy", status: null, body: null, retryAfterSec: null }))).toEqual({ ok: false, made: false, why: "busy" });
     expect(await sendDeck({ title: "T", build: () => deck() }, create(refused(500)))).toEqual({ ok: false, made: false, why: "failed" });
@@ -106,28 +112,48 @@ describe("sending a deck to Google Slides", () => {
     expect(await sendDeck({ title: "T", build: () => deck() }, notes.call)).toMatchObject({ ok: false, made: true, why: "sign_in" });
   });
 
-  it("saves without the chart pictures when Google can't fetch them, keeping the logos when it can", async () => {
-    const { call, calls } = stub((c, i) => (c.url.includes(":batchUpdate") && requestsOf(c).length === 2 && i > 3 ? refused(400, { error: { message: "There was a problem retrieving the image." } }) : undefined));
-    const r = await sendDeck({ title: "T", build: () => deck() }, call);
-    expect(r).toMatchObject({ ok: true, picturesLeftOut: true });
-    const last = calls.at(-1)!;
-    expect(requestsOf(last).map((q) => (q.createImage as { objectId: string }).objectId)).toEqual(["ygs02_e01"]);
+  const hasImage = (c: Seen, id: string) => c.url.includes(":batchUpdate") && requestsOf(c).some((q) => (q.createImage as { objectId?: string } | undefined)?.objectId === id);
+  const twoCharts = () =>
+    deck({
+      charts: [
+        { createImage: { objectId: "ygs02_e05", url: "https://app.yougrow.test/api/raise/slides-chart/a" } },
+        { createImage: { objectId: "ygs03_e05", url: "https://app.yougrow.test/api/raise/slides-chart/b" } },
+      ],
+      charted: 2,
+    });
+
+  it("keeps every good chart when Google refuses the logo, and puts the brand's name there instead", async () => {
+    // Say the logo is a PNG over Google's size limit: only its batch fails.
+    const { call, calls } = stub((c) => (hasImage(c, "ygs02_e01") ? refused(400, { error: { message: "The provided image is too large." } }) : undefined));
+    const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
+    expect(r).toMatchObject({ ok: true, leftOut: { charts: 0, logo: "named" } });
+    const charts = calls.find((c) => hasImage(c, "ygs02_e05"))!;
+    expect(requestsOf(charts).map((q) => (q.createImage as { objectId: string }).objectId)).toEqual(["ygs02_e05", "ygs03_e05"]);
+    expect(requestsOf(calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }]);
   });
 
-  it("puts the brand's name where the logos were when no picture can be fetched", async () => {
-    const { call, calls } = stub((c) => (c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage) ? refused(400) : undefined));
-    const r = await sendDeck({ title: "T", build: () => deck() }, call);
-    expect(r).toMatchObject({ ok: true, picturesLeftOut: true });
-    expect(requestsOf(calls.at(-1)!)).toEqual([{ insertText: { objectId: "ygs02_e01_n", text: "Acme" } }]);
-    // A refused sign in while adding pictures is no picture problem: the file wasn't filled.
-    const signIn = stub((c) => (c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage) ? refused(401) : undefined));
-    expect(await sendDeck({ title: "T", build: () => deck() }, signIn.call)).toMatchObject({ ok: false, made: true, why: "sign_in" });
+  it("tries the charts one by one when their batch fails, so one Google can't fetch leaves the others in", async () => {
+    const { call, calls } = stub((c) => (hasImage(c, "ygs03_e05") ? refused(400, { error: { message: "There was a problem retrieving the image." } }) : undefined));
+    const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
+    expect(r).toMatchObject({ ok: true, leftOut: { charts: 1, logo: null } });
+    const pictureBatches = calls.filter((c) => c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage)).map((c) => requestsOf(c).map((q) => (q.createImage as { objectId: string }).objectId));
+    expect(pictureBatches).toEqual([["ygs02_e05", "ygs03_e05"], ["ygs02_e05"], ["ygs03_e05"], ["ygs02_e01"]]);
+  });
+
+  it("saves with the words, tables and notes in when every picture batch is refused, busy or the sign in ends, saying what it left out", async () => {
+    for (const status of [429, 500, 401]) {
+      const { call, calls } = stub((c) => (c.url.includes(":batchUpdate") && requestsOf(c).some((q) => q.createImage || (q.insertText as { objectId?: string } | undefined)?.objectId === "ygs02_e01_n") ? refused(status) : undefined));
+      const r = await sendDeck({ title: "T", build: () => twoCharts() }, call);
+      expect(r, String(status)).toEqual({ ok: true, fileId: FILE, url: `https://docs.google.com/presentation/d/${FILE}/edit`, leftOut: { charts: 2, logo: "missing" } });
+      // Busy or signed out, every chart would fail the same way: no one by one tries. Anything else tries each.
+      expect(calls.filter((c) => hasImage(c, "ygs02_e05")), String(status)).toHaveLength(status === 500 ? 2 : 1);
+    }
   });
 
   it("makes no picture batch when there are no pictures, and says none were left out", async () => {
     const { call, calls } = stub(() => undefined);
     const r = await sendDeck({ title: "T", build: () => deck({ charts: [], logos: [], logoFallback: [], slides: [{ objectId: "ygs01", notes: "" }] }) }, call);
-    expect(r).toMatchObject({ ok: true, picturesLeftOut: false });
+    expect(r).toMatchObject({ ok: true, leftOut: { charts: 0, logo: null } });
     expect(calls.map((c) => c.method)).toEqual(["POST", "POST"]);
   });
 });

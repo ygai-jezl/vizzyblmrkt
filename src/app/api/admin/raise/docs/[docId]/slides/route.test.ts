@@ -13,7 +13,7 @@ const { SLIDES_API } = await import("@/lib/raise/docs/slides/send");
 const { openChartToken } = await import("@/lib/raise/docs/slides/chartToken");
 const { createRaiseDoc, readRaiseDoc, saveRaiseVersion } = await import("@/lib/raise/docs/store");
 const { deckView } = await import("@/lib/raise/docs/adminApi");
-const { SLIDES_WORDS } = await import("@/lib/raise/docs/words");
+const { RAISE_MESSAGES, SLIDES_WORDS } = await import("@/lib/raise/docs/words");
 const { ACME, ACME_MEMBER, FERNHILL, NOW } = await import("@/lib/raise/docs/testing/fixtures");
 const { acmeSlides } = await import("@/lib/raise/docs/testing/view");
 type ConnectorResponse = import("@/lib/connectors/safeFetch").ConnectorResponse;
@@ -35,11 +35,14 @@ let db: FakeFirestore;
 let docId: string;
 let calls: Array<{ url: string; method: string; json?: unknown }>;
 let google: (c: { url: string; method: string; json?: unknown }, i: number) => ConnectorResponse | undefined;
+/** The connections whose sign in a save recorded as ended. */
+let ended: string[];
 
 beforeEach(async () => {
   vi.clearAllMocks();
   db = new FakeFirestore();
   calls = [];
+  ended = [];
   google = () => undefined;
   vi.stubEnv("RAISE_KIT_ENABLED", "true");
   vi.stubEnv("CONNECTORS_ENABLED", "true");
@@ -61,6 +64,7 @@ function deps(over: Partial<SlidesDeps> = {}): SlidesDeps {
     limited: async () => false,
     saveTarget: async () => ({ state: "ready", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" }),
     saveAccess: async () => access,
+    signInEnded: async (_c, id) => void ended.push(id),
     isGoogleFont: async () => false,
     origin: ORIGIN,
     now: () => NOW,
@@ -132,7 +136,8 @@ describe("saving a deck to Google Slides", () => {
     expect((await saveRaiseVersion(ACME, docId, { baseVersion: 1, slides, by: "usr_admin" }, { db })).ok).toBe(true);
     const stale = await save({ version: 1 });
     expect(stale.status).toBe(409);
-    expect(await stale.json()).toEqual({ error: "stale_version", version: 2, message: SLIDES_WORDS.saveFirst });
+    // Someone saved a newer version: the studio's own words for that, not Save your changes first.
+    expect(await stale.json()).toEqual({ error: "stale_version", version: 2, message: RAISE_MESSAGES.stale });
     expect((await save({ version: "1" })).status).toBe(400);
     expect(calls).toEqual([]);
   });
@@ -149,11 +154,26 @@ describe("saving a deck to Google Slides", () => {
     expect(calls).toEqual([]);
   });
 
-  it("passes on what Google said: a refused sign in, the Slides API off, busy", async () => {
+  it("passes on what Google said: an ended sign in, the Slides API off, a full Drive, another refusal, busy", async () => {
     google = (_c, i) => (i === 0 ? refused(401) : undefined);
     let res = await save();
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "google_sign_in", message: SLIDES_WORDS.signInRefused });
+    // A 401 marks the connection's sign in as ended, so its card shows Reconnect.
+    expect(ended).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    expect(SLIDES_WORDS.signInRefused).toContain("Press Reconnect");
+    calls = [];
+    google = (_c, i) => (i === 0 ? refused(403, { error: { errors: [{ reason: "storageQuotaExceeded" }] } }) : undefined);
+    res = await save();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "google_drive_full", message: SLIDES_WORDS.driveFull });
+    calls = [];
+    google = (_c, i) => (i === 0 ? refused(403, { error: { message: "The caller does not have permission" } }) : undefined);
+    res = await save();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "google_refused", message: SLIDES_WORDS.refused });
+    // Only the 401 touched the connection.
+    expect(ended).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
     calls = [];
     google = (_c, i) => (i === 0 ? refused(403, { error: { details: [{ reason: "SERVICE_DISABLED" }] } }) : undefined);
     res = await save();
@@ -186,6 +206,32 @@ describe("saving a deck to Google Slides", () => {
     body = (await (await save({ version: 1 }, deps({ origin: "http://localhost:3002" }))).json()) as { notes: string[] };
     expect(body.notes).toContain(SLIDES_WORDS.noPictures);
     expect(JSON.stringify(calls)).not.toContain("createImage");
+  });
+
+  const png = { id: "lg_1", tenantId: "ten_acme", filename: "made-up.png", mimeType: "image/png", title: "Logo", byteSize: 10, isPrimary: true, createdAt: NOW.toISOString() };
+  const withLogo = () => deps({ theme: { loadTenant: async () => ({ tenantName: "Acme" }) as never, logos: async () => [png], fonts: async () => [] } });
+  const pictureBatch = (c: { json?: unknown }) => (c.json as { requests?: Array<{ createImage?: { url: string } }> })?.requests?.some((q) => q.createImage) ?? false;
+  const logoBatch = (c: { json?: unknown }) => (c.json as { requests?: Array<{ createImage?: { url: string } }> })?.requests?.some((q) => q.createImage?.url.includes("/api/brand-logo/")) ?? false;
+
+  it("keeps the chart when Google refuses the logo, uses the brand's name there, and says so", async () => {
+    google = (c) => (logoBatch(c) ? refused(400, { error: { message: "The provided image is too large." } }) : undefined);
+    const res = await save({ version: 1 }, withLogo());
+    const body = (await res.json()) as { notes: string[] };
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.notes).toEqual([SLIDES_WORDS.logoNamed]);
+    expect(calls.some((c) => pictureBatch(c) && !logoBatch(c))).toBe(true);
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports).toHaveLength(1);
+  });
+
+  it("saves the copy with its words and notes when Google is busy for every picture, and keeps its line", async () => {
+    // The brand's name instead of the logo goes in boxes named after the logo's (…_eNN_n).
+    google = (c) => (pictureBatch(c) || /_e\d+_n"/.test(JSON.stringify(c.json ?? "")) ? refused(429) : undefined);
+    const res = await save({ version: 1 }, withLogo());
+    const body = (await res.json()) as { saved: { url: string }; notes: string[] };
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.notes).toEqual([SLIDES_WORDS.noPictures, SLIDES_WORDS.logoMissing]);
+    expect((await readRaiseDoc(ACME, docId, { db }))!.exports).toHaveLength(1);
+    expect(ended).toEqual([]);
   });
 
   it("uses the brand's name for a WebP logo, and says so", async () => {

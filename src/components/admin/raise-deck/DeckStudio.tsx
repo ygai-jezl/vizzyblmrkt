@@ -128,7 +128,9 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
       setMessage({ tone: "ok", text: saved.message, link: { href: saved.url, text: SLIDES_WORDS.open }, extra: r.data.notes ?? [] });
       return;
     }
-    setMessage({ tone: "error", text: r.data.message ?? messageFor(r.data.error), ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
+    // A newer version saved meanwhile: the studio's own words for that, whatever the reply says.
+  const text = r.data.error === "stale_version" ? messageFor(r.data.error) : (r.data.message ?? messageFor(r.data.error));
+  setMessage({ tone: "error", text, ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
   }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.

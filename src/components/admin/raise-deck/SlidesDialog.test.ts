@@ -107,6 +107,11 @@ describe("Save to Google Slides in the help", () => {
     expect(on).toContain('id="slides"');
     expect(on).toContain(SLIDES_WORDS.notSigner);
     expect(on).toContain(SLIDES_WORDS.copiesStay);
+    // An ended sign in names the button the connection's card shows, and the help row says the same.
+    const { CARD_BUTTONS } = await import("@/lib/connectors/messages");
+    expect(SLIDES_WORDS.signInRefused).toContain(`Press ${CARD_BUTTONS.reconnect} on it in Connected data`);
+    expect(on).toContain(`press ${CARD_BUTTONS.reconnect} on the Google Drive and Slides card`);
+    for (const m of [SLIDES_WORDS.driveFull, SLIDES_WORDS.refused, SLIDES_WORDS.logoNamed, SLIDES_WORDS.logoMissing]) expect(on).toContain(m);
     const off = clean(renderToStaticMarkup(RaiseKitHelp({ slidesExport: false, raiseNumbers: false })));
     expect(off).not.toContain('id="slides"');
     expect(off).not.toContain(SLIDES_WORDS.button);

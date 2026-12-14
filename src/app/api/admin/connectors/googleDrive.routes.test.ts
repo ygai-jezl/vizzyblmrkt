@@ -39,7 +39,7 @@ const { forTenant, changeDataConnection, createDataConnection } = await import("
 const { healthyAt } = await import("@/lib/connectors/health");
 const { PICKER_UNCONFIGURED, PICKER_NOT_YOURS, DRIVE_OFF_MESSAGE, SAVE_NOT_YOURS, SAVE_NOT_FILES } = await import("@/lib/connectors/picker");
 const { SIGNIN_REASONS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FILES_ERRORS, CONNECTOR_ERRORS } = await import("@/lib/connectors/messages");
-const { getForActor, filesConnectionId, filesSaveAccess, saveTargetFor } = await import("@/lib/connectors/service");
+const { getForActor, filesConnectionId, filesSaveAccess, recordSaveSignInEnded, saveTargetFor } = await import("@/lib/connectors/service");
 const { humanActor } = await import("@/lib/connectors/grants");
 
 const ORIGIN = "https://app.yougrow.test";
@@ -463,6 +463,12 @@ describe("saving with a Drive connection (files.save)", () => {
   beforeEach(() => {
     vi.stubEnv("RAISE_KIT_ENABLED", "true");
     vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+  });
+
+  it("records a sign in Google ended during a save as broken, so the card shows Reconnect", async () => {
+    const id = await connect();
+    await recordSaveSignInEnded(admin as never, actor(admin), id, { db: db as never });
+    expect(db.raw("data_connections", id)).toMatchObject({ status: "connected", health: { state: "broken", lastErrorCode: "token_refused" } });
   });
 
   it("offers no save while Save to Google Slides is off: no token, and nowhere to save", async () => {

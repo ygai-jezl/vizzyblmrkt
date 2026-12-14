@@ -9,11 +9,12 @@ import type { BuiltDeck, SlidesRequest } from "./build";
  * 2. Batches of slides, shapes, text and tables, then the empty first slide deleted.
  * 3. Read each slide's speaker notes id (Slides makes the notes shape on the first insert).
  * 4. One batch of speaker notes.
- * 5. One batch of pictures (charts and logos), which Google fetches as it inserts them. If it
- *    fails, again with the logos only, then with the brand's name instead of the logos; the copy is
- *    saved without the chart pictures, and says so.
+ * 5. Pictures, which Google fetches as it inserts them: the charts in one batch (one by one if
+ *    that fails, so one picture Google can't fetch never takes the good ones with it), then the
+ *    logos in their own batch, with the brand's name instead if Google refuses them. Once the words
+ *    and notes are in, a picture never fails the save: the copy says which pictures it left out.
  *
- * Each batch is all or nothing at Google. A failure once the file exists leaves the file for the
+ * Each batch is all or nothing at Google. A failure before the notes are in leaves the file for the
  * person to open and delete: YouGrow never deletes a file. Every reply is read through a fields mask,
  * so no reply carries the deck back. No token or deck text is logged here.
  */
@@ -25,11 +26,20 @@ const EMU_PER_PT = 12_700;
 
 export type SlidesCall = (call: { url: string; method: "GET" | "POST"; json?: unknown }) => Promise<ConnectorResponse>;
 
-/** Why a save didn't happen: the sign in, the Slides API off on this copy's project, Google busy, or anything else. */
-export type SaveFailure = "sign_in" | "api_off" | "busy" | "failed";
+/**
+ * Why a save didn't happen: the sign in ended (a 401), the Slides API off on this copy's project,
+ * the Drive full, another refusal (a 403), Google busy, or anything else.
+ */
+export type SaveFailure = "sign_in" | "api_off" | "drive_full" | "refused" | "busy" | "failed";
+
+/** What a saved copy left out: how many chart pictures, and the logo (the brand's name instead, or nothing). */
+export interface LeftOut {
+  charts: number;
+  logo: "named" | "missing" | null;
+}
 
 export type SendResult =
-  | { ok: true; fileId: string; url: string; picturesLeftOut: boolean }
+  | { ok: true; fileId: string; url: string; leftOut: LeftOut }
   | { ok: false; made: false; why: SaveFailure }
   /** Google made the file but couldn't fill it: the person opens it to delete it. */
   | { ok: false; made: true; why: SaveFailure; fileId: string; url: string };
@@ -44,9 +54,14 @@ export interface SendInput {
 export function failureOf(r: Extract<ConnectorResponse, { ok: false }>): SaveFailure {
   if (r.code === "busy" || r.code === "rate_limited") return "busy";
   if (r.status === 403) {
-    // Google says a project hasn't turned an API on with SERVICE_DISABLED or accessNotConfigured.
+    // Google names why in the error's reason: a project hasn't turned the API on (SERVICE_DISABLED,
+    // accessNotConfigured), the Drive is full (storageQuotaExceeded), or a rate limit Drive answers
+    // with 403 (rateLimitExceeded, userRateLimitExceeded). Anything else is a plain refusal.
     const text = JSON.stringify(r.body ?? "");
-    return /SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/i.test(text) ? "api_off" : "sign_in";
+    if (/SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/i.test(text)) return "api_off";
+    if (/storageQuotaExceeded/.test(text)) return "drive_full";
+    if (/rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED/.test(text)) return "busy";
+    return "refused";
   }
   if (r.status === 401 || r.code === "token_refused") return "sign_in";
   return "failed";
@@ -104,19 +119,21 @@ export async function sendDeck(input: SendInput, call: SlidesCall): Promise<Send
     if (!r.ok) return unfilled(failureOf(r));
   }
 
-  // 5. Pictures: Google fetches each from its link as it inserts it, all or nothing.
-  let picturesLeftOut = false;
-  if (deck.charts.length || deck.logos.length) {
-    const all = await batch([...deck.logos, ...deck.charts]);
+  // 5. Pictures: Google fetches each from its link as it inserts it, each batch all or nothing.
+  // The words and notes are in, so from here nothing fails the save.
+  const leftOut: LeftOut = { charts: 0, logo: null };
+  if (deck.charts.length) {
+    const all = await batch(deck.charts);
     if (!all.ok) {
-      if (failureOf(all) === "sign_in") return unfilled("sign_in");
-      picturesLeftOut = deck.charts.length > 0;
-      const logos = deck.logos.length && deck.charts.length ? await batch(deck.logos) : null;
-      if (!logos?.ok && deck.logoFallback.length) {
-        const named = await batch(deck.logoFallback);
-        if (!named.ok) return unfilled(failureOf(named));
-      }
+      // One by one, unless Google is busy or the sign in ended: then every one would fail the same way.
+      const why = failureOf(all);
+      if (deck.charts.length > 1 && why !== "busy" && why !== "sign_in") {
+        for (const chart of deck.charts) if (!(await batch([chart])).ok) leftOut.charts += 1;
+      } else leftOut.charts = deck.charts.length;
     }
   }
-  return { ok: true, fileId, url, picturesLeftOut };
+  if (deck.logos.length && !(await batch(deck.logos)).ok) {
+    leftOut.logo = deck.logoFallback.length && (await batch(deck.logoFallback)).ok ? "named" : "missing";
+  }
+  return { ok: true, fileId, url, leftOut };
 }

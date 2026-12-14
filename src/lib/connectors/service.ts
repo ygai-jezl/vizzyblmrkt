@@ -923,6 +923,15 @@ export async function filesSaveAccess(ctx: TenantContext, actor: ConnectorActor,
   return { ok: true, status: 200, value: { token: u.token, manifest: u.manifest, connection: u.conn } };
 }
 
+/**
+ * Google ended a files connection's sign in during a save (a 401 from the Slides API): recorded on
+ * its health as a refused token, as a check or a read records one, so its card shows Reconnect.
+ */
+export async function recordSaveSignInEnded(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<void> {
+  const now = nowOf(deps);
+  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: false, code: "token_refused", retryAfterSec: null }, actor, now, null), deps.db);
+}
+
 export interface CheckOutcome {
   connection: ConnectionView;
   check: { ok: boolean; code: ConnectorErrorCode | null; message: string | null };

@@ -502,6 +502,10 @@ export default function RaiseKitHelp({
               A font Slides doesn&apos;t have is swapped for one it has, and a WebP logo for your brand&apos;s name. The page says so
               after the save.
             </li>
+            <li>
+              If Google can&apos;t add a chart or your logo, the copy is saved without it, with your brand&apos;s name where the logo
+              goes, and the page says which.
+            </li>
             <li>An investor deck shows the UK reminder first, as before a PDF.</li>
             <li>
               <strong>{STUDIO_WORDS.versions}</strong> lists the last 20 copies, each with <strong>{SLIDES_WORDS.copyOpen}</strong>.{" "}
@@ -515,9 +519,13 @@ export default function RaiseKitHelp({
               [SLIDES_WORDS.connectFirst, "Choose Connect Google Drive and Slides, sign in with your Google account and allow it, then come back to the deck."],
               [SLIDES_WORDS.notSigner, "Connect your own Google account from Browse on Connected data, or ask the admin who signed in to save it."],
               [SLIDES_WORDS.noPictures, "Add the charts in Slides, or ask whoever runs your YouGrow to check it runs on a public https address."],
+              [SLIDES_WORDS.logoNamed, "Upload a smaller PNG or JPG logo in Brand kit, then save again, or add the logo in Slides."],
+              [SLIDES_WORDS.logoMissing, "Add your logo in Slides, or save again in a minute."],
               [SLIDES_WORDS.webpLogo, "Upload a PNG or JPG logo in Brand kit, then save again."],
               [SLIDES_WORDS.notFilled, "Delete the empty file in your Drive, then save again in a minute."],
-              [SLIDES_WORDS.signInRefused, "Press Sign in again on the Google Drive and Slides card, then save again."],
+              [SLIDES_WORDS.signInRefused, "On Connected data, press Reconnect on the Google Drive and Slides card and sign in with the same Google account, then save again."],
+              [SLIDES_WORDS.driveFull, "Delete files you no longer need in Google Drive, or empty its bin, then save again."],
+              [SLIDES_WORDS.refused, "Check the Google account can make files in its Drive. A work account's admin may have turned Google Slides off. Then save again, or connect another Google account."],
               [SLIDES_WORDS.apiOff, "Ask whoever runs your YouGrow to turn on the Google Slides API."],
               [SLIDES_WORDS.busy, "Wait a minute, then save again."],
               [SLIDES_WORDS.failed, "Wait a minute, then save again. If it keeps happening, sign in again on Connected data."],

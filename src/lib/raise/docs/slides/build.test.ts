@@ -245,6 +245,12 @@ describe("building a Google Slides copy", () => {
       SLIDES_WORDS.connectFirst,
       SLIDES_WORDS.notSigner,
       SLIDES_WORDS.noPictures,
+      SLIDES_WORDS.chartsSome(1),
+      SLIDES_WORDS.chartsSome(2),
+      SLIDES_WORDS.logoNamed,
+      SLIDES_WORDS.logoMissing,
+      SLIDES_WORDS.driveFull,
+      SLIDES_WORDS.refused,
       SLIDES_WORDS.webpLogo,
       SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"),
       SLIDES_WORDS.notFilled,
@@ -261,6 +267,8 @@ describe("building a Google Slides copy", () => {
       expect(aiTellsIn(w), w).toEqual([]);
     }
     expect(SLIDES_WORDS.copyLine(5, "14 Dec", "You")).toBe("Google Slides copy of version 5, 14 Dec, by you");
+    expect(SLIDES_WORDS.chartsSome(1)).toBe("Saved without 1 chart picture: Google couldn't add it.");
+    expect(SLIDES_WORDS.chartsSome(2)).toBe("Saved without 2 chart pictures: Google couldn't add them.");
     expect(SLIDES_WORDS.needs(2)).toBe("2 slides still have Needs. They go in each slide's speaker notes, not on the slide.");
   });
 });

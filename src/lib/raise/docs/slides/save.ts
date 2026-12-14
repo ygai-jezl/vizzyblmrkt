@@ -4,7 +4,7 @@ import { getAdminContext } from "@/lib/auth/session";
 import { isGoogleFontFamily } from "@/lib/content/create/fontsFromWebsite";
 import { humanActor } from "@/lib/connectors/grants";
 import { connectorFetch } from "@/lib/connectors/safeFetch";
-import { filesSaveAccess, saveTargetFor, type FilesSaveAccess, type SaveTarget, type ServiceDeps, type ServiceResult } from "@/lib/connectors/service";
+import { filesSaveAccess, recordSaveSignInEnded, saveTargetFor, type FilesSaveAccess, type SaveTarget, type ServiceDeps, type ServiceResult } from "@/lib/connectors/service";
 import type { AdminGate } from "@/lib/connect/admin";
 import { originFromHeaders } from "@/lib/http/origin";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
@@ -17,7 +17,7 @@ import { isRaiseSlidesExportEnabled } from "../flags";
 import { lookTheme } from "../looks";
 import { readRaiseDoc, recordDeckExport } from "../store";
 import { loadThemeInput } from "../theme";
-import { SLIDES_WORDS } from "../words";
+import { RAISE_MESSAGES, SLIDES_WORDS } from "../words";
 import { buildDeck, type BuiltDeck } from "./build";
 import { canSealChartTokens, sealChartToken } from "./chartToken";
 import { slidesFontFor } from "./fonts";
@@ -56,6 +56,8 @@ export interface SlidesDeps extends ApiDeps {
   saveTarget?: (ctx: TenantContext) => Promise<SaveTarget>;
   /** filesSaveAccess for the connection, for tests. */
   saveAccess?: (ctx: TenantContext, connectionId: string) => Promise<ServiceResult<FilesSaveAccess>>;
+  /** recordSaveSignInEnded for the connection, for tests. */
+  signInEnded?: (ctx: TenantContext, connectionId: string) => Promise<void>;
   isGoogleFont?: (family: string) => Promise<boolean>;
   /** This copy's public origin; else platformOrigin() or the request's. */
   origin?: string;
@@ -67,6 +69,8 @@ const Body = z.object({ version: z.number().int().min(1) }).strict();
 const FAILED: Record<SaveFailure, { status: number; error: string; message: string }> = {
   sign_in: { status: 409, error: "google_sign_in", message: SLIDES_WORDS.signInRefused },
   api_off: { status: 503, error: "slides_api_off", message: SLIDES_WORDS.apiOff },
+  drive_full: { status: 409, error: "google_drive_full", message: SLIDES_WORDS.driveFull },
+  refused: { status: 502, error: "google_refused", message: SLIDES_WORDS.refused },
   busy: { status: 429, error: "google_busy", message: SLIDES_WORDS.busy },
   failed: { status: 502, error: "google_failed", message: SLIDES_WORDS.failed },
 };
@@ -84,7 +88,7 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   if (await overLimit(ctx, SLIDES_LIMIT, deps)) return json({ error: "rate_limited", message: SLIDES_WORDS.rateLimited }, 429);
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
-  if (doc.version !== parsed.data.version) return json({ error: "stale_version", version: doc.version, message: SLIDES_WORDS.saveFirst }, 409);
+  if (doc.version !== parsed.data.version) return json({ error: "stale_version", version: doc.version, message: RAISE_MESSAGES.stale }, 409);
   const version = doc.versions.find((v) => v.n === doc.version);
   if (!version) return json({ error: "not_found" }, 404);
 
@@ -139,12 +143,18 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
     (deps.slidesCall ?? ((a) => viaConnection(a, { ...deps.service })))(access.value),
   );
   if (!result.ok) {
+    // Google ended the sign in: the connection says so, and its card shows Reconnect.
+    if (result.why === "sign_in") await (deps.signInEnded ?? ((c: TenantContext, id: string) => recordSaveSignInEnded(c, actor, id, { db: deps.db, ...deps.service })))(ctx, target.connectionId).catch(() => undefined);
     if (result.made) return json({ error: "not_filled", message: SLIDES_WORDS.notFilled, url: result.url }, 502);
     const f = FAILED[result.why];
     return json({ error: f.error, message: f.message }, f.status);
   }
   const charted = (built as BuiltDeck | null)?.charted ?? 0;
-  if (result.picturesLeftOut || (!pictures && charted > 0)) notes.push(SLIDES_WORDS.noPictures);
+  const { charts: chartsOut, logo } = result.leftOut;
+  if ((!pictures && charted > 0) || (chartsOut > 0 && chartsOut >= charted)) notes.push(SLIDES_WORDS.noPictures);
+  else if (chartsOut > 0) notes.push(SLIDES_WORDS.chartsSome(chartsOut));
+  if (logo === "named") notes.push(SLIDES_WORDS.logoNamed);
+  if (logo === "missing") notes.push(SLIDES_WORDS.logoMissing);
   const entry = { kind: "google_slides" as const, fileId: result.fileId, url: result.url, version: version.n, at: now.toISOString(), by: ctx.userId ?? "unknown" };
   // The file is in their Drive either way: a deck deleted meanwhile just keeps no line for it.
   const recorded = await recordDeckExport(ctx, doc.id, entry, deps);

@@ -1,7 +1,7 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { LIST_REVIEW } from "@/lib/lists/words";
+import { LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import { firmsLine, SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
 
 /**
@@ -52,14 +52,16 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
         </li>
         <li>It answers with the firms that fit, best first, each with one line on why, and which firms it left out.</li>
         <li>
-          Say yes to a shortlist. Vizzy proposes one card in Review that adds the people at those firms, such as &quot;
+          Say yes to a shortlist. Vizzy shows one card under its reply that adds the people at those firms, such as &quot;
           {firmsLine(["Meadow Seed Fund", "Harbour Health"], 6)}&quot;. Choose <strong>{LIST_REVIEW.addAction}</strong>, then{" "}
-          <strong>{LIST_REVIEW.addButton(9, "person")}</strong>.
+          <strong>{LIST_REVIEW.addButton(9, "person")}</strong> in the box that opens on the list.
         </li>
       </Steps>
       <P>
-        With no list by that name yet, Vizzy fills in New list for you. {SHORTLIST_WORDS.draftNote} When you save it, the message
-        under the form says so, for example &quot;{SHORTLIST_WORDS.cardWaiting(9)}&quot;
+        With no list by that name yet, Vizzy fills in New list for you. {SHORTLIST_WORDS.draftNote} Save it, and the new list opens
+        with the box showing: press <strong>{LIST_REVIEW.addButton(9, "person")}</strong>, or <strong>{LIST_WORDS.dismiss}</strong>.
+        Closed it to decide later? The top of the list says &quot;{LIST_REVIEW.waiting(9, "person", "Shortlisted")}&quot; Press{" "}
+        <strong>{LIST_REVIEW.waitingAction}</strong> to open the box again. The card waits in Review too.
       </P>
       <P>{SHORTLIST_WORDS.progress}</P>
 
@@ -73,7 +75,7 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>Vizzy names firms from your board, not public directories, and each reason matches that firm&apos;s fields.</li>
-        <li>The card in Review counts the people at the firms you picked, and adds them to the list at its first stage.</li>
+        <li>The box on the list counts the people at the firms you picked, and adds them to the list at its first stage.</li>
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

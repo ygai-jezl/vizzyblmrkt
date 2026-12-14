@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -8,7 +8,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { ConnectedView } = await import("./ConnectedView");
+const { ConnectedView, DriveFiles } = await import("./ConnectedView");
+const { connectedActions } = await import("./connectedActions");
+const { SIGNIN_REASONS } = await import("@/lib/connectors/messages");
+const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
 const { DRIVE_COPY, LISTING_COPY, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
@@ -50,6 +53,20 @@ describe("Google's Picker answer", () => {
   });
 });
 
+type ElProps = { children?: ReactNode; onClick?: () => void; disabled?: boolean; [k: string]: unknown };
+/** The first element below that matches, without drawing it (its own hooks never run). */
+function find(node: ReactNode, match: (el: ReactElement<ElProps>) => boolean): ReactElement<ElProps> | null {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const found = find(n, match);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement<ElProps>(node)) return null;
+  return match(node) ? node : find(node.props.children, match);
+}
+
 describe("a Google Drive and Slides connection on Connected", () => {
   it("offers Pick a file to check, and no property to pick and no readers to choose", () => {
     const text = draw();
@@ -70,6 +87,50 @@ describe("a Google Drive and Slides connection on Connected", () => {
     const other = draw(DRIVE, "usr_sam");
     expect(other).not.toContain(DRIVE_COPY.pick);
     expect(other).toContain(DRIVE_COPY.notYours);
+    expect(draw()).not.toContain(DRIVE_COPY.signInAgain);
+  });
+
+  it("offers another admin Sign in again on a working connection, the sign in again path that makes them the signer", async () => {
+    expect(draw(DRIVE, "usr_sam")).toContain(`${DRIVE_COPY.notYours} ${DRIVE_COPY.signInAgain}`);
+    const pressed: string[] = [];
+    const tree = DriveFiles({ c: DRIVE, uid: "usr_sam", busy: null, paused: false, onSignInAgain: (c) => void pressed.push(c.id) });
+    const button = find(tree, (el) => el.type === "button")!;
+    expect(button.props.children).toBe(DRIVE_COPY.signInAgain);
+    button.props.onClick!();
+    expect(pressed).toEqual([DRIVE.id]);
+    // Pressed on Connected, it asks to sign in again on this connection, then goes to Google.
+    const asked: unknown[][] = [];
+    const left: string[] = [];
+    const act = connectedActions({
+      signIn: (async (...args: unknown[]) => (asked.push(args), { ok: true, status: 200, data: { url: "https://accounts.google.com/made-up" } })) as never,
+      replace: () => {},
+      select: () => {},
+      note: () => {},
+      confirm: () => true,
+      leave: (url) => void left.push(url),
+      push: () => {},
+      refresh: () => {},
+    });
+    await act.reconnect(DRIVE);
+    expect(asked).toEqual([["google-drive", DRIVE.id]]);
+    expect(left).toEqual(["https://accounts.google.com/made-up"]);
+    // While it is opening Google, and while another action runs, the button waits.
+    const opening = find(DriveFiles({ c: DRIVE, uid: "usr_sam", busy: `reconnect:${DRIVE.id}`, paused: false, onSignInAgain: () => {} }), (el) => el.type === "button")!;
+    expect(opening.props.children).toBe(DRIVE_COPY.openingGoogle);
+    expect(opening.props.disabled).toBe(true);
+  });
+
+  it("leaves a broken connection to its banner's Reconnect, the same path, so the card has one way to sign in", () => {
+    const broken = { ...DRIVE, health: { state: "broken" as const, lastOkAt: null, lastCheckedAt: "2026-11-21T09:12:00.000Z", message: "Google turned the sign in down.", pausedUntil: null } };
+    const text = draw(broken, "usr_sam");
+    expect(text).toContain("Reconnect");
+    expect(text).not.toContain(DRIVE_COPY.signInAgain);
+  });
+
+  it("points a second sign in with the same Google account to that connection's Sign in again", () => {
+    expect(SIGNIN_REASONS.already_connected).toContain("press Sign in again");
+    expect(DRIVE_COPY.signInAgain).toContain("Sign in again");
+    expect(PICKER_NOT_YOURS).toContain("Sign in again");
   });
 
   it("offers no Picker while it is turned off here", () => {
@@ -83,14 +144,14 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(youNeedOf(listing)).toBe(LISTING_COPY.filesYouNeed);
     expect(limitsOf(listing, true)).toEqual([LISTING_COPY.filesLimit, LISTING_COPY.googleLimit]);
     expect(whoCanSeeOf(true, true)).toBe(LISTING_COPY.filesWhoCanSee);
-    expect(LISTING_COPY.filesWhoCanSee).toBe("Only the admin who connected a Google account picks its files. Any admin can disconnect it.");
+    expect(LISTING_COPY.filesWhoCanSee).toBe("Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.");
     expect(listingBanner({ status: "connected", reason: null, reconnected: false, files: true })).toEqual({ tone: "ok", text: LISTING_COPY.filesConnectedBanner });
     expect(listingBanner({ status: "connected", reason: null, reconnected: true, files: true })).toEqual({ tone: "ok", text: LISTING_COPY.filesReconnectedBanner });
     expect(listing.produces[0]!.lag).toBe("");
   });
 
   it("keeps its words in house style", () => {
-    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
+    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.already_connected, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

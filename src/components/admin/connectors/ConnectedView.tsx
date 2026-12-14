@@ -361,6 +361,26 @@ export function ConnectionRow({
   );
 }
 
+/**
+ * A files connection's Picker, on its Manage card. Google's Picker opens on the signed in account's
+ * whole Drive, so only for its signer. Another admin who can sign in to that Google account too
+ * presses Sign in again, which makes them the signer (a teammate who left, or one Google account the
+ * team shares); while its sign in is broken, its banner's Reconnect does the same.
+ */
+export function DriveFiles({ c, uid, busy, paused, onSignInAgain }: { c: ConnectionView; uid: string; busy: string | null; paused: boolean; onSignInAgain: (c: ConnectionView) => void }) {
+  if (c.details?.ownerUid === uid) return <DrivePickCheck connectionId={c.id} disabled={busy !== null || paused} />;
+  return (
+    <div className="space-y-2">
+      <p className={HINT}>{DRIVE_COPY.notYours}</p>
+      {c.health.state === "broken" ? null : (
+        <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => onSignInAgain(c)}>
+          {busy === `reconnect:${c.id}` ? DRIVE_COPY.openingGoogle : DRIVE_COPY.signInAgain}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ReconnectAction({ c, busy, onReconnect, onCheckAccess }: { c: ConnectionView; busy: string | null; onReconnect: (c: ConnectionView) => void; onCheckAccess: (c: ConnectionView) => void }) {
   if (c.needsAccount) {
     return (
@@ -456,6 +476,7 @@ function ManageCard({
   /** So a row pick on a narrow screen can bring the card into view. */
   cardRef?: Ref<HTMLElement>;
   actions: {
+    reconnect: (c: ConnectionView) => void;
     check: (c: ConnectionView) => void;
     checkAccess: (c: ConnectionView) => void;
     pause: (c: ConnectionView, paused: boolean) => void;
@@ -534,14 +555,7 @@ function ManageCard({
           ))}
         </div>
       ) : null}
-      {files && c.connectorOn && c.status === "connected" ? (
-        // The Picker opens on the signed in account's whole Drive, so only for the admin who signed in.
-        c.details?.ownerUid === uid ? (
-          <DrivePickCheck connectionId={c.id} disabled={any || paused} />
-        ) : (
-          <p className={HINT}>{DRIVE_COPY.notYours}</p>
-        )
-      ) : null}
+      {files && c.connectorOn && c.status === "connected" ? <DriveFiles c={c} uid={uid} busy={busy} paused={paused} onSignInAgain={actions.reconnect} /> : null}
       {sa ? (
         <div className="space-y-1">
           <p className={HINT}>{CONNECTED_COPY.address}</p>

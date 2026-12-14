@@ -110,10 +110,11 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
             <li>Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.</li>
           </Steps>
           <P>
-            Only the admin who connected a Google account picks its files, since Google&apos;s Picker shows that account&apos;s whole
-            Drive. Each admin who wants to pick their own files connects their own Google account. An admin who signs in again
-            with the same Google account picks its files from then on. Any admin can disconnect it, which deletes the sign in and
-            the Google address YouGrow kept.
+            Only the admin who last signed in to a Google account picks its files, since Google&apos;s Picker shows that
+            account&apos;s whole Drive. Another admin who can sign in to that Google account too, such as one your team shares or
+            one a teammate who left connected, presses <strong>{DRIVE_COPY.signInAgain}</strong> on its card and signs in with it.
+            They pick its files from then on. To pick from your own Google account instead, connect it from Browse. Any admin can
+            disconnect it, which deletes the sign in and the Google address YouGrow kept.
           </P>
           <P>
             Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
@@ -509,11 +510,11 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
                 [help.signInReasons.other_google_account, "Press Reconnect and sign in with the Google account the connection shows. To use another account, connect it on its own."],
                 [FILES_ACCOUNT_MESSAGE, "The connection's Google account now signs in as another account. Press Reconnect and sign in with the Google address it shows."],
-                [help.signInReasons.already_connected, "That Google account is on Connected already. Use that connection, or sign in with another account."],
+                [help.signInReasons.already_connected, `That Google account is on Connected already. Press the connection, then ${DRIVE_COPY.signInAgain} on its card. Or sign in with another account.`],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
-                [DRIVE_COPY.notYours, "Google's Picker shows the whole Drive of the account it opens on, so only the admin who signed in opens it. Connect your own Google account from Browse."],
-                [PICKER_NOT_YOURS, "The same: connect your own Google account from Browse, then pick your files on that connection."],
+                [DRIVE_COPY.notYours, `Google's Picker shows the whole Drive of the account it opens on, so only the admin who last signed in opens it. Press ${DRIVE_COPY.signInAgain} and sign in with that Google account, or connect your own from Browse.`],
+                [PICKER_NOT_YOURS, `The same: press ${DRIVE_COPY.signInAgain} on the connection's card, or connect your own Google account from Browse and pick your files on that connection.`],
                 [FILES_GRANTS_MESSAGE, "Only admins use Google Drive and Slides, and Vizzy never reads it, so there is no one to share it with."],
                 [DRIVE_COPY.didntLoad, "Something stopped Google's script from loading, such as a blocker in your browser. Allow apis.google.com, then press the button again."],
               ] satisfies Array<[string, string]>)

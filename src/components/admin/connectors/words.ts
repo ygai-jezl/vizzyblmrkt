@@ -197,12 +197,12 @@ export const LISTING_COPY = {
   connectedBanner: "Connected. Choose who can read it on Connected.",
   reconnectedBanner: "Signed in again. The property it reads, who can read it and its history all stay.",
   filesConnectedBanner: "Connected. Pick a file on Connected to check YouGrow can open it.",
-  filesReconnectedBanner: "Signed in again with the same Google account. Its history stays.",
+  filesReconnectedBanner: "Signed in again with the same Google account, so you pick its files now. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
   filesYouNeed: "A Google account with the files you want YouGrow to use.",
   filesLimit: "YouGrow opens only the files you pick in Google's Picker, and the files it makes for you.",
-  filesWhoCanSee: "Only the admin who connected a Google account picks its files. Any admin can disconnect it.",
+  filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;
 
 /**
@@ -435,7 +435,9 @@ export const DRIVE_COPY = {
   pick: "Pick a file to check",
   opening: "Opening Google's Picker…",
   didntLoad: "Google's Picker didn't load. Check your connection and try again.",
-  notYours: "Only the admin who connected this Google account picks its files. Connect your own Google account on Browse to pick yours.",
+  notYours: "Only the admin who last signed in to this Google account picks its files. Sign in again with it to pick them yourself, or connect your own Google account on Browse.",
+  signInAgain: "Sign in again to pick files",
+  openingGoogle: "Opening Google…",
   picked: (names: readonly string[]) => `Picked ${names.join(", ")}. YouGrow can open ${names.length > 1 ? "them" : "it"} now.`,
 } as const;
 

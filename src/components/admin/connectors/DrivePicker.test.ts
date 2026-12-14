@@ -158,7 +158,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
     // Drive's about.get may answer with no address: the label is then the connector's name.
     const bare = { ...DRIVE, label: "Google Drive and Slides" };
     const twin = { ...bare, id: "dcn_twtwtwtwtwtwtwtwtwtw" };
-    const broken = { ...bare, health: { ...bare.health, state: "needs_attention" as const, message: "Google turned the sign in down." } };
+    const broken = { ...bare, health: { ...bare.health, state: "broken" as const, message: "Google turned the sign in down." } };
     const card = draw(bare);
     expect(card).not.toContain("01234567890123456789");
     expect(card).not.toContain("No property chosen yet");

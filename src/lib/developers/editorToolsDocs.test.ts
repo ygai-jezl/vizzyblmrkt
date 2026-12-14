@@ -51,13 +51,13 @@ describe("Tools for your editor", () => {
     }
   });
 
-  it("names the plugin's own variables, says it always uses https, and quotes the quiet answers", () => {
+  it("shows Antigravity's agy mcp add lines, says they use https but for localhost, and quotes the quiet answers", () => {
     const text = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
-    const plugin = JSON.parse(read("plugins/yougrow/mcp_config.json")) as { mcpServers: Record<string, { variables?: Array<{ name: string }> }> };
-    const names = [...new Set(Object.values(plugin.mcpServers).flatMap((s) => (s.variables ?? []).map((v) => v.name)))];
-    expect(names).toEqual(["YOUGROW_HOST", "YOUGROW_KEY"]);
-    for (const v of names) expect(text, v).toContain(`\`${v}\``);
-    expect(text).toContain("always puts `https://` in front");
+    expect(text).toContain('agy mcp add --header "Authorization: Bearer $YOUGROW_WORK_KEY" yougrow-sites ');
+    expect(text).toContain(" yougrow-work ");
+    expect(text).toContain("`~/.gemini/config/mcp_config.json`");
+    expect(text).toContain("for every address except `localhost`");
+    expect(text).not.toContain("YOUGROW_HOST");
     expect(text).toContain(KEY_CALL_MESSAGES.no_sites);
     expect(text).toContain(KEY_CALL_MESSAGES.no_work);
     expect(SITES_GATE_ERRORS.map((e) => e.code)).not.toContain("no_sites");

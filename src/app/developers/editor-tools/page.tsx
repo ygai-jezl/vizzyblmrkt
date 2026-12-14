@@ -8,6 +8,7 @@ import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
 import { SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
+import { antigravityMcpLines } from "@/lib/work/keys/screenWords";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { WORK_KEY_PERMISSION_LABEL, WORK_KEY_CALL_LIMITS as LIMITS } from "@/lib/work/keys/types";
 
@@ -67,15 +68,18 @@ export default function EditorToolsDocs() {
           <C>Authorization: Bearer</C>.
         </li>
         <li>
-          The YouGrow plugin for Antigravity brings this server and Work&apos;s, and asks for <C>YOUGROW_HOST</C> and{" "}
-          <C>YOUGROW_KEY</C> when it is turned on. <C>YOUGROW_HOST</C> is the copy&apos;s address without the scheme: the plugin
-          always puts <C>https://</C> in front, so a key never travels unencrypted, and it can&apos;t reach a copy served over plain
-          http. Its source is the <C>plugins/yougrow</C> folder of <a href={sourceRepoUrl()}>the YouGrow repo</a>: its servers, three
-          skills and three rules.
+          In Antigravity, the lines YouGrow shows install the YouGrow plugin, then add this server and Work&apos;s with{" "}
+          <C>agy mcp add</C> and the key as a Bearer header, in Antigravity&apos;s own <C>~/.gemini/config/mcp_config.json</C>,
+          which its app, IDE and CLI share. They use <C>https://</C> for every address except <C>localhost</C>, so a key never
+          travels unencrypted to another machine. The plugin carries no servers of its own, so it installs switched on with nothing
+          to fill in. Its source is the <C>plugins/yougrow</C> folder of <a href={sourceRepoUrl()}>the YouGrow repo</a>: three
+          skills, three rules and the hook that records chats in Work.
         </li>
         <li>Any other MCP client connects the same way, with the address and the header:</li>
       </UL>
       <Code title="mcp_config.json">{config}</Code>
+      <P>In Antigravity the lines add both servers like this, with the key read into the shell variable first:</P>
+      <Code title="Terminal">{antigravityMcpLines(origin).join("\n")}</Code>
       <P>
         The server&apos;s instructions, sent on <C>initialize</C>: &quot;{SITES_INSTRUCTIONS}&quot;
       </P>

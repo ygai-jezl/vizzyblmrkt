@@ -203,7 +203,7 @@ export const LISTING_COPY = {
   filesReconnectedPausedBanner: "Signed in again with the same Google account. It's paused, so press Resume on Connected to pick its files. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
-  filesYouNeed: "A Google account with the files you want YouGrow to use.",
+  filesYouNeed: "A Google account with the files you want to pick.",
   filesLimit: "YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.",
   filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;

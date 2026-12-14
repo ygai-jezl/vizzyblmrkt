@@ -172,7 +172,7 @@ export default function ConnectedDataHelp({
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
-        {files.length ? ` With ${names(files)}, YouGrow uses only the files you pick.` : null}
+        {files.length ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those.` : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>

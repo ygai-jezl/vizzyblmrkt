@@ -58,7 +58,7 @@ export const googleDriveManifest = {
       what: "The files you pick in Google's Picker",
       detail: "their name, type, link and when they were last edited",
       direction: "read",
-      where: "Used for what you picked them for. Each file is one you chose; YouGrow never lists the rest of your Drive.",
+      where: "Each file is one you chose in the Picker; YouGrow never lists the rest of your Drive.",
       needs: [SCOPE],
     },
     {

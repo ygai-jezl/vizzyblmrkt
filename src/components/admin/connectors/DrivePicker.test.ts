@@ -254,7 +254,8 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(help).toContain(`Press ${CARD_BUTTONS.pick}`);
     expect(help).toContain("Google's Picker opens on your Google account's files. Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.");
     expect(help).toContain("This shows Google's Picker opens on that Google account's files, and names what you picked. YouGrow doesn't open the file here and keeps nothing.");
-    expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing|for YouGrow to open/);
+    expect(help).not.toMatch(/how YouGrow gets to open it|The check keeps nothing|for YouGrow to open|YouGrow uses only|want YouGrow to|Used for what/);
+    expect(help).toContain("you pick your own files in Google's Picker, and YouGrow can only ever reach those.");
     expect(help).toContain(FILES_UNLOCKS);
   });
 
@@ -369,7 +370,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
       listingText,
     ];
     for (const l of lines) {
-      expect(l, l).not.toMatch(/numbers|read its|reads nothing|nothing (more )?(was|is) read|YouGrow opens|for YouGrow to (open|use)|\bopen (its|the|your) files|to open them|every read|fewer days|the question|can't read that account/i);
+      expect(l, l).not.toMatch(/numbers|read its|reads nothing|nothing (more )?(was|is) read|YouGrow opens|for YouGrow to (open|use)|YouGrow (to )?uses?\b|want YouGrow to|used for what|\bopen (its|the|your) files|to open them|every read|fewer days|the question|can't read that account/i);
       expect(dashesIn(l), l).toEqual([]);
       expect(aiTellsIn(l), l).toEqual([]);
     }

@@ -395,6 +395,8 @@ describe("files connectors (Google Drive and Slides)", () => {
     // A save comes with its write line, and a write line with a save.
     expect(issues({ ...drive(), uses: ["files.pick"] }).join()).toContain("files.save and a write line come together");
     expect(issues({ ...drive(), shares: drive().shares.filter((s) => s.direction !== "write") }).join()).toContain("files.save and a write line come together");
+    // Saving comes with its words for while it is on, and only then.
+    expect(issues({ ...drive(), whileSaving: undefined }).join()).toContain("files.save comes with its whileSaving words");
     expect(issues({ ...drive(), hooks: { live: "googleDrive.live" } }).join()).toContain("no live or collect hook");
     expect(issues({ ...drive(), hooks: { accounts: "googleDrive.accounts" } }).join()).toContain("not hooks.accounts");
     const shared = drive();

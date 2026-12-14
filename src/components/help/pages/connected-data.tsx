@@ -8,6 +8,8 @@ import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { allConnectors } from "@/lib/connectors/catalog";
+import { withSaving } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -121,8 +123,10 @@ function ConnectorSection({ c, collect, slidesExport }: { c: ConnectorHelp; coll
           </P>
           <P>
             This shows Google&apos;s Picker opens on that Google account&apos;s files, and names what you picked. YouGrow doesn&apos;t
-            open the file here and keeps nothing. It can only ever reach files you pick and the Slides files it makes for you,
-            never the rest of your Drive.
+            open the file here and keeps nothing.{" "}
+            {slidesExport
+              ? "It can only ever reach files you pick and the Slides files it makes for you, never the rest of your Drive."
+              : "It can only ever reach files you pick, never the rest of your Drive."}
           </P>
           {slidesExport ? (
             <P>
@@ -165,7 +169,8 @@ export default function ConnectedDataHelp({
   raiseNumbers = isRaiseNumbersEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
 }: HelpBodyProps = {}) {
-  const help = connectedDataHelp();
+  // Saving to Google Slides adds Drive's write line and its words only while it is offered.
+  const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
@@ -180,7 +185,9 @@ export default function ConnectedDataHelp({
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
-        {files.length ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those and the Slides files it makes for you.` : null}
+        {files.length
+          ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
+          : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>

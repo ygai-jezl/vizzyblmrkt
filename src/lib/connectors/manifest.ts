@@ -595,6 +595,12 @@ export const ConnectorManifestSchema = z
     produces: z.array(ProduceSchema).min(1).max(10),
     uses: z.array(z.enum(USES)).max(USES.length),
     /**
+     * A files connector that saves (files.save): its Browse line and its Sign in asks line while
+     * saving is offered on this copy. The summary and asks above name only what picking reaches, for
+     * a copy where saving is off (withSaving below; the registry applies it with the switch).
+     */
+    whileSaving: z.object({ summary: Copy(160), asks: Copy(200) }).strict().optional(),
+    /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
      * needs accounts, and so does a token method that picks from a list. A files connector has no
@@ -672,6 +678,8 @@ export const ConnectorManifestSchema = z
       if (m.uses.includes("files.save") !== m.shares.some((s) => s.direction === "write")) {
         ctx.addIssue({ code: "custom", message: "files.save and a write line come together" });
       }
+      // Its words while saving is on: the plain summary and asks line stay true while it is off.
+      if (m.uses.includes("files.save") !== !!m.whileSaving) ctx.addIssue({ code: "custom", message: "files.save comes with its whileSaving words" });
       if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
@@ -776,4 +784,18 @@ export function keepsWords(collect: StreamCollect): string {
   if (collect.keeps) return collect.keeps;
   const parts = collect.by.filter((b) => ROW_NOUNS[b]).map((b) => `the top ${collect.rowsPerDay} ${ROW_NOUNS[b]}`);
   return parts.length ? `Each day keeps ${parts.join(" and ")}.` : "Each day keeps its totals.";
+}
+
+/**
+ * A connector as offered with saving on or off. On, a files connector that saves uses its
+ * whileSaving summary and asks line; off, it has no files.save and no write line, and keeps the
+ * words that name only the files a person picks. Any other manifest comes back as it is. Pure, so
+ * the help page can call it with the switch it was given.
+ */
+export function withSaving(m: ConnectorManifest, on: boolean): ConnectorManifest {
+  if (!m.uses.includes("files.save")) return m;
+  if (!on) return { ...m, uses: m.uses.filter((u) => u !== "files.save"), shares: m.shares.filter((s) => s.direction !== "write") };
+  const words = m.whileSaving;
+  if (!words) return m;
+  return { ...m, summary: words.summary, connect: m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: words.asks } : c)) };
 }

@@ -32,7 +32,7 @@ export const googleDriveManifest = {
   // Google's product icon from gstatic.com (public/marks/NOTICE.md).
   icon: { light: "/marks/connectors/google-drive/icon.png", owner: "Google LLC" },
   home: "https://drive.google.com/",
-  summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.",
+  summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick.",
   category: "files",
   publisher: "yougrow",
   switch: "CONNECTOR_GOOGLE_DRIVE_ENABLED",
@@ -41,7 +41,7 @@ export const googleDriveManifest = {
       method: "oauth_pkce",
       client: "google",
       scopes: [SCOPE],
-      asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
+      asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.",
     },
   ],
   api: {
@@ -89,6 +89,11 @@ export const googleDriveManifest = {
     },
   ],
   uses: ["files.pick", "files.save"],
+  // While saving is offered (RAISE_SLIDES_EXPORT_ENABLED): off, the registry drops files.save and the write line, and the words above stand.
+  whileSaving: {
+    summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.",
+    asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
+  },
   hooks: {},
   disconnect: "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are. To end access at Google too, remove YouGrow from your Google account's third party connections.",
 } satisfies ConnectorManifestInput;

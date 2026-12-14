@@ -459,6 +459,20 @@ describe("the picker route", () => {
 
 describe("saving with a Drive connection (files.save)", () => {
   const actor = (ctx: typeof admin) => humanActor(ctx as never);
+  // Saving is offered only with Save to Google Slides on (RAISE_SLIDES_EXPORT_ENABLED, which needs the Raise kit).
+  beforeEach(() => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+  });
+
+  it("offers no save while Save to Google Slides is off: no token, and nowhere to save", async () => {
+    const id = await connect();
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
+    const calls = fetchMock.mock.calls.length;
+    expect(await filesSaveAccess(admin as never, actor(admin), id, { db: db as never })).toEqual({ ok: false, status: 400, error: "method_not_supported", message: SAVE_NOT_FILES });
+    expect(await saveTargetFor(admin as never, actor(admin), { db: db as never })).toEqual({ state: "none" });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
 
   it("hands server code the signer's fresh token, the manifest and the connection, and logs no token", async () => {
     const id = await connect();

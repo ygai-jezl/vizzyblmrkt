@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collectedStream, givesFiles, oauthMethod, parseManifest } from "../manifest";
+import { collectedStream, givesFiles, oauthMethod, parseManifest, withSaving } from "../manifest";
 import { getConnector, listConnectors, readyMethods } from "../registry";
 import { googleDriveManifest } from "./googleDrive";
 
@@ -50,13 +50,42 @@ describe("the Google Drive and Slides manifest", () => {
     expect(manifest.shares.find((s) => s.direction === "never")?.where).toContain("never deletes, moves or shares a file");
   });
 
-  it("says what Google's screen asks in Google's own terms, as an instruction, covering the files you pick and the Slides files it makes", () => {
-    const asks = manifest.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
-    // Google's consent line for drive.file: see, edit, create and delete only the files used with the app.
-    expect(asks).toMatch(/^On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it/);
-    expect(asks).toContain("the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.");
-    expect(asks.length).toBeLessThanOrEqual(200);
-    expect(manifest.summary).toContain("can only ever reach the files you pick and the Slides files it makes for you");
+  it("says what Google's screen asks in Google's own terms, as an instruction: the files you pick, and the Slides files it makes only while saving is on", () => {
+    const asksOf = (m: typeof manifest) => m.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
+    const off = withSaving(manifest, false);
+    const on = withSaving(manifest, true);
+    // Off: 5a's words, unchanged, and no save or write line.
+    expect(off.summary).toBe("Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick.");
+    expect(asksOf(off)).toBe("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
+    expect(off.uses).toEqual(["files.pick"]);
+    expect(off.shares.map((s) => s.direction)).toEqual(["read", "never"]);
+    // On: the Slides files it makes too, with the write line.
+    expect(on.summary).toBe("Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.");
+    expect(asksOf(on)).toBe("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.");
+    expect(on.uses).toEqual(["files.pick", "files.save"]);
+    expect(on.shares.map((s) => s.direction)).toEqual(["read", "write", "never"]);
+    for (const asks of [asksOf(off), asksOf(on)]) {
+      // Google's consent line for drive.file: see, edit, create and delete only the files used with the app.
+      expect(asks).toMatch(/^On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it/);
+      expect(asks.length).toBeLessThanOrEqual(200);
+    }
+    // A connector that doesn't save comes back as it is.
+    expect(withSaving(off, true)).toBe(off);
+  });
+
+  it("offers files.save, its write line and its words only while Save to Google Slides is on", () => {
+    const offered = () => getConnector("google-drive")!;
+    expect(offered().uses).toEqual(["files.pick"]);
+    expect(offered().shares.some((s) => s.direction === "write")).toBe(false);
+    expect(offered().summary).not.toContain("Slides files it makes");
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    expect(offered().uses).toEqual(["files.pick", "files.save"]);
+    expect(offered().shares.find((s) => s.direction === "write")?.what).toBe("New Google Slides files, when you press Save to Google Slides on a deck");
+    expect(offered().summary).toContain("and the Slides files it makes for you");
+    // The Raise kit off turns saving off too.
+    vi.stubEnv("RAISE_KIT_ENABLED", "false");
+    expect(offered().uses).toEqual(["files.pick"]);
   });
 
   it("is offered only with its switch and this copy's Google client", () => {

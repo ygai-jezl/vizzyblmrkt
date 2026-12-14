@@ -1,4 +1,4 @@
-import { parseManifest, type ConnectMethodName } from "@/lib/connectors/manifest";
+import { parseManifest, withSaving, type ConnectMethodName } from "@/lib/connectors/manifest";
 import { cloudflareManifest } from "@/lib/connectors/manifests/cloudflare";
 import { ga4Manifest } from "@/lib/connectors/manifests/ga4";
 import { googleDriveManifest } from "@/lib/connectors/manifests/googleDrive";
@@ -14,8 +14,8 @@ import { listingOf, type ConnectionView, type ConnectorListing } from "@/lib/con
 const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest } as const;
 
 /** A connector as the list route answers it, with the sign-in methods ready on this copy. */
-export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[]): ConnectorListing {
-  return { ...listingOf(parseManifest(MANIFESTS[id])), ready };
+export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false): ConnectorListing {
+  return { ...listingOf(withSaving(parseManifest(MANIFESTS[id]), saving)), ready };
 }
 
 export const NOW = new Date("2026-11-21T10:00:00.000Z");

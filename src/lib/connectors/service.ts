@@ -20,7 +20,7 @@ import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
 import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
-import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
+import { getConnector, knownConnector, listConnectors, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken } from "./google";
@@ -913,7 +913,9 @@ export async function filesSaveAccess(ctx: TenantContext, actor: ConnectorActor,
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
   if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
-  const m = knownConnector(conn.connectorId);
+  // files.save is offered only while Save to Google Slides is on (withOfferedUses).
+  const known = knownConnector(conn.connectorId);
+  const m = known ? withOfferedUses(known) : null;
   if (conn.source || !m || !givesFiles(m) || !m.uses.includes("files.save") || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", SAVE_NOT_FILES);
   if (actor.kind !== "human" || !actor.uid || conn.ownerUid !== actor.uid) return refuse(403, "not_signer", SAVE_NOT_YOURS);
   const u = await usable(ctx, actor, id, "check", deps);

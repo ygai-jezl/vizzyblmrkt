@@ -28,7 +28,7 @@ const ERRORS: Record<string, string> = {
 const DRIVE = "google_drive";
 
 /**
- * The "Ingest Grounding Source" bar — vectorizes a URL into the workspace KB. With Google Drive on
+ * The "Ingest Grounding Source" bar: vectorizes a URL into the workspace KB. With Google Drive on
  * (`drive`, isKnowledgeDriveEnabled), a Google Drive choice picks a Doc, Slides deck or Sheet in
  * Google's Picker on the admin's own Drive connection, and the server reads it.
  */

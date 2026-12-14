@@ -115,7 +115,7 @@ describe("POST /api/admin/knowledge/ingest: a GitLab token outlasts the worker",
   });
 });
 
-describe("POST /api/admin/knowledge/ingest — a file from Google Drive", () => {
+describe("POST /api/admin/knowledge/ingest: a file from Google Drive", () => {
   it("refuses one, so the worker never gets a source it can't read", async () => {
     const res = await post({ source: "google_drive", sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv" });
     expect(res.status).toBe(400);

@@ -9,6 +9,8 @@ import { ROOM_CHECK_BATCH, checkRoomFiles, checkStaleInBackground, staleFiles } 
 import { isRoomDriveEnabled } from "./flags";
 import { readRoom, recordRoomChecks, roomDocId } from "./store";
 import { ROOM_FILE_ANYONE, type RoomItemView } from "./types";
+import { roomAgentRead, type RoomForVizzy } from "./vizzy";
+import { ROOM_DRIVE_WORDS } from "./words";
 import { DRIVE_SHARING } from "@/lib/connectors/files";
 
 // Pick from Drive in the data room: the server keeps what Drive says about a picked file, checks it
@@ -334,6 +336,45 @@ describe("the background check when the Room tab opens", () => {
     const round = await checkRoomFiles(ACME, ["s_cap_table", "s_forecast", "s_debts"], "usr_admin", { db, now: () => NOW, drive: { transport, limit: async () => false, log: () => {} } });
     expect(round.recorded).toBe(3);
     expect(Object.values((await stored()).items).map((s) => s.file?.check.state)).toEqual(["disconnected", "disconnected", "disconnected"]);
+  });
+});
+
+describe("Vizzy's read of a picked file", () => {
+  const vizzyRead = async () => {
+    const r = await roomAgentRead(ACME_MEMBER, { db, now: () => clock, granted: async () => true, rateLimited: async () => false });
+    expect(r.status).toBe(200);
+    return r.body as RoomForVizzy;
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    vi.stubEnv("RAISE_ROOM_VIZZY_ENABLED", "true");
+  });
+
+  it("gives the name, kind, edit date and warning, never the link or the ids", async () => {
+    transport = driveTransport({ [FILE]: driveFile(FILE, { permissions: [{ type: "anyone" }] }) });
+    await ok(pick());
+    const v = await vizzyRead();
+    const cap = v.items.find((i) => i.id === "s_cap_table")!;
+    expect(cap.file).toEqual({ name: "Seed deck v7", kind: "Google Slides", editedAt: "2026-12-12T09:30:00.000Z", checkedAt: NOW.toISOString(), warning: ROOM_DRIVE_WORDS.link, info: null });
+    expect(cap.hasLink).toBe(true);
+    const all = JSON.stringify(v);
+    for (const secret of [LINK, "docs.google.com", CONN, FILE]) expect(all).not.toContain(secret);
+  });
+
+  it("gives the information line, and no check time when the connection couldn't be used", async () => {
+    await ok(pick());
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ warning: null, info: ROOM_DRIVE_WORDS.people });
+    await patchConnection({ status: "disconnected" });
+    clock = new Date(NOW.getTime() + 7 * HOUR);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => clock, drive: { transport, limit: async () => false, log: () => {} } });
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toMatchObject({ checkedAt: null, warning: null, info: ROOM_DRIVE_WORDS.disconnected });
+  });
+
+  it("gives no file with Drive off", async () => {
+    await ok(pick());
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    expect((await vizzyRead()).items.find((i) => i.id === "s_cap_table")!.file).toBeNull();
   });
 });
 

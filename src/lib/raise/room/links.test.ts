@@ -7,6 +7,9 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 import { forTenant, getRoomLink } from "@/lib/tenant";
+import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
+import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { checkRoomFiles } from "./drive";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { roomAdminChange } from "./api";
@@ -197,6 +200,57 @@ describe("the investor's room page", () => {
     db.seed("raise_docs", id, { ...room, items: { ...room.items, s_cap_table: { status: "ready", link: "javascript:alert(1)", at: NOW.toISOString() } } });
     const page = await visit(tokenOf(await makeLink()));
     expect(page.html).not.toContain("javascript:");
+  });
+});
+
+describe("the investor's room page with a file picked from Drive", () => {
+  const CONN = "dcn_aaaaaaaaaaaaaaaaaaaa";
+  const FILE = "1AbCdEfGhIjKlMnOpQrStUv";
+  const DRIVE_LINK = `https://docs.google.com/presentation/d/${FILE}/edit?usp=drivesdk`;
+  /** Drive's answer for the file: its details, or null for Drive's 404. */
+  const drive = (answer: ReturnType<typeof driveFile> | null) => ({ transport: driveTransport(answer ? { [FILE]: answer } : {}), limit: async () => false, log: () => {} });
+  // The room's own limit counts in memory: these picks leave none used for the tests after them.
+  afterEach(() => __resetRateLimitState());
+
+  /** Pick a file for the cap table, mark it Ready, then check it again with Drive answering `then`. */
+  async function picked(then: ReturnType<typeof driveFile> | null) {
+    stubDriveEnv();
+    await seedDriveConnection(ACME, db, { id: CONN, now: NOW });
+    const deps = { db, now: () => NOW, granted: yes, log: () => {}, drive: drive(driveFile(FILE)) };
+    expect((await roomAdminChange(ACME, { op: "pick", id: "s_cap_table", connectionId: CONN, fileId: FILE }, deps)).status).toBe(200);
+    expect((await roomAdminChange(ACME, { op: "item", id: "s_cap_table", status: "ready" }, deps)).status).toBe(200);
+    await checkRoomFiles(ACME, ["s_cap_table"], "usr_admin", { db, now: () => NOW, drive: drive(then) });
+    return tokenOf(await makeLink());
+  }
+
+  it("offers Open for a picked file that opens, and never says its name or who can open it", async () => {
+    const page = await visit(await picked(driveFile(FILE, { name: "Seed deck v7 private", permissions: [{ type: "anyone" }] })));
+    expect(page.html).toContain(`href="${DRIVE_LINK.replace(/&/g, "&amp;")}"`);
+    expect(page.html).not.toContain("Seed deck v7");
+    expect(page.html).not.toContain("Anyone with the link");
+  });
+
+  it("hides Open for a file in the trash or gone, reading the kept check and never Drive", async () => {
+    const token = await picked(driveFile(FILE, { trashed: true }));
+    const fetched = vi.spyOn(globalThis, "fetch");
+    const page = await visit(token);
+    expect(page.status).toBe(200);
+    expect(page.html).not.toContain(DRIVE_LINK);
+    expect(page.html).toContain("Cap table</span><span class=\"soon\">On its way");
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockRestore();
+    __resetRateLimitState();
+    db = new FakeFirestore();
+    w = await boardWorld(db, { ctx: ACME });
+    jo = await w.add({ email: "jo@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
+    const gone = await visit(await picked(null));
+    expect(gone.html).not.toContain(DRIVE_LINK);
+  });
+
+  it("shows Open again with Drive off, as before Drive", async () => {
+    const token = await picked(driveFile(FILE, { trashed: true }));
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "false");
+    expect((await visit(token)).html).toContain("docs.google.com/presentation");
   });
 });
 

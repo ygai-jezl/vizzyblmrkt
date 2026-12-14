@@ -255,9 +255,10 @@ export const ROOM_DRIVE_WORDS = {
   /**
    * Google: people a file is shared with keep access until it is deleted forever
    * (support.google.com/drive/answer/2375102), and by default only its owner moves it to the trash.
-   * Not every admin owns the file, and a shared drive works differently, so it says "may" and "its owner".
+   * Not every admin owns the file, and a shared drive has no owner (its managers can), so it says
+   * "may" and names both.
    */
-  trashed: "This file is in the Drive trash. People it's shared with may still open it until it's deleted forever. Its owner can restore it or delete it forever in Drive.",
+  trashed: "This file is in the Drive trash. People it's shared with may still open it until it's deleted forever. Its owner, or a manager of its shared drive, can restore it or delete it forever in Drive.",
   gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access. Pick it again, or paste a new link.",
   noAccess: "Drive no longer lets YouGrow check this file. Pick it again to check it.",
   /**

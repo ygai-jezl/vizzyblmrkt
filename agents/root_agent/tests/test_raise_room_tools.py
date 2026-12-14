@@ -239,7 +239,7 @@ def test_a_picked_file_passes_through_and_the_steps_say_what_each_warning_means(
     for warning in (
         "anyone with the link can open it",
         "anyone on the internet can",
-        "it is in the Drive trash (people it's shared with may still open it until it's deleted forever; its owner can restore it or delete it forever)",
+        "it is in the Drive trash (people it's shared with may still open it until it's deleted forever; its owner, or a manager of its shared drive, can restore it or delete it forever)",
         "Drive can't find it",
         "Drive no longer lets YouGrow check it",
     ):

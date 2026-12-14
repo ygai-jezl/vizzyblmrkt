@@ -511,7 +511,8 @@ function ManageCard({
       <h3 id="manage-title" className="flex items-center gap-2 text-sm font-semibold">
         <Tile c={c} />
         <span>
-          {c.connectorName} · {readsWords(c) || accountWords("")}
+          {c.connectorName}
+          {files ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
         </span>
       </h3>
       <p className="text-sm">

@@ -9,12 +9,13 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { ConnectedView, DriveFiles } = await import("./ConnectedView");
+const { ListingView } = await import("./ListingView");
 const { connectedActions } = await import("./connectedActions");
 const { CARD_BUTTONS, FILES_ACCOUNT_MESSAGE, SIGNIN_REASONS } = await import("@/lib/connectors/messages");
 const { default: ConnectedDataHelp } = await import("@/components/help/pages/connected-data");
 const { PICKER_NOT_YOURS } = await import("@/lib/connectors/picker");
 const { GOOGLE_FILE_TYPES, pickedFilesOf } = await import("./DrivePicker");
-const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, listingGivesFiles, limitsOf, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
+const { CONNECTED_COPY, DRIVE_COPY, LISTING_COPY, bannerWords, confirmDisconnectWords, connectionWords, listingGivesFiles, limitsOf, nameAmong, readsTitleOf, readsWords, whoCanReadOf, whoCanSeeOf, youNeedOf } = await import("./words");
 const { listingBanner } = await import("./listingBanner");
 
 // google.picker's constants as Google's script defines them, for the callback's answer.
@@ -153,6 +154,42 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(listingBanner({ status: "connected", reason: null, reconnected: true, paused: true })).toEqual({ tone: "ok", text: LISTING_COPY.reconnectedBanner });
   });
 
+  it("never shows the signer's Google id when Google gave no address, on the card, in its words or in a banner", () => {
+    // Drive's about.get may answer with no address: the label is then the connector's name.
+    const bare = { ...DRIVE, label: "Google Drive and Slides" };
+    const twin = { ...bare, id: "dcn_twtwtwtwtwtwtwtwtwtw" };
+    const broken = { ...bare, health: { ...bare.health, state: "needs_attention" as const, message: "Google turned the sign in down." } };
+    const card = draw(bare);
+    expect(card).not.toContain("01234567890123456789");
+    expect(card).not.toContain("No property chosen yet");
+    expect(card).toContain("Google Drive and Slides");
+    expect(readsWords(bare)).toBe("");
+    expect(connectionWords(bare)).toBe("Google Drive and Slides");
+    expect(confirmDisconnectWords(bare)).not.toContain("01234567890123456789");
+    expect(nameAmong(bare, [bare, twin])).toBe("Google Drive and Slides");
+    expect(bannerWords(broken, [broken, twin])).not.toContain("01234567890123456789");
+    // With an address, the address names it; a numbers connection still falls back to its account.
+    expect(connectionWords(DRIVE)).toBe("Google Drive and Slides for alex@example.com");
+    const zone = connectionView({ connectorId: "cloudflare", connectorName: "Cloudflare", label: "Cloudflare", details: { account: "0123456789abcdef0123456789abcdef" } });
+    expect(connectionWords(zone)).toBe("Cloudflare for Zone 012345…cdef");
+  });
+
+  it("heads what it uses the same way on its Listing and its help page", () => {
+    const listingText = (id: "google-drive" | "cloudflare", ready: Parameters<typeof listingFor>[1]) =>
+      textOf(renderToStaticMarkup(createElement(ListingView, { listing: listingFor(id, ready), connections: [], isAdmin: true, chat: false, banner: null, replace: null } as never)));
+    expect(readsTitleOf(true)).toBe("What it uses");
+    expect(readsTitleOf(false)).toBe(LISTING_COPY.readsTitle);
+    const drive = listingText("google-drive", ["oauth_pkce"]);
+    expect(drive).toContain(readsTitleOf(true));
+    expect(drive).not.toContain(LISTING_COPY.readsTitle);
+    expect(listingText("cloudflare", ["token_fields"])).toContain(LISTING_COPY.readsTitle);
+    const help = textOf(renderToStaticMarkup(createElement(ConnectedDataHelp)));
+    expect(help).toContain(readsTitleOf(true));
+    expect(help).toContain(readsTitleOf(false));
+    // Nothing saves a file yet, so neither page says it does.
+    for (const text of [drive, help]) expect(text).not.toMatch(/save a deck|saves for you|files (it|YouGrow) makes|Save button/i);
+  });
+
   it("offers no Picker while it is turned off here", () => {
     expect(draw({ ...DRIVE, connectorOn: false })).not.toContain(DRIVE_COPY.pick);
   });
@@ -171,7 +208,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
   });
 
   it("keeps its words in house style", () => {
-    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.save_failed, LISTING_COPY.filesReconnectedPausedBanner, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner];
+    const words: string[] = [DRIVE_COPY.lead, DRIVE_COPY.pick, DRIVE_COPY.opening, DRIVE_COPY.didntLoad, DRIVE_COPY.notYours, DRIVE_COPY.signInAgain, DRIVE_COPY.openingGoogle, PICKER_NOT_YOURS, SIGNIN_REASONS.save_failed, LISTING_COPY.filesReconnectedPausedBanner, DRIVE_COPY.picked(["Pitch deck"]), DRIVE_COPY.picked(["A", "B"]), LISTING_COPY.filesYouNeed, LISTING_COPY.filesLimit, LISTING_COPY.filesWhoCanSee, LISTING_COPY.filesConnectedBanner, LISTING_COPY.filesReconnectedBanner, LISTING_COPY.filesReadsTitle];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

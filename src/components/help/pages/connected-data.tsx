@@ -1,7 +1,7 @@
 import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
-import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } from "@/components/admin/connectors/words";
+import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
@@ -82,7 +82,7 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
           </UL>
         </>
       ) : null}
-      <H3>{c.gives === "files" ? "What it uses" : "What it reads"}</H3>
+      <H3>{readsTitleOf(c.gives === "files")}</H3>
       <Pairs head={["From " + c.name, "In YouGrow"]} rows={c.shares.map((s) => [s.detail ? `${s.what} (${s.detail})` : s.what, `${s.direction}. ${s.where}`])} />
       {c.numbers.length ? (
         <UL>

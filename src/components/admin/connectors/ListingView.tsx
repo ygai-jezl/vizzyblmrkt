@@ -35,6 +35,7 @@ import {
   partUnit,
   pickPath,
   readsOf,
+  readsTitleOf,
   shareMethodOf,
   tokenCheckedWords,
   tokenMethodOf,
@@ -695,7 +696,7 @@ function ReadsCard({ listing }: { listing: ConnectorListing }) {
   return (
     <section aria-labelledby="connector-reads" className={`${CARD} space-y-3`}>
       <h3 id="connector-reads" className={H3}>
-        {LISTING_COPY.readsTitle}
+        {readsTitleOf(listingGivesFiles(listing))}
       </h3>
       <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
         <table className="w-full border-collapse text-sm">

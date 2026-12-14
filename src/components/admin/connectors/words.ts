@@ -183,6 +183,8 @@ export const LISTING_COPY = {
   grantsLost: "Connected, but who can read it didn't carry over. On Connected, tick these again:",
   openConnected: "Open Connected",
   readsTitle: "What it reads",
+  /** A files connector reads no data: it uses the files a person picks. The help page says the same. */
+  filesReadsTitle: "What it uses",
   numbersTitle: "Numbers it gives",
   dataFrom: "Data from",
   openingGoogle: "Opening Google…",
@@ -273,6 +275,9 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
 /** Whether a connector gives files a person picks (Google Drive and Slides) rather than numbers. */
 export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
   !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
+
+/** The heading over what a connector reads, on its Listing and its help page: a files connector's is what it uses. */
+export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.filesReadsTitle : LISTING_COPY.readsTitle);
 
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
@@ -470,14 +475,22 @@ export const CONNECTED_COPY = {
 /** The note after a Disconnect: which connection went, then what to do at the tool. */
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
-/** What a connection reads, as its panel and Disconnect name it: its label when it has its own, else its account. */
-export function readsWords(c: Pick<ConnectionView, "connectorName" | "label" | "details">): string {
+/** The fields that name a connection in words. */
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives">;
+
+/**
+ * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
+ * its account. A files connection's account is the signer's Google id, never shown: with no address
+ * from Google its label is the connector's name, and it reads as nothing more.
+ */
+export function readsWords(c: Named): string {
   if (c.label && c.label !== c.connectorName) return c.label;
+  if (c.gives === "files") return "";
   return c.details?.account ? accountWords(c.details.account) : "";
 }
 
 /** A connection by its connector and what it reads: "Cloudflare for acme.example". */
-export function connectionWords(c: Pick<ConnectionView, "connectorName" | "label" | "details">): string {
+export function connectionWords(c: Named): string {
   const reads = readsWords(c);
   return reads ? `${c.connectorName} for ${reads}` : c.connectorName;
 }
@@ -487,14 +500,14 @@ export function connectionWords(c: Pick<ConnectionView, "connectorName" | "label
  * another connection to the same tool, which one ("Cloudflare for acme.example").
  */
 export function nameAmong(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details">,
+  c: Pick<ConnectionView, "id" | "connectorId"> & Named,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">>,
 ): string {
   return among.some((o) => o.id !== c.id && o.connectorId === c.connectorId) ? connectionWords(c) : c.connectorName;
 }
 
 /** Disconnect's confirm, naming the connection it disconnects. */
-export const confirmDisconnectWords = (c: Pick<ConnectionView, "connectorName" | "label" | "details">) => `Disconnect ${connectionWords(c)}? ${CONNECTED_COPY.confirmDisconnect}`;
+export const confirmDisconnectWords = (c: Named) => `Disconnect ${connectionWords(c)}? ${CONNECTED_COPY.confirmDisconnect}`;
 
 export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   token_fields: "API token",
@@ -551,7 +564,7 @@ export const STATE_LABELS = ["Working", "Check failed", "Needs attention", "Paus
  * which ("Cloudflare for acme.example turned the token down.").
  */
 export function bannerWords(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "needsAccount" | "health" | "part">,
+  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part">,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">> = [],
 ): string {
   const name = nameAmong(c, among);

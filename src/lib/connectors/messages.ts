@@ -120,8 +120,12 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
  * connection's tool and whether Vizzy reads connected data, a turned down token names its tool,
  * and lost access is dated by `since`, when the failures began.
  */
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null }): string {
+/** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
+export const FILES_ACCOUNT_MESSAGE = "The Google account signed in isn't the one this connection uses. Press Reconnect and sign in with the account it shows.";
+
+export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "account_refused" && about?.files) return FILES_ACCOUNT_MESSAGE;
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";
 }

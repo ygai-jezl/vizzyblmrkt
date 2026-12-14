@@ -382,9 +382,12 @@ export async function finishSignIn(
   if (!verify) return fail("connector_off");
   const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account, token: tokens.accessToken }, deps);
   if (!checked.ok) return fail(checked.code === "account_refused" && account ? (givesFiles(m) ? "other_google_account" : "site_not_visible") : "check_failed");
-  // A files connector's account is the signed in Google account its verify request names, so there
-  // is nothing to pick; one Google account is connected once per brand, as a picked property is.
-  const named = givesFiles(m) && checked.account ? checked.account : "";
+  // A files connector's account is the signed in Google account's stable id, and its label that
+  // account's address, both from its verify request, so there is nothing to pick; one Google
+  // account is connected once per brand, as a picked property is.
+  const files = givesFiles(m);
+  const named = files && checked.account ? checked.account : "";
+  const address = files && checked.label ? checked.label : null;
   if (named && !again) {
     const existing = await forTenant(ctx, deps.db).dataConnections.find({
       where: [
@@ -408,13 +411,18 @@ export async function finishSignIn(
     const r = await changeDataConnection(
       ctx,
       id,
-      (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null),
+      // A files connection's signer, the one admin who opens its Picker, becomes whoever just proved
+      // they hold its Google account (the same account, checked above), and its address is renewed.
+      (cur) =>
+        cur.status === "connected"
+          ? { patch: { ...signedIn, ...(files ? { ownerUid: uid, ...(address ? { label: address } : {}) } : {}) }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] }
+          : null,
       deps.db,
     );
     if (r.ok) return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
     return fail("check_failed");
   }
-  await saveNew(ctx, m, id, uid, at, signedIn, named, deps);
+  await saveNew(ctx, m, id, uid, at, signedIn, named, address ?? m.name, deps);
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
 }
 
@@ -426,6 +434,7 @@ async function saveNew(
   at: string,
   signedIn: Pick<DataConnection, "secrets" | "tokenExpiresAt" | "refresh" | "health">,
   account: string,
+  label: string,
   deps: SignInDeps,
 ): Promise<void> {
   await createDataConnection(
@@ -434,7 +443,7 @@ async function saveNew(
       id,
       connectorId: m.id,
       method: "oauth_pkce",
-      label: m.name,
+      label,
       account,
       ownerUid: uid,
       grants: [],

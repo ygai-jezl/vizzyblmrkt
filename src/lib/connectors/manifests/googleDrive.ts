@@ -13,9 +13,10 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file";
  *   assessment, and never presentations, which is sensitive: drive.file is enough for the Slides
  *   API on the files the app makes (developers.google.com/workspace/drive/api/guides/
  *   api-specific-auth, developers.google.com/workspace/slides/api/scopes).
- * - No picker of sites or properties: the connection's account is the signed in Google account,
- *   named by the verify request (Drive's about.get), and the Picker opens on that account's files
- *   with a short lived access token (src/lib/connectors/picker.ts).
+ * - No picker of sites or properties: the connection's account is the signed in Google account's
+ *   stable id and its label that account's address, both named by the verify request (Drive's
+ *   about.get) and cleared on Disconnect. The Picker opens on that account's files with a short
+ *   lived access token, only for the admin who signed in (src/lib/connectors/picker.ts).
  * - Google's Picker needs a browser key limited to the Picker API (CONNECTOR_GOOGLE_PICKER_KEY) and
  *   the connectors project's number as its app id (CONNECTOR_GOOGLE_PROJECT_NUMBER), from the same
  *   Google Cloud project as the sign in's client (docs/self-host.md, Google connectors).
@@ -50,7 +51,7 @@ export const googleDriveManifest = {
     timeoutMs: 15_000,
     maxBytes: 512 * 1024,
   },
-  verify: { method: "GET", url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", hook: "googleDrive.aboutCheck" },
+  verify: { method: "GET", url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)", hook: "googleDrive.aboutCheck" },
   shares: [
     {
       what: "The files you pick in Google's Picker",

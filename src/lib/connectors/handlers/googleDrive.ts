@@ -5,21 +5,29 @@ import type { VerifyHook } from "./types";
 /**
  * Google Drive and Slides' one hook (a files connector has no live read, accounts or collect):
  *
- * - aboutCheck (verify) reads Drive's about.get for the signed in Google account's address
+ * - aboutCheck (verify) reads Drive's about.get for the signed in Google account
  *   (developers.google.com/workspace/drive/api/reference/rest/v3/about/get, any Drive scope,
- *   drive.file included). With no account yet, as on the first sign in, it names that address as
- *   the connection's account, so there is nothing to pick. With one, it proves the sign in is still
- *   that Google account: signing in again with another account is refused, so a connection never
- *   moves to someone else's Drive.
+ *   drive.file included): its permissionId, a stable id that stays when the person changes their
+ *   address, and its address. The id is the connection's account, which every check compares on;
+ *   the address is only its label, renewed when it changes. With no account yet, as on the first
+ *   sign in, it names that id, so there is nothing to pick. With one, it proves the sign in is
+ *   still that Google account: signing in again with another account is refused, so a connection
+ *   never moves to someone else's Drive.
  */
 
-export const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
+export const ABOUT_URL = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)";
 
-/** The signed in account's address in an about.get answer, or null when it isn't one. */
-export function aboutAddress(body: unknown): string | null {
+/** Drive's stable id for a Google account: letters and digits, as Permission resources carry it. */
+const PERMISSION_ID = /^[A-Za-z0-9_-]{4,128}$/;
+
+/** The signed in account in an about.get answer: its stable id and, when Google gives one, its address. Null without an id. */
+export function aboutUser(body: unknown): { id: string; address: string | null } | null {
   const user = (body as { user?: unknown } | null)?.user;
-  const address = user && typeof user === "object" ? (user as { emailAddress?: unknown }).emailAddress : undefined;
-  return typeof address === "string" && address.length > 3 && address.length <= 320 && address.includes("@") ? address.toLowerCase() : null;
+  if (!user || typeof user !== "object") return null;
+  const { permissionId, emailAddress } = user as { permissionId?: unknown; emailAddress?: unknown };
+  if (typeof permissionId !== "string" || !PERMISSION_ID.test(permissionId)) return null;
+  const address = typeof emailAddress === "string" && emailAddress.length > 3 && emailAddress.length <= 320 && emailAddress.includes("@") ? emailAddress.toLowerCase() : null;
+  return { id: permissionId, address };
 }
 
 export const aboutCheck: VerifyHook = async (input, deps) => {
@@ -29,8 +37,8 @@ export const aboutCheck: VerifyHook = async (input, deps) => {
     const failed = googleFailure(res);
     return failed.code === "account_refused" ? { ...failed, code: "provider_error" } : failed;
   }
-  const address = aboutAddress(res.body);
-  if (!address) return { ok: false, code: "bad_response", retryAfterSec: null };
-  if (input.account && input.account.toLowerCase() !== address) return { ok: false, code: "account_refused", retryAfterSec: null };
-  return { ok: true, account: address, label: address };
+  const user = aboutUser(res.body);
+  if (!user) return { ok: false, code: "bad_response", retryAfterSec: null };
+  if (input.account && input.account !== user.id) return { ok: false, code: "account_refused", retryAfterSec: null };
+  return { ok: true, account: user.id, ...(user.address ? { label: user.address } : {}) };
 };

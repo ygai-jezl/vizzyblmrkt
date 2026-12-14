@@ -435,7 +435,7 @@ export async function finishSignIn(
  * Disconnect does. Google's revoke is never called here, as it would end the kept one's grant too.
  * True when this one was undone.
  */
-async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<boolean> {
+export async function undoneAsTwin(ctx: TenantContext, m: ConnectorManifest, id: string, account: string, uid: string, at: string, deps: SignInDeps): Promise<boolean> {
   const same = await forTenant(ctx, deps.db).dataConnections.find({
     where: [
       ["connectorId", "==", m.id],

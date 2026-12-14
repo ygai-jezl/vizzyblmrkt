@@ -219,7 +219,7 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
     setBusy(true);
     setError(null);
     const { access } = accessFor(form, facts.writeBack);
-    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", {
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp; records?: boolean } }>("/keys", "POST", {
       name: form.name.trim(),
       app: form.app,
       access,
@@ -229,7 +229,8 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
       ...(permissionsFor(form, facts.sites) ? { permissions: permissionsFor(form, facts.sites) } : {}),
     });
     setBusy(false);
-    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: recordsFor(form, facts.writeBack) === true });
+    // The hook's line shows only when the server kept recording on: the plan may have changed since the page loaded.
+    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: typeof r.data.record?.records === "boolean" ? r.data.record.records : recordsFor(form, facts.writeBack) === true });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
     setError(workErrorText(r.data));
   };

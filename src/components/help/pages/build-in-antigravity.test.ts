@@ -9,7 +9,7 @@ import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS } from "@/lib/sites/words";
 import { WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import { ANTIGRAVITY_READY, KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_READY, ANTIGRAVITY_REMOVE_LINES, KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { antigravityHookLine, HOOK_UNINSTALL_ANTIGRAVITY_LINE } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
@@ -103,6 +103,8 @@ describe("Build your page in Antigravity", () => {
     expect(setup).toContain(`**${KEYS_PAGE_COPY.copy}**`);
     expect(setup).not.toContain("without https://");
     expect(setup).not.toMatch(/ygw_[a-z2-7]/);
+    expect(setup).toContain("Git Bash on Windows");
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(setup, line).toContain(line);
   });
 
   it("says how to record these chats in Work, with the one line, and quotes why Work may not be recording", () => {
@@ -146,6 +148,8 @@ describe("Work keys with the Sites tools on", () => {
     const on = md(WorkKeysHelp({ ideaWords: true, sitesKeys: true }));
     expect(on).toContain(antigravityHookLine("https://your-yougrow-address"));
     expect(on).toContain(HOOK_UNINSTALL_ANTIGRAVITY_LINE);
+    // Stopping the hook leaves the servers and their key in Antigravity: the page says how to take them off.
+    for (const line of ANTIGRAVITY_REMOVE_LINES) expect(on, line).toContain(`\`${line}\``);
     expect(on).toContain("### Record Antigravity conversations");
     expect(on).toContain(`"${STOPPED_LINES.sites_off}"`);
     const off = md(WorkKeysHelp({ ideaWords: true, sitesKeys: false }));

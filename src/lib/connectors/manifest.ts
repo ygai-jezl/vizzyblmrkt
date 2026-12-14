@@ -595,11 +595,16 @@ export const ConnectorManifestSchema = z
     produces: z.array(ProduceSchema).min(1).max(10),
     uses: z.array(z.enum(USES)).max(USES.length),
     /**
-     * A files connector that saves (files.save): its Browse line and its Sign in asks line while
-     * saving is offered on this copy. The summary and asks above name only what picking reaches, for
-     * a copy where saving is off (withSaving below; the registry applies it with the switch).
+     * A files connector that saves (files.save), while saving is offered on this copy: its Browse
+     * line, its Sign in asks line, the hosts its saves call, and how long a save's call may take.
+     * The summary, asks and api above are for a copy where saving is off (withSaving below; the
+     * registry applies it with the switch). The longer timeout is for the save's calls only
+     * (savingCalls), so the verify request keeps api.timeoutMs.
      */
-    whileSaving: z.object({ summary: Copy(160), asks: Copy(200) }).strict().optional(),
+    whileSaving: z
+      .object({ summary: Copy(160), asks: Copy(200), hosts: z.array(Host).min(1).max(2), timeoutMs: z.number().int().min(1000).max(30_000) })
+      .strict()
+      .optional(),
     /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
@@ -794,8 +799,17 @@ export function keepsWords(collect: StreamCollect): string {
  */
 export function withSaving(m: ConnectorManifest, on: boolean): ConnectorManifest {
   if (!m.uses.includes("files.save")) return m;
-  if (!on) return { ...m, uses: m.uses.filter((u) => u !== "files.save"), shares: m.shares.filter((s) => s.direction !== "write") };
-  const words = m.whileSaving;
-  if (!words) return m;
-  return { ...m, summary: words.summary, connect: m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: words.asks } : c)) };
+  const { whileSaving: saving, ...base } = m;
+  if (!on || !saving) return { ...base, uses: m.uses.filter((u) => u !== "files.save"), shares: m.shares.filter((s) => s.direction !== "write") };
+  return {
+    ...m,
+    summary: saving.summary,
+    connect: m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: saving.asks } : c)),
+    api: { ...m.api, hosts: [...m.api.hosts, ...saving.hosts.filter((h) => !m.api.hosts.includes(h))] },
+  };
+}
+
+/** The manifest a save's calls go through: its saving timeout, where it has one. Every other call keeps api.timeoutMs. */
+export function savingCalls(m: ConnectorManifest): ConnectorManifest {
+  return m.whileSaving ? { ...m, api: { ...m.api, timeoutMs: m.whileSaving.timeoutMs } } : m;
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collectedStream, givesFiles, oauthMethod, parseManifest, withSaving } from "../manifest";
+import { collectedStream, givesFiles, oauthMethod, parseManifest, savingCalls, withSaving } from "../manifest";
 import { getConnector, listConnectors, readyMethods } from "../registry";
 import { googleDriveManifest } from "./googleDrive";
 
@@ -35,8 +35,15 @@ describe("the Google Drive and Slides manifest", () => {
   });
 
   it("calls only Google's hosts, its verify request among them, and is never shared across brands", () => {
-    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "slides.googleapis.com", "oauth2.googleapis.com"]);
-    expect(manifest.api.timeoutMs).toBe(30_000);
+    // The verify request and the Picker: Drive's API and the token endpoint, 15 seconds a call.
+    expect(manifest.api.hosts).toEqual(["www.googleapis.com", "oauth2.googleapis.com"]);
+    expect(manifest.api.timeoutMs).toBe(15_000);
+    // While saving is on, the Slides API too, and only a save's calls wait 30 seconds.
+    const on = withSaving(manifest, true);
+    expect(on.api.hosts).toEqual(["www.googleapis.com", "oauth2.googleapis.com", "slides.googleapis.com"]);
+    expect(on.api.timeoutMs).toBe(15_000);
+    expect(savingCalls(on).api).toEqual({ ...on.api, timeoutMs: 30_000 });
+    expect(savingCalls(withSaving(manifest, false))).toEqual(withSaving(manifest, false));
     expect(manifest.api.hosts).toContain(new URL(manifest.verify.url).hostname);
     expect(manifest.api.limits.source).toBeUndefined();
   });
@@ -54,7 +61,16 @@ describe("the Google Drive and Slides manifest", () => {
     const asksOf = (m: typeof manifest) => m.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
     const off = withSaving(manifest, false);
     const on = withSaving(manifest, true);
-    // Off: 5a's words, unchanged, and no save or write line.
+    // Off: dev's 5a manifest exactly (e57d5199f), api included: its words, two hosts, 15 seconds, no save, no write line.
+    expect(off).toEqual({
+      ...manifest,
+      uses: ["files.pick"],
+      shares: manifest.shares.filter((s) => s.direction !== "write"),
+      whileSaving: undefined,
+    });
+    expect(Object.keys(off)).not.toContain("whileSaving");
+    expect(off.api).toEqual({ hosts: ["www.googleapis.com", "oauth2.googleapis.com"], limits: { connection: { perMinute: 30, perHour: 600 }, brand: { perMinute: 60, perHour: 1200 } }, timeoutMs: 15_000, maxBytes: 512 * 1024 });
+    expect(off.shares.map((s) => s.what)).toEqual(["The files you pick in Google's Picker", "The rest of your Drive"]);
     expect(off.summary).toBe("Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick.");
     expect(asksOf(off)).toBe("On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it. That means only the files you pick in the Picker. YouGrow never sees the rest of your Drive.");
     expect(off.uses).toEqual(["files.pick"]);

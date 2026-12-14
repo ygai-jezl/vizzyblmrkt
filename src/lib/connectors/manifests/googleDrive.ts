@@ -22,8 +22,9 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file";
  * - Google's Picker needs a browser key limited to the Picker API (CONNECTOR_GOOGLE_PICKER_KEY) and
  *   the connectors project's number as its app id (CONNECTOR_GOOGLE_PROJECT_NUMBER), from the same
  *   Google Cloud project as the sign in's client (docs/self-host.md, Google connectors).
- * - Hosts: www.googleapis.com (the Drive API), slides.googleapis.com (the Slides API, for saving)
- *   and Google's token endpoint. 30 seconds a call: a save's batch of slides is the slowest.
+ * - Hosts: www.googleapis.com (the Drive API) and Google's token endpoint, 15 seconds a call. While
+ *   saving is on, also slides.googleapis.com (the Slides API), whose calls wait 30 seconds: a save's
+ *   batch of slides is the slowest. The verify request and the Picker keep 15.
  */
 export const googleDriveManifest = {
   schema: 1,
@@ -45,12 +46,12 @@ export const googleDriveManifest = {
     },
   ],
   api: {
-    hosts: ["www.googleapis.com", "slides.googleapis.com", "oauth2.googleapis.com"],
+    hosts: ["www.googleapis.com", "oauth2.googleapis.com"],
     limits: {
       connection: { perMinute: 30, perHour: 600 },
       brand: { perMinute: 60, perHour: 1200 },
     },
-    timeoutMs: 30_000,
+    timeoutMs: 15_000,
     maxBytes: 512 * 1024,
   },
   verify: { method: "GET", url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)", hook: "googleDrive.aboutCheck" },
@@ -89,8 +90,10 @@ export const googleDriveManifest = {
     },
   ],
   uses: ["files.pick", "files.save"],
-  // While saving is offered (RAISE_SLIDES_EXPORT_ENABLED): off, the registry drops files.save and the write line, and the words above stand.
+  // While saving is offered (RAISE_SLIDES_EXPORT_ENABLED): off, the registry drops files.save and the write line, and the words and api above stand.
   whileSaving: {
+    hosts: ["slides.googleapis.com"],
+    timeoutMs: 30_000,
     summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.",
     asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
   },

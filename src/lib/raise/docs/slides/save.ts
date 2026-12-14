@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { isGoogleFontFamily } from "@/lib/content/create/fontsFromWebsite";
 import { humanActor } from "@/lib/connectors/grants";
+import { savingCalls } from "@/lib/connectors/manifest";
 import { connectorFetch } from "@/lib/connectors/safeFetch";
 import { filesSaveAccess, recordSaveSignInEnded, saveTargetFor, type FilesSaveAccess, type SaveTarget, type ServiceDeps, type ServiceResult } from "@/lib/connectors/service";
 import type { AdminGate } from "@/lib/connect/admin";
@@ -79,7 +80,7 @@ const FAILED: Record<SaveFailure, { status: number; error: string; message: stri
 const viaConnection =
   (access: FilesSaveAccess, deps: ServiceDeps): SlidesCall =>
   (c) =>
-    connectorFetch({ manifest: access.manifest, connection: access.connection, token: access.token, url: c.url, method: c.method, ...(c.json !== undefined ? { json: c.json } : {}) }, deps);
+    connectorFetch({ manifest: savingCalls(access.manifest), connection: access.connection, token: access.token, url: c.url, method: c.method, ...(c.json !== undefined ? { json: c.json } : {}) }, deps);
 
 export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, docId: string, body: unknown, deps: SlidesDeps = {}): Promise<Response> {
   const parsed = Body.safeParse(body);

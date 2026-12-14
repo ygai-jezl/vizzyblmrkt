@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
+import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
+import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 
@@ -11,7 +13,10 @@ import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
  * The Intro panel on an investor's page (RAISE_REASONS_ENABLED, screen 1): pick a deck (this fund's
  * first, or make one for them), send by email or LinkedIn (LinkedIn only people are never emailed),
  * draft it with Vizzy, then open it in Gmail or the mail app, or copy it and open their profile.
- * YouGrow never sends it. I sent it records Stage, Last touch and Deck sent. Admins only.
+ * YouGrow never sends it. I sent it records Stage, Last touch and Deck sent (with no deck, Stage and
+ * Last touch only). With RAISE_INTRO_KEEP_ENABLED (`initial.keep`) the draft is saved on the person's
+ * record a moment after each change, one save at a time, and once more when the page is left, so a
+ * reload brings it back; I sent it keeps the words sent and lists them under Sent. Admins only.
  */
 
 type Channel = "email" | "linkedin";
@@ -25,17 +30,39 @@ interface Draft {
   drafted: boolean;
 }
 
+/** How long typing pauses before the draft is saved. */
+const SAVE_AFTER_MS = 1200;
+const DRAFT_PATH = "/api/admin/raise/said/intro/draft";
+
 const BUTTON = "rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-50 dark:border-neutral-700";
 const PRIMARY = "rounded-md border border-blue-700 bg-blue-700 px-3 py-1.5 text-sm text-white disabled:opacity-50";
 
-async function post<T>(path: string, body: unknown): Promise<{ ok: boolean; data: T & { error?: string } }> {
+async function post<T>(path: string, body: unknown, method: "POST" | "PUT" = "POST"): Promise<{ ok: boolean; data: T & { error?: string } }> {
   try {
-    const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { ok: res.ok, data: (await res.json().catch(() => ({}))) as T & { error?: string } };
   } catch {
     return { ok: false, data: { error: "network" } as T & { error?: string } };
   }
 }
+
+/** A kept draft as the panel shows it; null when its channel can't be used any more. */
+function fromKept(k: RaiseIntroDraft | null, c: IntroContext, can: (ch: Channel) => boolean): Draft | null {
+  if (!k || !can(k.channel)) return null;
+  const warm = c.routeIn;
+  return {
+    subject: k.subject,
+    body: k.body,
+    privacyLine: k.privacyLine,
+    to: k.channel === "email" && !warm ? c.email : null,
+    profile: k.channel === "linkedin" && !warm ? c.profile : null,
+    warm,
+    drafted: k.drafted || k.offered === null,
+  };
+}
+
+type Save = null | "saving" | "saved" | "failed";
+type SaveBody = { personId: string; channel: Channel; subject: string; body: string; privacyLine: string | null };
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
@@ -46,9 +73,16 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // A warm intro goes to whoever Route in names, by either channel, whatever the investor's own details.
   const warm = !!initial.routeIn;
   const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
-  const [channel, setChannel] = useState<Channel>(initial.email || warm ? "email" : "linkedin");
-  const [privacy, setPrivacy] = useState(initial.fromPaste);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const kept = fromKept(initial.draft, initial, can);
+  const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
+  const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
+  const [draft, setDraft] = useState<Draft | null>(kept);
+  const [sent, setSent] = useState<RaiseIntroSent[]>(initial.sent);
+  const [save, setSave] = useState<Save>(kept ? "saved" : null);
+  // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
+  const pending = useRef<SaveBody | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chain = useRef<Promise<void>>(Promise.resolve());
   const [busy, setBusy] = useState<null | "draft" | "copy" | "sent">(null);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const deck = ctx.decks.find((d) => d.id === deckId) ?? null;
@@ -56,13 +90,67 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const hasFundDeck = !!fund && ctx.decks.some((d) => d.fund && d.fund.toLowerCase() === fund.toLowerCase());
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
 
+  /** Save the newest words now, after any save still on its way, so they arrive in order. */
+  function flush(): Promise<void> {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    chain.current = chain.current.then(async () => {
+      const body = pending.current;
+      if (!body) return;
+      pending.current = null;
+      setSave("saving");
+      const r = await post<{ at?: string }>(DRAFT_PATH, body, "PUT");
+      // Newer words are waiting: their save says how it went.
+      if (!pending.current) setSave(r.ok ? "saved" : "failed");
+    });
+    return chain.current;
+  }
+
+  /** Drop words not yet saved (a new draft or I sent it replaces them), then wait for any save on its way. */
+  function settle(): Promise<void> {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current = null;
+    return chain.current;
+  }
+
+  function edit(next: Draft) {
+    setDraft(next);
+    if (!initial.keep) return;
+    pending.current = { personId: ctx.personId, channel, subject: channel === "email" ? next.subject : "", body: next.body, privacyLine: next.privacyLine };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
+  }
+
+  // Leaving the page (or this panel) saves what is waiting, with keepalive so it outlives the page.
+  useEffect(() => {
+    if (!initial.keep) return;
+    const leave = () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      const body = pending.current;
+      if (!body) return;
+      pending.current = null;
+      void fetch(DRAFT_PATH, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [initial.keep]);
+
   async function makeDraft() {
+    await settle();
     setBusy("draft");
     setNote(null);
-    const r = await post<Draft>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(deckId ? { docId: deckId } : {}) });
+    const r = await post<Draft & { kept?: boolean }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(deckId ? { docId: deckId } : {}) });
     setBusy(null);
-    if (r.ok) setDraft(r.data);
-    else setNote({ tone: "error", text: saidMessage(r.data.error) });
+    if (r.ok) {
+      setDraft(r.data);
+      // Drafting kept these words on their record, or says it couldn't (the next change saves them).
+      setSave(initial.keep ? (r.data.kept === false ? "failed" : "saved") : null);
+    } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
 
   async function makeFundDeck() {
@@ -83,21 +171,35 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     try {
       await navigator.clipboard.writeText(channel === "email" && draft?.subject ? `${draft.subject}\n\n${full}` : full);
       setNote({ tone: "ok", text: W.copied });
+      // What was copied is what is kept.
+      if (initial.keep) void flush();
     } catch {
       setNote({ tone: "error", text: saidMessage(undefined) });
     }
   }
 
   async function sentIt() {
-    if (!deck) return;
+    // The words below are sent with I sent it, so a save still waiting must not bring the draft back after it.
+    await settle();
     setBusy("sent");
     setNote(null);
+    const words = initial.keep && draft ? { channel, subject: channel === "email" ? draft.subject : "", body: draft.body, privacyLine: draft.privacyLine } : {};
     // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
-    const r = await post<{ stage?: string | null; deckSent?: string }>("/api/admin/raise/said/sent", { personId: ctx.personId, docId: deck.id });
+    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | null }>("/api/admin/raise/said/sent", {
+      personId: ctx.personId,
+      ...(deck ? { docId: deck.id } : {}),
+      ...words,
+    });
     setBusy(null);
     if (r.ok) {
       setCtx({ ...ctx, deckSent: r.data.deckSent ?? ctx.deckSent });
-      setNote({ tone: "ok", text: W.sent(r.data.stage ?? null) });
+      const said = W.sent(r.data.stage ?? null, !!deck);
+      if (r.data.intro) {
+        setSent([r.data.intro, ...sent]);
+        setDraft(null);
+        setSave(null);
+      }
+      setNote(r.data.kept === false ? { tone: "error", text: `${said} ${W.notKept}` } : { tone: "ok", text: said });
       refresh?.();
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
@@ -139,8 +241,11 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               aria-disabled={!can(c)}
               disabled={!can(c)}
               onClick={() => {
+                // The words on this channel stay its kept draft, as last typed.
+                if (initial.keep) void flush();
                 setChannel(c);
                 setDraft(null);
+                setSave(null);
               }}
               className={`px-3 py-1 disabled:opacity-40 ${channel === c ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : ""}`}
             >
@@ -174,13 +279,18 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           {channel === "email" ? (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.subject}</span>
-              <input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
+              <input value={draft.subject} maxLength={RAISE_INTRO_KEEP.subject} onChange={(e) => edit({ ...draft, subject: e.target.value })} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
             </label>
           ) : null}
           <label className="block text-sm">
             <span className="text-xs text-neutral-500">{W.message}</span>
-            <textarea value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={channel === "email" ? 8 : 5} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
+            <textarea value={draft.body} maxLength={RAISE_INTRO_KEEP.body} onBlur={() => (initial.keep && pending.current ? void flush() : undefined)} onChange={(e) => edit({ ...draft, body: e.target.value })} rows={channel === "email" ? 8 : 5} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
           </label>
+          {initial.keep && save ? (
+            <p role={save === "failed" ? "alert" : "status"} className={`text-xs ${save === "failed" ? "text-red-700 dark:text-red-400" : "text-neutral-400"}`}>
+              {save === "saving" ? W.saving : save === "saved" ? W.saved : W.notSaved}
+            </p>
+          ) : null}
           {draft.privacyLine ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{draft.privacyLine}</p> : null}
           {channel === "linkedin" ? <p className={`text-xs ${count > LINKEDIN_NOTE_MAX ? "text-red-700 dark:text-red-400" : "text-neutral-500"}`}>{count > LINKEDIN_NOTE_MAX ? W.tooLong(count) : W.count(count)}</p> : null}
           <div className="flex flex-wrap gap-2">
@@ -216,7 +326,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 text-sm dark:border-neutral-800">
-        <button type="button" className={BUTTON} disabled={busy !== null || !deck || !ctx.setUp} onClick={() => void sentIt()}>
+        <button type="button" className={BUTTON} disabled={busy !== null || !ctx.setUp} onClick={() => void sentIt()}>
           {W.sentIt}
         </button>
         {ctx.deckSent ? (
@@ -226,6 +336,27 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
         ) : null}
         {!ctx.setUp ? <span className="text-xs text-neutral-500">{saidMessage("setup_needed")}</span> : null}
       </div>
+      {sent.length ? (
+        <div className="space-y-1">
+          <h3 className="text-xs font-semibold text-neutral-500">{W.sentList}</h3>
+          <ul className="space-y-1">
+            {sent.map((s) => (
+              <li key={s.at}>
+                <details>
+                  <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
+                    {W.sentOn(day(s.at), s.channel)}
+                    {s.drafted ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
+                  </summary>
+                  <div className="mt-1 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900">
+                    {s.subject ? `${s.subject}\n\n` : ""}
+                    {withPrivacy(s.body, s.privacyLine)}
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {note ? (
         <p role={note.tone === "error" ? "alert" : "status"} className={`text-sm ${note.tone === "error" ? "text-red-700 dark:text-red-400" : "text-green-800 dark:text-green-300"}`}>
           {note.text}

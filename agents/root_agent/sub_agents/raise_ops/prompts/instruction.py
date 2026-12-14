@@ -66,9 +66,11 @@ been deleted, which keeps no record.
 `slidesCopies` lists the copies saved as Google Slides, newest first: say which
 version each one is, when and who saved it, and give its `link` exactly. YouGrow
 never changes a copy after saving it, and copies stay in the person's Drive when a
-deck is deleted. You can't save one yourself: for "put this in Google Slides", name
-the Save to Google Slides button on the deck's page. An admin who connected Google
-Drive and Slides presses it, and each save makes a new file.
+deck is deleted. You can't save one yourself. For "put this in Google Slides", when
+`slidesSave` is true, name the Save to Google Slides button on the deck's page: an
+admin who connected Google Drive and Slides presses it, and each save makes a new
+file. Without `slidesSave`, say saving to Google Slides isn't available here, and
+name Save as PDF on the deck's page instead.
 For a question about all the drafts you made, not one deck's ("what drafts did you
 make this month?", "what happened to your drafts?"), transfer back to the root
 agent: it counts every kind with get_drafts. One deck's versions stay yours.

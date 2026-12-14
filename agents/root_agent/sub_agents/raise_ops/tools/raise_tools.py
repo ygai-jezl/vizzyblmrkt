@@ -56,8 +56,8 @@ def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
     there are several. `meanings` says what each number means.
 
     `slidesCopies` (only when there are some) lists the deck's copies saved as Google Slides, newest
-    first: each `version`, `at`, `by` and `link` (paste it exactly). You can't make one: the person
-    presses Save to Google Slides on the deck's page.
+    first: each `version`, `at`, `by` and `link` (paste it exactly). `slidesSave` is true only when
+    the deck's page has a Save to Google Slides button. You can't make a copy: the person presses it.
 
     With real numbers on, `numbers` lists every number a slide can ask for, never its figure: each
     with `ref`, `key` (pass it as `meaning`), `name`, `noun`, `scope`, `grains`, `windows` (the

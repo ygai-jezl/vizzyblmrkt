@@ -96,6 +96,17 @@ describe("reading decks for Vizzy", () => {
     await recordDeckExport(ACME, doc.id, { kind: "google_slides", fileId, url: slidesFileUrl(fileId), version: 1, at: NOW.toISOString(), by: "usr_admin" }, { db, now: () => NOW });
     const copied = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { slidesCopies: unknown } };
     expect(copied.doc.slidesCopies).toEqual([{ version: 1, at: NOW.toISOString(), by: "You", link: slidesFileUrl(fileId) }]);
+    // Vizzy names Save to Google Slides only where the deck page has it: the switch on and the plan allowing it.
+    expect(copied.doc).not.toHaveProperty("slidesSave");
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    const on = (await agentRaiseDocs(ACME, doc.id, { ...deps(), granted: async () => true })).body as { doc: Record<string, unknown> };
+    expect(on.doc.slidesSave).toBe(true);
+    const notInPlan = (await agentRaiseDocs(ACME, doc.id, { ...deps(), granted: async () => false })).body as { doc: Record<string, unknown> };
+    expect(notInPlan.doc).not.toHaveProperty("slidesSave");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
     // RAISE_MORE_CURRENCIES_ENABLED: only then does Vizzy read which currencies this deck takes.
     expect(body.doc).not.toHaveProperty("currencies");
     vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");

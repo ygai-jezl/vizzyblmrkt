@@ -102,8 +102,10 @@ describe("claimDataConnection", () => {
 
   it("leaves another brand's record under the id alone, and a plan that declines changes nothing", async () => {
     await createDataConnection(B, fresh(), [{ kind: "connected", by: "usr_b", at: T0 }], db);
-    expect(await claimDataConnection(A, fresh(), [{ kind: "connected", by: "usr_admin", at: T0 }], again("usr_admin"), db)).toEqual({ ok: false, why: "not_found" });
+    // A plan that would make another admin the owner, so applying it would show.
+    expect(await claimDataConnection(A, fresh(ID, { ownerUid: "usr_a" }), [{ kind: "connected", by: "usr_a", at: T0 }], again("usr_a"), db)).toEqual({ ok: false, why: "not_found" });
     expect(db.raw(DATA_CONNECTIONS, ID)).toMatchObject({ tenantId: "ten_b", ownerUid: "usr_admin" });
+    expect(db.dump(DATA_CONNECTION_ACTIVITY).map((r) => [r.tenantId, r.by, r.code])).toEqual([["ten_b", "usr_b", null]]);
     await createDataConnection(A, fresh(OTHER), [], db);
     expect(await claimDataConnection(A, fresh(OTHER), [], () => null, db)).toMatchObject({ ok: false, why: "unchanged" });
   });

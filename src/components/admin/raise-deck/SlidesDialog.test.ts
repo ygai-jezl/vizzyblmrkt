@@ -111,7 +111,30 @@ describe("Save to Google Slides in the help", () => {
     const { CARD_BUTTONS } = await import("@/lib/connectors/messages");
     expect(SLIDES_WORDS.signInRefused).toContain(`Press ${CARD_BUTTONS.reconnect} on it in Connected data`);
     expect(on).toContain(`press ${CARD_BUTTONS.reconnect} on the Google Drive and Slides card`);
-    for (const m of [SLIDES_WORDS.driveFull, SLIDES_WORDS.refused, SLIDES_WORDS.logoNamed, SLIDES_WORDS.logoMissing]) expect(on).toContain(m);
+    // Every line a save can show has its row in Messages, so help.test checks each one.
+    const shown = [
+      SLIDES_WORDS.saved(5),
+      SLIDES_WORDS.saveFirst,
+      SLIDES_WORDS.connectFirst,
+      SLIDES_WORDS.notSigner,
+      SLIDES_WORDS.noPictures,
+      SLIDES_WORDS.chartsSome(1),
+      SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"),
+      SLIDES_WORDS.logoOff,
+      SLIDES_WORDS.logoNamed,
+      SLIDES_WORDS.logoMissing,
+      SLIDES_WORDS.webpLogo,
+      SLIDES_WORDS.notFilled,
+      SLIDES_WORDS.signInRefused,
+      SLIDES_WORDS.driveFull,
+      SLIDES_WORDS.refused,
+      SLIDES_WORDS.apiOff,
+      SLIDES_WORDS.busy,
+      SLIDES_WORDS.failed,
+      SLIDES_WORDS.rateLimited,
+    ];
+    const rows = on.slice(on.indexOf('id="slides"'), on.indexOf('id="shop"'));
+    for (const m of shown) expect(rows, m).toContain(m);
     const off = clean(renderToStaticMarkup(RaiseKitHelp({ slidesExport: false, raiseNumbers: false })));
     expect(off).not.toContain('id="slides"');
     expect(off).not.toContain(SLIDES_WORDS.button);

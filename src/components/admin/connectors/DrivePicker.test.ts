@@ -26,10 +26,10 @@ const DRIVE = connectionView({
   id: "dcn_drdrdrdrdrdrdrdrdrdr",
   connectorId: "google-drive",
   connectorName: "Google Drive and Slides",
-  label: "Google Drive and Slides",
+  label: "alex@example.com",
   gives: "files",
   canReadLive: false,
-  details: { method: "oauth_pkce", account: "alex@example.com", grants: [{ to: "members", can: "read" }] },
+  details: { method: "oauth_pkce", account: "01234567890123456789", grants: [{ to: "members", can: "read" }] },
 });
 const draw = (c = DRIVE, uid = "usr_alex") => textOf(renderToStaticMarkup(createElement(ConnectedView, { connections: [c], isAdmin: true, uid, chat: true, selected: c.id, now: NOW.toISOString() })));
 
@@ -56,6 +56,8 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(text).toContain(DRIVE_COPY.pick);
     expect(text).toContain(DRIVE_COPY.lead);
     expect(text).toContain("alex@example.com");
+    // Its account is a Google id: never shown, its label already names the address.
+    expect(text).not.toContain("01234567890123456789");
     expect(text).not.toContain("Choose a property");
     expect(text).not.toContain("Change property");
     expect(text).not.toContain("Choose who can read it");
@@ -81,6 +83,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(youNeedOf(listing)).toBe(LISTING_COPY.filesYouNeed);
     expect(limitsOf(listing, true)).toEqual([LISTING_COPY.filesLimit, LISTING_COPY.googleLimit]);
     expect(whoCanSeeOf(true, true)).toBe(LISTING_COPY.filesWhoCanSee);
+    expect(LISTING_COPY.filesWhoCanSee).toBe("Only the admin who connected a Google account picks its files. Any admin can disconnect it.");
     expect(listingBanner({ status: "connected", reason: null, reconnected: false, files: true })).toEqual({ tone: "ok", text: LISTING_COPY.filesConnectedBanner });
     expect(listingBanner({ status: "connected", reason: null, reconnected: true, files: true })).toEqual({ tone: "ok", text: LISTING_COPY.filesReconnectedBanner });
     expect(listing.produces[0]!.lag).toBe("");

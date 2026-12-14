@@ -669,9 +669,13 @@ export const ConnectorManifestSchema = z
       if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
+      if (m.category !== "files") ctx.addIssue({ code: "custom", message: "a files connector is in the files category" });
     } else {
       for (const u of m.uses) if (isFilesUse(u)) ctx.addIssue({ code: "custom", message: `${u} is for a files connector` });
       if (!m.hooks.live) ctx.addIssue({ code: "custom", message: "a numbers connector needs hooks.live" });
+      if (m.category === "files") ctx.addIssue({ code: "custom", message: "only a files connector is in the files category" });
+      // A numbers sign in asks to read only: the help page says so, in its own words.
+      if (m.connect.some((c) => c.method === "oauth_pkce" && c.asks)) ctx.addIssue({ code: "custom", message: "only a files connector says what Google's screen asks (asks)" });
     }
     const streams = m.produces.map((p) => p.stream);
     if (new Set(streams).size !== streams.length) ctx.addIssue({ code: "custom", message: "a stream is listed twice" });

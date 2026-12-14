@@ -202,7 +202,7 @@ export const LISTING_COPY = {
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
   filesYouNeed: "A Google account with the files you want YouGrow to use.",
   filesLimit: "YouGrow opens only the files you pick in Google's Picker, and the files it makes for you.",
-  filesWhoCanSee: "Admins connect, pick files and disconnect.",
+  filesWhoCanSee: "Only the admin who connected a Google account picks its files. Any admin can disconnect it.",
 } as const;
 
 /**

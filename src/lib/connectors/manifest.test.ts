@@ -400,6 +400,18 @@ describe("files connectors (Google Drive and Slides)", () => {
     expect(issues({ ...drive(), produces: [stream(), numbers] }).join()).toContain("files or numbers, not both");
   });
 
+  it("keeps the files category and the asks line to files connectors, so a numbers manifest can't borrow them", () => {
+    const sc = clone(searchConsoleManifest);
+    expect(issues({ ...sc, category: "files" }).join()).toContain("only a files connector is in the files category");
+    const ga4 = clone(ga4Manifest);
+    const asks = ga4.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: "On Google's screen, allow YouGrow to change your analytics settings." } : c));
+    expect(issues({ ...ga4, connect: asks }).join()).toContain("only a files connector says what Google's screen asks");
+    expect(issues({ ...drive(), category: "search" }).join()).toContain("a files connector is in the files category");
+    // A numbers stream turned into files on a numbers connector is refused too.
+    const turned = { ...sc, produces: [{ ...sc.produces[0]!, shape: "files" as const, measures: [], liveBy: [], collect: undefined, joins: {} }] };
+    expect(issues(turned).length).toBeGreaterThan(0);
+  });
+
   it("refuses a files use, a write line or a missing live hook on a numbers connector, and a numbers stream with no grouping", () => {
     const m = base();
     expect(issues({ ...m, uses: [...m.uses, "files.save"] }).join()).toContain("files.save is for a files connector");

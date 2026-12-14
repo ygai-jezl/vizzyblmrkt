@@ -5,7 +5,7 @@ import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activi
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -111,7 +111,9 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
           </Steps>
           <P>
             Only the admin who connected a Google account picks its files, since Google&apos;s Picker shows that account&apos;s whole
-            Drive. Each admin who wants to pick their own files connects their own Google account.
+            Drive. Each admin who wants to pick their own files connects their own Google account. An admin who signs in again
+            with the same Google account picks its files from then on. Any admin can disconnect it, which deletes the sign in and
+            the Google address YouGrow kept.
           </P>
           <P>
             Picking a file is how YouGrow gets to open it. It can open only the files you pick and the files it makes, never the rest
@@ -506,6 +508,7 @@ export default function ConnectedDataHelp({
             ? ([
                 [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you pick and the files YouGrow makes."],
                 [help.signInReasons.other_google_account, "Press Reconnect and sign in with the Google account the connection shows. To use another account, connect it on its own."],
+                [FILES_ACCOUNT_MESSAGE, "The connection's Google account now signs in as another account. Press Reconnect and sign in with the Google address it shows."],
                 [help.signInReasons.already_connected, "That Google account is on Connected already. Use that connection, or sign in with another account."],
                 [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
                 [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],

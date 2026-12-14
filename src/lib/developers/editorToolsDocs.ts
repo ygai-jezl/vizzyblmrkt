@@ -20,7 +20,11 @@ export interface SitesErrorRow {
 const call = (code: keyof typeof KEY_CALL_MESSAGES, status: number): SitesErrorRow => ({ code, status, message: KEY_CALL_MESSAGES[code] });
 const key = (code: keyof typeof WORK_KEY_MESSAGES, status: number): SitesErrorRow => ({ code, status, message: WORK_KEY_MESSAGES[code] });
 
-/** The gate's answers, in the order it checks: the switch, the origin, the body, the key, the limits, what it opens, the brand. */
+/**
+ * The gate's answers, in the order it checks: the switch, the origin, the body, the key, the limits,
+ * the brand. A sound key without Sites isn't here: it gets a quiet answer with no tools
+ * (closedDoorMcp in src/lib/work/keys/http.ts), which the page explains under The key.
+ */
 export const SITES_GATE_ERRORS: readonly SitesErrorRow[] = [
   call("sites_off", 404),
   call("bad_origin", 403),
@@ -32,7 +36,6 @@ export const SITES_GATE_ERRORS: readonly SitesErrorRow[] = [
   key("not_on_team", 403),
   call("rate_limited", 429),
   call("organisation_limited", 429),
-  call("no_sites", 403),
   call("no_organisation", 409),
   key("brand_unavailable", 403),
   call("unavailable", 503),

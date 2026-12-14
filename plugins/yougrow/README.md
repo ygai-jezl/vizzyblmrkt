@@ -15,13 +15,16 @@ with the idea's waitlist on it. Then connect the live page and read how it is do
 ## Set it up
 
 1. In YouGrow, open the idea's Page & widget tab and click **Build in Antigravity**, or open
-   **Work keys** and make a key for Antigravity with **Sites** and **Work** ticked. YouGrow shows the
-   key once.
+   **Work keys** and make a key for Antigravity. It opens **Sites**; tick **Work** too if you also
+   plan your work in Antigravity. YouGrow shows the key once.
 2. In a terminal, run the install line YouGrow shows.
 3. In Antigravity, open `/plugin` and turn YouGrow on. It asks for your YouGrow address, the one you
-   open YouGrow on, and the key. Antigravity keeps both on your computer.
+   open YouGrow on without `https://` (such as `app.example.com`), and the key. Antigravity keeps
+   both on your computer.
 
-Works with any copy of YouGrow, including one you host yourself: the address is yours.
+The plugin always talks to YouGrow over https, so the key never travels unencrypted. Works with any
+copy of YouGrow served over https, including one you host yourself: the address is yours. Without
+Work ticked, the YouGrow Work server lists no tools.
 
 ## What it never does
 

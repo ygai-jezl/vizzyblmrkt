@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "How to handle a YouGrow key and people's details when you use YouGrow's tools."
+---
+
 # YouGrow: keys and people's details
 
 When you use YouGrow's tools:

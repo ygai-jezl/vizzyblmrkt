@@ -5,6 +5,7 @@ import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { inputSchemaOf } from "@/lib/work/keyTools";
+import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { docToMarkdown } from "./markdown";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { pageMarkdown } from "./agentDocs";
@@ -50,13 +51,24 @@ describe("Tools for your editor", () => {
     }
   });
 
+  it("names the plugin's own variables, says it always uses https, and quotes the quiet answers", () => {
+    const text = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    const plugin = JSON.parse(read("plugins/yougrow/mcp_config.json")) as { mcpServers: Record<string, { variables?: Array<{ name: string }> }> };
+    const names = [...new Set(Object.values(plugin.mcpServers).flatMap((s) => (s.variables ?? []).map((v) => v.name)))];
+    expect(names).toEqual(["YOUGROW_HOST", "YOUGROW_KEY"]);
+    for (const v of names) expect(text, v).toContain(`\`${v}\``);
+    expect(text).toContain("always puts `https://` in front");
+    expect(text).toContain(KEY_CALL_MESSAGES.no_sites);
+    expect(text).toContain(KEY_CALL_MESSAGES.no_work);
+    expect(SITES_GATE_ERRORS.map((e) => e.code)).not.toContain("no_sites");
+  });
+
   it("gives each gate error the status the gate answers with", () => {
     const http = read("src/lib/work/keys/http.ts");
     const auth = read("src/lib/work/keys/auth.ts");
     const server = read("src/lib/sites/mcp/server.ts");
     for (const e of SITES_GATE_ERRORS) {
       if (e.code === "sites_off") expect(server).toContain(`said("sites_off", ${e.status})`);
-      else if (e.code === "no_sites") expect(http).toContain(`"no_sites", ${e.status})`);
       else if (e.code === "brand_unavailable") expect(http).toContain(`json(${e.status}, { error: "brand_unavailable"`);
       else if (["key_invalid", "key_expired", "key_revoked", "account_disabled", "not_on_team"].includes(e.code)) expect(auth, e.code).toMatch(new RegExp(`\\b${e.code}: ${e.status},`));
       else expect(http, e.code).toContain(`said("${e.code}", ${e.status}`);

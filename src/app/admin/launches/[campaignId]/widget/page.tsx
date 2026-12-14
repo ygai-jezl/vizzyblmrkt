@@ -9,7 +9,7 @@ import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesEditorDoorEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { pluginSource } from "@/lib/sites/mcp/plugin";
-import { copyOrigin, pluginInstallLine } from "@/lib/work/keys/screenWords";
+import { pluginAddress, pluginInstallLine } from "@/lib/work/keys/screenWords";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
@@ -50,7 +50,7 @@ export default async function LaunchWidgetPage({
     anyPageOn && isSitesEditorDoorEnabled()
       ? {
           install: pluginInstallLine(pluginSource()),
-          address: copyOrigin(embedOrigin),
+          address: pluginAddress(embedOrigin),
           brandName: (await getTenantById(ctx.tenantId).catch(() => null))?.tenantName ?? "this brand",
           launch: { id: campaign.id, name: campaign.waitlistName },
           afterSignIn: `/admin/launches/${encodeURIComponent(campaign.id)}/widget?${EDITOR_DOOR_PARAM}=antigravity`,

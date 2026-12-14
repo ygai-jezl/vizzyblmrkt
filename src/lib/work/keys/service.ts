@@ -343,11 +343,11 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
 }
 
 /**
- * What a new key opens: what was ticked, else Work and Sites for Antigravity and Work for the rest.
+ * What a new key opens: what was ticked, else Sites alone for Antigravity and Work for the rest.
  * Null when it asks for Sites, or is for Antigravity, while SITES_MCP_ENABLED is off.
  */
 export function permissionsToMake(input: Pick<MakeWorkKeyBody, "app" | "permissions">, sitesOn: boolean): WorkKeyPermission[] | null {
-  const asked: WorkKeyPermission[] = input.permissions?.length ? [...new Set(input.permissions)] : input.app === "antigravity" ? ["work", "sites"] : ["work"];
+  const asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => input.permissions!.includes(p)) : input.app === "antigravity" ? ["sites"] : ["work"];
   if (!sitesOn && (input.app === "antigravity" || asked.includes("sites"))) return null;
   return asked;
 }

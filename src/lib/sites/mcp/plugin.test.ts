@@ -43,7 +43,15 @@ describe("the manifest", () => {
     expect(p.description.length).toBeGreaterThan(20);
     expect(p.suggestedPrompts.length).toBeGreaterThan(0);
     for (const s of p.suggestedPrompts) expect(typeof s).toBe("string");
-    expect(Object.keys(p).sort()).toEqual(["$schema", "description", "displayName", "name", "suggestedPrompts", "version"]);
+    expect(Object.keys(p).sort()).toEqual(["$schema", "description", "displayName", "logo", "name", "suggestedPrompts", "version"]);
+  });
+
+  it("has its logo in the plugin, as a plain SVG with no scripts or links out", () => {
+    const logo = json("plugin.json").logo as string;
+    expect(logo).toBe("assets/logo.svg");
+    const svg = read(logo);
+    expect(svg).toMatch(/^<svg[\s>]/);
+    expect(svg).not.toMatch(/<script|on[a-z]+=|href=|<foreignObject/i);
   });
 
   it("is MIT licensed", () => {
@@ -54,11 +62,16 @@ describe("the manifest", () => {
 describe("the MCP servers", () => {
   const servers = json("mcp_config.json").mcpServers as Record<string, { url: string; headers: Record<string, string>; variables: Array<{ name: string; title: string; description: string }> }>;
 
-  it("are this copy's Sites and Work servers, at the address the person enters, with the key as a Bearer header", () => {
+  it("are this copy's Sites and Work servers, always over https at the host the person enters, with the key as a Bearer header", () => {
     expect(Object.keys(servers).sort()).toEqual(["yougrow-sites", "yougrow-work"]);
     const paths = workKeyUrls("https://x.example");
-    expect(servers["yougrow-sites"]!.url).toBe(`\${YOUGROW_ADDRESS}${new URL(paths.sites).pathname}`);
-    expect(servers["yougrow-work"]!.url).toBe(`\${YOUGROW_ADDRESS}${new URL(paths.mcp).pathname}`);
+    expect(servers["yougrow-sites"]!.url).toBe(`https://\${YOUGROW_HOST}${new URL(paths.sites).pathname}`);
+    expect(servers["yougrow-work"]!.url).toBe(`https://\${YOUGROW_HOST}${new URL(paths.mcp).pathname}`);
+    for (const s of Object.values(servers)) {
+      const host = s.variables.find((v) => v.name === "YOUGROW_HOST")!;
+      expect(host.description).toContain("without https://");
+      expect(host.description).toContain("always adds https://");
+    }
     expect(existsSync(join(process.cwd(), "src", "app", "api", "mcp", "sites", "route.ts"))).toBe(true);
     for (const s of Object.values(servers)) expect(s.headers).toEqual({ Authorization: "Bearer ${YOUGROW_KEY}" });
   });
@@ -100,6 +113,28 @@ describe("the skills", () => {
   it("between them use every Sites tool", () => {
     const all = SKILLS.map((s) => read(`skills/${s}/SKILL.md`)).join("\n");
     for (const t of SITES_TOOLS) expect(all, t.name).toContain(`\`${t.name}\``);
+  });
+});
+
+describe("the rules", () => {
+  // Antigravity drops a rule without valid frontmatter (antigravity.google/docs/rules).
+  const TRIGGERS = ["always_on", "model_decision", "glob", "manual"];
+
+  it("each start with a trigger Antigravity knows, and a description it can decide on", () => {
+    expect(RULES.sort()).toEqual(["accessibility.md", "house-words.md", "keys-and-emails.md"]);
+    for (const r of RULES) {
+      const m = /^---\n([\s\S]*?)\n---\n/.exec(read(`rules/${r}`));
+      expect(m, r).toBeTruthy();
+      const trigger = /^trigger: (\S+)$/m.exec(m![1]!)?.[1];
+      expect(TRIGGERS, r).toContain(trigger);
+      const description = /^description: (.+)$/m.exec(m![1]!)?.[1]?.trim() ?? "";
+      if (trigger === "model_decision") expect(description.length, r).toBeGreaterThan(20);
+      if (trigger === "glob") expect(m![1], r).toMatch(/^globs: \S/m);
+    }
+  });
+
+  it("keep keys and people's details always in view", () => {
+    expect(read("rules/keys-and-emails.md")).toMatch(/^---\ntrigger: always_on\n/);
   });
 });
 

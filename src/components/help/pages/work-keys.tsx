@@ -119,9 +119,10 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           <li>
             Tick what the key opens under <strong>{KEYS_PAGE_COPY.opens}</strong>: <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>{" "}
             ({KEYS_PAGE_COPY.opensWork.replace(/^Work: /, "")}), <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong> (
-            {KEYS_PAGE_COPY.opensSites.replace(/^Sites: /, "")}), or both. An {WORK_KEY_APP_LABEL.antigravity} key starts with
-            both ticked; the other apps start with {WORK_KEY_PERMISSION_LABEL.work} only. Keys made before this open{" "}
-            {WORK_KEY_PERMISSION_LABEL.work} only.
+            {KEYS_PAGE_COPY.opensSites.replace(/^Sites: /, "")}), or both. An {WORK_KEY_APP_LABEL.antigravity} key starts with{" "}
+            {WORK_KEY_PERMISSION_LABEL.sites} only, since building a page needs no more: tick {WORK_KEY_PERMISSION_LABEL.work} too if you
+            also plan your work in {WORK_KEY_APP_LABEL.antigravity}. The other apps start with {WORK_KEY_PERMISSION_LABEL.work} only. Keys
+            made before this open {WORK_KEY_PERMISSION_LABEL.work} only.
           </li>
         ) : null}
         <li>
@@ -188,8 +189,10 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         <>
           <H3>{WORK_KEY_APP_LABEL.antigravity}</H3>
           <P>
-            An {WORK_KEY_APP_LABEL.antigravity} key connects the YouGrow plugin, which brings both servers. Its lines and what it can
-            do are in <Open href="/help/build-in-antigravity#install">Build your page in Antigravity</Open>.
+            An {WORK_KEY_APP_LABEL.antigravity} key connects the YouGrow plugin, which brings both servers. A server the key doesn&apos;t
+            open lists no tools there and says why, so a key with only {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The
+            plugin asks for your address without https:// and always uses https, so it connects to copies served over https. Its lines
+            and what it can do are in <Open href="/help/build-in-antigravity#install">Build your page in Antigravity</Open>.
           </P>
         </>
       ) : null}

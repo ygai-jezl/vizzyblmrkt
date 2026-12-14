@@ -13,15 +13,16 @@ import { EDITOR_DOOR_WORDS as W, editorDoorLine, editorKeyName } from "@/lib/sit
 /**
  * Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, website builder 4 of 11): the sheet on a launch's
  * Page & widget tab that sets up the YouGrow plugin. The install line, a key made here for
- * Antigravity with Sites and Work ticked (shown once), this copy's address, the prompt that names
- * the launch, and what the editor can and can't do. Making a key needs a fresh sign in, as on Work
+ * Antigravity that opens Sites, and Work only when the person ticks it (shown once), this copy's
+ * address without https:// (the plugin always adds it), the prompt that names the launch, and what
+ * the editor can and can't do. Making a key needs a fresh sign in, as on Work
  * keys; the key's access follows the brand's plan on the server.
  */
 
 export interface EditorDoor {
   /** `agy plugin install …` for this copy. */
   install: string;
-  /** This copy's address, as Antigravity asks for it. */
+  /** This copy's address without https://, as the plugin asks for it: the plugin always adds https://. */
   address: string;
   brandName: string;
   launch: { id: string; name: string };
@@ -29,9 +30,10 @@ export interface EditorDoor {
   afterSignIn: string;
 }
 
-/** What the sheet asks the keys API for. Pure, so a test can read it. */
-export function editorKeyRequest(launchName: string) {
-  return { name: editorKeyName(launchName), app: "antigravity", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["work", "sites"] } as const;
+/** What the sheet asks the keys API for: Sites, and Work only when ticked. Pure, so a test can read it. */
+export function editorKeyRequest(launchName: string, work = false) {
+  const permissions: Array<"work" | "sites"> = work ? ["work", "sites"] : ["sites"];
+  return { name: editorKeyName(launchName), app: "antigravity", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions } as const;
 }
 
 function CopyLine({ text, label }: { text: string; label?: string }) {
@@ -75,12 +77,13 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
   const [key, setKey] = useState<{ token: string; readOnly: boolean } | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [work, setWork] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const make = async () => {
     setBusy(true);
     setError(null);
-    const r = await workCall<{ key: string; record: { access: string } }>("/keys", "POST", editorKeyRequest(door.launch.name));
+    const r = await workCall<{ key: string; record: { access: string } }>("/keys", "POST", editorKeyRequest(door.launch.name, work));
     setBusy(false);
     if (r.ok && typeof r.data.key === "string") return setKey({ token: r.data.key, readOnly: r.data.record?.access !== "read_write" });
     if (r.data?.error === "sign_in_again") return setSignIn(true);
@@ -130,12 +133,17 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.connectText)}</p>
           <div className="text-xs text-neutral-600 dark:text-neutral-400">
             <p className="font-medium">{W.keyOpens}</p>
-            <ul className="mt-1 space-y-0.5">
+            <ul className="mt-1 space-y-1">
               <li>
                 <strong>Sites</strong>: {W.keySites}
               </li>
               <li>
-                <strong>Work</strong>: {W.keyWork}
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={work} disabled={key !== null || busy} onChange={(e) => setWork(e.target.checked)} />
+                  <span>
+                    <strong>{W.workTick}</strong>: {W.keyWork}
+                  </span>
+                </label>
               </li>
             </ul>
           </div>
@@ -158,6 +166,7 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
           <div className="space-y-1">
             <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.address}</p>
             <CopyLine text={door.address} label={W.address} />
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{W.httpsOnly}</p>
           </div>
         </Step>
         <Step n={3} title={W.askTitle}>

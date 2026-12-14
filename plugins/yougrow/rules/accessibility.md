@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when building or changing a page with YouGrow's tools, so everyone can use it."
+---
+
 # YouGrow: pages everyone can use
 
 When you build a page with YouGrow's tools:

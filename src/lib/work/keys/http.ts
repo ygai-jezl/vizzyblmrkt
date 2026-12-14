@@ -32,7 +32,9 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
  *    and hash, its state only after the hash matched, then its person and brand read live.
  * 8. The rate limits, by key then by organisation, after auth, so a bad secret never uses up a
  *    real key's allowance: 30 a minute and 600 an hour a key, 2,000 an hour an organisation.
- *    Then what the key opens: Work's doors need Work ticked (403 no_work). A key made before
+ *    Then what the key opens: Work's doors need Work ticked (403 no_work). On the MCP door a
+ *    sound key without Work gets a quiet answer instead, no tools and the same words
+ *    (closedDoorMcp), since one plugin connects both servers with one key. A key made before
  *    slice 4 opens Work only. Steps 2 to 8 are `openKeyCall`, which the Sites server
  *    (src/lib/sites/mcp/server.ts) shares with Sites as the need, so a key's limits count calls
  *    to both servers together.
@@ -73,14 +75,19 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 
 const said = (error: KeyCallRefusal, status: number, headers: Record<string, string> = {}) => json(status, { error, message: KEY_CALL_MESSAGES[error] }, headers);
 
-type Refused = { ok: false; response: Response; keyId: string | null; organisationId: string | null };
+/**
+ * A refused call. `closed` is set only when a sound key reached its limits and was refused because
+ * it doesn't open this server: an MCP door then answers quietly with no tools (closedDoorMcp), and
+ * carries the body it already read. REST reads and the hook keep the 403.
+ */
+type Refused = { ok: false; response: Response; keyId: string | null; organisationId: string | null; closed?: { why: "no_work" | "no_sites"; body: string } };
 type Opened = { ok: true; call: KeyToolCall; body: string; organisationId: string };
 type Gate = Opened | Refused;
 
 /** A key's call past steps 2 to 8: the key, its brand, the tenant it acts in, and the body read. */
 export type OpenedKeyCall = { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext; body: string; organisationId: string };
 
-const refusedAt = (response: Response, keyId: string | null = null, organisationId: string | null = null): Refused => ({ ok: false, response, keyId, organisationId });
+const refusedAt = (response: Response, keyId: string | null = null, organisationId: string | null = null, closed?: Refused["closed"]): Refused => ({ ok: false, response, keyId, organisationId, ...(closed ? { closed } : {}) });
 
 /**
  * Whether a key's call may write: read live, once a call, and only when a write or tools/list
@@ -121,8 +128,23 @@ export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { read
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`key:${key.id}`, KEY_CALL_LIMIT)) return refusedAt(said("rate_limited", 429, { "retry-after": "60" }), key.id, organisationId);
   if (await limit(`org:${organisationId}`, KEY_CALL_ORG_LIMIT)) return refusedAt(said("organisation_limited", 429, { "retry-after": "600" }), key.id, organisationId);
-  if (!keyOpens(key, o.need)) return refusedAt(said(o.need === "work" ? "no_work" : "no_sites", 403), key.id, organisationId);
+  if (!keyOpens(key, o.need)) {
+    const why = o.need === "work" ? "no_work" : "no_sites";
+    return refusedAt(said(why, 403), key.id, organisationId, { why, body });
+  }
   return { ok: true, key, brand, ctx, body, organisationId };
+}
+
+/**
+ * An MCP door for a sound key that doesn't open it, such as the Work server for an Antigravity key
+ * with only Sites ticked. One plugin connects both servers with one key, so the door answers
+ * initialize with the refusal as its instructions, lists no tools, and answers any tool call with
+ * the same words. It opens no scope and reads no tenant data.
+ */
+export async function closedDoorMcp(req: Request, body: string, serverInfo: { name: string; title: string; version: string }, why: "no_work" | "no_sites"): Promise<{ response: Response; rpcMethod: string | null }> {
+  const message = KEY_CALL_MESSAGES[why];
+  const a = await serveMcp({ method: req.method, header: (n) => req.headers.get(n), body }, { serverInfo, instructions: message, tools: () => [], call: async () => ({ ok: false, message }) });
+  return { response: a.body === null ? new Response(null, { status: a.status, headers: a.headers }) : json(a.status, a.body, a.headers), rpcMethod: a.tool ?? a.rpcMethod ?? null };
 }
 
 /** The gate, steps 1 to 9, for Work's doors: the key must open Work. */
@@ -182,6 +204,11 @@ export async function handleWorkMcp(req: Request, deps: WorkKeyHttpDeps = {}): P
   const sent = req.headers.get("mcp-session-id");
   const g = await gate(req, deps, { readBody: true, session: sent && MCP_SESSION_ID.test(sent) ? sent : null });
   if (!g.ok) {
+    if (g.closed) {
+      const c = await closedDoorMcp(req, g.closed.body, SERVER_INFO, g.closed.why);
+      logCall(deps, { keyId: g.keyId, organisationId: g.organisationId, tool: c.rpcMethod, status: c.response.status, started });
+      return c.response;
+    }
     logCall(deps, { keyId: g.keyId, organisationId: g.organisationId, tool: null, status: g.response.status, started });
     return g.response;
   }

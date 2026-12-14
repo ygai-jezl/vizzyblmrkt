@@ -157,12 +157,14 @@ describe("what a key opens (slice 4)", () => {
     expect(value(await listWorkKeys(nina, deps)).sites).toBe(false);
   });
 
-  it("with them on, keeps what was ticked: Work and Sites for Antigravity unless changed, Work for the rest", async () => {
+  it("with them on, keeps what was ticked: Sites alone for Antigravity unless changed, Work for the rest", async () => {
     sitesOn();
     const nina = await w.scope(PEOPLE.nina);
     const ag = value(await makeWorkKey(nina, body({ name: "Antigravity", app: "antigravity" }), deps));
-    expect(ag.record).toMatchObject({ app: "antigravity", appLabel: "Antigravity", opens: ["work", "sites"], opensLabel: "Work and Sites", access: "read_write" });
-    expect(w.control.raw(WORK_KEYS, ag.record.id)).toMatchObject({ permissions: ["work", "sites"] });
+    expect(ag.record).toMatchObject({ app: "antigravity", appLabel: "Antigravity", opens: ["sites"], opensLabel: "Sites", access: "read_write" });
+    expect(w.control.raw(WORK_KEYS, ag.record.id)).toMatchObject({ permissions: ["sites"] });
+    const agBoth = value(await makeWorkKey(nina, body({ name: "Antigravity and Work", app: "antigravity", permissions: ["sites", "work"] }), deps));
+    expect(agBoth.record).toMatchObject({ opens: ["work", "sites"], opensLabel: "Work and Sites" });
     const cc = value(await makeWorkKey(nina, body({ name: "Laptop" }), deps));
     expect(cc.record.opens).toEqual(["work"]);
     const sitesOnly = value(await makeWorkKey(nina, body({ name: "Pages", app: "cursor", permissions: ["sites", "sites"] }), deps));
@@ -181,9 +183,9 @@ describe("what a key opens (slice 4)", () => {
   });
 
   it("works out what to make before anything is read", () => {
-    expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(["work", "sites"]);
+    expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(["sites"]);
     expect(permissionsToMake({ app: "claude_code" }, true)).toEqual(["work"]);
-    expect(permissionsToMake({ app: "claude_code", permissions: ["sites", "work", "sites"] }, true)).toEqual(["sites", "work"]);
+    expect(permissionsToMake({ app: "claude_code", permissions: ["sites", "work", "sites"] }, true)).toEqual(["work", "sites"]);
     expect(permissionsToMake({ app: "claude_code" }, false)).toEqual(["work"]);
     expect(permissionsToMake({ app: "antigravity", permissions: ["work"] }, false)).toBeNull();
     expect(permissionsToMake({ app: "cursor", permissions: ["sites"] }, false)).toBeNull();

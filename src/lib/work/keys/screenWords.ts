@@ -196,6 +196,14 @@ export function copyOrigin(raw: string): string {
   return `${m[1]!.toLowerCase()}://${m[2].toLowerCase()}`;
 }
 
+/**
+ * This copy's address as the YouGrow plugin asks for it: the host and any port, without https://.
+ * The plugin always puts https:// in front (its mcp_config.json), so a key never goes over plain http.
+ */
+export function pluginAddress(raw: string): string {
+  return copyOrigin(raw).replace(/^https?:\/\//, "");
+}
+
 /** Work's MCP server and its REST reads on this copy. */
 export function workKeyUrls(origin: string): { mcp: string; rest: string; sites: string } {
   const base = copyOrigin(origin);
@@ -348,11 +356,11 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
     // Antigravity asks for the plugin's two values in its own setup dialog when the plugin is
     // turned on (its mcp_config.json variables), so no line here holds the key.
     case "antigravity": {
-      const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
+      const address = pluginAddress(urls.mcp.replace(/\/api\/mcp\/work$/, ""));
       return {
         app,
         label,
-        intro: `Run this in a terminal on the computer where Antigravity is installed. Then turn the YouGrow plugin on in Antigravity: it asks for your YouGrow address, ${origin}, and this key.`,
+        intro: `Run this in a terminal on the computer where Antigravity is installed. Then turn the YouGrow plugin on in Antigravity: it asks for your YouGrow address, ${address}, without https:// (the plugin always uses https), and this key.`,
         lines: urls.plugin ? [pluginInstallLine(urls.plugin)] : [],
         hookLine: null,
         file: null,

@@ -12,7 +12,7 @@ import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work
 /**
  * Build your page in Antigravity (website builder slice 4, Work task 22, SITES_EDITOR_DOOR_ENABLED,
  * src/lib/help/pages.ts): the Build in Antigravity sheet on an idea's Page & widget tab, the YouGrow
- * plugin, the key that opens Sites and Work, what the editor's AI reads and the two things it can
+ * plugin, the key that opens Sites (and Work when ticked), what the editor's AI reads and the two things it can
  * do, and the messages it can get. Every label and message is quoted from src/lib/sites/words.ts,
  * src/lib/sites/mcp/words.ts and src/lib/work/keys/words.ts; help.test.ts checks the tool names
  * against SITES_TOOLS. It renders in the browser too (the How to drawer), so it imports only
@@ -90,15 +90,19 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
       <Steps>
         <li>
           Under <strong>{W.connectTitle}</strong>, press <strong>{W.makeKey}</strong>. It makes an {WORK_KEY_APP_LABEL.antigravity} key
-          in your name for the brand you&apos;re in, with <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong> and{" "}
-          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong> ticked.
+          in your name for the brand you&apos;re in that opens <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>. Tick{" "}
+          <strong>{W.workTick}</strong> first if you also plan your work in Antigravity.
         </li>
         <li>{W.shownOnce}</li>
         <li>
           Turn the YouGrow plugin on in Antigravity. Paste <strong>{W.address}</strong>, which the sheet shows with a copy button, and
-          the key.
+          the key. {W.httpsOnly}
         </li>
       </Steps>
+      <P>
+        So the plugin connects to a copy of YouGrow served over https. A copy running on your own computer over plain http, such as
+        a local test copy, can&apos;t be reached from it.
+      </P>
       <P>{say(W.connectText)}</P>
       <P>{W.keyOpens}:</P>
       <UL>
@@ -106,7 +110,8 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
           <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong>: {W.keySites}
         </li>
         <li>
-          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>: {W.keyWork}
+          <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>, only when you tick {W.workTick}: {W.keyWork}. Without it, the plugin&apos;s
+          Work server lists no tools in Antigravity and says why.
         </li>
       </UL>
       <P>
@@ -188,6 +193,7 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
           [WORK_KEY_MESSAGES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
           [KEY_CALL_MESSAGES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
           [KEY_CALL_MESSAGES.no_sites, <>Make a key from {W.button}, or on Work keys with {WORK_KEY_PERMISSION_LABEL.sites} ticked, and give Antigravity that one.</>],
+          [KEY_CALL_MESSAGES.no_work, <>Nothing to do to build pages: Work&apos;s server says this when the key has only {WORK_KEY_PERMISSION_LABEL.sites}. To plan your work in Antigravity too, make a key from {W.button} with {W.workTick} ticked.</>],
           [SITES_WRITE_WORDS.adminKey, <>An admin presses Make a page key on the {w.own} Page &amp; widget tab, then ask again.</>],
           [SITES_WRITE_WORDS.adminConnect, <>An admin connects it on Your pages, or with their own key.</>],
           [SITES_READ_WORDS.noOrigins, <>Verify your site&apos;s domain, then add it on the {w.own} Page &amp; widget tab.</>],

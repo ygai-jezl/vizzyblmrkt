@@ -8,6 +8,7 @@ import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
 import { SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
+import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { WORK_KEY_PERMISSION_LABEL, WORK_KEY_CALL_LIMITS as LIMITS } from "@/lib/work/keys/types";
 
 const n = (x: number) => x.toLocaleString("en-GB");
@@ -66,9 +67,11 @@ export default function EditorToolsDocs() {
           <C>Authorization: Bearer</C>.
         </li>
         <li>
-          The YouGrow plugin for Antigravity brings this server and Work&apos;s, and asks for <C>YOUGROW_ADDRESS</C> and{" "}
-          <C>YOUGROW_KEY</C> when it is turned on. Its source is the <C>plugins/yougrow</C> folder of{" "}
-          <a href={sourceRepoUrl()}>the YouGrow repo</a>: its servers, three skills and three rules.
+          The YouGrow plugin for Antigravity brings this server and Work&apos;s, and asks for <C>YOUGROW_HOST</C> and{" "}
+          <C>YOUGROW_KEY</C> when it is turned on. <C>YOUGROW_HOST</C> is the copy&apos;s address without the scheme: the plugin
+          always puts <C>https://</C> in front, so a key never travels unencrypted, and it can&apos;t reach a copy served over plain
+          http. Its source is the <C>plugins/yougrow</C> folder of <a href={sourceRepoUrl()}>the YouGrow repo</a>: its servers, three
+          skills and three rules.
         </li>
         <li>Any other MCP client connects the same way, with the address and the header:</li>
       </UL>
@@ -85,8 +88,14 @@ export default function EditorToolsDocs() {
         </li>
         <li>
           It opens what was ticked: <C>{WORK_KEY_PERMISSION_LABEL.sites}</C> for this server, <C>{WORK_KEY_PERMISSION_LABEL.work}</C>{" "}
-          for Work&apos;s, or both. An Antigravity key has both. A key made before Sites opens Work only, and this server answers it{" "}
-          <C>no_sites</C>.
+          for Work&apos;s, or both. An Antigravity key starts with Sites only, and Work is a tick away. A key made before Sites opens
+          Work only.
+        </li>
+        <li>
+          A sound key that doesn&apos;t open a server gets a quiet answer there, since one plugin connects both: <C>initialize</C>{" "}
+          succeeds with the refusal as its instructions, <C>tools/list</C> is empty, and any <C>tools/call</C> answers an isError
+          result with the same words. Here that is &quot;{KEY_CALL_MESSAGES.no_sites}&quot;, and on Work&apos;s server &quot;
+          {KEY_CALL_MESSAGES.no_work}&quot;. Work&apos;s REST reads and its session hook still answer 403.
         </li>
         <li>
           <C>whoami</C> on Work&apos;s server says what a key opens, in <C>opens</C>.

@@ -67,6 +67,7 @@ describe("Build your page in Antigravity", () => {
       WORK_KEY_MESSAGES.sites_off,
       KEY_CALL_MESSAGES.sites_off,
       KEY_CALL_MESSAGES.no_sites,
+      KEY_CALL_MESSAGES.no_work,
       KEY_CALL_MESSAGES.plan_read_only,
       SITES_WRITE_WORDS.adminKey,
       SITES_WRITE_WORDS.adminConnect,
@@ -78,6 +79,15 @@ describe("Build your page in Antigravity", () => {
     ]) {
       expect(messages, m).toContain(`"${m}"`);
     }
+  });
+
+  it("says the key opens Sites, Work only when ticked, and that the plugin always uses https", () => {
+    const text = md(BuildInAntigravityHelp({ ideaWords: true }));
+    const connect = text.slice(text.indexOf("## Connect your brand"), text.indexOf("## Ask for the page"));
+    expect(connect).toContain(`Tick **${W.workTick}** first`);
+    expect(connect).toContain(W.httpsOnly);
+    expect(connect).toContain("over plain http");
+    expect(connect).not.toMatch(/Sites\*\* and \*\*Work\*\* ticked/);
   });
 
   it("keeps to house style and names no hosted copy", () => {

@@ -1,7 +1,7 @@
 import { serveMcp, type McpServerTool } from "@/lib/connectors/mcp/server";
 import { lookOriginFrom } from "@/lib/looks/view";
 import { inputSchemaOf } from "@/lib/work/keyTools";
-import { keyAccessOf, openKeyCall, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
+import { closedDoorMcp, keyAccessOf, openKeyCall, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
 import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { isSitesMcpEnabled } from "../flags";
@@ -16,7 +16,8 @@ import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
  *
  * The gate is Work's (src/lib/work/keys/http.ts, openKeyCall) with Sites as the need: the origin
  * check, the body cap, the key read live, then the same per key and per organisation limits as
- * Work's server, counted together, then a key with Sites ticked (403 no_sites). The brand and the
+ * Work's server, counted together, then a key with Sites ticked. A sound key without Sites gets a
+ * quiet answer, no tools and the no_sites words (closedDoorMcp). The brand and the
  * person come from the key, never from the request. Every call writes one log line,
  * sites_key_call, with the key id, the organisation, the tool, the status and the time taken.
  */
@@ -69,6 +70,11 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
   }
   const opened = await openKeyCall(req, deps, { readBody: true, need: "sites" });
   if (!opened.ok) {
+    if (opened.closed) {
+      const c = await closedDoorMcp(req, opened.closed.body, SERVER_INFO, opened.closed.why);
+      logCall(deps, { keyId: opened.keyId, organisationId: opened.organisationId, tool: c.rpcMethod, status: c.response.status, started });
+      return c.response;
+    }
     logCall(deps, { keyId: opened.keyId, organisationId: opened.organisationId, tool: null, status: opened.response.status, started });
     return opened.response;
   }

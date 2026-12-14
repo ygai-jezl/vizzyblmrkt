@@ -1,34 +1,38 @@
 {
   "mcpServers": {
     "yougrow-sites": {
-      "url": "${YOUGROW_ADDRESS}/api/mcp/sites",
-      "headers": { "Authorization": "Bearer ${YOUGROW_KEY}" },
+      "url": "https://${YOUGROW_HOST}/api/mcp/sites",
+      "headers": {
+        "Authorization": "Bearer ${YOUGROW_KEY}"
+      },
       "variables": [
         {
-          "name": "YOUGROW_ADDRESS",
+          "name": "YOUGROW_HOST",
           "title": "Your YouGrow address",
-          "description": "The address you open YouGrow on, starting with https://, with nothing after the host. YouGrow shows it when you make the key."
+          "description": "The address you open YouGrow on, without https:// and with nothing after it, such as app.example.com. The plugin always adds https://, so your key never travels unencrypted. YouGrow shows it when you make the key."
         },
         {
           "name": "YOUGROW_KEY",
           "title": "Your YouGrow key",
-          "description": "A key from Work keys in YouGrow, made for Antigravity with Sites ticked. Antigravity keeps it on this computer and sends it only to your YouGrow."
+          "description": "A key from YouGrow, made with Build in Antigravity or on Work keys, with Sites ticked. Antigravity keeps it on this computer and sends it only to your YouGrow, over https."
         }
       ]
     },
     "yougrow-work": {
-      "url": "${YOUGROW_ADDRESS}/api/mcp/work",
-      "headers": { "Authorization": "Bearer ${YOUGROW_KEY}" },
+      "url": "https://${YOUGROW_HOST}/api/mcp/work",
+      "headers": {
+        "Authorization": "Bearer ${YOUGROW_KEY}"
+      },
       "variables": [
         {
-          "name": "YOUGROW_ADDRESS",
+          "name": "YOUGROW_HOST",
           "title": "Your YouGrow address",
-          "description": "The address you open YouGrow on, starting with https://, with nothing after the host. YouGrow shows it when you make the key."
+          "description": "The address you open YouGrow on, without https:// and with nothing after it, such as app.example.com. The plugin always adds https://, so your key never travels unencrypted. YouGrow shows it when you make the key."
         },
         {
           "name": "YOUGROW_KEY",
           "title": "Your YouGrow key",
-          "description": "A key from Work keys in YouGrow, made for Antigravity with Work ticked. Antigravity keeps it on this computer and sends it only to your YouGrow."
+          "description": "The same key. Work's tools show only when it has Work ticked; without it, this server lists no tools. Antigravity keeps it on this computer and sends it only to your YouGrow, over https."
         }
       ]
     }

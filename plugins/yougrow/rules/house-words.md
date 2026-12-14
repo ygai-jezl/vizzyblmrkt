@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when writing words for a page with YouGrow's tools."
+---
+
 # YouGrow: words on the page
 
 When you write words for a page with YouGrow's tools:

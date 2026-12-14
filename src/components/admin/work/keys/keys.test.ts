@@ -159,8 +159,8 @@ describe("making a key", () => {
     expect(appsFor(true)).toContain("antigravity");
     expect(permissionsFor(form, false)).toBeNull();
     expect(permissionsFor(form, true)).toEqual(["work"]);
-    expect(permissionsFor({ app: "antigravity" }, true)).toEqual(["work", "sites"]);
-    expect(permissionsFor({ app: "antigravity", permissions: ["sites"] }, true)).toEqual(["sites"]);
+    expect(permissionsFor({ app: "antigravity" }, true)).toEqual(["sites"]);
+    expect(permissionsFor({ app: "antigravity", permissions: ["sites", "work"] }, true)).toEqual(["work", "sites"]);
     const none = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { ...form, permissions: [] }, onChange: () => {} }));
     expect(none).toContain(KEYS_PAGE_COPY.opensNone);
     // A key that doesn't open Work records no coding sessions.

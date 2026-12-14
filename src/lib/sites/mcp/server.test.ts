@@ -6,6 +6,7 @@ import { LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, T0, type World } from "@/lib/work/testing/world";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
+import { MCP_PROTOCOL_VERSIONS } from "@/lib/connectors/mcp/client";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
 import { sitesDone, sitesRefuse, sitesTool, type SitesCall, type SitesTool } from "./tools";
@@ -124,13 +125,17 @@ describe("the key", () => {
     expect(r.headers.get("www-authenticate")).toContain("Bearer");
   });
 
-  it("refuses a Work only key, made before slice 4 or after, with 403 naming Sites", async () => {
+  it("answers a Work only key, made before slice 4 or after, quietly: no tools, and words naming Sites", async () => {
     for (const k of [await storedKey(w.control, NINA, LUMEN_US), await storedKey(w.control, NINA, LUMEN_US, { permissions: ["work"] })]) {
-      const r = await handleSitesMcp(mcp(k.header, rpc("ping")), deps);
-      expect(r.status).toBe(403);
-      expect(await json(r)).toEqual({ error: "no_sites", message: KEY_CALL_MESSAGES.no_sites });
+      const init = await handleSitesMcp(mcp(k.header, rpc("initialize", { protocolVersion: MCP_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: "t", version: "1" } })), deps);
+      expect(init.status).toBe(200);
+      expect((await json(init)).result).toMatchObject({ serverInfo: { name: "YouGrow Sites" }, instructions: KEY_CALL_MESSAGES.no_sites });
+      const listed = await handleSitesMcp(mcp(k.header, rpc("tools/list")), deps);
+      expect((await json(listed)).result).toEqual({ tools: [] });
+      const called = await json(await handleSitesMcp(mcp(k.header, call("get_brand")), deps));
+      expect(called.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.no_sites }] });
     }
-    expect(lines.at(-1)).toMatchObject({ event: "sites_key_call", status: 403, tool: null });
+    expect(lines.at(-1)).toMatchObject({ event: "sites_key_call", status: 200, tool: "get_brand" });
   });
 
   it("counts against the same per key and per organisation limits as Work's server", async () => {

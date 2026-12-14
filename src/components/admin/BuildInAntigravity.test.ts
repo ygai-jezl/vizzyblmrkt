@@ -18,17 +18,20 @@ const { BuildInAntigravity, editorKeyRequest } = await import("./BuildInAntigrav
 
 const door = {
   install: "agy plugin install https://github.com/acme/yougrow/tree/main/plugins/yougrow",
-  address: "https://app.fernhill.test",
+  address: "app.fernhill.test",
   brandName: "Fernhill Plants",
   launch: { id: "spring", name: "Spring plant swap" },
   afterSignIn: "/admin/launches/spring/widget?build=antigravity",
 };
 
 describe("the key the sheet makes", () => {
-  it("is for Antigravity, opens Sites and Work, and is a body the keys API takes", () => {
+  it("is for Antigravity, opens Sites alone unless Work is ticked, and is a body the keys API takes", () => {
     const body = editorKeyRequest("Spring plant swap");
-    expect(body).toMatchObject({ name: "Antigravity: Spring plant swap", app: "antigravity", permissions: ["work", "sites"], sessions: false });
+    expect(body).toMatchObject({ name: "Antigravity: Spring plant swap", app: "antigravity", permissions: ["sites"], sessions: false });
     expect(MakeWorkKeyBodySchema.safeParse(body).success).toBe(true);
+    const both = editorKeyRequest("Spring plant swap", true);
+    expect(both.permissions).toEqual(["work", "sites"]);
+    expect(MakeWorkKeyBodySchema.safeParse(both).success).toBe(true);
   });
 });
 
@@ -41,5 +44,15 @@ describe("the sheet", () => {
     expect(out).toContain('href="/help/build-in-antigravity"');
     expect(out).not.toContain("{one}");
     expect(out).not.toContain("{brand}");
+  });
+
+  it("offers Work as a tick, off, and says the plugin always uses https", () => {
+    const out = renderToStaticMarkup(createElement(BuildInAntigravity, { open: true, onClose: () => {}, door, ideaWord: "idea" }));
+    expect(out).toContain(EDITOR_DOOR_WORDS.workTick);
+    expect(out).toMatch(/<input type="checkbox"(?![^>]*checked)[^>]*>/);
+    expect(out).toContain(EDITOR_DOOR_WORDS.httpsOnly.replace(/'/g, "&#x27;"));
+    // The address shown is the host the page gave it (pluginAddress), with no scheme added.
+    expect(out).toContain(">app.fernhill.test<");
+    expect(out).not.toContain("https://app.fernhill.test");
   });
 });

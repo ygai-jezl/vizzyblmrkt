@@ -47,13 +47,13 @@ export interface MakeKeyForm {
 }
 
 /**
- * What a key opens while the Sites tools are on: what the person ticked, else Sites and Work for an
- * Antigravity key and Work alone for the rest. Null while they're off, when keys open Work as before.
+ * What a key opens while the Sites tools are on: what the person ticked, else Sites alone for an
+ * Antigravity key (building a page needs no more; Work is a tick away) and Work alone for the rest. Null while they're off, when keys open Work as before.
  */
 export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, sites: boolean | undefined): WorkKeyPermission[] | null {
   if (!sites) return null;
   if (form.permissions) return WORK_KEY_PERMISSIONS.filter((p) => form.permissions!.includes(p));
-  return form.app === "antigravity" ? ["work", "sites"] : ["work"];
+  return form.app === "antigravity" ? ["sites"] : ["work"];
 }
 
 /** The apps a key can be made for: Antigravity only while the Sites tools are on. */

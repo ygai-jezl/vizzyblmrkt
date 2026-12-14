@@ -326,7 +326,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
     ...(isConnectorMonthsEnabled() ? { monthRows: true as const } : {}),
     copies: (doc.exports ?? []).map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), url: e.url })),
-    slidesSave: slidesOn && target ? { state: target.state === "ready" ? "ready" : target.state === "not_signer" ? "not_signer" : "connect" } : null,
+    // Only for a brand whose plan has the Raise kit: the save route refuses the rest (not_included).
+    slidesSave: slidesOn && granted && target ? { state: target.state === "ready" ? "ready" : target.state === "not_signer" ? "not_signer" : "connect" } : null,
   };
 }
 

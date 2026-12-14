@@ -256,9 +256,9 @@ describe("saving a deck to Google Slides", () => {
 
 describe("the deck page's Save to Google Slides state", () => {
   const theme = { loadTenant: async () => null, logos: async () => [], fonts: async () => [] };
-  const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none") => {
+  const view = async (ctx: typeof ACME, state: "ready" | "not_signer" | "none", granted = true) => {
     const doc = (await readRaiseDoc(ACME, docId, { db }))!;
-    return (await deckView(ctx, doc, { db, theme, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" } : { state }) })).slidesSave;
+    return (await deckView(ctx, doc, { db, theme, granted: async () => granted, saveTarget: async () => (state === "ready" ? { state, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" } : { state }) })).slidesSave;
   };
 
   it("tells an admin whether they can save, must connect, or aren't the signer, and tells a member nothing", async () => {
@@ -266,6 +266,8 @@ describe("the deck page's Save to Google Slides state", () => {
     expect(await view(ACME, "not_signer")).toEqual({ state: "not_signer" });
     expect(await view(ACME, "none")).toEqual({ state: "connect" });
     expect(await view(ACME_MEMBER, "ready")).toBeNull();
+    // A brand whose plan has no Raise kit gets no button: every press would be refused.
+    expect(await view(ACME, "ready", false)).toBeNull();
     vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
     expect(await view(ACME, "ready")).toBeNull();
   });

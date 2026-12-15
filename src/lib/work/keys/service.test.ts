@@ -208,6 +208,9 @@ describe("what a key opens (slice 4)", () => {
     expect(permissionsToMake({ app: "claude_code", permissions: ["work", "products"] }, true, true)).toEqual(opens(["work"]));
     expect(permissionsToMake({ app: "base44" }, true, false)).toEqual({ ok: false, why: "base44_off" });
     expect(permissionsToMake({ app: "base44" }, false, true)).toEqual({ ok: false, why: "sites_off" });
+    // Ticks none of what its app may open: said plainly, never a key that opens nothing.
+    expect(permissionsToMake({ app: "cursor", permissions: ["products"] }, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
+    expect(permissionsToMake({ app: "base44", permissions: ["work"] }, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
   });
 });
 
@@ -231,6 +234,13 @@ describe("a Base44 key (Work task 34)", () => {
     expect(made.record).toMatchObject({ app: "base44", appLabel: "Base44", opens: ["sites", "products"], opensLabel: "Sites and Products", records: false });
     expect(w.control.raw(WORK_KEYS, made.record.id)).toMatchObject({ permissions: ["sites", "products"], sessions: false, transcripts: false });
     expect(value(await listWorkKeys(nina, deps)).base44).toBe(true);
+  });
+
+  it("says plainly when what was ticked isn't for that app, and stores nothing", async () => {
+    allOn();
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await makeWorkKey(nina, body({ name: "Cursor", app: "cursor", permissions: ["products"] }), deps)).toEqual({ ok: false, status: 400, error: "opens_not_for_app", message: WORK_KEY_MESSAGES.opens_not_for_app });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
   });
 });
 

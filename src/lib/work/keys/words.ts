@@ -17,6 +17,7 @@ export const WORK_KEY_MESSAGES = {
   key_missing: "There's no Work key with that id that you can see.",
   sites_off: "Sites isn't switched on in this copy of YouGrow, so keys open Work only and can't be made for Antigravity.",
   base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so keys can't be made for Base44.",
+  opens_not_for_app: "A key for that app can't open what was ticked. Tick what this app's key may open, then try again.",
   // A key's own calls (the Work MCP server and REST reads).
   key_invalid: "That Work key isn't one Work knows. Make a new one on Work keys, then connect it again in your own terminal.",
   key_expired: "This Work key has expired. Make a new one on Work keys.",
@@ -110,6 +111,7 @@ export const KEY_CALL_MESSAGES = {
   no_work: "This key doesn't open Work. Your person can make a key with Work ticked, on Work keys.",
   no_sites: "This key doesn't open Sites. Your person can make a key with Sites ticked, on Work keys.",
   sites_off: "YouGrow's Sites tools aren't switched on in this copy of YouGrow.",
+  base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so this key has no tools here.",
   // Coding sessions (K's Work slice).
   no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code and Antigravity chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",

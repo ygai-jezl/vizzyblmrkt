@@ -7,7 +7,7 @@ import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, T0, type World } from "@/lib/work/testing/world";
-import { PROPOSE_LIMIT, USERS_COUNTED } from "./connect";
+import { PROPOSALS_PER_DAY, USERS_COUNTED } from "./connect";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./words";
@@ -87,14 +87,25 @@ describe("who gets the Products tools", () => {
     expect(await tool(s, "get_connect_kit")).toEqual({ refused: PRODUCTS_WORDS.noProducts });
   });
 
-  it.each(["BASE44_MCP_ENABLED", "LIFECYCLE_ENABLED", "BASE44_CONNECT_ENABLED"])("offers none of them with %s off, and answers them as unknown", async (k) => {
+  it("offers none of them with Lifecycle off, and answers them as unknown", async () => {
     await connect("Notes app");
     const b = await base44Key();
-    vi.stubEnv(k, "");
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
     const listed = await names(b);
+    expect(listed).toContain("get_page_kit");
     expect(listed).not.toContain("get_connect_kit");
     expect(listed).not.toContain("check_connection");
     expect((await rpc(b, "tools/call", { name: "get_connect_kit", arguments: {} })).error).toBeTruthy();
+  });
+
+  it.each(["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED"])("gives a Base44 key no tools at all with %s off, and says why", async (k) => {
+    await connect("Notes app");
+    const b = await base44Key();
+    vi.stubEnv(k, "");
+    expect(await names(b)).toEqual([]);
+    expect(await tool(b, "get_connect_kit")).toEqual({ refused: KEY_CALL_MESSAGES.base44_off });
+    // A key for another app with Sites keeps its Sites tools.
+    expect(await names(await sitesOnlyKey())).toContain("get_page_kit");
   });
 
   it("lets a member's key and a Read only key read them, since both only read", async () => {
@@ -198,7 +209,7 @@ describe("propose_catalog", () => {
     expect(stored(connection.id).catalog).toEqual(before.catalog);
     const again = await tool(await base44Key(), "propose_catalog", { steps: [STEPS[0]] });
     expect(again.says).toBe(`${PRODUCTS_WORDS.proposed} ${PRODUCTS_WORDS.replaced}`);
-    expect(w.us.raw("repo_analyses", r.proposal)).toBeFalsy();
+    expect(w.us.raw("repo_analyses", r.proposal)).toMatchObject({ status: "failed", error: "superseded" });
   });
 
   it("is refused for a member, a Read only key and a key without Products, and writes nothing", async () => {
@@ -221,49 +232,68 @@ describe("propose_catalog", () => {
     expect(w.us.dump("repo_analyses")).toHaveLength(0);
   });
 
-  it("holds proposals to the brand's limit", async () => {
-    await connect("Notes app");
-    const seen: string[] = [];
-    deps.limit = async (subject, c) => {
-      seen.push(`${c.prefix}:${subject}`);
-      return c.prefix === PROPOSE_LIMIT.prefix;
-    };
-    expect(await tool(await base44Key(), "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.proposeLimited });
-    expect(seen).toContain(`${PROPOSE_LIMIT.prefix}:${LUMEN_US}`);
-    expect(w.us.dump("repo_analyses")).toHaveLength(0);
+  it("waits while YouGrow learns the app from its code, and holds to the day's proposals, each said plainly", async () => {
+    const { connection } = await connect("Notes app");
+    const key = await base44Key();
+    const code = (status: string) =>
+      w.us.seed("repo_analyses", "ra_code", { tenantId: LUMEN_US, connectionId: connection.id, status, createdAt: new Date().toISOString(), repos: [{ provider: "github", url: "https://github.com/lumen/notes", ref: null, label: "notes" }], map: null });
+    code("running");
+    expect(await tool(key, "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.learning });
+    code("failed");
+    for (let i = 0; i < PROPOSALS_PER_DAY; i += 1) expect((await tool(key, "propose_catalog", { steps: STEPS })).proposal, `proposal ${i}`).toBeTruthy();
+    expect(await tool(key, "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.dailyCap });
+    expect(PRODUCTS_WORDS.dailyCap).toContain(`${PROPOSALS_PER_DAY} proposals`);
   });
 });
 
 describe("the Base44 app id", () => {
   const from = (id: string) => ({ "x-base44-app-id": id });
+  const linked = (id: string, appId: string) => w.us.seed("product_connections", id, { ...stored(id), builtWith: { platform: "base44", appId, by: "base44", at: T0 } });
 
-  it("is stamped once, from an admin's key that writes back, and never from a member or a Read only key", async () => {
-    const { connection } = await connect("Notes app");
-    await tool(await base44Key(SAM), "check_connection", {}, from(APP_A));
-    await tool(await base44Key(NINA, { access: "read" }), "check_connection", {}, from(APP_A));
-    await tool(await base44Key(), "check_connection", {}, from("not-an-app-id"));
-    expect(stored(connection.id).builtWith).toMatchObject({ appId: null, by: "chosen" });
-
-    const k = await tool(await base44Key(), "get_connect_kit", {}, from(APP_A.toUpperCase()));
-    expect(k.app.appId).toBe(APP_A);
-    expect(stored(connection.id).builtWith).toMatchObject({ platform: "base44", appId: APP_A, by: "base44" });
-    await tool(await base44Key(), "get_connect_kit", {}, from(APP_B));
-    expect(stored(connection.id).builtWith.appId).toBe(APP_A);
-  });
-
-  it("chooses among the brand's own apps, and never puts one app's id on two", async () => {
+  it("only chooses among the brand's apps that carry it, rules out one that carries another, and is never written", async () => {
     const a = await connect("Notes app");
     const b = await connect("Notes beta");
     const key = await base44Key();
-    await tool(key, "get_connect_kit", { app: "Notes app" }, from(APP_A));
+    // No app carries an id yet: the hint decides nothing, from any key, and nothing is recorded.
+    for (const k of [key, await base44Key(SAM), await base44Key(NINA, { access: "read" })]) {
+      expect((await tool(k, "check_connection", {}, from(APP_A))).refused).toContain(PRODUCTS_WORDS.whichApp);
+    }
+    expect((await tool(key, "get_connect_kit", { app: a.connection.id }, from(APP_A))).app.appId).toBeNull();
+    expect(stored(a.connection.id).builtWith).toMatchObject({ appId: null, by: "chosen" });
+    expect(stored(b.connection.id).builtWith).toMatchObject({ appId: null, by: "chosen" });
+
+    // Once a person has linked one, its own id finds it, and another app's id leaves only the rest.
+    linked(a.connection.id, APP_A);
+    __resetConnectionCaches();
     expect((await tool(key, "check_connection", {}, from(APP_A))).app.id).toBe(a.connection.id);
-    expect((await tool(key, "check_connection", {}, from(APP_B))).refused).toContain(PRODUCTS_WORDS.whichApp);
-    await tool(key, "get_connect_kit", { app: "Notes beta" }, from(APP_A));
+    expect((await tool(key, "check_connection", {}, from(APP_B))).app.id).toBe(b.connection.id);
+    expect((await tool(key, "get_connect_kit", { app: a.connection.id }, from(APP_B))).refused).toContain(PRODUCTS_WORDS.appMissing);
+    expect((await tool(key, "check_connection", {}, from("not-an-app-id"))).refused).toContain(PRODUCTS_WORDS.whichApp);
     expect(stored(b.connection.id).builtWith.appId).toBeNull();
-    // An app id another brand stamped decides nothing here.
+  });
+
+  it("decides nothing from an app id another brand's app carries", async () => {
+    await connect("Notes app");
+    await connect("Notes beta");
     const other = await connect("Someone else's app", { tenantId: "ten_other" });
-    w.us.seed("product_connections", other.connection.id, { ...stored(other.connection.id), builtWith: { platform: "base44", appId: APP_B, by: "base44", at: T0 } });
-    expect((await tool(key, "check_connection", {}, from(APP_B))).refused).toContain(PRODUCTS_WORDS.whichApp);
+    linked(other.connection.id, APP_B);
+    expect((await tool(await base44Key(), "check_connection", {}, from(APP_B))).refused).toContain(PRODUCTS_WORDS.whichApp);
+  });
+});
+
+describe("apps that share a name", () => {
+  it("lists each with its copy, and asks for the id rather than guess by name", async () => {
+    const live = await connect("Notes app");
+    const test = await connect("Notes app (staging)");
+    w.us.seed("product_connections", live.connection.id, { ...stored(live.connection.id), name: "Notes app", environment: "production" });
+    w.us.seed("product_connections", test.connection.id, { ...stored(test.connection.id), name: "Notes app", environment: "staging" });
+    __resetConnectionCaches();
+    const key = await base44Key();
+    const [first, second] = [live, test].sort((x, y) => x.connection.id.localeCompare(y.connection.id));
+    const env = (c: typeof live) => (c === live ? "production" : "staging");
+    expect((await tool(key, "get_connect_kit")).refused).toBe(`${PRODUCTS_WORDS.whichApp} Notes app, ${env(first!)} (${first!.connection.id}), Notes app, ${env(second!)} (${second!.connection.id}).`);
+    expect((await tool(key, "get_connect_kit", { app: "notes app" })).refused).toBe(`${PRODUCTS_WORDS.sameName} Notes app, ${env(first!)} (${first!.connection.id}), Notes app, ${env(second!)} (${second!.connection.id}).`);
+    expect((await tool(key, "get_connect_kit", { app: test.connection.id })).app).toMatchObject({ id: test.connection.id, environment: "staging" });
   });
 });
 

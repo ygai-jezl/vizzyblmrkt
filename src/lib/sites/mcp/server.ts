@@ -83,6 +83,13 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     return opened.response;
   }
   const { key, brand, ctx, body, organisationId } = opened;
+  // A Base44 key does nothing here while BASE44_MCP_ENABLED is off: a quiet answer with no tools, as
+  // for a key without Sites, so turning the switch off stops every Base44 app's AI at once.
+  if (key.app === "base44" && !isBase44McpEnabled()) {
+    const c = await closedDoorMcp(req, body, SERVER_INFO, "base44_off");
+    logCall(deps, { keyId: key.id, organisationId, tool: c.rpcMethod, status: c.response.status, started });
+    return c.response;
+  }
   const call: SitesCall = { key, brand, ctx, origin: lookOriginFrom(req.headers), deps, access: keyAccessOf(key, brand, deps) };
   // A hint only (SitesCall.base44AppId): anyone can send the header.
   if (isBase44McpEnabled()) call.base44AppId = base44AppId(req.headers.get("x-base44-app-id"));

@@ -72,9 +72,11 @@ export const PRODUCTS_TOOL_ERRORS: readonly SitesErrorRow[] = [
   { code: "no_base44_app", status: 404, message: PRODUCTS_WORDS.noApp },
   { code: "app_missing", status: 404, message: `${PRODUCTS_WORDS.appMissing} …` },
   { code: "which_app", status: 409, message: `${PRODUCTS_WORDS.whichApp} …` },
+  { code: "which_app", status: 409, message: `${PRODUCTS_WORDS.sameName} …` },
   { code: "admin_only", status: 403, message: PRODUCTS_WORDS.adminPropose, tool: "propose_catalog" },
   { code: "nothing_proposed", status: 400, message: PRODUCTS_WORDS.nothingProposed, tool: "propose_catalog" },
   { code: "duplicate_id", status: 400, message: PRODUCTS_WORDS.duplicateId, tool: "propose_catalog" },
-  { code: "propose_limited", status: 429, message: PRODUCTS_WORDS.proposeLimited, tool: "propose_catalog" },
-  { code: "analysis_daily_cap", status: 429, message: PRODUCTS_WORDS.dailyCap, tool: "propose_catalog" },
+  { code: "analysis_in_progress", status: 409, message: PRODUCTS_WORDS.learning, tool: "propose_catalog" },
+  { code: "code_map_waiting", status: 409, message: PRODUCTS_WORDS.codeMapWaiting, tool: "propose_catalog" },
+  { code: "proposals_daily_cap", status: 429, message: PRODUCTS_WORDS.dailyCap, tool: "propose_catalog" },
 ];

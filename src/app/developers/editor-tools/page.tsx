@@ -4,7 +4,7 @@ import { C, Code, Fields, H1, H2, H3, Lead, Note, P, Pairs, UL } from "@/compone
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
 import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
-import { PROPOSE_LIMIT, USERS_COUNTED } from "@/lib/sites/mcp/connect";
+import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
@@ -179,12 +179,13 @@ export default function EditorToolsDocs() {
             </li>
             <li>
               <C>propose_catalog</C> keeps the proposal for a person to review on the product&apos;s Learn from repo tab: nothing changes
-              until they add what they keep. A newer proposal replaces one no one has reviewed, and proposals share the brand&apos;s 10
-              product maps a day with Learn from repo.
+              until they add what they keep. A newer proposal replaces one no one has reviewed. It waits while YouGrow is learning the
+              app from its code, or that map waits for review.
             </li>
             <li>
-              An <C>X-Base44-App-Id</C> header, 24 hex characters, only helps choose among the brand&apos;s own apps, and an admin&apos;s
-              key that writes back records it on an app that has none yet. It never decides what a key may do.
+              An <C>X-Base44-App-Id</C> header, 24 hex characters, only helps choose among the brand&apos;s apps that already carry that
+              app id, and rules out an app that carries another. YouGrow never records it from a call: one key serves every app in a
+              Base44 workspace. It never decides what a key may do.
             </li>
           </UL>
         </>
@@ -209,7 +210,7 @@ export default function EditorToolsDocs() {
           ["Calls, shared with Work's server", `${LIMITS.callsMinute} a minute and ${n(LIMITS.callsHour)} an hour a key; ${n(LIMITS.callsOrganisationHour)} an hour an organisation`],
           ["Request body", `${n(LIMITS.bodyBytes / 1000)} KB`],
           ["connect_page", "the same checks a minute as Connect a page, and 50 pages an idea"],
-          ...(base44 ? [["propose_catalog", `${PROPOSE_LIMIT.burstLimit} a minute and ${PROPOSE_LIMIT.hourlyLimit} an hour a brand`] as [string, string]] : []),
+          ...(base44 ? [["propose_catalog", `${PROPOSALS_PER_DAY} proposals a day a brand, apart from Learn from repo's runs`] as [string, string]] : []),
         ]}
       />
       <P>No call runs an AI model, so the tools use no AI credits.</P>

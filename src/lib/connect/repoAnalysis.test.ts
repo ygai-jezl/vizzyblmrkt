@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { buildProductMapRunRequest } from "@/lib/knowledge/runJob";
 import { createConnection } from "./keys";
 import { SANDBOX_CATALOG } from "./sandbox";
-import { ANALYSES_PER_DAY, acceptProductMap, listRepoAnalyses, parseRepoUrl, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
+import { ANALYSES_PER_DAY, acceptProductMap, listRepoAnalyses, parseRepoUrl, PROPOSALS_PER_DAY, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
 import { patchConnection } from "./adminApi";
 import { listCatalogRevisions } from "./catalogHistory";
 
@@ -267,30 +267,71 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     expect(db.dump("repo_analyses")).toHaveLength(0);
   });
 
-  it("replaces the one waiting, keeps one a person accepted, and supersedes its draft", async () => {
+  it("marks the one waiting replaced, still acceptable, deletes it on the next, and keeps one a person accepted", async () => {
     const { db, connection } = await world();
+    const repo = forTenant(ctx, db);
+    const idOf = (r: Awaited<ReturnType<typeof proposeProductMap>>) => (r.ok ? r.value.analysis.id : "");
     const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
     const second = await proposeProductMap(ctx, connection.id, { steps: [STEPS[1]!], facts: [] }, { db, nowMs: NOW + 1000 });
     expect(second.ok && second.value.replaced).toBe(1);
-    const ids = async () => (await forTenant(ctx, db).repoAnalyses.find({ limit: 50 })).map((d) => d.id);
-    expect(await ids()).toEqual([second.ok ? second.value.analysis.id : ""]);
-    await acceptProductMap(ctx, connection.id, second.ok ? second.value.analysis.id : "", { steps: ["invite_friend"] }, { db, nowMs: NOW + 2000 });
-    const third = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: FACTS }, { db, nowMs: NOW + 3000 });
-    expect(third.ok && third.value.replaced).toBe(0);
-    expect((await ids()).sort()).toEqual([second.ok ? second.value.analysis.id : "", third.ok ? third.value.analysis.id : ""].sort());
-    expect(first.ok).toBe(true);
-    // A map learned from code that no one accepted yet stays too.
-    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", createdAt: new Date(NOW).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
-    await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 4000 });
-    expect(await ids()).toContain("ra_code");
+    expect(await repo.repoAnalyses.getById(idOf(first))).toMatchObject({ status: "failed", error: "superseded", map: expect.any(Object) });
+    expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe(idOf(second));
+    // A page still open on the replaced one can accept it: the person chose it.
+    expect((await acceptProductMap(ctx, connection.id, idOf(first), { steps: ["create_project"] }, { db, nowMs: NOW + 1500 })).ok).toBe(true);
+
+    const third = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: FACTS }, { db, nowMs: NOW + 2000 });
+    expect(third.ok && third.value.replaced).toBe(1);
+    const ids = async () => (await repo.repoAnalyses.find({ limit: 50 })).map((d) => d.id).sort();
+    // The same day, the replaced ones stay: they count toward the day's proposals.
+    expect(await ids()).toEqual([idOf(first), idOf(second), idOf(third)].sort());
+    // A later day's proposal deletes the ones replaced before; the accepted one stays as the record.
+    const fourth = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 86_400_000 });
+    expect(fourth.ok && fourth.value.replaced).toBe(1);
+    expect(await ids()).toEqual([idOf(first), idOf(third), idOf(fourth)].sort());
+    expect(await repo.repoAnalyses.getById(idOf(third))).toMatchObject({ status: "failed", error: "superseded" });
+    expect(await repo.repoAnalyses.getById(idOf(fourth))).toMatchObject({ status: "done" });
   });
 
-  it("shares the brand's daily cap with Learn from repo", async () => {
+  it("never takes the place of a learn from the repo that is running or waits for review", async () => {
     const { db, connection } = await world();
-    for (let i = 0; i < ANALYSES_PER_DAY; i += 1) {
+    const code = (status: string, at: number, over: Record<string, unknown> = {}) =>
+      db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status, createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: status === "done" || status === "incomplete" ? MAP : null, ...over });
+    const propose = (nowMs: number) => proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs });
+    for (const status of ["queued", "running"]) {
+      code(status, NOW - 1000);
+      expect(await propose(NOW), status).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+    }
+    for (const status of ["done", "incomplete"]) {
+      code(status, NOW - 1000);
+      expect(await propose(NOW), status).toMatchObject({ ok: false, status: 409, error: "code_map_waiting" });
+    }
+    expect(db.dump("repo_analyses")).toHaveLength(1);
+    // Accepted, or left unreviewed past CODE_MAP_REVIEW_DAYS, or failed: a proposal may follow, and the code run stays.
+    code("done", NOW - 1000, { acceptedAt: new Date(NOW - 500).toISOString() });
+    expect((await propose(NOW)).ok).toBe(true);
+    db.seed("repo_analyses", "ra_code", { ...(db.raw("repo_analyses", "ra_code") as object), acceptedAt: null, createdAt: new Date(NOW + 1000).toISOString() });
+    expect((await propose(NOW + 15 * 86_400_000)).ok).toBe(true);
+    code("failed", NOW + 15 * 86_400_000 + 1000);
+    expect((await propose(NOW + 15 * 86_400_000 + 2000)).ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_code")).toBeTruthy();
+  });
+
+  it("holds Base44's AI to its own daily cap, apart from Learn from repo's", async () => {
+    const { db, connection, trigger } = await world();
+    for (let i = 0; i < ANALYSES_PER_DAY - 1; i += 1) {
       db.seed("repo_analyses", `ra_seed_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", status: "done", createdAt: new Date(NOW - 1000).toISOString(), repos: [] });
     }
-    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ status: 429, error: "analysis_daily_cap" });
+    // A brand near Learn from repo's cap can still take proposals ...
+    for (let i = 0; i < PROPOSALS_PER_DAY; i += 1) {
+      expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + i })).ok, `proposal ${i}`).toBe(true);
+    }
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 10 })).toMatchObject({ ok: false, status: 429, error: "proposals_daily_cap" });
+    // ... and the proposals never use up Learn from repo's last run of the day.
+    const run = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW + 20, trigger });
+    expect(run.ok).toBe(true);
+    // The next day, once that run is over, proposals start again.
+    if (run.ok) await forTenant(ctx, db).repoAnalyses.update(run.value.analysis.id, { status: "failed", error: "test" });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 86_400_000 })).ok).toBe(true);
   });
 
   it("never makes the product's next learn from its repo count as learning again", async () => {

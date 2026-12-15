@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
-import { Base44AiKey, base44KeyName, base44KeyRequest } from "./Base44AiKey";
+import { Base44AiKey, base44KeyName, base44KeyRequest, CopyLine } from "./Base44AiKey";
 import { Base44Steps } from "./Base44Steps";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 
@@ -40,11 +40,28 @@ describe("Connect your Base44 app", () => {
   it("offers route 2 as a second tab only with BASE44_MCP_ENABLED's addresses, opening on the prompt", () => {
     const off = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, onNext: () => {} })));
     expect(off).not.toContain(BASE44_WORDS.ai.tabAi);
-    const on = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, ai: { urls: URLS }, onNext: () => {} })));
+    const html = renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, ai: { urls: URLS }, onNext: () => {} }));
+    const on = text(html);
     expect(on).toContain(BASE44_WORDS.ai.tabPrompt);
     expect(on).toContain(BASE44_WORDS.ai.tabAi);
     expect(on).toContain(BASE44_WORDS.copyTitle);
-    expect(on).not.toContain(BASE44_WORDS.ai.keyTitle);
+    // Route 2 stays mounted but hidden, so a key shown once survives a look at the prompt tab.
+    const hiddenAt = html.indexOf('<div hidden="">');
+    expect(hiddenAt).toBeGreaterThan(-1);
+    expect(text(html.slice(0, hiddenAt))).toContain(BASE44_WORDS.copyTitle);
+    expect(text(html.slice(0, hiddenAt))).not.toContain(BASE44_WORDS.ai.keyTitle);
+    expect(text(html.slice(hiddenAt))).toContain(BASE44_WORDS.ai.keyTitle);
+  });
+
+  it("masks the key it shows until the person asks to see it, and shows other lines whole", () => {
+    const KEY = "ygw_live_abcdefghijklmnopqrstuvwxyz0123456789";
+    const masked = renderToStaticMarkup(createElement(CopyLine, { text: KEY, label: "key", secret: true }));
+    expect(masked).not.toContain(KEY);
+    expect(masked).toContain("ygw_…6789");
+    expect(masked).toContain('aria-label="Show the key"');
+    const plain = renderToStaticMarkup(createElement(CopyLine, { text: "Ask YouGrow", label: "ask" }));
+    expect(plain).toContain("Ask YouGrow");
+    expect(plain).not.toContain("Show the key");
   });
 
   it("route 2 makes a Base44 key for Sites and Products only, and waits for it before the settings", () => {

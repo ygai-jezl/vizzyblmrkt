@@ -742,6 +742,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
                 [KEY_CALL_MESSAGES.no_sites, `Make a key with ${WORK_KEY_PERMISSION_LABEL.sites} ticked on Work keys, and connect it in place of this one.`],
               ] as Array<[string, string]>)
             : []),
+          ...(base44Keys ? ([[WORK_KEY_MESSAGES.opens_not_for_app, "Tick only what the app you chose may open, as its list shows, then make the key."]] as Array<[string, string]>) : []),
           [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],

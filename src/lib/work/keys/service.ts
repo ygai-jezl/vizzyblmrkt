@@ -352,13 +352,20 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
 /**
  * What a new key opens: what was ticked, of what its app may open (permissionsAllowed), else its
  * app's default: Sites alone for Antigravity, Sites and Products for Base44, Work for the rest. A
- * Base44 key always opens Sites, the only server its tools are on. Null when it asks for Sites, or is
- * for Antigravity, while SITES_MCP_ENABLED is off ("sites_off"), or is for Base44 or asks for
- * Products while BASE44_MCP_ENABLED is off ("base44_off").
+ * Base44 key always opens Sites, the only server its tools are on. Refused when it ticks nothing its
+ * app may open ("opens_not_for_app"), when it asks for Sites, or is for Antigravity, while
+ * SITES_MCP_ENABLED is off ("sites_off"), or is for Base44 or asks for Products while
+ * BASE44_MCP_ENABLED is off ("base44_off").
  */
-export function permissionsToMake(input: Pick<MakeWorkKeyBody, "app" | "permissions">, sitesOn: boolean, base44On = false): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" } {
+export function permissionsToMake(
+  input: Pick<MakeWorkKeyBody, "app" | "permissions">,
+  sitesOn: boolean,
+  base44On = false,
+): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" | "opens_not_for_app" } {
   const allowed = permissionsAllowed(input.app);
   let asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => allowed.includes(p) && input.permissions!.includes(p)) : defaultPermissions(input.app);
+  // Ticks none of what its app may open, such as Products on a Cursor key: said plainly, never a key that opens nothing.
+  if (!asked.length) return { ok: false, why: "opens_not_for_app" };
   if (input.app === "base44" && !asked.includes("sites")) asked = ["sites", ...asked];
   if (!sitesOn && (input.app === "antigravity" || input.app === "base44" || asked.includes("sites"))) return { ok: false, why: "sites_off" };
   if (!base44On && (input.app === "base44" || asked.includes("products"))) return { ok: false, why: "base44_off" };

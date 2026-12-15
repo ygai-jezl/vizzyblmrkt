@@ -66,7 +66,8 @@ export const PRODUCTS_INSTRUCTIONS =
 export const PRODUCTS_WORDS = {
   noProducts: "This key doesn't open Products. An admin makes a key for Base44 on Work keys, with Products ticked.",
   noApp: "This brand has no product built with Base44 yet. An admin connects the app in Connect a product, and picks Base44 when asked how it's built.",
-  whichApp: "This brand has more than one app built with Base44. Ask the person which one, then call again with its name. Its apps:",
+  whichApp: "This brand has more than one app built with Base44. Ask the person which one, then call again with its id. Its apps:",
+  sameName: "More than one of this brand's apps has that name, such as a staging and a production copy. Ask the person which one, then call again with its id:",
   appMissing: "This brand has no app built with Base44 by that name or id. Its apps:",
   secret: `The secret is never sent here. Ask the person for ${BASE44_SECRET} with a Set secrets request, and never in the chat. YouGrow showed it once, when the product was connected; if it's lost, an admin makes a new one with Rotate secret on the product's Settings tab, then the person enters the new one.`,
   kitNext: "Once the app is published and a test account has signed in, call check_connection to see whether the sign up reached YouGrow.",
@@ -79,8 +80,9 @@ export const PRODUCTS_WORDS = {
   replaced: "It replaces the proposal that was waiting, which no one had reviewed.",
   nothingProposed: "Propose at least one step or fact.",
   duplicateId: "Two steps, or two facts, have the same id. Give each its own.",
-  proposeLimited: "That's a lot of proposals in a short time. Wait an hour, then propose again.",
-  dailyCap: "This brand has made 10 product maps today, from Learn from repo and Base44's AI together. Propose again tomorrow.",
+  dailyCap: "This brand has had 5 proposals from Base44's AI today, the most YouGrow takes in a day. Propose again tomorrow.",
+  learning: "YouGrow is learning this app from its code right now. Propose again once that's done.",
+  codeMapWaiting: "A map YouGrow learned from this app's code is waiting for review on the product's Learn from repo tab. Ask the person to review it first, then propose again.",
 } as const;
 
 /** What any Sites tool can answer when the call itself goes wrong. */

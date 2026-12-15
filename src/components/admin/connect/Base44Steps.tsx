@@ -41,11 +41,15 @@ export function Base44Steps({
           onChange={setRoute}
         />
       ) : null}
-      {ai && route === "ai" ? (
-        <Base44AiKey ai={ai} productName={productName} afterSignIn={`/admin/products/${encodeURIComponent(connectionId)}?tab=guide`} />
-      ) : (
+      {/* Both stay mounted, so a key made on the second tab, shown once, survives a look at the first. */}
+      <div hidden={route === "ai"}>
         <Base44Prompt connectionId={connectionId} />
-      )}
+      </div>
+      {ai ? (
+        <div hidden={route !== "ai"}>
+          <Base44AiKey ai={ai} productName={productName} afterSignIn={`/admin/products/${encodeURIComponent(connectionId)}?tab=guide`} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {guideUrl ? (
           <a className="text-xs text-neutral-500 underline hover:text-neutral-800" href={guideUrl} target="_blank" rel="noreferrer">

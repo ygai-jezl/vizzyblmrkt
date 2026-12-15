@@ -11,7 +11,7 @@ import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags"
 import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
-import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
 /**
  * Grow your Base44 app (Work task 34, BASE44_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
@@ -227,11 +227,15 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="messages">If you see a message</H2>
       <Messages
         rows={[
+          [WORK_KEY_MESSAGES.base44_off, <>Keys for Base44&apos;s AI are off in your copy of YouGrow. Use the prompt instead.</>],
+          [KEY_CALL_MESSAGES.base44_off, <>Keys for Base44&apos;s AI were turned off in your copy of YouGrow. Use the prompt instead.</>],
           ...(ai
             ? ([
-                [WORK_KEY_MESSAGES.base44_off, <>Keys for Base44&apos;s AI are off in your copy of YouGrow. Use the prompt instead.</>],
                 [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one in the Base44 step, as above.</>],
                 [PRODUCTS_WORDS.noApp, <>Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.</>],
+                [PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Base44&apos;s AI again.</>],
+                [PRODUCTS_WORDS.learning, "Nothing to do: ask Base44's AI again once Learn from repo has finished."],
+                [PRODUCTS_WORDS.dailyCap, "Nothing to do: review the proposal that's waiting, or ask again tomorrow."],
               ] as Array<[string, ReactNode]>)
             : []),
           [

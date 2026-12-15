@@ -114,7 +114,7 @@ describe("Tools for your editor", () => {
     const connect = read("src/lib/sites/mcp/connect.ts");
     for (const e of PRODUCTS_TOOL_ERRORS) {
       if (e.code === "no_products") expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: "no_products"`);
-      else if (["nothing_proposed", "duplicate_id", "analysis_daily_cap"].includes(e.code)) expect(connect, e.code).toMatch(new RegExp(`${e.code}: \\{ status: ${e.status},`));
+      else if (["nothing_proposed", "duplicate_id", "proposals_daily_cap", "analysis_in_progress", "code_map_waiting"].includes(e.code)) expect(connect, e.code).toMatch(new RegExp(`${e.code}: \\{ status: ${e.status},`));
       else expect(connect, e.code).toContain(`sitesRefuse(${e.status}, "${e.code}"`);
     }
   });

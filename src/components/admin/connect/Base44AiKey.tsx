@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { useSignInAgain } from "@/components/admin/LogoutButton";
 import { workCall, workErrorText } from "@/components/admin/work/api";
 import { ConnectSteps } from "@/components/admin/work/keys/KeyShownOnce";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
-import { maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
+import { KEYS_PAGE_COPY, maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { Button } from "./ui";
 
@@ -31,8 +32,13 @@ export function base44KeyRequest(productName: string) {
   return { name: base44KeyName(productName), app: "base44", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["sites", "products"] } as const;
 }
 
-function CopyLine({ text, label }: { text: string; label?: string }) {
+/**
+ * A line with Copy. With `secret`, it shows the masked key until the person presses Show, as Work
+ * keys does, so a shared screen never shows it by chance; Copy always copies the whole line.
+ */
+export function CopyLine({ text, label, secret = false }: { text: string; label?: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [shown, setShown] = useState(!secret);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -45,8 +51,13 @@ function CopyLine({ text, label }: { text: string; label?: string }) {
   return (
     <div className="flex items-center gap-2">
       <code aria-label={label} className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded-md bg-neutral-100 px-3 py-2 font-mono text-xs dark:bg-neutral-900">
-        {text}
+        {shown ? text : maskedKey(text)}
       </code>
+      {secret ? (
+        <Button aria-pressed={shown} aria-label={shown ? KEYS_PAGE_COPY.hideKey : KEYS_PAGE_COPY.showKey} onClick={() => setShown((v) => !v)}>
+          {shown ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+        </Button>
+      ) : null}
       <Button onClick={() => void copy()}>{copied ? W.copied : W.copy}</Button>
     </div>
   );
@@ -95,7 +106,7 @@ export function Base44AiKey({ ai, productName, afterSignIn }: { ai: Base44Ai; pr
           <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.keyText}</p>
           {key ? (
             <div className="space-y-1">
-              <CopyLine text={key} label={maskedKey(key)} />
+              <CopyLine text={key} label={maskedKey(key)} secret />
               <p className="text-xs text-amber-700 dark:text-amber-400">{W.shownOnce}</p>
             </div>
           ) : signIn ? (

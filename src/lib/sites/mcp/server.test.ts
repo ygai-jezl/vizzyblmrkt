@@ -138,6 +138,21 @@ describe("the key", () => {
     expect(lines.at(-1)).toMatchObject({ event: "sites_key_call", status: 200, tool: "get_brand" });
   });
 
+  it("answers a Base44 key quietly while YouGrow inside Base44's AI is off: no tools, and words saying so", async () => {
+    const k = await storedKey(w.control, NINA, LUMEN_US, { app: "base44", permissions: ["sites", "products"], sessions: false });
+    const init = await json(await handleSitesMcp(mcp(k.header, rpc("initialize", { protocolVersion: MCP_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: "t", version: "1" } })), deps));
+    expect(init.result).toMatchObject({ serverInfo: { name: "YouGrow Sites" }, instructions: KEY_CALL_MESSAGES.base44_off });
+    expect((await json(await handleSitesMcp(mcp(k.header, rpc("tools/list")), deps))).result).toEqual({ tools: [] });
+    const called = await json(await handleSitesMcp(mcp(k.header, call("read_thing")), deps));
+    expect(called.result).toMatchObject({ isError: true, content: [{ type: "text", text: KEY_CALL_MESSAGES.base44_off }] });
+    expect(seen).toHaveLength(0);
+    expect(lines.at(-1)).toMatchObject({ event: "sites_key_call", status: 200, tool: "read_thing" });
+    // On, the same key reaches the tools.
+    for (const v of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED"]) vi.stubEnv(v, "true");
+    expect((await json(await handleSitesMcp(mcp(k.header, call("read_thing")), deps))).result.isError).toBe(false);
+    expect(seen).toHaveLength(1);
+  });
+
   it("counts against the same per key and per organisation limits as Work's server", async () => {
     const { header, key } = await sitesKey();
     expect((await handleSitesMcp(mcp(header, rpc("ping")), deps)).status).toBe(200);

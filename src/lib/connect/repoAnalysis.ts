@@ -31,6 +31,10 @@ const fail = (status: number, error: string, detail?: unknown): Result<never> =>
 export const MAX_REPOS = 3;
 /** Beta cap per account per UTC day (each run is a few hundred thousand model tokens). */
 export const ANALYSES_PER_DAY = 10;
+/** Maps Base44's AI may propose for a brand in a day, apart from ANALYSES_PER_DAY (Work task 34). */
+export const PROPOSALS_PER_DAY = 5;
+/** How long a map learned from code waits for review before a proposal may take its place on the tab. */
+export const CODE_MAP_REVIEW_DAYS = 14;
 
 export function newAnalysisId(): string {
   return `ra_${randomBytes(12).toString("hex")}`;
@@ -109,7 +113,8 @@ export async function startRepoAnalysis(
   // only, so no composite index.
   const again =
     isAiCreditsEnabled() &&
-    // A map Base44's AI proposed is no learn from the repo, so it never makes the next one cost (there's at most one waiting a product).
+    // A map Base44's AI proposed is no learn from the repo, so it never makes the next one cost. A replaced
+    // proposal is no longer done, so only the ones a person accepted stay among these.
     (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 20 })).some((a) => a.source !== "base44");
   // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): a product's first learn always runs.
   if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
@@ -117,7 +122,9 @@ export async function startRepoAnalysis(
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  const recent = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + 1 });
+  // Today's runs, past the maps Base44's AI proposed (their own cap, PROPOSALS_PER_DAY): the window holds them all.
+  const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + PROPOSALS_PER_DAY + 1 });
+  const recent = today.filter((a) => a.source !== "base44");
   if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
   if (recent.some((a) => a.connectionId === connectionId && (a.status === "queued" || a.status === "running"))) {
     return fail(409, "analysis_in_progress");
@@ -182,9 +189,12 @@ export interface ProposedFact {
  * reviews it on the product's Learn from repo tab and accepts what they keep with
  * acceptProductMap, exactly as a map learned from code. Nothing reaches the catalog here.
  *
- * Proposals share the brand's ANALYSES_PER_DAY with Learn from repo. A newer proposal replaces one
- * of this product's that no one has accepted, so at most one waits a product, and its draft in the
- * agent record supersedes the last one, as a newer Learn from repo run's does.
+ * The tab shows the newest map, so a proposal never takes the place of a learn from the repo that
+ * is running, or whose map waits for review (for CODE_MAP_REVIEW_DAYS). A newer proposal replaces
+ * one no one accepted: that one is marked failed with error "superseded", not deleted, so a person
+ * accepting it at that moment still can; a proposal on a later day deletes it, so a product keeps
+ * only the day's replaced proposals besides the ones people accepted. PROPOSALS_PER_DAY a brand,
+ * apart from Learn from repo's cap. Its draft in the agent record supersedes the last one, as a newer Learn from repo run's does.
  */
 export async function proposeProductMap(
   ctx: TenantContext,
@@ -210,13 +220,16 @@ export async function proposeProductMap(
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
+  const rows = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const newest = rows[0];
+  if (newest && newest.source !== "base44") {
+    if (newest.status === "queued" || newest.status === "running") return fail(409, "analysis_in_progress");
+    const waits = !newest.acceptedAt && (newest.status === "done" || newest.status === "incomplete") && readMap(newest) !== null;
+    if (waits && nowMs - Date.parse(newest.createdAt) < CODE_MAP_REVIEW_DAYS * 86_400_000) return fail(409, "code_map_waiting");
+  }
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  const recent = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + 1 });
-  if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
-
-  // The one waiting before is replaced; one a person accepted stays, as the record of what they kept.
-  const waiting = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).filter((a) => a.source === "base44" && !a.acceptedAt);
-  for (const a of waiting) await repo.repoAnalyses.delete(a.id);
+  const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + PROPOSALS_PER_DAY + 1 });
+  if (today.filter((a) => a.source === "base44").length >= PROPOSALS_PER_DAY) return fail(429, "proposals_daily_cap");
 
   const id = newAnalysisId();
   const analysis = await repo.repoAnalyses.create(id, {
@@ -232,6 +245,13 @@ export async function proposeProductMap(
     finishedAt: now,
     createdBy: ctx.email ?? ctx.userId ?? null,
   });
+  // The one waiting before is marked replaced, after the new one is kept, and can still be accepted from a page open on it.
+  // Replaced ones from an earlier day go, so a product keeps only today's few (they count toward the cap). One a person
+  // accepted stays, as the record of what they kept.
+  const waiting = rows.filter((a) => a.source === "base44" && a.status === "done" && !a.acceptedAt);
+  const replacedBefore = rows.filter((a) => a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && a.createdAt < dayStart);
+  for (const a of waiting) await repo.repoAnalyses.update(a.id, { status: "failed", error: "superseded", finishedAt: now });
+  for (const a of replacedBefore) await repo.repoAnalyses.delete(a.id);
   await recordDraft(
     ctx,
     { action: "product_map.learn", draft: { kind: "repo_map", ref: connectionId }, href: `/admin/products/${connectionId}?tab=learn`, label: conn.name, run: id },

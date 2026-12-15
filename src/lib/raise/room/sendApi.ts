@@ -17,7 +17,7 @@ import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLi
 import { isRoomChatEnabled } from "./chat/flags";
 import { eraseRoomQuestions } from "./chat/store";
 import { readRoom } from "./store";
-import { ROOM_PERSON_ID, readyForInvestors, roomView, type RoomItemView } from "./types";
+import { ROOM_PERSON_ID, openedBy, readyForInvestors, roomView, type RoomOpened } from "./types";
 
 /**
  * Send the room on a person (RAISE_ROOM_LINKS_ENABLED), for admins of a brand with the Raise kit:
@@ -164,21 +164,8 @@ export interface RoomSendContext {
   now: string;
 }
 
-export interface RoomOpened {
-  item: string;
-  at: string;
-  seconds: number | null;
-}
-
-/** Every item (hidden ones too) whose kept Papermark check names this person, newest first. */
-export function openedBy(view: { items: RoomItemView[]; hidden: RoomItemView[] }, personId: string): RoomOpened[] {
-  const out: RoomOpened[] = [];
-  for (const i of [...view.items, ...view.hidden]) {
-    const p = i.views?.people.find((v) => v.person === personId);
-    if (p) out.push({ item: i.name, at: p.at, seconds: p.seconds });
-  }
-  return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-}
+/** The items a person opened (in types.ts, so a person's export reads them the same way). A link to one document inside a data room names no one. */
+export { openedBy, type RoomOpened } from "./types";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 

@@ -9,6 +9,7 @@ import { recordSignupContact } from "@/lib/crm/contactService";
 import { personIdOf, syncPerson } from "@/lib/audience/personSync";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { agentDedupeKey } from "@/lib/types/agentAction";
+import { roomDocId } from "@/lib/raise/room/store";
 import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { Signup } from "@/lib/types/signup";
@@ -108,6 +109,24 @@ describe("forgetGonePersonHistory", () => {
     expect(held(db, TENANT_ID, kept)).toBe(3);
     expect(await forgetGonePersonHistory(ctx, null, { db })).toBeNull();
     expect(held(db, "ten_other", gone)).toBe(3);
+  });
+
+  it("takes the gone person's id off each data room item's Papermark check, whatever any switch says, and keeps one still there", async () => {
+    const db = new FakeFirestore();
+    const gone = person("gone@customer.test");
+    const kept = person("kept@customer.test");
+    db.seed("contacts", kept, { tenantId: TENANT_ID, email: "kept@customer.test" });
+    const LINK = "https://papermark.com/view/lnk_deck";
+    const views = { at: AT, link: LINK, state: "ok", views: 3, viewers: 2, seconds: null, people: [gone, kept].map((p) => ({ person: p, at: AT, seconds: null })), others: 0, withPeople: true };
+    const room = { tenantId: TENANT_ID, kind: "room", kit: "investor", items: { s_key_numbers: { link: LINK, where: "papermark", at: AT, views } }, custom: [], updatedAt: AT };
+    db.seed("raise_docs", roomDocId(TENANT_ID), room);
+    db.seed("raise_docs", roomDocId("ten_other"), { ...room, tenantId: "ten_other" });
+    await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
+    await forgetGonePersonHistory(ctx, "kept@customer.test", { db });
+    const after = JSON.stringify(db.raw("raise_docs", roomDocId(TENANT_ID)));
+    expect(after).not.toContain(gone);
+    expect(after).toContain(kept);
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_other")))).toContain(gone);
   });
 
   it("keeps the history of someone added by hand when their last product user goes", async () => {

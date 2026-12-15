@@ -8,6 +8,7 @@ import { agentDedupeKey } from "@/lib/types/agentAction";
 import { T0, TENANT_ID, ctx, seedUser, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { exportPerson, exportWholePerson, PERSON_EXPORT_FORMAT, WHOLE_PERSON_EXPORT_FORMAT } from "./personExport";
 import { personIdOf, syncPerson } from "./personSync";
+import { roomDocId } from "@/lib/raise/room/store";
 
 /** A whole person's export, from made-up people at .test. */
 
@@ -385,6 +386,48 @@ describe("the Raise kit's first send in an export", () => {
     db.seed("contacts", id, { tenantId: TENANT_ID, email: "jo@fund.example.test", contactKey: "jo@fund.example.test", memberOf: ["all"], firstSeenAt: new Date(T0).toISOString(), createdAt: new Date(T0).toISOString(), updatedAt: new Date(T0).toISOString(), raiseFirstSent: firstSent });
     const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
     expect(r.found && (r.document.person as Record<string, unknown>).raiseFirstSent).toEqual(firstSent);
+  });
+
+  it("lists the data room items whose Papermark check names them, hidden ones too, whatever any switch says", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const id = personIdOf(TENANT_ID, "jo@fund.example.test");
+    const other = personIdOf(TENANT_ID, "kim@fund.example.test");
+    db.seed("contacts", id, { tenantId: TENANT_ID, email: "jo@fund.example.test", contactKey: "jo@fund.example.test", memberOf: ["all"], firstSeenAt: new Date(T0).toISOString(), createdAt: new Date(T0).toISOString(), updatedAt: new Date(T0).toISOString() });
+    const at = new Date(T0).toISOString();
+    const later = new Date(T0 + 60_000).toISOString();
+    const item = (link: string, people: Array<{ person: string; at: string; seconds: number | null }>, extra: Record<string, unknown> = {}) => ({
+      link,
+      where: "papermark",
+      at,
+      ...extra,
+      views: { at, link, state: "ok", views: 3, viewers: 2, seconds: null, people, others: 0, withPeople: true },
+    });
+    db.seed("raise_docs", roomDocId(TENANT_ID), {
+      tenantId: TENANT_ID,
+      kind: "room",
+      kit: "investor",
+      items: {
+        s_key_numbers: item("https://papermark.com/view/lnk_deck", [{ person: id, at, seconds: 240 }]),
+        s_cap_table: item("https://papermark.com/view/lnk_cap", [{ person: id, at: later, seconds: null }], { hidden: true }),
+        s_forecast: item("https://papermark.com/view/lnk_model", [{ person: other, at, seconds: 30 }]),
+      },
+      custom: [],
+      updatedAt: at,
+    });
+    const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    const opened = r.found ? (r.document.roomOpened as Array<{ item: string; at: string; seconds: number | null }>) : [];
+    expect(opened.map((o) => [o.at, o.seconds])).toEqual([
+      [later, null],
+      [at, 240],
+    ]);
+    expect(opened.every((o) => typeof o.item === "string" && o.item.length > 0)).toBe(true);
+    expect(JSON.stringify(opened)).not.toContain(other);
+    // Someone the room doesn't name has no such section.
+    db.seed("contacts", other, { tenantId: TENANT_ID, email: "kim@fund.example.test", contactKey: "kim@fund.example.test", memberOf: ["all"], firstSeenAt: at, createdAt: at, updatedAt: at });
+    db.seed("raise_docs", roomDocId(TENANT_ID), { tenantId: TENANT_ID, kind: "room", kit: "investor", items: {}, custom: [], updatedAt: at });
+    const none = await exportWholePerson(ctx, other, { db, nowMs: T0 });
+    expect(none.found && "roomOpened" in none.document).toBe(false);
   });
 });
 

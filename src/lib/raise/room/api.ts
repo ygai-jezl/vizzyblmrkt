@@ -11,7 +11,7 @@ import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { checkRoomFiles, checkStaleInBackground, roomFileOf, type RoomDriveDeps } from "./drive";
 import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
 import { checkRoomViews, checkViewsInBackground, isPapermarkItem, withViewerNames, type RoomViewsDeps, type RoomViewsFailure } from "./papermark";
-import { changeRoom, clearRoomViewsPeople, readRoom, readRoomChecked, type RoomState } from "./store";
+import { changeRoom, clearRoomViewsPeople, readRoom, readRoomChecked, readRoomForTab, type RoomState } from "./store";
 import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
 import { forgetRoomReview } from "./vizzy";
 import {
@@ -135,27 +135,24 @@ async function waitingFor(ctx: TenantContext, granted: boolean, deps: RoomDeps):
 /** The room as the tab shows it: a picked file's name and check only with Drive on, a Papermark item's check only with room views on. */
 export const roomTabView = (room: RoomState | null): RoomView => roomView(room, undefined, { files: isRoomDriveEnabled(), views: isRoomViewsEnabled(), people: isRoomViewsPeopleEnabled() });
 
-/** The tab's room with the people who opened a Papermark link named from the brand's own people. */
+/** The tab's room with the people who opened a Papermark link named from the brand's own people, hidden items too, in one read. */
 async function tabView(ctx: TenantContext, room: RoomState | null, deps: RoomDeps): Promise<RoomView> {
   const v = roomTabView(room);
-  const [items, hidden] = await Promise.all([withViewerNames(ctx, { items: v.items }, deps.db), withViewerNames(ctx, { items: v.hidden }, deps.db)]);
-  return { ...v, items: items.items, hidden: hidden.items };
+  const named = await withViewerNames(ctx, { items: [...v.items, ...v.hidden] }, deps.db);
+  return { ...v, items: named.items.slice(0, v.items.length), hidden: named.items.slice(v.items.length) };
 }
-
-/** True when an item's last Papermark check still names someone. */
-const namesPeople = (room: RoomState | null) => !!room && Object.values(room.items).some((i) => !!i.views?.people.length);
 
 /**
  * The room as the tab shows it, whether the brand's plan includes the Raise kit, and Vizzy's
  * suggestions waiting. `checkFiles`: the Room tab is opening, so picked files not checked for 6 hours
  * are checked after the response (with the grant and Drive on). With names from connected tools off,
- * any person a Papermark check still names comes off every item first, hidden ones too, without
- * calling Papermark (clearRoomViewsPeople).
+ * anything a Papermark check keeps about people (keepsPeople, a check that doesn't read included)
+ * comes off every item first, hidden ones too, without calling Papermark (clearRoomViewsPeople).
  */
 export async function roomRead(ctx: TenantContext, deps: RoomDeps & { checkFiles?: boolean } = {}): Promise<ApiResult> {
-  const [read, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
-  let room = read;
-  if (!isRoomViewsPeopleEnabled() && namesPeople(room)) room = (await clearRoomViewsPeople(ctx, deps.db).catch(() => null)) ?? room;
+  const [read, granted] = await Promise.all([readRoomForTab(ctx, deps.db), hasKit(ctx, deps)]);
+  let room = read.room;
+  if (!isRoomViewsPeopleEnabled() && read.keepsPeople) room = (await clearRoomViewsPeople(ctx, deps.db).catch(() => null)) ?? room;
   if (deps.checkFiles && granted) {
     checkStaleInBackground(ctx, room, deps);
     checkViewsInBackground(ctx, room, viewsDeps(deps));

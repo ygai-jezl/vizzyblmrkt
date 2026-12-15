@@ -7,11 +7,11 @@ import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } fr
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
 import { eraseRoomViews, readRoom, recordRoomViews, type RoomState, type RoomViewsWrite } from "./store";
-import { ROOM_LIMITS as L, ROOM_PERSON_ID, type RoomItemState, type RoomViewer, type RoomViews, type RoomViewsTriedState } from "./types";
+import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, type RoomItemState, type RoomViewer, type RoomViews, type RoomViewsTriedState } from "./types";
 
 /**
  * Who opened the room's Papermark links (isRoomViewsEnabled): on Check again, and in the background
- * when the Room tab opens, for up to 3 Papermark items (2 with personal data on) not checked or tried
+ * when the Room tab opens, for up to 3 Papermark items (1 with personal data on) not checked or tried
  * for an hour, oldest first.
  * Each check reads the brand's Papermark connection through the room.views use (readByUse, ADR-0019),
  * so only a connection members and Vizzy may both read, and records what it found on the item without
@@ -21,16 +21,22 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, type RoomItemState, type RoomViewer, 
  * - An item is matched to a Papermark link by its address, both sides read the same way (the host in
  *   lower case without "www.", the path without a trailing slash, no query or hash), else by the id
  *   in a /view/<id> address (with or without more after it), from the links Papermark lists.
+ * - A link to one document inside a data room (/view/<link>/d/<document>, papermarkRoomDocument) is
+ *   never asked about: Papermark counts its views only for the data room's own link, so anyone who
+ *   opened any document in the room would show under it. Its check says so (in_room) and keeps no
+ *   totals and no one; it costs no call, so it doesn't take a place in a round.
  * - Its totals (views, people, seconds over the link's whole life) are read for a document link; a
- *   data room link has none, nor has a link Papermark answers item_not_found for.
+ *   data room link has none (kept as `dataroom`), nor has a link Papermark answers item_not_found for.
  * - With personal data on (isRoomViewsPeopleEnabled), who opened it, from the link's newest 500 views:
  *   each view's email is matched to a person already in the brand on the server and dropped
  *   (src/lib/connectors/people.ts). What is kept is each person's id, last time and the seconds on
  *   their latest view, and that the check asked (withPeople). Each is read again just before the write,
- *   and once more after it, when anyone gone by then is erased from the room (eraseRoomViews), so a
- *   person erased while the check ran is never kept. Anyone else is counted. Off, people are never
- *   asked for, a check clears any kept before, and the Room tab clears them on every item when it is
- *   read (clearRoomViewsPeople). A check made with personal data off is due again once it is on.
+ *   and once more after it, when anyone gone by then, or not read, is erased from the room
+ *   (eraseRoomViews, tried twice), so a person erased while the check ran is never kept. Showing the
+ *   names does the same for anyone the brand no longer has (withViewerNames). Anyone else is counted.
+ *   Off, people are never asked for, a check clears any kept before, and the Room tab clears them on
+ *   every item when it is read (clearRoomViewsPeople). A check made with personal data off is due
+ *   again once it is on.
  * - A check that can't finish (Papermark refused, was slow or asked to slow down, or the link wasn't
  *   in a list Papermark cut short) keeps the last check and records the try with its time, so the
  *   next round goes by the later of the two and an item that keeps failing never holds up the rest.
@@ -38,17 +44,20 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, type RoomItemState, type RoomViewer, 
  *   first next time. With room views off nothing is called or written.
  *
  * The budget, in requests (a read is 4 with Papermark's session, one more for each further page and
- * each view timed): the list is 4, an item's totals 4, and who opened it 4 more plus up to 10 timed.
- * 3 items a round without people is about 16; with people 2 a round, about 40, so a round stays
- * inside the 50 a minute the manifest allows. Lists of many pages can still pass it: then our limiter
- * answers busy and the round stops there. One background round a brand a minute.
+ * each view timed): the list is 4, an item's totals 4, and who opened it 4 more plus up to 10 timed,
+ * so an item is 8 without people and 22 with them, the list included. A round checks 3 items without
+ * people (about 16) and 1 with them (about 22), so a Check again straight after (about 22 more) still
+ * fits in the 50 a minute the manifest allows. Lists of many pages can still pass it: our limiter's
+ * busy on a read stops the round there and keeps no try, so the item stays due; busy on a timing call
+ * keeps the check as untimed (some people show no time) and the round goes on. One background round
+ * a brand a minute.
  */
 
 /** A check older than this is checked again when the Room tab opens. */
 export const ROOM_VIEWS_STALE_MS = 3_600_000;
-/** The most items one round checks: 3, or 2 while it asks who opened each (personal data on). */
+/** The most items one round checks: 3, or 1 while it asks who opened each (personal data on), so a Check again still fits in the minute. */
 export const ROOM_VIEWS_BATCH = 3;
-export const ROOM_VIEWS_BATCH_PEOPLE = 2;
+export const ROOM_VIEWS_BATCH_PEOPLE = 1;
 export const roomViewsBatch = (people: boolean) => (people ? ROOM_VIEWS_BATCH_PEOPLE : ROOM_VIEWS_BATCH);
 /** Background rounds per brand: one a minute, however many people open the tab, and a cap an hour. */
 export const ROOM_VIEWS_LIMIT: RateLimitConfig = { prefix: "raise_room_views", burstLimit: 1, hourlyLimit: 30 };
@@ -98,9 +107,11 @@ export function papermarkViewId(raw: string): string | null {
 
 /**
  * The shown Papermark items not checked or tried for an hour (by the later of the two, for the link
- * the item has now), oldest first, up to 3 (2 with personal data on). A check that doesn't match what
+ * the item has now), oldest first, up to 3 (1 with personal data on). A check that doesn't match what
  * personal data says now is due at once (unless a try failed within the hour): off, one that still
- * names people, so the next round clears the names; on, a check made without asking who opened it.
+ * keeps anything about people (keepsPeople), so the next round clears it; on, a check made without
+ * asking who opened it. First, outside that count, each link to a document inside a data room whose
+ * check doesn't say so yet: it costs no call, and once it says so it is never due again.
  */
 export function staleViews(room: Pick<RoomState, "items"> | null, now: Date, max?: number, people = isRoomViewsPeopleEnabled()): string[] {
   if (!room) return [];
@@ -110,14 +121,17 @@ export function staleViews(room: Pick<RoomState, "items"> | null, now: Date, max
   const triedAt = (s: RoomItemState) => (s.viewsTried && s.viewsTried.link === s.link ? Date.parse(s.viewsTried.at) || 0 : 0);
   const mismatched = (s: RoomItemState) => {
     const v = current(s);
-    return !!v && (people ? v.state === "ok" && v.withPeople !== true : v.people.length > 0);
+    return !!v && (people ? v.state === "ok" && v.withPeople !== true : keepsPeople(v));
   };
   const since = (s: RoomItemState) => (mismatched(s) ? triedAt(s) : Math.max(checkedAt(s), triedAt(s)));
-  return Object.entries(room.items)
-    .filter(([, s]) => !s.hidden && isPapermarkItem(s) && !(since(s) > cutoff))
+  const shown = Object.entries(room.items).filter((e): e is [string, RoomItemState & { link: string }] => !e[1].hidden && isPapermarkItem(e[1]));
+  const inRoom = shown.filter(([, s]) => papermarkRoomDocument(s.link) && current(s)?.state !== "in_room").map(([id]) => id);
+  const due = shown
+    .filter(([, s]) => !papermarkRoomDocument(s.link) && !(since(s) > cutoff))
     .sort(([, a], [, b]) => since(a) - since(b))
     .slice(0, max ?? roomViewsBatch(people))
     .map(([id]) => id);
+  return [...inRoom, ...due];
 }
 
 /** An item whose check couldn't finish, and why: the connector's code for a failed read, or null. */
@@ -170,23 +184,13 @@ export function viewersOf(rows: UseResult["reads"][number]["rows"], max: number 
 /** The person ids the checks name. */
 const namedIn = (writes: readonly RoomViewsWrite[]) => [...new Set(writes.flatMap((w) => w.views?.people.map((p) => p.person) ?? []))];
 
-/**
- * Which of these ids are still the brand's people, read now: not missing and not deleted. A read that
- * fails counts as gone before a write (`unread: "gone"`), so no one unconfirmed is kept, and as still
- * here after it (`unread: "here"`), so only someone confirmed gone is erased.
- */
-async function stillHere(ctx: TenantContext, ids: readonly string[], db: FirestoreLike | undefined, unread: "gone" | "here"): Promise<Set<string>> {
+/** Which of these ids are still the brand's people, read now: not missing and not deleted. A read that fails counts as gone, so no one unconfirmed is kept. */
+async function stillHere(ctx: TenantContext, ids: readonly string[], db?: FirestoreLike): Promise<Set<string>> {
   const contacts = forTenant(ctx, db).contacts;
   const here = new Set<string>();
   await Promise.all(
     ids.map(async (id) => {
-      let c: Record<string, unknown> | null;
-      try {
-        c = (await contacts.getById(id)) as unknown as Record<string, unknown> | null;
-      } catch {
-        if (unread === "here") here.add(id);
-        return;
-      }
+      const c = (await contacts.getById(id).catch(() => null)) as unknown as Record<string, unknown> | null;
       if (c && c.status !== "deleted") here.add(id);
     }),
   );
@@ -200,7 +204,7 @@ async function stillHere(ctx: TenantContext, ids: readonly string[], db: Firesto
 async function withoutGone(ctx: TenantContext, writes: RoomViewsWrite[], db?: FirestoreLike): Promise<RoomViewsWrite[]> {
   const ids = namedIn(writes);
   if (!ids.length) return writes;
-  const here = await stillHere(ctx, ids, db, "gone");
+  const here = await stillHere(ctx, ids, db);
   return writes.map((w) => {
     if (!w.views) return w;
     const people = w.views.people.filter((p) => here.has(p.person));
@@ -219,16 +223,16 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   const room = await readRoom(ctx, deps.db);
   if (!room) return round;
   const people = isRoomViewsPeopleEnabled();
-  const targets = itemIds
-    .slice(0, roomViewsBatch(people))
-    .map((id) => [id, room.items[id]] as const)
-    .filter((e): e is readonly [string, RoomItemState & { link: string }] => isPapermarkItem(e[1]));
-  if (!targets.length) return round;
+  const items = itemIds.map((id) => [id, room.items[id]] as const).filter((e): e is readonly [string, RoomItemState & { link: string }] => isPapermarkItem(e[1]));
+  // A link to a document inside a data room is never asked about (papermarkRoomDocument), and takes no place in the round.
+  const inRoom = items.filter(([, s]) => papermarkRoomDocument(s.link));
+  const targets = items.filter(([, s]) => !papermarkRoomDocument(s.link)).slice(0, roomViewsBatch(people));
+  if (!targets.length && !inRoom.length) return round;
   const read = deps.read ?? readByUse;
   const useDeps: UseDeps = { ...deps.connectors, db: deps.db, job: "raise_room", ...(deps.now ? { now: deps.now() } : {}) };
   const at = () => (deps.now?.() ?? new Date()).toISOString();
   const empty = (link: string, state: RoomViews["state"]): RoomViews => ({ at: at(), link, state, views: null, viewers: null, seconds: null, people: [], others: 0 });
-  const writes: RoomViewsWrite[] = [];
+  const writes: RoomViewsWrite[] = inRoom.map(([itemId, s]) => ({ itemId, views: empty(s.link, "in_room") }));
   /**
    * A check that couldn't finish: kept as a try beside the last check, but never for our own limiter's
    * busy, which leaves the item due to go first next time. An answer that says to slow down ends the round.
@@ -242,16 +246,16 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   const record = async () => {
     const kept = await withoutGone(ctx, writes, deps.db);
     round.recorded = await recordRoomViews(ctx, kept, deps.db);
-    // Once more after the write: anyone erased between the read above and the commit comes off again.
-    // An erase that fails here leaves them to the erase job, which takes them off once more after the
-    // contact is deleted, so the check itself still stands.
+    // Once more after the write: anyone erased between the read above and the commit, or not read
+    // now, comes off again. An erase that fails is tried once more, then the round fails with it.
     const named = namedIn(kept);
     if (named.length) {
-      const here = await stillHere(ctx, named, deps.db, "here");
-      for (const id of named) if (!here.has(id)) await eraseRoomViews(ctx, id, deps.db).catch(() => 0);
+      const here = await stillHere(ctx, named, deps.db);
+      for (const id of named) if (!here.has(id)) await eraseRoomViews(ctx, id, deps.db).catch(() => eraseRoomViews(ctx, id, deps.db));
     }
     return round;
   };
+  if (!targets.length) return record();
 
   const listed = await read(ctx, "room.views", { measures: [], by: "link", period: "last_28_days", shape: "records", limit: LIVE_LIMITS.maxListRows }, useDeps);
   const slow = listed.failed.find((f) => SLOW_DOWN.has(f.code));
@@ -299,7 +303,8 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
     }
     const one = { connectionIds: [found.connectionId], id: found.link };
     let totals: Pick<RoomViews, "views" | "viewers" | "seconds"> = { views: null, viewers: null, seconds: null };
-    if (found.target?.toLowerCase() !== "dataroom") {
+    const dataroom = found.target?.toLowerCase() === "dataroom";
+    if (!dataroom) {
       const t = await read(ctx, "room.views", { measures: ["pmLinkViews", "pmLinkViewers", "pmViewSeconds"], by: "link", period: "last_28_days", ...one }, useDeps);
       const row = t.reads[0]?.rows[0];
       const refused = t.reads.length ? null : (t.failed[0] ?? { code: null });
@@ -329,7 +334,7 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
       // A timing call that failed (our limiter's busy, say) leaves the rest untimed: the line says so.
       untimed = r.notes.includes(detailFailedNote(r.connector));
     }
-    const flags = { ...(moreViews ? { more: true } : {}), ...(people ? { withPeople: true } : {}), ...(untimed ? { untimed: true } : {}) };
+    const flags = { ...(moreViews ? { more: true } : {}), ...(people ? { withPeople: true } : {}), ...(untimed ? { untimed: true } : {}), ...(dataroom ? { dataroom: true } : {}) };
     writes.push({ itemId, views: { at: at(), link: s.link, state: "ok", ...totals, people: viewers, others, ...flags } });
   }
   return record();
@@ -346,7 +351,7 @@ function afterResponse(task: () => Promise<unknown>): void {
 }
 
 /**
- * When the Room tab opens: check up to 3 Papermark items (2 with personal data on) not checked or
+ * When the Room tab opens: check up to 3 Papermark items (1 with personal data on) not checked or
  * tried for an hour, after the response, within the brand's limit on background rounds (one a
  * minute). Does nothing with room views off or nothing stale.
  */
@@ -378,20 +383,29 @@ export const UNNAMED_PERSON = "A person without a name";
  * The room as shown, with each person who opened a Papermark link named from the brand's own people,
  * read now. Someone no longer in the brand (deleted, never this brand's, or not read) is left out and
  * counted with everyone else, so the line says how many aren't in People. Nothing is read when no
- * item lists anyone.
+ * item lists anyone. Someone read as gone (no record, or deleted; not a read that failed) is also
+ * erased from the room (eraseRoomViews), so a check that kept them after their erase doesn't keep
+ * them for long; an erase that fails here waits for the next read.
  */
 export async function withViewerNames<V extends { items: Array<{ views: { people: Array<{ person: string; name?: string }>; others?: number } | null }> }>(ctx: TenantContext, view: V, db?: FirestoreLike): Promise<V> {
   const ids = [...new Set(view.items.flatMap((i) => i.views?.people.map((p) => p.person) ?? []))].slice(0, MAX_NAMED);
   if (!ids.length) return view;
   const contacts = forTenant(ctx, db).contacts;
   const names = new Map<string, string>();
+  const gone: string[] = [];
   await Promise.all(
     ids.map(async (id) => {
-      const c = (await contacts.getById(id).catch(() => null)) as unknown as Record<string, unknown> | null;
-      if (!c || c.status === "deleted") return;
-      names.set(id, nameOf(c) ?? UNNAMED_PERSON);
+      let c: Record<string, unknown> | null;
+      try {
+        c = (await contacts.getById(id)) as unknown as Record<string, unknown> | null;
+      } catch {
+        return;
+      }
+      if (!c || c.status === "deleted") gone.push(id);
+      else names.set(id, nameOf(c) ?? UNNAMED_PERSON);
     }),
   );
+  for (const id of gone) await eraseRoomViews(ctx, id, db).catch(() => 0);
   return {
     ...view,
     items: view.items.map((i) => {

@@ -12,7 +12,7 @@ import { removeFromSentUpdates } from "@/lib/raise/updates/store";
 import { forgetInPastedLists } from "@/lib/crm/paste/review";
 import { eraseRoomLinks } from "@/lib/raise/room/links";
 import { eraseRoomChatPerson } from "@/lib/raise/room/chat/store";
-import { eraseRoomViews } from "@/lib/raise/room/store";
+import { RoomNamesErasedPerson, eraseRoomViews } from "@/lib/raise/room/store";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -55,10 +55,22 @@ export async function processContactEraseJob(
   // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
   let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
   // And their id off each Papermark item's last check (RAISE_ROOM_VIEWS_ENABLED): a check that read
-  // them before the contact went can write them after it, and a retry clears that.
-  await eraseRoomViews(ctx, contactId, db);
+  // them before the contact went can write them after it, and a retry clears that. A room that
+  // doesn't read and can't be written without them doesn't stop the rest of the erase here: step 4b
+  // tries again and keeps the contact if it still fails. Unless the contact is already gone, when
+  // this is the last place it can fail the job, so it runs again.
+  let roomViews: RoomNamesErasedPerson | null = null;
+  try {
+    await eraseRoomViews(ctx, contactId, db);
+  } catch (err) {
+    if (!(err instanceof RoomNamesErasedPerson)) throw err;
+    roomViews = err;
+  }
   const contact = await repo.contacts.getById(contactId);
-  if (!contact) return "done"; // already erased — idempotent
+  if (!contact) {
+    if (roomViews) throw roomViews;
+    return "done"; // already erased: idempotent
+  }
 
   const email = contact.email ?? null;
   const companyId = contact.companyId ?? null;
@@ -141,7 +153,8 @@ export async function processContactEraseJob(
   // Their data room link (RAISE_ROOM_LINKS_ENABLED), whatever any switch says: it stops working first,
   // then leaves the brand's room. Then their Ask the room questions and their place on its off list
   // (ROOM_CHAT_ENABLED), so none is kept after their link has gone. And their id off the last check of
-  // each Papermark item they opened (RAISE_ROOM_VIEWS_ENABLED).
+  // each Papermark item they opened (RAISE_ROOM_VIEWS_ENABLED): a room that doesn't read and can't be
+  // written without them (RoomNamesErasedPerson) stops the job here, so the contact stays to try again.
   await eraseRoomLinks(ctx, contactId, { db });
   await eraseRoomChatPerson(ctx, contactId, { db });
   await eraseRoomViews(ctx, contactId, db);

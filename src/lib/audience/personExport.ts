@@ -10,6 +10,7 @@ import { readListsSetting } from "@/lib/lists/definitions";
 import type { ListEntry } from "@/lib/types/list";
 import type { RecordField } from "@/lib/types/recordField";
 import { roomQuestionForExport } from "@/lib/raise/room/chat/questions";
+import { roomOpenedFor } from "@/lib/raise/room/store";
 
 /**
  * Everything YouGrow holds about one product user, as the stored documents — for
@@ -190,7 +191,8 @@ const SIGNUP_SECRET = new Set(["verificationToken"]);
  * ones the record links and any with their address), and their event history and agent actions
  * (each row once: one already in a product's section is not repeated), and their field values
  * with each field's label, archived ones marked, the voice chat themes that hold one of their
- * sign-ups (ADR-0032), and the lists they are in (piece E). What "Erase everywhere"
+ * sign-ups (ADR-0032), the lists they are in (piece E), and the data room items whose Papermark check
+ * names them. What "Erase everywhere"
  * deletes (src/lib/crm/eraseWorker.ts): a store added to one belongs in the other.
  */
 export async function exportWholePerson(
@@ -252,10 +254,12 @@ export async function exportWholePerson(
     ...(inLists.full ? ["lists"] : []),
   ];
   // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
-  // And what they asked on their data room page (Ask the room, ROOM_CHAT_ENABLED), by equality only.
-  const [voiceThemes, roomQuestions] = await Promise.all([
+  // And what they asked on their data room page (Ask the room, ROOM_CHAT_ENABLED), by equality only,
+  // and the data room items whose last Papermark check names them (RAISE_ROOM_VIEWS_ENABLED), whatever any switch says.
+  const [voiceThemes, roomQuestions, roomOpened] = await Promise.all([
     themesForExport(ctx, [...signups.values()], deps.db),
     repo.roomQuestions.find({ where: [["personId", "==", contact.id]], limit: limit("roomQuestions") }).catch(() => []),
+    roomOpenedFor(ctx, contact.id, deps.db),
   ]);
   if (roomQuestions.length >= limit("roomQuestions")) full.push("roomQuestions");
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
@@ -278,6 +282,8 @@ export async function exportWholePerson(
       ...(voiceThemes.length ? { voiceThemes } : {}),
       // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
       ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
+      // Each item by its name, with when they last opened its Papermark link and for how long.
+      ...(roomOpened.length ? { roomOpened } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

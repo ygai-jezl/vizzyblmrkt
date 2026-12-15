@@ -372,6 +372,10 @@ export const ROOM_VIEWS_WORDS = {
       ? "Not opened yet."
       : `Opened ${views === 1 ? "once" : `${views} times`}${viewers ? ` by ${viewers === 1 ? "1 person" : `${viewers} people`}` : ""}.`,
   noTotals: "Papermark keeps no totals for a data room link.",
+  /** A document link Papermark gave no totals for. */
+  noLinkTotals: "Papermark gave no totals for this link.",
+  /** A link to one document inside a data room: Papermark counts views for the room's own link only. */
+  inRoom: "This is one document in a Papermark data room, and Papermark counts views for the data room's own link. Add that link as an item to see who opened the room.",
   more: (n: number) => (n === 1 ? "1 more person" : `${n} more people`),
   /** When no one is named: everyone who opened it is outside the brand's People. */
   outside: (n: number) => (n === 1 ? "1 person not in your People" : `${n} people not in your People`),
@@ -386,7 +390,7 @@ export const ROOM_VIEWS_WORDS = {
   noConnection: "No Papermark connection here that members and Vizzy may both read. Connect Papermark, then tick both on Connected.",
   /** The last try that couldn't finish: the link wasn't in a list Papermark cut short, or a read failed. */
   cutShort: ROOM_MESSAGES.views_cut_short!,
-  failed: "The last check couldn't read Papermark.",
+  failed: "The last try couldn't read Papermark.",
   checked: (ago: string) => `Checked ${ago}`,
   tried: (ago: string) => `Last tried ${ago}`,
   /** A Papermark item with no check for its link yet. */
@@ -407,13 +411,14 @@ export function viewerWords(p: { name?: string; at: string; seconds: number | nu
  * or why no one is named (only on a check that asked who opened it). The same lines Vizzy reads.
  */
 export function viewsLines(
-  v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean; withPeople?: boolean; untimed?: boolean },
+  v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean; withPeople?: boolean; untimed?: boolean; dataroom?: boolean },
   nowMs: number,
   people: boolean,
 ): string[] {
   if (v.state === "not_listed") return [ROOM_VIEWS_WORDS.notListed];
   if (v.state === "no_connection") return [ROOM_VIEWS_WORDS.noConnection];
-  const lines = [v.views === null ? ROOM_VIEWS_WORDS.noTotals : ROOM_VIEWS_WORDS.opened(v.views, v.viewers)];
+  if (v.state === "in_room") return [ROOM_VIEWS_WORDS.inRoom];
+  const lines = [v.views !== null ? ROOM_VIEWS_WORDS.opened(v.views, v.viewers) : v.dataroom ? ROOM_VIEWS_WORDS.noTotals : ROOM_VIEWS_WORDS.noLinkTotals];
   if (!people) return lines;
   const named = v.people.filter((p) => p.name).map((p) => viewerWords(p, nowMs));
   const who = [...named, ...(v.others ? [named.length ? ROOM_VIEWS_WORDS.more(v.others) : ROOM_VIEWS_WORDS.outside(v.others)] : [])];
@@ -430,7 +435,7 @@ export function viewsLines(
  * then "Last tried 5 minutes ago".
  */
 export function viewsItemLines(
-  item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more" | "withPeople" | "untimed"> | null; viewsTried: RoomViewsTriedView | null },
+  item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more" | "withPeople" | "untimed" | "dataroom"> | null; viewsTried: RoomViewsTriedView | null },
   nowMs: number,
   people: boolean,
 ): { lines: string[]; when: string[] } {

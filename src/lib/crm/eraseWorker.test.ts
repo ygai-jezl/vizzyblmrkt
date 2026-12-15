@@ -534,11 +534,33 @@ describe("an erase and the data room's Papermark checks, with every switch off",
     expect(keptIds(db)).toContain(ben);
   });
 
-  it("stops before the person is deleted when the room doesn't read but names them", async () => {
+  it("takes the check off a room that doesn't read, as it is, and erases the person", async () => {
     const db = new FakeFirestore();
     db.seed("contacts", ada, { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [] });
     db.seed("raise_docs", roomDocId("ten_A"), room([ada], { kit: "not a kit" }));
+    expect(await processContactEraseJob(ctx, adaJob, db)).toBe("done");
+    expect(db.raw("contacts", ada)).toBeUndefined();
+    const left = db.raw("raise_docs", roomDocId("ten_A")) as { kit: string; items: Record<string, Record<string, unknown>> };
+    expect(JSON.stringify(left)).not.toContain(ada);
+    expect(left.kit).toBe("not a kit");
+    expect(left.items.s_key_numbers).toEqual({ link: LINK, where: "papermark", at });
+  });
+
+  it("a room that can't be written without them doesn't stop the rest, but keeps the contact for the job to run again", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", ada, { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [{ campaignId: "camp1", signupId: "s1" }] });
+    db.seed("signups", "s1", { tenantId: "ten_A", campaignId: "camp1", email: "ada@example.test" });
+    // Its items aren't a list of items at all, and name her.
+    db.seed("raise_docs", roomDocId("ten_A"), room([], { kit: "not a kit", items: `a room naming ${ada}` }));
     await expect(processContactEraseJob(ctx, adaJob, db)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+    // Her sign-up went; she stays, so the job can run again.
+    expect(db.raw("signups", "s1")).toBeUndefined();
     expect(db.raw("contacts", ada)).toBeDefined();
+  });
+
+  it("with the contact already gone, a room that can't be written without them fails the job, so it runs again", async () => {
+    const db = new FakeFirestore();
+    db.seed("raise_docs", roomDocId("ten_A"), room([], { kit: "not a kit", items: `a room naming ${ada}` }));
+    await expect(processContactEraseJob(ctx, adaJob, db)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
   });
 });

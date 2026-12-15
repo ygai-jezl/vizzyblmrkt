@@ -8,16 +8,17 @@ import { connect, setGrants } from "@/lib/connectors/service";
 import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "@/lib/connectors/testing/mcpServer";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { papermarkManifest } from "@/lib/connectors/manifests/papermark";
-import { roomAdminChange } from "./api";
+import { roomAdminChange, type RoomRead } from "./api";
 import { ROOM_VIEWS_BATCH_PEOPLE, checkRoomViews, staleViews } from "./papermark";
 import { readRoom } from "./store";
 
 /**
  * A round of Papermark checks against the connectors' own per request limiter (50 a minute for a
- * connection and for a brand), through a made-up Papermark MCP server: two items with people on,
- * each opened by twelve of the brand's people (the connector times the latest view of ten), fit in one minute; a third in the same minute meets our limiter's
- * busy, which keeps no try, so the item stays due and goes first next time. Every link, person and
- * number is invented, and the people are at example.test.
+ * connection and for a brand), through a made-up Papermark MCP server, each link opened by twelve of
+ * the brand's people (the connector times the latest view of ten). With people on, a background round
+ * checks one item, so an admin's Check again straight after still fits in the minute; a third check
+ * in the same minute meets our limiter's busy, which keeps no try, so the item stays due and goes
+ * first next time. Every link, person and number is invented, and the people are at example.test.
  */
 
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -47,6 +48,7 @@ const setup = () => ({ db, transport: server.transport, limit: async () => false
 /** The connectors' own limiter, as it runs in production, on this test's store. */
 const realLimit = (subject: string, config: RateLimitConfig) => isRateLimited(subject, config, { db });
 const checkDeps = () => ({ db, now: () => NOW, connectors: { transport: server.transport, limit: realLimit, log: () => {} } });
+const roomDeps = () => ({ ...checkDeps(), granted: async () => true, log: () => {} });
 
 beforeEach(async () => {
   db = new FakeFirestore();
@@ -67,32 +69,37 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a round of Papermark checks and the connectors' limiter", () => {
-  it("checks 2 items with people on inside the 50 calls a minute, and a third in the same minute keeps no try and stays due", async () => {
+  it("with people on, checks 1 item a round, so a Check again straight after fits in the 50 calls a minute, and a third keeps no try and stays due", async () => {
     const per = papermarkManifest.api.limits;
     expect(Math.min(per.connection.perMinute, per.brand.perMinute)).toBe(50);
     const due = staleViews(await readRoom(A, db), NOW);
-    expect(due).toEqual(["s_key_numbers", "s_cap_table"]);
+    expect(due).toEqual(["s_key_numbers"]);
     expect(due).toHaveLength(ROOM_VIEWS_BATCH_PEOPLE);
 
+    // The round when the Room tab opens.
     const first = await checkRoomViews(A, ["s_key_numbers", "s_cap_table", "s_forecast"], checkDeps());
-    expect(first).toEqual({ recorded: 2, failed: 0, stopped: null, failures: [] });
-    // The budget papermark.ts counts: 4 requests for the list, then 18 an item (4 for its totals, 4 for who opened it, 10 timed).
-    expect(server.requests).toHaveLength(40);
-    // Ten views timed for each item, the most a read times, so no line says a time wasn't read.
-    expect(toolCalls(server.requests).filter((c) => c.name === "get_view_analytics")).toHaveLength(20);
+    expect(first).toEqual({ recorded: 1, failed: 0, stopped: null, failures: [] });
+    // The budget papermark.ts counts: 4 requests for the list, then 18 for the item (4 for its totals, 4 for who opened it, 10 timed).
+    expect(server.requests).toHaveLength(22);
+    // Ten views timed, the most a read times, so no line says a time wasn't read.
+    expect(toolCalls(server.requests).filter((c) => c.name === "get_view_analytics")).toHaveLength(10);
     const after = (await readRoom(A, db))!;
-    for (const item of ["s_key_numbers", "s_cap_table"]) {
-      expect(after.items[item]!.views, item).toMatchObject({ state: "ok", views: 12, withPeople: true });
-      expect(after.items[item]!.views!.people).toHaveLength(12);
-      expect(after.items[item]!.views!.people[0]).toEqual({ person: personOf(0), at: viewsOf("lnk_1")[0]!.viewed_at, seconds: 50 });
-      expect(after.items[item]!.views!.untimed).toBeUndefined();
-    }
+    expect(after.items.s_key_numbers!.views).toMatchObject({ state: "ok", views: 12, withPeople: true });
+    expect(after.items.s_key_numbers!.views!.people).toHaveLength(12);
+    expect(after.items.s_key_numbers!.views!.people[0]).toEqual({ person: personOf(0), at: viewsOf("lnk_1")[0]!.viewed_at, seconds: 50 });
+    expect(after.items.s_key_numbers!.views!.untimed).toBeUndefined();
 
-    // The same minute: the third item meets our own limiter. No try is kept for that, and the round stops.
-    const second = await checkRoomViews(A, ["s_forecast"], checkDeps());
-    expect(second.stopped).toBe("slow_down");
-    expect(second.recorded).toBe(0);
-    expect(second.failures).toEqual([{ itemId: "s_forecast", state: "failed", code: "busy" }]);
+    // An admin presses Check again on another item in the same minute: it fits.
+    const again = await roomAdminChange(A, { op: "views", id: "s_cap_table" }, roomDeps());
+    expect(again.status).toBe(200);
+    expect((again.body as RoomRead).room.items.find((i) => i.id === "s_cap_table")!.views).toMatchObject({ state: "ok", views: 12, untimed: false });
+    expect(server.requests).toHaveLength(44);
+
+    // A third check in the same minute meets our own limiter. No try is kept for that, and the round stops.
+    const third = await checkRoomViews(A, ["s_forecast"], checkDeps());
+    expect(third.stopped).toBe("slow_down");
+    expect(third.recorded).toBe(0);
+    expect(third.failures).toEqual([{ itemId: "s_forecast", state: "failed", code: "busy" }]);
     const later = (await readRoom(A, db))!;
     expect(later.items.s_forecast!.views).toBeUndefined();
     expect(later.items.s_forecast!.viewsTried).toBeUndefined();

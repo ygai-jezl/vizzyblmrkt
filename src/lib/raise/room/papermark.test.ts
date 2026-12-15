@@ -184,13 +184,17 @@ describe("checking a Papermark item", () => {
     await tab();
     const after = await stored();
     for (const id of ["s_key_numbers", "s_cap_table"]) expect(after.items[id]!.views!.people.map((p) => p.person), id).toEqual([ben]);
-    // Vizzy's read does the same.
+    // Vizzy's read does the same, for someone named on a hidden item only.
     db.seed("contacts", ada, { tenantId: "ten_acme", contactKey: "ada@example.test", email: "ada@example.test", status: "active", firstName: "Ada" });
     clock = new Date(NOW.getTime() + 2 * HOUR);
-    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    const at = clock.toISOString();
+    await recordRoomViews(ACME, [{ itemId: "s_cap_table", views: { at, link: LINK, state: "ok", views: 7, viewers: 3, seconds: null, people: [{ person: ada, at, seconds: 30 }], others: 0, withPeople: true } }], db);
+    expect((await stored()).items.s_cap_table!.hidden).toBe(true);
+    expect(JSON.stringify((await stored()).items.s_key_numbers)).not.toContain(ada);
+    expect(JSON.stringify((await stored()).items.s_cap_table)).toContain(ada);
     await forTenant(ACME, db).contacts.update(ada, { status: "deleted" } as never);
     expect((await roomAgentRead(ACME, deps())).status).toBe(200);
-    expect(JSON.stringify((await stored()).items.s_key_numbers)).not.toContain(ada);
+    expect(JSON.stringify(await stored())).not.toContain(ada);
   });
 
   it("once personal data is off, the next read of the Room tab clears people from every item, hidden ones too, without calling Papermark", async () => {

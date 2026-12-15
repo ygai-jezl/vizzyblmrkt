@@ -160,7 +160,9 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
   if (!read.ok) return { status: 409, body: { error: "room_unreadable" } };
   const people = isRoomViewsPeopleEnabled();
   const shown = roomView(read.room, undefined, { files: isRoomDriveEnabled(), views: isRoomViewsEnabled(), people });
-  const v = people ? await withViewerNames(ctx, shown, deps.db) : shown;
+  // Named with hidden items too, as the tab does, so anyone gone is swept off those as well.
+  const named = people ? await withViewerNames(ctx, { items: [...shown.items, ...shown.hidden] }, deps.db) : null;
+  const v = named ? { ...shown, items: named.items.slice(0, shown.items.length), hidden: named.items.slice(shown.items.length) } : shown;
   const nowMs = (deps.now ?? (() => new Date()))().getTime();
   const byItem = new Map(waiting.map((w) => [w.itemId, w] as const));
   const items: RoomItemForVizzy[] = v.items.map((i) => {

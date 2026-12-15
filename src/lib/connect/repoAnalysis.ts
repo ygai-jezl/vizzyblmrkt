@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
+import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
@@ -35,8 +36,11 @@ export const ANALYSES_PER_DAY = 10;
 export const PROPOSALS_PER_DAY = 5;
 /** How long a map learned from code waits for review before a proposal may take its place on the tab. */
 export const CODE_MAP_REVIEW_DAYS = 14;
-/** Today's runs a brand's caps read: every Learn from repo run and proposal a day can hold, with room to spare. */
+/** Today's runs Learn from repo's cap reads: every run and proposal a day can hold, with room to spare. */
 const TODAY_WINDOW = ANALYSES_PER_DAY + 4 * PROPOSALS_PER_DAY;
+
+/** A proposal's id: one of the brand's PROPOSALS_PER_DAY for the UTC day, so the cap holds however many calls arrive at once. */
+const proposalId = (tenantId: string, dayStart: string, slot: number) => `ra_b44_${tenantId}_${dayStart.slice(0, 10).replace(/-/g, "")}_${slot}`;
 
 export function newAnalysisId(): string {
   return `ra_${randomBytes(12).toString("hex")}`;
@@ -124,8 +128,8 @@ export async function startRepoAnalysis(
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  // Today's runs, past the maps Base44's AI proposed (their own cap, PROPOSALS_PER_DAY, which proposeProductMap holds
-  // to after its write): the window holds them all, with room for the few that land at the same moment.
+  // Today's runs, past the maps Base44's AI proposed (their own cap: at most PROPOSALS_PER_DAY, one id each), so the
+  // window holds them all, with room to spare.
   const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: TODAY_WINDOW });
   const recent = today.filter((a) => a.source !== "base44");
   if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
@@ -145,7 +149,8 @@ export async function startRepoAnalysis(
     map: null,
     stats: null,
     error: null,
-    createdAt: now,
+    // Stamped as it is written, so a proposal kept while this one was checked is never newer than it.
+    createdAt: new Date(deps.nowMs ?? Date.now()).toISOString(),
     createdBy: ctx.email ?? ctx.userId ?? null,
   });
   // The Job can't refresh a GitLab token: make sure the stored one outlasts the run.
@@ -198,7 +203,7 @@ export interface ProposedFact {
  * accepting it at that moment still can; a proposal on a later day than it was replaced deletes it,
  * so a product keeps only the day's replaced proposals besides the ones people accepted. No other
  * feature uses a proposal's map (mapIsUsable), and it never enters the agent record.
- * PROPOSALS_PER_DAY a brand, apart from Learn from repo's cap.
+ * PROPOSALS_PER_DAY a brand a UTC day, one id each (proposalId), apart from Learn from repo's cap.
  */
 export async function proposeProductMap(
   ctx: TenantContext,
@@ -226,43 +231,50 @@ export async function proposeProductMap(
   const now = new Date(nowMs).toISOString();
   const rows = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // A run counts as learning for a day at most: a Job that died leaves its run "running", and nothing else ends it.
+  // Any run learning holds a proposal back, not only the newest row, and the newest learned from code is the one
+  // that may wait for review.
   const learning = (a: RepoAnalysis) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
-  const newest = rows[0];
-  if (newest && newest.source !== "base44") {
-    if (learning(newest)) return fail(409, "analysis_in_progress");
+  if (rows.some(learning)) return fail(409, "analysis_in_progress");
+  const newestCode = rows.find((a) => a.source !== "base44");
+  if (newestCode) {
     // A map with something to review waits for a person; one that found nothing never holds a proposal back.
     const found = (map: ProductMap | null) => (map ? map.onboardingSteps.length + map.events.length + map.traits.length + map.facts.length + map.glossary.length : 0);
-    const waits = !newest.acceptedAt && (newest.status === "done" || newest.status === "incomplete") && found(readMap(newest)) > 0;
-    if (waits && nowMs - Date.parse(newest.createdAt) < CODE_MAP_REVIEW_DAYS * 86_400_000) return fail(409, "code_map_waiting");
+    const waits = !newestCode.acceptedAt && (newestCode.status === "done" || newestCode.status === "incomplete") && found(readMap(newestCode)) > 0;
+    if (waits && nowMs - Date.parse(newestCode.createdAt) < CODE_MAP_REVIEW_DAYS * 86_400_000) return fail(409, "code_map_waiting");
   }
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  const proposedToday = async () => (await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: TODAY_WINDOW })).filter((a) => a.source === "base44");
-  if ((await proposedToday()).length >= PROPOSALS_PER_DAY) return fail(429, "proposals_daily_cap");
 
-  const id = newAnalysisId();
-  const analysis = await repo.repoAnalyses.create(id, {
-    connectionId,
-    productName: conn.name,
-    repos: [],
-    source: "base44",
-    status: "done",
-    map: parsed.data,
-    stats: null,
-    error: null,
-    createdAt: now,
-    finishedAt: now,
-    createdBy: ctx.email ?? ctx.userId ?? null,
-  });
-  // Calls at the same moment each read the cap before any wrote: kept or not is settled after the write, the
-  // earliest first, so the brand gets PROPOSALS_PER_DAY. Then a learn from the repo started while this was checked
-  // goes first. Either way this one, kept a moment ago and seen by no one, goes.
-  const order = (a: RepoAnalysis, b: RepoAnalysis) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
-  const overCap = (await proposedToday()).sort(order).findIndex((a) => a.id === id) >= PROPOSALS_PER_DAY;
+  // The day's cap is its ids: each create takes the next free one atomically, and a sixth finds none.
+  let id = "";
+  let analysis: RepoAnalysis | null = null;
+  for (let slot = 0; slot < PROPOSALS_PER_DAY && !analysis; slot += 1) {
+    id = proposalId(ctx.tenantId, dayStart, slot);
+    try {
+      analysis = await repo.repoAnalyses.create(id, {
+        connectionId,
+        productName: conn.name,
+        repos: [],
+        source: "base44",
+        status: "done",
+        map: parsed.data,
+        stats: null,
+        error: null,
+        createdAt: now,
+        finishedAt: now,
+        createdBy: ctx.email ?? ctx.userId ?? null,
+      });
+    } catch (e) {
+      if (!(e instanceof TenantIsolationError)) throw e;
+    }
+  }
+  if (!analysis) return fail(429, "proposals_daily_cap");
+  // A learn from the repo started while this was checked goes first: this one, kept a moment ago, goes, unless a
+  // person already accepted from it.
   const seen = new Set(rows.map((a) => a.id));
-  const started = !overCap && (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
-  if (overCap || started) {
-    await repo.repoAnalyses.deleteUnless(id, () => false);
-    return overCap ? fail(429, "proposals_daily_cap") : fail(409, "analysis_in_progress");
+  const started = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
+  if (started) {
+    await repo.repoAnalyses.deleteUnless(id, (cur) => Boolean(cur.acceptedAt));
+    return fail(409, "analysis_in_progress");
   }
   // The one waiting before is marked replaced, and can still be accepted from a page open on it. Ones replaced on an
   // earlier day go, so a product keeps only today's few (they count toward the cap). One a person accepted stays, as

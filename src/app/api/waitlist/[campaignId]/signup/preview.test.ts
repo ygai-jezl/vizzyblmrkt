@@ -146,12 +146,14 @@ describe("a sign-up from the preview", () => {
     expect(m.createTestSignup).not.toHaveBeenCalled();
   });
 
-  it("is an ordinary sign-up with the switch off", async () => {
+  it("is not found with the switch off, so a preview left open never makes a real sign-up", async () => {
     vi.stubEnv("SITES_PUBLISH_ENABLED", "");
     m.resolveTenantForRequest.mockResolvedValue({ tenantId: "ten_A", region: "us", source: "tenant_param" });
-    await POST(previewRequest({ email: "someone@example.com" }), params);
+    const res = await POST(previewRequest({ email: "someone@example.com" }), params);
+    expect(res.status).toBe(404);
     expect(m.createTestSignup).not.toHaveBeenCalled();
-    expect(m.resolveTenantForRequest).toHaveBeenCalled();
+    expect(m.createSignup).not.toHaveBeenCalled();
+    expect(m.sendEmail).not.toHaveBeenCalled();
   });
 });
 

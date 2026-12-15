@@ -67,7 +67,11 @@ export async function POST(
 ) {
   const { campaignId } = await params;
   if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return pagePost(req, campaignId);
-  if (isSitesPublishEnabled() && new URL(req.url).searchParams.get("preview") === "1") return previewPost(req, campaignId);
+  if (new URL(req.url).searchParams.get("preview") === "1") {
+    // A preview left open after its switch went off must never become a real, counted sign-up.
+    if (!isSitesPublishEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    return previewPost(req, campaignId);
+  }
   return signup(req, campaignId, null);
 }
 

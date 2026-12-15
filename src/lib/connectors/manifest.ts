@@ -383,9 +383,10 @@ const McpMethodSchema = z
     /**
      * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
-     * permission (token_refused), a call too many (rate_limited) or an item asked for that isn't
-     * there (not_found, which leaves the connection's health alone). Any other reason, or a text
-     * that isn't JSON, is query_refused. The provider's words are never kept.
+     * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
+     * there (item_not_found, which leaves the connection's health alone) or the provider's own
+     * fault (provider_error). Any other reason, or a text that isn't JSON, is query_refused. The
+     * provider's words are never kept.
      */
     toolErrors: z
       .object({
@@ -394,6 +395,7 @@ const McpMethodSchema = z
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
+        server: z.array(z.string().min(1).max(60)).max(5).optional(),
       })
       .strict()
       .optional(),
@@ -786,6 +788,8 @@ export const ConnectorManifestSchema = z
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
+      // Collecting retries a day until it is read; an item that isn't there would never say so.
+      if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
       if (mcp.toolErrors?.plan?.length && !m.planNeeded) ctx.addIssue({ code: "custom", message: "a connector whose tools can refuse for the plan says which plan includes the API (planNeeded)" });
     } else {
       for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {

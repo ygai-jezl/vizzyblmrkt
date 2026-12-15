@@ -528,6 +528,10 @@ describe("records, events and reads for one id", () => {
     views(nobody).joins = {};
     views(nobody).liveBy = ["link"];
     expect(issues(nobody).join()).toContain("an events stream has one key that joins on person");
+    // A connector that collects can't name missing item codes: a day would be retried without a word.
+    const collecting = clone(testMcpManifest) as unknown as { connect: Array<Record<string, unknown>> };
+    collecting.connect[0]!.toolErrors = { code: "error.code", missing: ["not_found"] };
+    expect(issues(collecting as never).join()).toContain("a connector that collects names no missing item codes");
     // A personal stream of any shape matches its people through a key that joins on person.
     const unmatched = rooms();
     unmatched.produces[0]!.personal = true;

@@ -135,10 +135,13 @@ function fillsFor(account: string, from: string, to: string, limit: number, page
   };
 }
 
+/** The longest cursor sent back: a longer one is never cut (it would be another cursor), the list stops there. */
+const MAX_CURSOR = 1000;
+
 /** The cursor a page of a list names for the next one, or null on the last page. */
 function nextCursor(data: unknown, path: string): string | null {
   const v = valueAt(data, path);
-  return (typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isFinite(v)) ? String(v).slice(0, 1000) : null;
+  return (typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isFinite(v)) ? String(v) : null;
 }
 
 /**
@@ -156,17 +159,21 @@ async function callPages(session: McpSession, block: McpStream, args: Record<str
   let cursor = nextCursor(pages[0], paging.next);
   const seen = new Set<string>();
   while (cursor && rows < limit && pages.length < paging.maxPages) {
-    // A cursor sent back unchanged would loop: the list ends there.
-    if (seen.has(cursor)) return { ok: true, pages, stoppedEarly: false, more: false };
+    // A cursor too long to send whole: stop, saying the list may go on.
+    if (cursor.length > MAX_CURSOR) return { ok: true, pages, stoppedEarly: false, more: true };
     seen.add(cursor);
     const next: Record<string, unknown> = structuredClone(args);
     placeArg(next, paging.arg, cursor);
     const r = await session.callTool(block.tool, next);
     if (!r.ok) return r;
     const data = resultData(r.result);
+    const after = nextCursor(data, paging.next);
+    // A cursor named again means the server isn't paging (it may be answering the first page again):
+    // that page is left out, and the list may go on.
+    if (after && seen.has(after)) return { ok: true, pages, stoppedEarly: false, more: true };
     pages.push(data);
     rows += countRows(data, block);
-    cursor = nextCursor(data, paging.next);
+    cursor = after;
   }
   return { ok: true, pages, stoppedEarly: !!cursor && rows < limit, more: !!cursor };
 }

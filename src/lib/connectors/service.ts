@@ -104,7 +104,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * client or its identities project, or that project being full, 503; the rest 502.
  */
 export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean; plan?: string | null }): ServiceResult<never> {
-  const status = code === "busy" ? 429 : code === "not_found" ? 404 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
+  const status = code === "busy" ? 429 : code === "item_not_found" ? 404 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
 

@@ -23,8 +23,8 @@ describe("connection health", () => {
   });
 
   it("leaves health alone when one item asked for isn't there", () => {
-    expect(healthAfterFailure(ok, "not_found", NOW)).toBeNull();
-    expect(healthAfterFailure({ ...ok, failures: 4 }, "not_found", NOW)).toBeNull();
+    expect(healthAfterFailure(ok, "item_not_found", NOW)).toBeNull();
+    expect(healthAfterFailure({ ...ok, failures: 4 }, "item_not_found", NOW)).toBeNull();
   });
 
   it("pauses after a provider's rate limit, for its Retry-After within 1 to 60 minutes", () => {

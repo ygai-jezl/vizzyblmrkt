@@ -209,6 +209,8 @@ export default function ConnectedDataHelp({
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
+  // Vizzy reads the numbers of a connector that says so (vizzy.read); the rest feed features only.
+  const forVizzy = numbers.filter((c) => c.vizzy);
   const files = help.connectors.filter((c) => c.gives === "files");
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
@@ -220,7 +222,8 @@ export default function ConnectedDataHelp({
       <H1>Connected data</H1>
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
-        {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
+        {connectorsChat && forVizzy.length === numbers.length ? " or Vizzy ask" : " ask"}.
+        {connectorsChat && forVizzy.length && forVizzy.length < numbers.length ? ` Vizzy reads those from ${names(forVizzy)}.` : null} Each connection shows exactly what it reads, and admins choose who can read it.
         {files.length
           ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
           : null}
@@ -552,7 +555,7 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
           ),
-          [help.messages.not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
+          [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

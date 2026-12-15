@@ -122,7 +122,8 @@ export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
-  if (rules.missing?.includes(reason)) return "not_found";
+  if (rules.missing?.includes(reason)) return "item_not_found";
+  if (rules.server?.includes(reason)) return "provider_error";
   return "query_refused";
 }
 

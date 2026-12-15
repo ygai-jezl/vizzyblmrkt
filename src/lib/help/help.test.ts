@@ -1137,6 +1137,15 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
+  it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
+    const text = md(true);
+    expect(text).not.toContain("read live when you or Vizzy ask");
+    const line = text.split("\n").find((l) => l.includes("Vizzy reads those from"))!;
+    expect(line).toContain("Cloudflare");
+    expect(line.split("Vizzy reads those from")[1]).not.toContain("Papermark");
+    expect(md(false)).not.toContain("Vizzy reads those from");
+  });
+
   it("has a Vizzybl section from its manifest: the key's steps, what it never does, and its quoted messages (ADR-0019)", () => {
     const text = md(true);
     expect(text).toMatch(/^## Vizzybl$/m);

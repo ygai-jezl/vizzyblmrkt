@@ -241,6 +241,19 @@ describe("Papermark through the MCP engine", () => {
     expect(checkLiveRequest(manifest, { stream: "links", by: "link", period: "last_28_days", limit: 501 }, NOW)).toEqual({ ok: false, error: "invalid_input" });
   });
 
+  it("stops, saying the list may go on, when a cursor comes back again or is too long to send whole", async () => {
+    // A server that answers the first page whatever the cursor: its repeat is left out.
+    const stuck = fakeMcpServer({ tools: tools({ list_links: () => ({ data: [link(0), link(1), link(2)], next_cursor: "c_3" }) }) });
+    const again = await live(stuck, { stream: "links", by: "link" });
+    expect(again).toMatchObject({ ok: true, more: true });
+    if (again.ok) expect(again.rows.map((r) => r.link)).toEqual(["lnk_0", "lnk_1", "lnk_2"]);
+    expect(toolCalls(stuck.requests)).toHaveLength(2);
+    // A cursor past 1,000 characters is never cut and sent.
+    const long = fakeMcpServer({ tools: tools({ list_links: () => ({ data: [link(0)], next_cursor: "c".repeat(1001) }) }) });
+    expect(await live(long, { stream: "links", by: "link" })).toMatchObject({ ok: true, more: true });
+    expect(toolCalls(long.requests)).toHaveLength(1);
+  });
+
   it("reads one link's totals over its whole life, as they stand", async () => {
     const server = fakeMcpServer({ tools: tools() });
     const r = await live(server, { stream: "link_totals", by: "link", id: "lnk_1" });
@@ -330,7 +343,8 @@ describe("Papermark through the MCP engine", () => {
       ["forbidden", "token_refused"],
       ["plan_restriction", "plan_refused"],
       ["rate_limit_exceeded", "rate_limited"],
-      ["not_found", "not_found"],
+      ["not_found", "item_not_found"],
+      ["internal_server_error", "provider_error"],
       ["something_else", "query_refused"],
     ] as const) {
       expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: refuse(code) }))), code).toMatchObject({ ok: false, code: ours });
@@ -438,7 +452,7 @@ describe("connecting Papermark, and who reads what", () => {
   it("reads a link that isn't there, or a data room link's totals, as not found, and leaves the connection well", async () => {
     await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
     for (let i = 0; i < 6; i++) {
-      expect(await readLiveFor(A, admin, ID, { stream: "link_totals", by: "link", period: "last_28_days", id: "lnk_6" }, deps())).toMatchObject({ ok: false, status: 404, error: "not_found" });
+      expect(await readLiveFor(A, admin, ID, { stream: "link_totals", by: "link", period: "last_28_days", id: "lnk_6" }, deps())).toMatchObject({ ok: false, status: 404, error: "item_not_found" });
     }
     expect(db.raw("data_connections", ID)!.health).toMatchObject({ state: "ok", failures: 0, pausedUntil: null });
     expect(await readLiveFor(A, admin, ID, { stream: "links", by: "link", period: "last_28_days" }, deps())).toMatchObject({ ok: true });

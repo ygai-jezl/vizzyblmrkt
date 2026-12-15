@@ -64,8 +64,17 @@ export const papermarkManifest: ConnectorManifestInput = {
         },
       },
       verify: { tool: "list_links", args: { limit: 1 } },
-      // A link that isn't there (deleted, or a data room link, which has no totals) is not_found: the connection stays well.
-      toolErrors: { code: "error.code", plan: ["plan_restriction"], token: ["unauthorized", "forbidden"], rate: ["rate_limit_exceeded"], missing: ["not_found"] },
+      // A link that isn't there (deleted, or a data room link, which has no totals) is item_not_found: the connection stays well.
+      // A token that can also write can't be told apart: Papermark's tools name no scopes, and a write
+      // tool answers forbidden only when called, which YouGrow never does. The steps ask for Read Only.
+      toolErrors: {
+        code: "error.code",
+        plan: ["plan_restriction"],
+        token: ["unauthorized", "forbidden"],
+        rate: ["rate_limit_exceeded"],
+        missing: ["not_found"],
+        server: ["internal_server_error"],
+      },
       permissions: ["Read Only"],
       steps: ["In Papermark, open Settings, then API Tokens. Make a token with the Read Only preset, then paste it here."],
     },

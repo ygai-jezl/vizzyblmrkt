@@ -1,3 +1,5 @@
+import { base44AppId } from "@/lib/connect/builtWith";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { serveMcp, type McpServerTool } from "@/lib/connectors/mcp/server";
 import { lookOriginFrom } from "@/lib/looks/view";
 import { inputSchemaOf } from "@/lib/work/keyTools";
@@ -18,7 +20,8 @@ import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
  * check, the body cap, the key read live, then the same per key and per organisation limits as
  * Work's server, counted together, then a key with Sites ticked. A sound key without Sites gets a
  * quiet answer, no tools and the no_sites words (closedDoorMcp). The brand and the
- * person come from the key, never from the request. Every call writes one log line,
+ * person come from the key, never from the request (an X-Base44-App-Id header is read as a hint
+ * for linking a Base44 app, never for access). Every call writes one log line,
  * sites_key_call, with the key id, the organisation, the tool, the status and the time taken.
  */
 
@@ -80,6 +83,8 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
   }
   const { key, brand, ctx, body, organisationId } = opened;
   const call: SitesCall = { key, brand, ctx, origin: lookOriginFrom(req.headers), deps, access: keyAccessOf(key, brand, deps) };
+  // A hint only (SitesCall.base44AppId): anyone can send the header.
+  if (isBase44McpEnabled()) call.base44AppId = base44AppId(req.headers.get("x-base44-app-id"));
   let used: string | null = null;
   const a = await serveMcp(
     { method: req.method, header: (n) => req.headers.get(n), body },

@@ -4,6 +4,7 @@ import { storedKey } from "@/lib/work/testing/keys";
 import { FERNHILL, makeWorld, T0, type World } from "@/lib/work/testing/world";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
+import { tagHtml } from "../tagVerify";
 import { PAGE_STATUS_WORDS, YOUR_PAGES_ERRORS } from "../words";
 import { kitFiles, PAGE_STACKS } from "./pageKit";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
@@ -87,6 +88,13 @@ describe("the kit's code", () => {
       expect(all, stack).toContain('"yg-waitlist": YgPart;');
     }
     expect(kitFiles("next", o).map((f) => f.code).join("\n")).toContain(`<Script src="${SCRIPT}" strategy="afterInteractive" />`);
+    // A Base44 app: the script once in index.html's body, next to Base44's scripts, and the part with page-key.
+    const base44 = kitFiles("base44", o);
+    expect(base44).toEqual([
+      { where: "In index.html's <body>, once, next to Base44's own scripts", code: `<script src="${SCRIPT}" defer></script>` },
+      { where: "Where the waitlist goes, in a page or component", code: `<yg-waitlist page-key="${KEY}"></yg-waitlist>` },
+    ]);
+    expect(kitFiles("base44", { ...o, lookCss: "https://x.test/looks/a/look.css" })[0]).toEqual({ where: "In index.html's <head>, once", code: '<link rel="stylesheet" href="https://x.test/looks/a/look.css">' });
     for (const stack of PAGE_STACKS) {
       expect(JSON.stringify(kitFiles(stack, o)), stack).not.toContain("look.css");
       expect(JSON.stringify(kitFiles(stack, { ...o, lookCss: "https://x.test/looks/a/look.css" })), stack).toContain("look.css");
@@ -131,6 +139,42 @@ describe("get_page_kit", () => {
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "");
     expect(await tool(await keyFor(NINA), "get_page_kit", { idea: "autumn" })).toEqual({ refused: SITES_WRITE_WORDS.componentsOff });
     expect(w.us.dump("launch_page_keys").map((d) => d.campaignId)).toEqual(["spring"]);
+  });
+});
+
+describe("get_page_kit for a Base44 app (Work task 34)", () => {
+  const TOKEN = "0123456789abcdef0123456789abcdef";
+  const base44On = () => {
+    for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED"]) vi.stubEnv(k, "true");
+  };
+
+  it("is refused while YouGrow inside Base44's AI is off, and makes no page key", async () => {
+    expect(await tool(await keyFor(NINA), "get_page_kit", { idea: "autumn", stack: "base44" })).toEqual({ refused: SITES_WRITE_WORDS.base44Off });
+    vi.stubEnv("BASE44_MCP_ENABLED", "true");
+    expect(await tool(await keyFor(NINA), "get_page_kit", { idea: "autumn", stack: "base44" })).toEqual({ refused: SITES_WRITE_WORDS.base44Off });
+    expect(w.us.dump("launch_page_keys").map((d) => d.campaignId)).toEqual(["spring"]);
+  });
+
+  it("gives the Base44 kit, with page-key, and says to use a domain of the app's own while tags are off", async () => {
+    base44On();
+    const k = await tool(await keyFor(NINA), "get_page_kit", { idea: "spring", stack: "base44" });
+    expect(k).toMatchObject({ stack: "base44", pageKey: KEY, reactKey: SITES_WRITE_WORDS.reactKey, base44: SITES_WRITE_WORDS.base44Kit, addresses: SITES_WRITE_WORDS.base44Domain });
+    expect(k).not.toHaveProperty("pageAddresses");
+    expect(k.files.map((f: Body) => f.code).join("\n")).toContain(`<yg-waitlist page-key="${KEY}">`);
+  });
+
+  it("lists the brand's page addresses with their tags when tags prove addresses, and never another brand's", async () => {
+    base44On();
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const claim = { origin: "https://lumen-notes.base44.app", token: TOKEN, state: "pending", addedAt: T0 };
+    w.control.seed("tenants", LUMEN_US, { ...w.control.raw("tenants", LUMEN_US), pageTagClaims: [claim] });
+    w.control.seed("tenants", FERNHILL, { ...w.control.raw("tenants", FERNHILL), pageTagClaims: [{ ...claim, origin: "https://fern.base44.app", token: "f".repeat(32) }] });
+    const k = await tool(await keyFor(NINA), "get_page_kit", { idea: "spring", stack: "base44" });
+    expect(k.pageAddresses).toEqual([{ origin: "https://lumen-notes.base44.app", state: "pending", tag: tagHtml(TOKEN) }]);
+    expect(k.addresses).toBe(SITES_WRITE_WORDS.base44Tag);
+    expect(JSON.stringify(k)).not.toContain("fern");
+    // Other stacks don't carry them.
+    expect(await tool(await keyFor(NINA), "get_page_kit", { idea: "spring", stack: "react" })).not.toHaveProperty("pageAddresses");
   });
 });
 

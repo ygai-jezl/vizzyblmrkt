@@ -200,6 +200,22 @@ describe("the server", () => {
     expect(JSON.stringify(lines)).not.toContain(HOST);
   });
 
+  it("reads a Base44 app id header as a hint only with BASE44_MCP_ENABLED on, and only when it is an app id", async () => {
+    const { header } = await sitesKey();
+    const APP = "64B0C0FFEE0000000000ABCD";
+    await handleSitesMcp(mcp(header, call("read_thing"), { "x-base44-app-id": APP }), deps);
+    expect(seen.at(-1)!.base44AppId).toBeUndefined();
+    for (const [k, v] of Object.entries({ BASE44_MCP_ENABLED: "true", BASE44_CONNECT_ENABLED: "true", API_V2_ENABLED: "true" })) vi.stubEnv(k, v);
+    await handleSitesMcp(mcp(header, call("read_thing"), { "x-base44-app-id": APP }), deps);
+    expect(seen.at(-1)!.base44AppId).toBe(APP.toLowerCase());
+    await handleSitesMcp(mcp(header, call("read_thing"), { "x-base44-app-id": "../ten_other" }), deps);
+    expect(seen.at(-1)!.base44AppId).toBeNull();
+    await handleSitesMcp(mcp(header, call("read_thing")), deps);
+    expect(seen.at(-1)!.base44AppId).toBeNull();
+    // Never the brand: that still comes from the key.
+    expect(seen.every((c) => c.ctx.tenantId === LUMEN_US)).toBe(true);
+  });
+
   it("refuses a write for a Read only key, as isError with the reason", async () => {
     const { header } = await sitesKey({ access: "read" });
     const r = await json(await handleSitesMcp(mcp(header, call("write_thing")), deps));

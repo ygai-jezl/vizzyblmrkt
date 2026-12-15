@@ -5,6 +5,8 @@
  * Pure: plain strings, so the developer page and the help page can quote them.
  */
 
+import { PAGE_ADDRESS_WORDS } from "../words";
+
 /** What the server tells an AI editor when it connects. */
 export const SITES_INSTRUCTIONS =
   "YouGrow's Sites tools, for the one brand this key was made in. Read the brand (get_brand), its look (get_look) and its ideas (list_ideas, get_idea), " +
@@ -42,6 +44,10 @@ export const SITES_WRITE_WORDS = {
   adminConnect: "Only an admin can connect a page. Ask an admin to connect it on the idea's Page & widget tab.",
   madeKey: "Made the idea's page key. It's public, not a secret: it goes in the page as it is.",
   reactKey: "React keeps key for itself, so the parts take the page key as page-key.",
+  base44Off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so there's no Base44 kit. The react kit works in a Base44 app too.",
+  base44Kit: "A Base44 app is React: the script goes in index.html once, next to Base44's own scripts, and the waitlist part goes in any page or component.",
+  base44Tag: `A base44.app address can't take DNS records, so a tag proves it. An admin adds the address on the idea's Page & widget tab, under ${PAGE_ADDRESS_WORDS.title}. Put its tag in the head of index.html, publish, then the admin presses ${PAGE_ADDRESS_WORDS.check}. Leave the tag in place: it's checked once a week.`,
+  base44Domain: "A base44.app address can't take DNS records, so the waitlist takes sign ups only on a domain of the app's own: connect one in Base44, then verify it in YouGrow.",
   rules: [
     "Put the waitlist on the page with these parts only: never build a sign up form of your own, and never post to YouGrow yourself.",
     "Never put an email address, a phone number or anyone's name in the page.",

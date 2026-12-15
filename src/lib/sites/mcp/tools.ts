@@ -36,6 +36,12 @@ export interface SitesCall {
   deps: SitesDeps;
   /** Whether the key may write now: read live, once a call (src/lib/work/keys/http.ts). */
   access: () => Promise<KeyAccess>;
+  /**
+   * The Base44 app the call says it came from (its X-Base44-App-Id header, 24 hex), with
+   * BASE44_MCP_ENABLED on. Anyone can send the header, so it is a hint for linking the app to its
+   * connection only, never a reason to allow anything.
+   */
+  base44AppId?: string | null;
 }
 
 export type SitesRefusal = { ok: false; status: number; error: string; message: string; issues?: string[] };

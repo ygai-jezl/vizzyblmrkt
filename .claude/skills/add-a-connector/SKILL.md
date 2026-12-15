@@ -18,11 +18,53 @@ In this order:
 1. **MCP**, when the vendor runs a remote MCP server over Streamable HTTP. The connector is data
    only: `connect: [{ method: "mcp", ... }]`, and the one engine in `src/lib/connectors/mcp/` runs
    every stream from the manifest. You write no handler code. A key is pasted as one sealed field
-   (`auth.kind: "bearer"`). OAuth to an MCP server isn't built yet: use a key.
+   (`auth.kind: "bearer"`), or the brand signs in at the vendor (`auth.kind: "oauth"`, below).
 2. **API token** (`token_fields`), when there is no MCP server. Its code is hooks in
    `src/lib/connectors/handlers/<connector>.ts`, named `<connector>.<name>` and listed in
    `src/lib/connectors/handlers/index.ts`. Calls go through `connectorFetch` only.
 3. **OAuth** (`oauth_pkce`, Google only today) or share access (Google only).
+
+### A sign in to an MCP server
+
+When the vendor's MCP server takes a sign in rather than a key, use `auth.kind: "oauth"` (ADR-0046
+in `docs/DECISIONS.md`). It is offered only while `CONNECTOR_MCP_OAUTH_ENABLED` is on, which needs
+`CONNECTOR_MCP_ENABLED` too. With a made-up vendor:
+
+```ts
+auth: {
+  kind: "oauth",
+  scopes: ["read"],                                    // [] asks for the server's own
+  issuer: "https://auth.acme.example",                 // optional pin
+  client: {                                            // optional: a client registered ahead
+    idEnv: "CONNECTOR_ACME_OAUTH_CLIENT_ID",
+    secretEnv: "CONNECTOR_ACME_OAUTH_CLIENT_SECRET",
+    issuer: "https://auth.acme.example",
+  },
+  accounts: { tool: "list_companies", rows: "companies", id: "id", label: "name", noun: "company" },
+  remove: "In Acme, open Settings, then Apps, and remove YouGrow.",
+},
+```
+
+- `scopes`: each one needs a shares line naming it in `needs`, as a permission does.
+- `issuer`: when set, the server's protected resource metadata must name exactly this
+  authorization server, or the sign in stops. Pin it when the vendor documents its issuer.
+- `client`: leave it out and YouGrow signs in with its client metadata document when the server
+  takes one, else registers on the spot. A client registered ahead at the vendor names its env
+  variables exactly `CONNECTOR_<ID>_OAUTH_CLIENT_ID` and `CONNECTOR_<ID>_OAUTH_CLIENT_SECRET` (the
+  id in capitals, `-` as `_`), and `client.issuer` is the server it was registered with. It is
+  used only at that issuer. The secret lives in Secret Manager, named in a deployment's own
+  `apphosting.<env>.yaml`, never in this repo.
+- `accounts`: when one sign in can read several accounts, the tool that lists them, with
+  `hooks.accounts: "mcp.accounts"`. The brand picks one, and `noun` is what the screens call it
+  (`account` when left out). Every stream's `mcp.fill` then fills `account`, and a stream can't
+  have `detail`, whose call can't name one.
+- `remove`: one sentence on where the brand removes YouGrow at the vendor, shown on Disconnect.
+- Each connector has its own callback, `/api/admin/connectors/mcp-callback/<id>`, and its own
+  client metadata document, `/api/connectors/oauth/client/<id>`, which lists only that callback.
+  When you register a client ahead at the vendor, give it that callback on the copy's own address
+  (`CONNECTORS_OAUTH_ORIGIN`).
+- Test it against `fakeOAuthServer` in `src/lib/connectors/testing/oauthServer.ts`, as
+  `src/lib/connectors/oauth/oauth.test.ts` does.
 
 ## 2. Read the vendor's tools first
 

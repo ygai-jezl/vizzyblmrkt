@@ -75,7 +75,10 @@ describe("runPageChecks", () => {
   it("checks a page on a proven tag address with that switch on, and calls it not verified with it off", async () => {
     const db = new FakeFirestore() as unknown as FirestoreLike;
     await connectPage(A, "spring", "https://fernhill.base44.app/join", "live", { db, nowMs: NOW - 2 * DAY });
-    const brand = tenant({ pageTagOrigins: ["https://fernhill.base44.app"] } as Partial<Tenant>);
+    const brand = tenant({
+      pageTagOrigins: ["https://fernhill.base44.app"],
+      pageTagClaims: [{ origin: "https://fernhill.base44.app", token: "a".repeat(32), state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-12T00:00:00Z" }],
+    } as Partial<Tenant>);
     const read = vi.fn(async () => `<div data-vizzybl-campaign="spring"></div>`);
     await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [brand], clock: () => NOW, read });
     expect(read).not.toHaveBeenCalled();

@@ -80,7 +80,7 @@ export type PageCheck =
 // The brand's verified origins and status change rarely; a short cache spares a read per request.
 const TENANT_CACHE_MS = 60_000;
 const MAX_TENANTS = 2_000;
-type BrandOrigins = { allowedOrigins: string[]; pageTagOrigins: string[]; active: boolean };
+type BrandOrigins = { allowedOrigins: string[]; pageTagOrigins: string[]; pageTagClaims: unknown; active: boolean };
 const tenantCache = new Map<string, { value: BrandOrigins | null; until: number }>();
 
 async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike) {
@@ -88,7 +88,7 @@ async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike)
   if (hit && hit.until > nowMs) return hit.value;
   const tenant = await getTenantById(tenantId, db);
   const value = tenant
-    ? { allowedOrigins: tenant.allowedOrigins ?? [], pageTagOrigins: tenant.pageTagOrigins ?? [], active: tenant.status !== "suspended" }
+    ? { allowedOrigins: tenant.allowedOrigins ?? [], pageTagOrigins: tenant.pageTagOrigins ?? [], pageTagClaims: tenant.pageTagClaims, active: tenant.status !== "suspended" }
     : null;
   if (tenantCache.size >= MAX_TENANTS) {
     const oldest = tenantCache.keys().next().value;
@@ -104,8 +104,9 @@ async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike)
  * where an embed's page may join the launch's list (Your pages).
  */
 export async function brandPageOrigins(tenantId: string, opts: { exclude?: readonly string[]; nowMs?: number; db?: FirestoreLike } = {}): Promise<string[]> {
-  const brand = await brandOrigins(tenantId, opts.nowMs ?? Date.now(), opts.db);
-  return brand?.active ? pageOrigins(brandPageAddresses(brand), opts.exclude ?? []) : [];
+  const nowMs = opts.nowMs ?? Date.now();
+  const brand = await brandOrigins(tenantId, nowMs, opts.db);
+  return brand?.active ? pageOrigins(brandPageAddresses(brand, nowMs), opts.exclude ?? []) : [];
 }
 
 /**
@@ -149,7 +150,7 @@ export async function checkPageRequest(
   const testsOn = isSitesTestSignupsEnabled();
   // Where the brand's pages may be: its verified domains, and its page addresses proven by a tag
   // while SITES_TAG_VERIFY_ENABLED is on (the switch read now, not when the brand was cached).
-  const places = brandPageAddresses(brand);
+  const places = brandPageAddresses(brand, nowMs);
   const base = { ok: true as const, ctx: resolved.ctx, key: resolved.key, origin, allowedOrigins: places };
   if (isVerifiedOrigin(origin, places)) {
     if (opts.wantsTest && !testsOn) return { ok: false, error: "tests_off" };

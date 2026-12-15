@@ -71,7 +71,7 @@ export async function runPageChecks(opts: { deadlineMs: number }, deps: PageChec
         if (result.checked >= PAGE_CHECKS.PAGES_PER_TICK || opts.deadlineMs - clock() < PAGE_CHECKS.MIN_LEFT_MS) break;
         if (!keys.has(page.campaignId)) keys.set(page.campaignId, (await repo.pageKeys.getById(page.campaignId))?.keyId ?? null);
         const outcome = await checkPage(
-          { url: page.url, campaignId: page.campaignId, pageKeyId: keys.get(page.campaignId) ?? null, allowedOrigins: brandPageAddresses(t) },
+          { url: page.url, campaignId: page.campaignId, pageKeyId: keys.get(page.campaignId) ?? null, allowedOrigins: brandPageAddresses(t, clock()) },
           deps.read ?? readPage,
         );
         result.checked += 1;

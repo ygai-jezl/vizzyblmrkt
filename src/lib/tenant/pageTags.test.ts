@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
-import { addPageTagClaim, readPageTagClaims, removePageTagClaim, setPageTagResult } from "./pageTags";
+import { addPageTagClaim, dropPageTagClaim, readPageTagClaims, removePageTagClaim, setPageTagResult } from "./pageTags";
 import { MAX_TAG_ADDRESSES, MAX_TAG_CLAIMS_KEPT } from "@/lib/types/pageTag";
 
 // The one writer of page addresses proven by a tag: claims and the proven origins kept in step.
@@ -145,6 +145,20 @@ describe("setPageTagResult", () => {
     expect(await setPageTagResult("ten_a", { origin: "https://other.base44.app", token: TOKEN, result: "found", now: T1 }, db)).toBeNull();
     expect(await setPageTagResult("ten_gone", { origin: ORIGIN, token: TOKEN, result: "found", now: T1 }, db)).toBeNull();
     expect((await stored(db)).pageTagOrigins).toEqual([]);
+  });
+});
+
+describe("dropPageTagClaim", () => {
+  it("drops a proven or pending address as taken, whatever its token, and leaves a dropped one be", async () => {
+    const db = brand();
+    await addPageTagClaim("ten_a", { origin: ORIGIN, token: TOKEN, now: T0 }, db);
+    await setPageTagResult("ten_a", { origin: ORIGIN, token: TOKEN, result: "found", now: T1 }, db);
+    expect(await dropPageTagClaim("ten_a", { origin: ORIGIN, now: T2 }, db)).toMatchObject({ wasProven: true, claim: { state: "dropped", droppedWhy: "taken", droppedAt: T2 } });
+    expect((await stored(db)).pageTagOrigins).toEqual([]);
+    expect(await dropPageTagClaim("ten_a", { origin: ORIGIN, now: T3 }, db)).toBeNull();
+    await addPageTagClaim("ten_a", { origin: "https://shop.base44.app", token: TOKEN, now: T0 }, db);
+    expect(await dropPageTagClaim("ten_a", { origin: "https://shop.base44.app", now: T2 }, db)).toMatchObject({ wasProven: false, claim: { state: "dropped" } });
+    expect(await dropPageTagClaim("ten_gone", { origin: ORIGIN, now: T2 }, db)).toBeNull();
   });
 });
 

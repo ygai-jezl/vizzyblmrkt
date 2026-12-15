@@ -107,7 +107,7 @@ export const PAGE_ADDRESS_WORDS = {
   dropped: {
     tag_gone: "The tag was missing two weeks running, so pages here stopped taking sign-ups. Put it back, then check again.",
     unreachable: "The home page couldn't be read two weeks running, so pages here stopped taking sign-ups. Check again once it opens.",
-    taken: "Another brand proved this address first, so pages here stopped taking sign-ups.",
+    taken: "Another brand proved this address, by its tag first or by verifying the domain, so pages here stopped taking sign-ups.",
   },
 } as const;
 

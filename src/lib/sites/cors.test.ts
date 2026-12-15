@@ -200,6 +200,15 @@ describe("page addresses proven by a tag", () => {
     expect(await brandPageOrigins("ten_A", { db: w.db, nowMs: NOW })).toEqual(["https://fernhill.base44.app", "https://fernhill.test", "https://shop.fernhill.test"]);
   });
 
+  it("refuses a proven address whose last check is over 16 days old", async () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const w = await world("active", {
+      pageTagOrigins: [TAGGED],
+      pageTagClaims: [{ origin: TAGGED, token: "a".repeat(32), state: "proven", addedAt: "2026-11-01T00:00:00Z", provenAt: "2026-11-01T00:00:00Z", lastCheckAt: "2026-11-20T00:00:00Z" }],
+    });
+    expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
+  });
+
   it("reads a damaged list of proven addresses as none", async () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
     const w = await world("active", { pageTagOrigins: [TAGGED, "javascript:alert(1)"] });

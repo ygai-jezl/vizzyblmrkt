@@ -160,7 +160,10 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
               We look for the tag once a week. Leave it in place: if it is missing two weeks running, pages there stop taking sign-ups
               until you put it back and check again.
             </li>
-            <li>An address belongs to one brand. Removing it stops sign-ups from pages there within a minute.</li>
+            <li>
+              An address belongs to one brand: the first to prove it. A brand that verifies the address&apos;s own domain takes it over,
+              as that is the stronger proof. Removing it stops sign-ups from pages there within a minute.
+            </li>
           </UL>
           <Messages
             rows={[

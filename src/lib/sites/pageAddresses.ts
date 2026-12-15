@@ -2,6 +2,7 @@ import { globalOriginConflict } from "@/lib/domains/ownership";
 import {
   addPageTagClaim,
   getTenantById,
+  getTenantsByPageTagOrigin,
   logDomainGrant,
   readPageTagClaims,
   removePageTagClaim,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/tenant";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { PageTagClaim, TagDropReason, TagResult } from "@/lib/types/pageTag";
+import { isLiveClaim, parsePageTagClaims, type PageTagClaim, type TagDropReason, type TagResult } from "@/lib/types/pageTag";
 import { forgetBrandOrigins } from "./cors";
 import { checkTag, claimableOrigin, newTagToken, tagHtml, type ClaimRefusal, type HomePageReader } from "./tagVerify";
 
@@ -69,6 +70,26 @@ export async function listPageAddresses(ctx: TenantContext, deps: PageAddressDep
   return (await readPageTagClaims(ctx.tenantId, deps.db)).map(pageAddressView);
 }
 
+/**
+ * Whether another brand holds `origin`: as a verified domain, or as a page address proven by a tag
+ * whose proof is fresh. When this brand's own claim (`mine`) is proven and fresh too, the brand that
+ * proved it first keeps it (the lower brand id on a tie), so two brands whose tags are both on one
+ * page settle the same way whichever is checked first.
+ */
+async function heldByOther(origin: string, selfTenantId: string, opts: { db?: FirestoreLike; nowMs: number; mine?: PageTagClaim }): Promise<boolean> {
+  if (await globalOriginConflict(origin, selfTenantId, opts.db)) return true;
+  const mineAt = opts.mine && isLiveClaim(opts.mine, opts.nowMs) && opts.mine.provenAt ? Date.parse(opts.mine.provenAt) : Number.NaN;
+  for (const other of await getTenantsByPageTagOrigin(origin, opts.db)) {
+    if (other.id === selfTenantId) continue;
+    const theirs = parsePageTagClaims(other.pageTagClaims).find((c) => c.origin === origin);
+    if (!theirs || !isLiveClaim(theirs, opts.nowMs)) continue;
+    if (!Number.isFinite(mineAt)) return true;
+    const theirsAt = Date.parse(theirs.provenAt ?? "");
+    if (theirsAt < mineAt || (theirsAt === mineAt && other.id < selfTenantId)) return true;
+  }
+  return false;
+}
+
 export type AddPageAddressRefusal = ClaimRefusal | "taken" | "too_many" | "no_brand";
 
 /**
@@ -85,10 +106,11 @@ export async function addPageAddress(
   if (!tenant) return { ok: false, error: "no_brand" };
   const claimable = claimableOrigin(input, tenant.allowedOrigins);
   if (!claimable.ok) return claimable;
-  if (await globalOriginConflict(claimable.origin, ctx.tenantId, deps.db)) return { ok: false, error: "taken" };
+  const now = deps.now ?? new Date().toISOString();
+  if (await heldByOther(claimable.origin, ctx.tenantId, { db: deps.db, nowMs: Date.parse(now) })) return { ok: false, error: "taken" };
   const r = await addPageTagClaim(
     ctx.tenantId,
-    { origin: claimable.origin, token: newTagToken(), ...(ctx.userId ? { addedBy: ctx.userId } : {}), now: deps.now ?? new Date().toISOString() },
+    { origin: claimable.origin, token: newTagToken(), ...(ctx.userId ? { addedBy: ctx.userId } : {}), now },
     deps.db,
   );
   if (!r.ok) return r;
@@ -104,7 +126,7 @@ async function runCheck(
 ): Promise<{ claim: PageTagClaim; result: TagResult } | null> {
   const now = deps.now ?? new Date().toISOString();
   let result: TagResult = await checkTag(claim.origin, claim.token, deps.read);
-  if (result === "found" && (await globalOriginConflict(claim.origin, tenantId, deps.db))) result = "taken";
+  if (result === "found" && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs: Date.parse(now), mine: claim }))) result = "taken";
   const kept = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
   if (!kept) return null;
   const proven = kept.claim.state === "proven";

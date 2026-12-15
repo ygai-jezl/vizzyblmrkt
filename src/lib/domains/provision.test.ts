@@ -29,6 +29,29 @@ function tenant(over: Record<string, unknown> = {}): Record<string, unknown> {
 const okRegistrar = async () => ({ ok: true as const });
 
 describe("provisionWebRouting", () => {
+  it("takes the origin off every other brand that proved it by a tag, keeping the granting brand's own", async () => {
+    const db = new FakeFirestore();
+    const claim = (state: string) => ({ origin: "https://acme.com", token: "a".repeat(32), state, addedAt: NOW, ...(state === "proven" ? { provenAt: NOW } : {}) });
+    db.seed("tenants", "ten_me", tenant({ pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("proven")] }));
+    db.seed("tenants", "ten_squat", tenant({ tenantName: "Squat", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("proven")] }));
+    db.seed("tenants", "ten_unrelated", tenant({ tenantName: "Other", pageTagOrigins: ["https://other.example"], pageTagClaims: [{ ...claim("proven"), origin: "https://other.example" }] }));
+
+    const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership, now: NOW, db, registrar: okRegistrar });
+
+    expect(res).toMatchObject({ ok: true, tagHoldsReleased: 1 });
+    expect(db.raw("tenants", "ten_squat")?.pageTagOrigins).toEqual([]);
+    expect((db.raw("tenants", "ten_squat")?.pageTagClaims as Array<Record<string, unknown>>)[0]).toMatchObject({ state: "dropped", droppedWhy: "taken" });
+    expect(db.raw("tenants", "ten_me")?.pageTagOrigins).toEqual(["https://acme.com"]);
+    expect(db.raw("tenants", "ten_unrelated")?.pageTagOrigins).toEqual(["https://other.example"]);
+    expect(db.dump("domain_grants").map((g) => [g.tenantId, g.action, g.method])).toEqual(
+      expect.arrayContaining([
+        ["ten_me", "grant", "email_match"],
+        ["ten_squat", "revoke", "page_tag"],
+      ]),
+    );
+    expect(db.dump("domain_grants")).toHaveLength(2);
+  });
+
   it("adds the origin to allowedOrigins, registers reCAPTCHA, and audits", async () => {
     const db = new FakeFirestore();
     db.seed("tenants", "ten_me", tenant());

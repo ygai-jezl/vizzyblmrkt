@@ -49,22 +49,21 @@ export async function getTenantByOrigin(
 }
 
 /**
- * The brand holding `origin` as a page address proven by a tag (src/lib/tenant/pageTags.ts), or
- * null. Like getTenantByOrigin, for the one-brand-per-address rule only: never an authorization
- * grant. A single field array-contains query, so it needs no composite index.
+ * The brands listing `origin` as a page address proven by a tag (src/lib/tenant/pageTags.ts), a
+ * few at most. Like getTenantByOrigin, for the one-brand-per-address rule only: never an
+ * authorization grant. More than one is read, so a brand's own hold never hides another's. A single
+ * field array-contains query, so it needs no composite index.
  */
-export async function getTenantByPageTagOrigin(
+export async function getTenantsByPageTagOrigin(
   origin: string,
   db: FirestoreLike = defaultDb(),
-): Promise<Tenant | null> {
+): Promise<Tenant[]> {
   const snap = await db
     .collection("tenants")
     .where("pageTagOrigins", "array-contains", origin)
-    .limit(1)
+    .limit(5)
     .get();
-  if (snap.empty) return null;
-  const doc = snap.docs[0]!;
-  return TenantSchema.parse({ id: doc.id, ...doc.data() });
+  return snap.docs.map((doc) => TenantSchema.parse({ id: doc.id, ...doc.data() }));
 }
 
 /**

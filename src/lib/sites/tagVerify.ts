@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isReservedHost } from "@/lib/domains/reservedHosts";
 import { isPlatformOrigin } from "@/lib/platform/origin";
-import { TAG_NAME, TAG_ORIGIN_RE, TAG_TOKEN_RE, type TagResult } from "@/lib/types/pageTag";
+import { TAG_NAME, TAG_ORIGIN_RE, TAG_TOKEN_RE, liveTagOrigins, type TagResult } from "@/lib/types/pageTag";
 import { isSitesTagVerifyEnabled } from "./flags";
 import { readPage } from "./pageCheck";
 
@@ -19,7 +19,8 @@ import { readPage } from "./pageCheck";
  *
  * A proven address lets pages there take sign-ups and visits with the brand's page keys, as a
  * verified domain does. It never goes on `allowedOrigins`, so it never routes the brand's hosted
- * pages, and one address belongs to one brand at most (globalOriginConflict).
+ * pages, and one address belongs to one brand at most (src/lib/sites/pageAddresses.ts), with a
+ * DNS proof beating a tag (src/lib/domains/provision.ts).
  */
 
 export { TAG_NAME };
@@ -38,134 +39,168 @@ export function tagHtml(token: string): string {
   return `<meta name="${TAG_NAME}" content="${token}">`;
 }
 
-/** A real meta tag is short: longer ones are skipped, which also keeps the attribute scan cheap. */
-const MAX_TAG_CHARS = 2_000;
-const HIDDEN = ["script", "style", "template", "noscript", "textarea"] as const;
-const AFTER_NAME = /[\s/>]/;
+/**
+ * Elements whose content a browser reads as text, never as tags (with scripting on, as the check's
+ * readers have it): a tag inside one isn't on the page.
+ */
+const RAW_TEXT = new Set(["script", "style", "title", "textarea", "noscript", "noframes", "noembed", "xmp", "iframe", "template"]);
+/** Elements a browser keeps in the head. Any other element starts the body. */
+const IN_HEAD = new Set(["html", "head", "meta", "link", "base", "basefont", "bgsound", "title", "style", "script", "noscript", "noframes", "template"]);
+/** End tags that end the head. A browser ignores any other end tag there. */
+const ENDS_HEAD = new Set(["head", "body", "html", "br"]);
+/** HTML's own whitespace (not every Unicode space). */
+const WS = /[\t\n\f\r ]/;
+const LETTER = /[a-z]/;
 
-const SPACE = /\s/;
-const NAME_STOP = /[\s"'<>\/=]/;
-const BARE_STOP = /[\s"'=<>`]/;
+interface StartTag {
+  name: string;
+  attrs: Map<string, string>;
+  /** Where the tag ends: just past its `>`. */
+  end: number;
+}
 
-/** The attributes of one tag (already in lower case), first of each name. One pass; entities aren't decoded. */
-function attributesOf(tag: string): Map<string, string> {
-  const out = new Map<string, string>();
-  const n = tag.length;
-  let i = 0;
+/**
+ * The start tag at `at` (a `<` and then a letter) of a lower-cased page, read as a browser's
+ * tokenizer reads it: quoted values are honoured, so a `>` or a `<meta` inside one is only text;
+ * the first of each attribute counts. Null when the page ends inside it, as a browser drops it then.
+ */
+function readStartTag(page: string, at: number): StartTag | null {
+  const n = page.length;
+  let i = at + 1;
+  while (i < n && !WS.test(page[i]!) && page[i] !== "/" && page[i] !== ">") i += 1;
+  const name = page.slice(at + 1, i);
+  const attrs = new Map<string, string>();
   while (i < n) {
-    while (i < n && (SPACE.test(tag[i]!) || tag[i] === "/")) i += 1;
-    const start = i;
-    while (i < n && !NAME_STOP.test(tag[i]!)) i += 1;
-    if (i === start) {
+    const c = page[i]!;
+    if (WS.test(c) || c === "/") {
       i += 1;
       continue;
     }
-    const name = tag.slice(start, i);
+    if (c === ">") return { name, attrs, end: i + 1 };
+    const nameStart = i;
+    i += 1;
+    while (i < n && !WS.test(page[i]!) && page[i] !== "/" && page[i] !== ">" && page[i] !== "=") i += 1;
+    const attr = page.slice(nameStart, i);
     let j = i;
-    while (j < n && SPACE.test(tag[j]!)) j += 1;
-    if (tag[j] !== "=") {
+    while (j < n && WS.test(page[j]!)) j += 1;
+    if (page[j] !== "=") {
+      if (!attrs.has(attr)) attrs.set(attr, "");
       i = j;
       continue;
     }
     j += 1;
-    while (j < n && SPACE.test(tag[j]!)) j += 1;
+    while (j < n && WS.test(page[j]!)) j += 1;
     let value: string;
-    const quote = tag[j];
+    const quote = page[j];
     if (quote === '"' || quote === "'") {
-      const close = tag.indexOf(quote, j + 1);
-      value = tag.slice(j + 1, close < 0 ? n : close);
-      i = close < 0 ? n : close + 1;
+      const close = page.indexOf(quote, j + 1);
+      if (close < 0) return null;
+      value = page.slice(j + 1, close);
+      i = close + 1;
     } else {
       const from = j;
-      while (j < n && !BARE_STOP.test(tag[j]!)) j += 1;
-      value = tag.slice(from, j);
+      while (j < n && !WS.test(page[j]!) && page[j] !== ">") j += 1;
+      value = page.slice(from, j);
       i = j;
     }
-    if (!out.has(name)) out.set(name, value.trim());
-  }
-  return out;
-}
-
-/** Whether a lower-cased page carries the tag with `token`. One pass forward. */
-function hasTag(page: string, token: string): boolean {
-  let at = page.indexOf("<meta");
-  while (at >= 0) {
-    if (!AFTER_NAME.test(page.charAt(at + 5))) {
-      at = page.indexOf("<meta", at + 5);
-      continue;
-    }
-    const close = page.indexOf(">", at);
-    if (close < 0) return false;
-    if (close - at <= MAX_TAG_CHARS) {
-      const attrs = attributesOf(page.slice(at + 5, close));
-      if (attrs.get("name") === TAG_NAME && attrs.get("content") === token) return true;
-    }
-    at = page.indexOf("<meta", close);
-  }
-  return false;
-}
-
-/** Which hidden element, if any, opens at `at` of a lower-cased page. */
-function hiddenAt(page: string, at: number): string | null {
-  for (const name of HIDDEN) {
-    if (page.startsWith(name, at + 1) && AFTER_NAME.test(page.charAt(at + 1 + name.length))) return name;
+    if (!attrs.has(attr)) attrs.set(attr, value);
   }
   return null;
 }
 
-/**
- * A lower-cased page with its comments, scripts, styles and templates taken out: a tag there isn't
- * on the page. One pass forward, so a page of half-open tags costs no more than a plain one.
- */
-function withoutHidden(page: string): string {
-  const kept: string[] = [];
-  let from = 0;
-  let at = page.indexOf("<");
+/** Just past the end tag that closes a raw text element opened before `from`, or -1 at the page's end. */
+function rawTextEnd(page: string, from: number, name: string): number {
+  const close = `</${name}`;
+  let at = page.indexOf(close, from);
   while (at >= 0) {
-    let resume: number;
-    if (page.startsWith("<!--", at)) {
-      const end = page.indexOf("-->", at + 4);
-      resume = end < 0 ? page.length : end + 3;
-    } else {
-      const name = hiddenAt(page, at);
-      if (!name) {
-        at = page.indexOf("<", at + 1);
+    const after = page.charAt(at + close.length);
+    if (WS.test(after) || after === "/" || after === ">") {
+      const gt = page.indexOf(">", at + close.length);
+      return gt < 0 ? -1 : gt + 1;
+    }
+    at = page.indexOf(close, at + 1);
+  }
+  return -1;
+}
+
+/**
+ * Walk a lower-cased page as a browser's tokenizer would, and say whether it carries the tag with
+ * `token` as a real element. With `headOnly`, stop where a browser ends the head: `</head>` (or a
+ * `</body>`, `</html>` or `</br>`), the first element that can't go in a head, or the first text.
+ * One pass forward: every step moves on, so a hostile page costs no more than a plain one.
+ */
+function carriesTag(page: string, token: string, headOnly: boolean): boolean {
+  const n = page.length;
+  let i = 0;
+  while (i < n) {
+    const c = page[i]!;
+    if (c !== "<") {
+      if (headOnly) {
+        if (!WS.test(c)) return false;
+        i += 1;
         continue;
       }
-      const end = page.indexOf(`</${name}`, at + 1 + name.length);
-      const gt = end < 0 ? -1 : page.indexOf(">", end);
-      resume = gt < 0 ? page.length : gt + 1;
+      const next = page.indexOf("<", i);
+      if (next < 0) return false;
+      i = next;
+      continue;
     }
-    kept.push(page.slice(from, at), " ");
-    from = resume;
-    if (from >= page.length) break;
-    at = page.indexOf("<", from);
+    if (page.startsWith("<!--", i)) {
+      const end = page.indexOf("-->", i + 4);
+      if (end < 0) return false;
+      i = end + 3;
+      continue;
+    }
+    const next = page.charAt(i + 1);
+    if (next === "!" || next === "?") {
+      const end = page.indexOf(">", i + 2);
+      if (end < 0) return false;
+      i = end + 1;
+      continue;
+    }
+    if (next === "/") {
+      let k = i + 2;
+      if (LETTER.test(page.charAt(k))) {
+        while (k < n && !WS.test(page[k]!) && page[k] !== "/" && page[k] !== ">") k += 1;
+        if (headOnly && ENDS_HEAD.has(page.slice(i + 2, k))) return false;
+      }
+      const end = page.indexOf(">", k);
+      if (end < 0) return false;
+      i = end + 1;
+      continue;
+    }
+    if (!LETTER.test(next)) {
+      if (headOnly) return false;
+      i += 1;
+      continue;
+    }
+    const tag = readStartTag(page, i);
+    if (!tag) return false;
+    if (headOnly && !IN_HEAD.has(tag.name)) return false;
+    if (tag.name === "meta" && tag.attrs.get("name")?.trim() === TAG_NAME && tag.attrs.get("content")?.trim() === token) return true;
+    if (tag.name === "plaintext") return false;
+    if (RAW_TEXT.has(tag.name)) {
+      const end = rawTextEnd(page, tag.end, tag.name);
+      if (end < 0) return false;
+      i = end;
+      continue;
+    }
+    i = tag.end;
   }
-  if (from < page.length) kept.push(page.slice(from));
-  return kept.join("");
-}
-
-/** Where the head ends: `</head` or the first `<body`, whichever comes first, else the page's end. */
-function headEnd(page: string): number {
-  let end = page.length;
-  const closeHead = page.indexOf("</head");
-  if (closeHead >= 0) end = closeHead;
-  let body = page.indexOf("<body");
-  while (body >= 0 && body < end && !AFTER_NAME.test(page.charAt(body + 5))) body = page.indexOf("<body", body + 5);
-  return body >= 0 && body < end ? body : end;
+  return false;
 }
 
 /**
- * Where the tag with `token` is on a page: in its head, somewhere else, or nowhere. The head is
- * everything before `</head>` or the first `<body`, whichever comes first (a page with neither is
- * all head, as a browser reads it). Attributes may come in any order, in either quote or none, and
- * names in any case.
+ * Where the tag with `token` is on a page: in its head, somewhere else, or nowhere. The page is read
+ * as a browser reads it: only a real meta element counts, never text in an attribute, a title, a
+ * comment or a script, and the head ends where a browser ends it. Attributes may come in any order,
+ * in either quote or none, and names in any case.
  */
 export function findTag(html: string, token: string): "found" | "not_in_head" | "missing" {
   if (!isTagToken(token)) return "missing";
-  const page = withoutHidden(html.toLowerCase());
-  if (hasTag(page.slice(0, headEnd(page)), token)) return "found";
-  return hasTag(page, token) ? "not_in_head" : "missing";
+  const page = html.replace(/^\uFEFF/, "").toLowerCase();
+  if (carriesTag(page, token, true)) return "found";
+  return carriesTag(page, token, false) ? "not_in_head" : "missing";
 }
 
 export type ClaimRefusal = "invalid_address" | "not_https" | "has_port" | "reserved" | "already_verified";
@@ -218,10 +253,14 @@ export async function checkTag(origin: string, token: string, read: HomePageRead
 
 /**
  * Where a brand's pages may be: its verified domains, and with SITES_TAG_VERIFY_ENABLED on, its
- * page addresses proven by a tag. Each once, verified domains first.
+ * page addresses proven by a tag whose proof is fresh at `nowMs` (liveTagOrigins). Each once,
+ * verified domains first.
  */
-export function brandPageAddresses(tenant: { allowedOrigins?: readonly string[] | null; pageTagOrigins?: readonly string[] | null } | null | undefined): string[] {
+export function brandPageAddresses(
+  tenant: { allowedOrigins?: readonly string[] | null; pageTagOrigins?: readonly unknown[] | null; pageTagClaims?: unknown } | null | undefined,
+  nowMs: number = Date.now(),
+): string[] {
   const allowed = tenant?.allowedOrigins ?? [];
-  if (!isSitesTagVerifyEnabled()) return [...allowed];
-  return [...new Set([...allowed, ...(tenant?.pageTagOrigins ?? [])])];
+  if (!isSitesTagVerifyEnabled() || !tenant) return [...allowed];
+  return [...new Set([...allowed, ...liveTagOrigins(tenant, nowMs)])];
 }

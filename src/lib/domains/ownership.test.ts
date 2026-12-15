@@ -103,16 +103,9 @@ describe("globalOriginConflict", () => {
     expect(await globalOriginConflict("https://acme.com", "ten_me", db)).toBe(false);
   });
 
-  it("flags an origin another brand holds as a page address proven by a tag", async () => {
+  it("never lets another brand's page address proven by a tag block a DNS proof", async () => {
     const db = new FakeFirestore();
-    db.seed("tenants", "ten_other", tenant({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"] }));
-    expect(await globalOriginConflict("https://fernhill.base44.app", "ten_me", db)).toBe(true);
-    expect(await globalOriginConflict("https://fernhill.base44.app", "ten_other", db)).toBe(false);
-  });
-
-  it("never counts an address another brand has only added, not proven", async () => {
-    const db = new FakeFirestore();
-    db.seed("tenants", "ten_other", tenant({ allowedOrigins: [], pageTagClaims: [{ origin: "https://fernhill.base44.app", token: "a".repeat(32), state: "pending", addedAt: "2026-12-15T10:00:00Z" }] }));
-    expect(await globalOriginConflict("https://fernhill.base44.app", "ten_me", db)).toBe(false);
+    db.seed("tenants", "ten_other", tenant({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.example"], pageTagClaims: [{ origin: "https://fernhill.example", token: "a".repeat(32), state: "proven", addedAt: "2026-12-15T10:00:00Z", provenAt: "2026-12-15T10:00:00Z" }] }));
+    expect(await globalOriginConflict("https://fernhill.example", "ten_me", db)).toBe(false);
   });
 });

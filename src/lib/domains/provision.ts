@@ -1,7 +1,7 @@
 import { normalizeHost } from "./registrableDomain";
 import { isReservedHost } from "./reservedHosts";
 import { globalOriginConflict } from "./ownership";
-import { addAllowedOrigin, removeAllowedOrigin, logDomainGrant } from "@/lib/tenant";
+import { addAllowedOrigin, dropPageTagClaim, getTenantsByPageTagOrigin, logDomainGrant, removeAllowedOrigin } from "@/lib/tenant";
 import {
   registerRecaptchaDomain,
   type RegisterDomainResult,
@@ -37,6 +37,33 @@ export interface ProvisionWebRoutingResult {
   origin?: string;
   allowedOriginsAdded?: boolean;
   recaptcha?: RegisterDomainResult;
+  /** Other brands' page addresses proven by a tag on this origin, now dropped: DNS beats a tag. */
+  tagHoldsReleased?: number;
+}
+
+/**
+ * Take `origin` off every other brand that proved it by a tag (src/lib/tenant/pageTags.ts), with a
+ * revoke line each, whatever SITES_TAG_VERIFY_ENABLED says: proving an origin by DNS beats a tag on
+ * its home page, so a tag never keeps an origin from its DNS owner. Pages there stop working for
+ * those brands within a minute. A failure here never undoes the grant: the tag holder's next weekly
+ * check finds the origin routed to another brand and drops it then.
+ */
+async function releaseTagHolds(origin: string, tenantId: string, now: string, db?: FirestoreLike): Promise<number> {
+  let released = 0;
+  try {
+    for (const other of await getTenantsByPageTagOrigin(origin, db)) {
+      if (other.id === tenantId) continue;
+      const dropped = await dropPageTagClaim(other.id, { origin, now }, db);
+      if (!dropped) continue;
+      released += 1;
+      if (dropped.wasProven) {
+        await logDomainGrant({ tenantId: other.id, host: new URL(origin).hostname, action: "revoke", method: "page_tag", createdAt: now }, db);
+      }
+    }
+  } catch (err) {
+    console.warn(`[domains] releasing tag holds failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+  }
+  return released;
 }
 
 function recaptchaSummary(r: RegisterDomainResult): string {
@@ -75,7 +102,9 @@ export async function provisionWebRouting(
     input.db,
   );
 
-  return { ok: true, origin, allowedOriginsAdded: added, recaptcha };
+  const tagHoldsReleased = await releaseTagHolds(origin, input.tenantId, input.now, input.db);
+
+  return { ok: true, origin, allowedOriginsAdded: added, recaptcha, ...(tagHoldsReleased ? { tagHoldsReleased } : {}) };
 }
 
 export interface RevokeWebRoutingInput {

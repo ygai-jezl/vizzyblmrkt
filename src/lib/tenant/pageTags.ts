@@ -141,3 +141,26 @@ export async function removePageTagClaim(
     return gone;
   });
 }
+
+/**
+ * Drop an address at once as `taken`, whatever its token: another brand proved the origin by DNS
+ * (provisionWebRouting), which beats a tag. Returns the claim as kept, with whether it was proven,
+ * or null when the brand holds no live claim on it.
+ */
+export async function dropPageTagClaim(
+  tenantId: string,
+  input: { origin: string; now: string },
+  db: FirestoreLike = defaultDb(),
+): Promise<{ claim: PageTagClaim; wasProven: boolean } | null> {
+  const ref = db.collection("tenants").doc(tenantId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    const claims = parsePageTagClaims(snap.data()?.pageTagClaims);
+    const current = claims.find((c) => c.origin === input.origin);
+    if (!current || current.state === "dropped") return null;
+    const claim: PageTagClaim = { ...current, state: "dropped", droppedAt: input.now, droppedWhy: "taken", lastResult: "taken" };
+    tx.update(ref, claimsWrite(claims.map((c) => (c.origin === input.origin ? claim : c)), input.now));
+    return { claim, wasProven: current.state === "proven" };
+  });
+}

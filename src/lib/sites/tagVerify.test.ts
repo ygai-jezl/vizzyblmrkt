@@ -73,6 +73,36 @@ describe("findTag", () => {
     }
   });
 
+  it("never counts text a visitor could have written: inside an attribute, a title or raw text", () => {
+    const bare = `<meta name=${TAG_NAME} content=${TOKEN}>`;
+    for (const head of [
+      `<link rel="alternate" title="${bare}">`,
+      `<link rel="alternate" title='${tagHtml(TOKEN)}'>`,
+      `<meta property="og:description" content="a > b ${bare}">`,
+      `<meta property="og:title" content="x"${bare}">`,
+      `<title>${bare}</title>`,
+      `<noframes>${bare}</noframes>`,
+      `<noscript>${bare}</noscript>`,
+    ]) {
+      expect(findTag(page(head), TOKEN), head).toBe("missing");
+    }
+    for (const body of [`<img alt="${bare}">`, `<iframe>${bare}</iframe>`, `<xmp>${bare}</xmp>`, `<noembed>${bare}</noembed>`, `<textarea>${bare}</textarea>`, `<plaintext>${bare}`]) {
+      expect(findTag(`<!doctype html><title>x</title>${body}`, TOKEN), body).toBe("missing");
+    }
+  });
+
+  it("ends the head where a browser does: at the first body element or text, even with no head tags", () => {
+    expect(findTag(`<!doctype html><title>x</title><div>${tagHtml(TOKEN)}</div>`, TOKEN)).toBe("not_in_head");
+    expect(findTag(`<!doctype html>hello ${tagHtml(TOKEN)}`, TOKEN)).toBe("not_in_head");
+    expect(findTag(`<html><head><title>x</title></head>${tagHtml(TOKEN)}<body></body>`, TOKEN)).toBe("not_in_head");
+    expect(findTag(`<head><p>${tagHtml(TOKEN)}`, TOKEN)).toBe("not_in_head");
+    expect(findTag(`<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <!-- a note -->\n    <link rel="icon" href="/x.png">\n    ${tagHtml(TOKEN)}\n  </head>`, TOKEN)).toBe("found");
+  });
+
+  it("reads a page that starts with a byte order mark", () => {
+    expect(findTag(`\uFEFF${page(tagHtml(TOKEN))}`, TOKEN)).toBe("found");
+  });
+
   it("never counts another token, another name, or a look-alike", () => {
     expect(findTag(page(tagHtml("f".repeat(32))), TOKEN)).toBe("missing");
     expect(findTag(page(`<meta name="google-site-verification" content="${TOKEN}">`), TOKEN)).toBe("missing");
@@ -157,19 +187,41 @@ describe("checkTag", () => {
 });
 
 describe("brandPageAddresses", () => {
-  const tenant = { allowedOrigins: ["https://fernhill.example"], pageTagOrigins: ["https://fernhill.base44.app", "https://fernhill.example"] };
+  const NOW = Date.parse("2026-12-15T12:00:00Z");
+  const claim = (origin: string, over: Record<string, unknown> = {}) => ({ origin, token: TOKEN, state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-14T00:00:00Z", ...over });
+  const tenant = {
+    allowedOrigins: ["https://fernhill.example"],
+    pageTagOrigins: ["https://fernhill.base44.app", "https://fernhill.example"],
+    pageTagClaims: [claim("https://fernhill.base44.app"), claim("https://fernhill.example")],
+  };
 
   it("is the verified domains alone while the switch is off", () => {
-    expect(brandPageAddresses(tenant)).toEqual(["https://fernhill.example"]);
+    expect(brandPageAddresses(tenant, NOW)).toEqual(["https://fernhill.example"]);
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
-    expect(brandPageAddresses(tenant)).toEqual(["https://fernhill.example"]);
+    expect(brandPageAddresses(tenant, NOW)).toEqual(["https://fernhill.example"]);
   });
 
   it("adds the proven addresses with the switch and page keys on, each once", () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
     vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
-    expect(brandPageAddresses(tenant)).toEqual(["https://fernhill.example", "https://fernhill.base44.app"]);
-    expect(brandPageAddresses(null)).toEqual([]);
-    expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: null })).toEqual([]);
+    expect(brandPageAddresses(tenant, NOW)).toEqual(["https://fernhill.example", "https://fernhill.base44.app"]);
+    expect(brandPageAddresses(null, NOW)).toEqual([]);
+    expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: null }, NOW)).toEqual([]);
+  });
+
+  it("leaves out a proven address whose last check is over 16 days old, so an old proof lapses by itself", () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    const stale = { allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"], pageTagClaims: [claim("https://fernhill.base44.app", { lastCheckAt: "2026-11-28T11:00:00Z" })] };
+    expect(brandPageAddresses(stale, NOW)).toEqual([]);
+    expect(brandPageAddresses(stale, Date.parse("2026-12-14T11:00:00Z"))).toEqual(["https://fernhill.base44.app"]);
+  });
+
+  it("needs both the proven list and a proven claim: either one alone lets nothing in", () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"] }, NOW)).toEqual([]);
+    expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: [], pageTagClaims: [claim("https://fernhill.base44.app")] }, NOW)).toEqual([]);
+    expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"], pageTagClaims: [claim("https://fernhill.base44.app", { state: "pending" })] }, NOW)).toEqual([]);
   });
 });

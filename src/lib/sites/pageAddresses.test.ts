@@ -82,7 +82,7 @@ describe("addPageAddress", () => {
     await addPageAddress(ctxB, ORIGIN, { db, now: T0 });
     const [b] = await listPageAddresses(ctxB, { db });
     await checkPageAddress(ctxB, ORIGIN, { db, now: T1, read: withTag(b!.tag) });
-    expect(await addPageAddress(ctxA, ORIGIN, { db })).toEqual({ ok: false, error: "taken" });
+    expect(await addPageAddress(ctxA, ORIGIN, { db, now: T2 })).toEqual({ ok: false, error: "taken" });
   });
 });
 
@@ -136,6 +136,42 @@ describe("checkPageAddress", () => {
     const read = vi.fn(withTag(tag));
     expect(await checkPageAddress(ctxB, ORIGIN, { db, read })).toEqual({ ok: false, error: "not_found" });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("who holds an address", () => {
+  const TOKEN_B = "b".repeat(32);
+  const heldBy = (provenAt: string, lastCheckAt: string) => ({ pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_B, state: "proven", addedAt: provenAt, provenAt, lastCheckAt }] });
+
+  it("lets a brand add an address another brand's old proof no longer covers", async () => {
+    const db = world();
+    db.seed("tenants", "ten_b", tenant("Other", heldBy("2026-11-01T00:00:00.000Z", "2026-11-20T00:00:00.000Z")));
+    expect(await addPageAddress(ctxA, ORIGIN, { db, now: T2 })).toMatchObject({ ok: true });
+    db.seed("tenants", "ten_b", tenant("Other", heldBy("2026-11-01T00:00:00.000Z", "2026-12-20T00:00:00.000Z")));
+    expect(await addPageAddress(ctxA, "https://second.base44.app", { db, now: T2 })).toMatchObject({ ok: true });
+    expect(await removePageAddress(ctxA, ORIGIN, { db, now: T2 })).toEqual({ ok: true });
+    expect(await addPageAddress(ctxA, ORIGIN, { db, now: T2 })).toEqual({ ok: false, error: "taken" });
+  });
+
+  it("calls an address taken once another brand verified it by DNS, even after it was proven", async () => {
+    const db = world();
+    const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    if (!r.ok) throw new Error("not added");
+    await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: withTag(r.address.tag) });
+    db.seed("tenants", "ten_b", tenant("Other", { allowedOrigins: [ORIGIN] }));
+    expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T2, read: withTag(r.address.tag) })).toMatchObject({ result: "taken", address: { state: "dropped", droppedWhy: "taken" } });
+  });
+
+  it("keeps an address with the brand that proved it first when both brands' tags are on the page", async () => {
+    const db = world();
+    const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    if (!r.ok) throw new Error("not added");
+    await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: withTag(r.address.tag) });
+    // Brand B proved it a moment later, in a race the one-brand check didn't see.
+    db.seed("tenants", "ten_b", tenant("Other", heldBy(T2, T2)));
+    const both = withTag(`${r.address.tag}<meta name="yougrow-site-verification" content="${TOKEN_B}">`);
+    expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T3, read: both })).toMatchObject({ result: "found", address: { state: "proven" } });
+    expect(await checkPageAddress(ctxB, ORIGIN, { db, now: T3, read: both })).toMatchObject({ result: "taken", address: { state: "dropped" } });
   });
 });
 

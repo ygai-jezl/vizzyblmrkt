@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
-import { getTenantByOrigin, getTenantByPageTagOrigin } from "@/lib/tenant";
+import { getTenantByOrigin } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import {
   normalizeHost,
@@ -90,16 +90,17 @@ export async function verifyDnsTxt(
 /**
  * Global uniqueness guard: an origin may belong to at most one tenant. Returns
  * true when `origin` already routes to a DIFFERENT tenant (so claiming it would
- * hijack their traffic), or a different tenant holds it as a page address proven
- * by a tag (src/lib/tenant/pageTags.ts). Reuses the host→tenant registry queries.
+ * hijack their traffic). Reuses the host→tenant registry query. A page address
+ * another brand proved by a tag never blocks this stronger, DNS based proof:
+ * provisionWebRouting takes such an address off that brand instead.
  */
 export async function globalOriginConflict(
   origin: string,
   selfTenantId: string,
   db?: FirestoreLike,
 ): Promise<boolean> {
-  const routed = db ? await getTenantByOrigin(origin, db) : await getTenantByOrigin(origin);
-  if (routed !== null && routed.id !== selfTenantId) return true;
-  const tagged = db ? await getTenantByPageTagOrigin(origin, db) : await getTenantByPageTagOrigin(origin);
-  return tagged !== null && tagged.id !== selfTenantId;
+  const existing = db
+    ? await getTenantByOrigin(origin, db)
+    : await getTenantByOrigin(origin);
+  return existing !== null && existing.id !== selfTenantId;
 }

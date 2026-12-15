@@ -1,4 +1,6 @@
 import { readBrandMap } from "@/lib/brandMap/store";
+import { isBase44AppAddress } from "@/lib/connect/builtWith";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -48,6 +50,11 @@ export interface GrowthExtras {
   anyConnection: boolean;
   /** Any product journey (not a launch's welcome journey), in any status (lifecycle only). */
   anyProductJourney: boolean;
+  /**
+   * The newest connected product built with Base44, and whether it has sent anything yet, for
+   * Home's Base44 card. Absent while Built with Base44 (BASE44_CONNECT_ENABLED) is off.
+   */
+  base44?: { productId: string | null; sent: boolean };
 }
 
 export async function loadGrowthSignals(
@@ -101,6 +108,7 @@ export async function loadGrowthSignals(
   const liveJourneys = journeys.filter((j) => j.status !== "archived" && j.audience?.kind !== "waitlist");
   const newestJourney = [...liveJourneys].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
   const lastEventAt = withEvents.map((c) => c.health!.lastEventAt!).sort().at(-1) ?? null;
+  const base44Product = products.find((c) => c.builtWith?.platform === "base44");
 
   return {
     activeLaunches: activeLaunches.length,
@@ -130,6 +138,7 @@ export async function loadGrowthSignals(
     anyProgramme: workspaces.length > 0,
     anyConnection: connections.length > 0,
     anyProductJourney: journeys.some((j) => j.audience?.kind !== "waitlist"),
+    ...(isBase44ConnectEnabled() ? { base44: { productId: base44Product?.id ?? null, sent: !!base44Product?.health?.lastEventAt } } : {}),
   };
 }
 
@@ -163,6 +172,7 @@ async function loadSetupSignals(ctx: TenantContext, opts: SetupOptions, db?: Fir
     brandMapSaved: map === null ? null : map.state === "ok" && isMapSaved(map.map),
     social: Object.values(tenant?.socialConnections ?? {}).length > 0,
     git: Object.values(tenant?.gitConnections ?? {}).length > 0,
+    ...(isBase44ConnectEnabled() ? { siteOnBase44: map?.state === "ok" && isBase44AppAddress(map.map.identity.site) } : {}),
   };
 }
 

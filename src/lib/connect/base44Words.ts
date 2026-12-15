@@ -37,4 +37,15 @@ export const BASE44_WORDS = {
   copyButton: "Copy prompt",
   copied: "Copied",
   preview: "Preview the prompt",
+
+  /** Home's Base44 card: in the next action card's place until the app sends its first sign up. */
+  card: {
+    title: "Grow your Base44 app",
+    lead: "Three steps to your first lifecycle emails.",
+    waitlist: { title: "Put your waitlist in your app", detail: "For people who haven't signed up yet." },
+    signups: { title: "Send your app's sign ups", detail: "A prompt for Base44's AI does the work." },
+    welcome: { title: "Turn on the welcome journey", detail: "After step 2." },
+    domain: (where: string) =>
+      `A base44.app address can't send email. Add a domain you own in ${where} so your emails come from you.`,
+  },
 } as const;

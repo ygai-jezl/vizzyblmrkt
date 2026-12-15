@@ -128,6 +128,21 @@ describe("Home's card of steps", () => {
     getTenantById.mockResolvedValue({ tenantName: "Fernhill Plants", businessProfile: { ...profile({}), status: "skipped" } });
     expect(card(await renderHome())).toEqual({ title: "Your next action", firstStep: "Verify your sending domain" });
   });
+  it("puts the Base44 card in the next action card's place until the app's first sign up", async () => {
+    process.env.ONBOARDING_ENABLED = "true";
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, products: 1, firstProductId: "pcn_1", base44: { productId: "pcn_1", sent: false } });
+    const html = await renderHome();
+    expect(html).toContain(">Grow your Base44 app</h2>");
+    const rows = ["Put your waitlist in your app", "Send your app's sign ups", "Turn on the welcome journey"].map((t) => html.indexOf(t));
+    expect(rows.every((i) => i > 0) && rows[0]! < rows[1]! && rows[1]! < rows[2]!).toBe(true);
+    expect(html).toContain('href="/admin/launches/c1/widget"');
+    expect(html).toContain('href="/admin/products/pcn_1"');
+    expect(html).toContain("Needs you");
+    expect(html).not.toContain("Your next action");
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, products: 1, firstProductId: "pcn_1", eventsReceived: true, base44: { productId: "pcn_1", sent: true } });
+    expect(card(await renderHome()).title).toBe("Your next action");
+  });
+
   describe("with Vizzy's card (NEXT_ACTION_CARD_ENABLED)", () => {
     beforeEach(() => {
       process.env.ONBOARDING_ENABLED = "true";

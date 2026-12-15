@@ -10,7 +10,9 @@ import { CopyAgentPrompt } from "./CopyAgentPrompt";
 // Connect your Base44 app (BASE44_CONNECT_ENABLED): the three rows, the copy box for Base44's AI
 // and the guide link, in words that keep to the house style.
 
-const words = (): string[] => Object.values(BASE44_WORDS).flatMap((v) => (typeof v === "string" ? [v] : v.flatMap((r) => [r.title, r.body])));
+/** Every string in the words, a function's with a sample place. */
+const words = (v: unknown = BASE44_WORDS): string[] =>
+  typeof v === "string" ? [v] : typeof v === "function" ? [String(v("Settings › Sending"))] : v && typeof v === "object" ? Object.values(v).flatMap((x) => words(x)) : [];
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("Connect your Base44 app", () => {
@@ -41,6 +43,7 @@ describe("Connect your Base44 app", () => {
   });
 
   it("keeps to the house style", () => {
+    expect(words().length).toBeGreaterThan(25);
     for (const w of words()) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

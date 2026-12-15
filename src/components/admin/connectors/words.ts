@@ -508,7 +508,10 @@ export const CONNECTED_COPY = {
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
 /** The fields that name a connection in words. */
-type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge">;
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge"> & Partial<Pick<ConnectionView, "connectorId">>;
+
+/** True when a connection's account is its connector's own id: the provider names no account, so there is nothing more to say. */
+export const accountIsConnector = (c: Partial<Pick<ConnectionView, "connectorId" | "details">>) => !!c.connectorId && c.details?.account === c.connectorId;
 
 /**
  * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
@@ -517,7 +520,7 @@ type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives
  */
 export function readsWords(c: Named): string {
   if (c.label && c.label !== c.connectorName) return c.label;
-  if (c.gives === "files") return "";
+  if (c.gives === "files" || accountIsConnector(c)) return "";
   return c.details?.account ? accountWords(c.details.account) : "";
 }
 

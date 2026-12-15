@@ -27,6 +27,7 @@ import {
   NOTE_SOFT,
   ORGANISATION_PATH,
   PART_COPY,
+  accountIsConnector,
   accountWords,
   activityOf,
   bannerWords,
@@ -327,7 +328,7 @@ export function ConnectionRow({
             )}
             {c.label !== c.connectorName ? <span className={`block ${HINT}`}>{c.label}</span> : null}
             {/* A files connection's account is a Google id; its label already names the Google address. */}
-            {c.details && c.gives !== "files" && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
+            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
           </span>
         </span>
       </td>
@@ -512,7 +513,7 @@ function ManageCard({
         <Tile c={c} />
         <span>
           {c.connectorName}
-          {files ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
+          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
         </span>
       </h3>
       <p className="text-sm">

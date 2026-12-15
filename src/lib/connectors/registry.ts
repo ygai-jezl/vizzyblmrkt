@@ -2,8 +2,9 @@ import { isCloudflareConnectorEnabled, isConnectorMonthsEnabled, isGa4ConnectorE
 import { isGoogleSignInConfigured } from "./google";
 import { isShareAccessConfigured } from "./shareAccess";
 import { allConnectors, knownConnector } from "./catalog";
-import { withSaving, type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type ProducedStream } from "./manifest";
+import { offeredAs, type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type Offered, type ProducedStream } from "./manifest";
 import { isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { MANIFESTS as WRITTEN } from "./manifests";
 
 export { allConnectors, knownConnector };
@@ -100,10 +101,20 @@ export function withOfferedStreams(m: ConnectorManifest): ConnectorManifest {
 }
 
 /**
- * A manifest with only the uses offered now: files.save, with its write line and its words, needs
- * RAISE_SLIDES_EXPORT_ENABLED (Save to Google Slides). The same manifest for one that doesn't save.
+ * Which features that use a connector this copy offers now, by their switches: saving needs
+ * RAISE_SLIDES_EXPORT_ENABLED (Save to Google Slides), Knowledge KNOWLEDGE_GOOGLE_DRIVE_ENABLED
+ * (Google Drive files in Knowledge). Each switch is read here only.
  */
-export const withOfferedUses = (m: ConnectorManifest): ConnectorManifest => withSaving(m, isRaiseSlidesExportEnabled());
+export function offeredNow(): Offered {
+  return { saving: isRaiseSlidesExportEnabled(), knowledge: isKnowledgeDriveEnabled() };
+}
+
+/**
+ * A manifest with only the uses, lines and words offered now (offeredAs): files.save, with its write
+ * line and its words, only while saving is on; Knowledge's read line and Disconnect words only while
+ * Knowledge is. The same manifest for one that has neither.
+ */
+export const withOfferedUses = (m: ConnectorManifest): ConnectorManifest => offeredAs(m, offeredNow());
 
 /** The connectors offered now: switch on, every method built, one ready, no personal stream; each with its streams and uses offered now. */
 export function listConnectors(): ConnectorManifest[] {

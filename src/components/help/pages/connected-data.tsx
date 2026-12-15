@@ -13,7 +13,7 @@ import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheck
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { withSaving } from "@/lib/connectors/manifest";
+import { offeredAs } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -203,8 +203,9 @@ export default function ConnectedDataHelp({
   roomDrive = isRoomDriveEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
 }: HelpBodyProps = {}) {
-  // Saving to Google Slides adds Drive's write line and its words only while it is offered.
-  const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
+  // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
+  // Disconnect words, each only while it is offered.
+  const help = connectedDataHelp(allConnectors().map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");

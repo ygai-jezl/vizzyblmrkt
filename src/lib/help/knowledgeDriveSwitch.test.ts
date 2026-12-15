@@ -72,6 +72,28 @@ describe("Google Drive in Knowledge's help switch", () => {
     expect(text(html(HELP_BODIES["connected-data"] as never, { knowledgeDrive: false }))).not.toContain("In Knowledge");
   });
 
+  it("the Connected data page lists Knowledge's read line and its Disconnect words only with it on, beside Save to Google Slides or not", async () => {
+    const { HELP_BODIES } = await load(true);
+    const page = (knowledgeDrive: boolean, slidesExport: boolean) => text(html(HELP_BODIES["connected-data"] as never, { knowledgeDrive, slidesExport }));
+    const line = "The text of files you add to Knowledge";
+    const kept = "Text read into Knowledge stays until you delete its source.";
+    const slides = "New Google Slides files, when you press Save to Google Slides on a deck";
+    for (const slidesExport of [false, true]) {
+      const on = page(true, slidesExport);
+      const off = page(false, slidesExport);
+      expect(on).toContain(line);
+      expect(on).toContain(kept);
+      expect(off).not.toContain(line);
+      expect(off).not.toContain(kept);
+      // Saving's write line follows its own switch only.
+      for (const s of [on, off]) expect(s.includes(slides)).toBe(slidesExport);
+      for (const s of [on, off]) {
+        expect(dashesIn(s)).toEqual([]);
+        expect(aiTellsIn(s)).toEqual([]);
+      }
+    }
+  });
+
   it("on the server, each page reads the switch itself", async () => {
     expect(html((await load(true)).HELP_BODIES["programmes-and-knowledge"] as never)).toContain('id="google-drive"');
     expect(html((await load(false)).HELP_BODIES["programmes-and-knowledge"] as never)).not.toContain('id="google-drive"');

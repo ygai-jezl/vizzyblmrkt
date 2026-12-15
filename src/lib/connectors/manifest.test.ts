@@ -396,7 +396,10 @@ describe("files connectors (Google Drive and Slides)", () => {
     expect(issues({ ...drive(), uses: ["files.pick"] }).join()).toContain("files.save and a write line come together");
     expect(issues({ ...drive(), shares: drive().shares.filter((s) => s.direction !== "write") }).join()).toContain("files.save and a write line come together");
     // Saving comes with its words for while it is on, and only then.
-    expect(issues({ ...drive(), whileSaving: undefined }).join()).toContain("files.save comes with its whileSaving words");
+    expect(issues({ ...drive(), whileOn: undefined }).join()).toContain("files.save comes with its words for while saving is on (whileOn.saving)");
+    expect(issues({ ...drive(), whileOn: { knowledge: drive().whileOn!.knowledge } }).join()).toContain("files.save comes with its words for while saving is on (whileOn.saving)");
+    const { summary: _summary, ...noSummary } = drive().whileOn!.saving!;
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, saving: noSummary } }).join()).toContain("whileOn.saving names its summary, asks, hosts and timeoutMs");
     expect(issues({ ...drive(), hooks: { live: "googleDrive.live" } }).join()).toContain("no live or collect hook");
     expect(issues({ ...drive(), hooks: { accounts: "googleDrive.accounts" } }).join()).toContain("not hooks.accounts");
     const shared = drive();
@@ -406,6 +409,19 @@ describe("files connectors (Google Drive and Slides)", () => {
     expect(issues({ ...drive(), connect: [...drive().connect, cf.connect[0]!] }).join()).toContain("oauth_pkce) only");
     const numbers = clone(cloudflareManifest.produces[0]!);
     expect(issues({ ...drive(), produces: [stream(), numbers] }).join()).toContain("files or numbers, not both");
+  });
+
+  it("takes what a feature shows while it is on only as read lines on its own scopes, its hosts with their timeout, and words no other feature sets", () => {
+    const knowledge = () => drive().whileOn!.knowledge!;
+    const line = () => clone(knowledge().shares![0]!);
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, knowledge: { ...knowledge(), shares: [{ ...line(), direction: "write" }] } } }).join()).toContain("whileOn.knowledge adds read lines only");
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, knowledge: { ...knowledge(), shares: [{ ...line(), needs: ["https://www.googleapis.com/auth/drive.readonly"] }] } } }).join()).toContain("which the connector doesn't ask for");
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, knowledge: { ...knowledge(), hosts: ["docs.googleapis.com"] } } }).join()).toContain("whileOn.knowledge names its hosts and their timeout together");
+    // Two features that set the same words would read differently in each order: refused.
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, knowledge: { ...knowledge(), summary: "Pick files from your Drive." } } }).join()).toContain("whileOn.saving and whileOn.knowledge both set the summary");
+    expect(issues({ ...drive(), whileOn: { ...drive().whileOn, knowledge: { ...knowledge(), unknown: true } } }).length).toBeGreaterThan(0);
+    // Only a files connector shows more while a feature is on.
+    expect(issues({ ...base(), whileOn: { knowledge: knowledge() } }).join()).toContain("only a files connector has whileOn");
   });
 
   it("keeps the files category and the asks line to files connectors, so a numbers manifest can't borrow them", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { TenantValidationError } from "./errors";
-import { CONTACT_BYTES, joinHistory, movePersonMessages, recordPersonMessage, type PersonMessagePlan } from "./personMessages";
+import { CONTACT_BYTES, joinHistory, MESSAGES_MOVED_AT_ONCE, movePersonMessages, recordPersonMessage, type PersonMessagePlan } from "./personMessages";
 import { RECORD_BYTE_BUDGET } from "./recordFieldWrites";
 import type { TenantContext } from "./types";
 
@@ -108,6 +108,26 @@ describe("movePersonMessages", () => {
     expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: 0, erased: 0, skipped: null });
     expect(db.raw("contacts", SAM)).toMatchObject({ raiseMessages: { since: EARLIER, complete: true } });
   });
+
+  it("says more are left when one call can't move them all, and the next call takes the rest", async () => {
+    const db = world();
+    db.seed("contacts", LI, { tenantId: "ten_a", memberOf: [], raiseMessages: { since: EARLIER, complete: true } });
+    db.seed("contacts", SAM, { tenantId: "ten_a", email: "sam@example.test", raiseMessages: { since: AT, complete: true } });
+    const oneCall = MESSAGES_MOVED_AT_ONCE * 3;
+    for (let i = 0; i <= oneCall; i += 1) stored(db, `pm_li${String(i).padStart(5, "0")}`, "ten_a", LI, EARLIER);
+    expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: oneCall, erased: 0, skipped: null, more: true });
+    expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: 1, erased: 0, skipped: null });
+    expect(db.dump("person_messages").filter((m) => m.personId === LI)).toEqual([]);
+  }, 60_000);
+
+  it("says nothing more when exactly one call's worth moved", async () => {
+    const db = world();
+    db.seed("contacts", LI, { tenantId: "ten_a", memberOf: [], raiseMessages: { since: EARLIER, complete: true } });
+    db.seed("contacts", SAM, { tenantId: "ten_a", email: "sam@example.test", raiseMessages: { since: AT, complete: true } });
+    const oneCall = MESSAGES_MOVED_AT_ONCE * 3;
+    for (let i = 0; i < oneCall; i += 1) stored(db, `pm_li${String(i).padStart(5, "0")}`, "ten_a", LI, EARLIER);
+    expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: oneCall, erased: 0, skipped: null });
+  }, 60_000);
 
   it("carries the intros kept on a record left behind with no messages, and the history is no longer whole", async () => {
     const db = world();

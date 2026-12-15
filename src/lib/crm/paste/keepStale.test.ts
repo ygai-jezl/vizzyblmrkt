@@ -160,6 +160,17 @@ describe("messages the team recorded to the LinkedIn only person", () => {
     expect(db.dump("person_messages")).toEqual([]);
   });
 
+  it("all follow the join when there are more than the join and one sweep move", async () => {
+    const db = await world();
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseMessages: { since: AT, complete: true } });
+    const { MESSAGES_MOVED_AT_ONCE } = await import("@/lib/tenant/personMessages");
+    const many = MESSAGES_MOVED_AT_ONCE * 4 + 1;
+    for (let i = 0; i < many; i += 1) db.seed("person_messages", `pm_kimli${String(i).padStart(13, "0")}`, message(kimLi(), AT));
+    expect(await add(db, await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000), T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(db.dump("person_messages").filter((m) => m.personId !== kimEmail())).toEqual([]);
+    expect(db.dump("person_messages")).toHaveLength(many);
+  }, 60_000);
+
   it("keep a whole history whole only when both people's were, from the earlier start", async () => {
     const db = await world();
     const EARLIER = "2026-11-01T09:00:00.000Z";

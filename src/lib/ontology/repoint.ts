@@ -215,12 +215,16 @@ export async function processPersonRepointJob(
     let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
     let messagesMoved = messages.moved;
     let waitForSync = false;
+    // More messages than one call moves: the rest go on the next try, as values that didn't move do.
+    let moreMessages = !!messages.more;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
       // Their messages before their values: their history is judged on both records as they were.
-      messagesMoved += (await movePersonMessages(ctx, { from, to }, { db })).moved;
+      const second = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += second.moved;
+      moreMessages = !!second.more;
       r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
       // That sync may have taken the old record out of Everyone, or let it go: its list entries
       // follow now (they were skipped before it), so none stay under a person with no record.
@@ -231,6 +235,7 @@ export async function processPersonRepointJob(
       await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
       const again = await movePersonMessages(ctx, { from, to }, { db });
       messagesMoved += again.moved;
+      moreMessages = !!again.more;
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
       // A sync that failed leaves it in Everyone, still owing and holding them; or they have no record
       // to go to yet, which the next try makes: wait for it, as values do.
@@ -242,6 +247,7 @@ export async function processPersonRepointJob(
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
       const again = await movePersonMessages(ctx, { from, to }, { db });
       messagesMoved += again.moved;
+      moreMessages = !!again.more;
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
       waitForSync = !!again.noTarget;
     }
@@ -252,7 +258,7 @@ export async function processPersonRepointJob(
     else if ((entries?.moved ?? 0) + (entries?.merged ?? 0) + messagesMoved > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
     // Entries still kept by a record that owes its sync wait with the values for the next try.
     if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
-    if (waitForSync) return false;
+    if (waitForSync || moreMessages) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;

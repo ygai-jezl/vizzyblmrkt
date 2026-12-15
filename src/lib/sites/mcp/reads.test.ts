@@ -166,6 +166,75 @@ describe("list_ideas and get_idea", () => {
     }
     expect((await tool(lumen, "get_idea", { idea: "../spring" })).refused).toContain("idea:");
   });
+
+  describe("the idea's page made from blocks (SITES_BLOCKS_ENABLED)", () => {
+    const blocks = () => {
+      for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");
+    };
+    const page = (tenantId: string, campaignId: string, over: Record<string, unknown> = {}) => ({
+      tenantId,
+      campaignId,
+      draft: { look: "paper", blocks: [] },
+      draftChecks: [],
+      draftChanged: true,
+      liveVersion: 3,
+      liveSince: "2026-12-10T09:00:00.000Z",
+      createdAt: T0,
+      createdBy: NINA,
+      updatedAt: T0,
+      updatedBy: NINA,
+      ...over,
+    });
+
+    it("says nothing new with the switch off", async () => {
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      expect((await tool(lumen, "list_ideas")).ideas[0]).not.toHaveProperty("hasPage");
+      expect(await tool(lumen, "get_idea", { idea: "spring" })).not.toHaveProperty("hostedPage");
+    });
+
+    it("lists which ideas have a live page, and reads the page's version, look, address and what visitors see, never who made it", async () => {
+      blocks();
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      expect((await tool(lumen, "list_ideas", { include_closed: true })).ideas.map((i: Body) => [i.id, i.hasPage])).toEqual(
+        expect.arrayContaining([
+          ["spring", true],
+          ["old", false],
+        ]),
+      );
+      const i = await tool(lumen, "get_idea", { idea: "spring" });
+      expect(i.hasPage).toBe(true);
+      expect(i.hostedPage).toEqual({
+        liveVersion: 3,
+        liveSince: "2026-12-10",
+        look: "paper",
+        address: `https://${HOST}/waitlist/spring?t=${LUMEN_US}`,
+        draftChanged: true,
+        visitorsSee: "this_page",
+        takenDown: false,
+      });
+      expect(JSON.stringify(i)).not.toContain(NINA);
+      expect(JSON.stringify(i)).not.toMatch(EMAIL);
+    });
+
+    it("says the sign up page shows while it is unpublished or the idea is exploring, and when it is taken down", async () => {
+      blocks();
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring", { liveVersion: null, liveSince: null }));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ liveVersion: null, visitorsSee: "signup_page" });
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { waitlistName: "Offline notes", idea: { status: "exploring", statusBy: NINA } }));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "signup_page" });
+      w.control.seed("page_takedowns", `${LUMEN_US}~spring`, { tenantId: LUMEN_US, campaignId: "spring", reason: "scam", takenDownAt: T0, takenDownBy: "u_op" });
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "not_available", takenDown: true });
+    });
+
+    it("is null before Make a page, and never another brand's page", async () => {
+      blocks();
+      w.eu.seed("site_pages", "fern", page(FERNHILL, "fern"));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toBeNull();
+      expect((await tool(fern, "get_idea", { idea: "fern" })).hostedPage).toMatchObject({ liveVersion: 3 });
+      expect((await tool(lumen, "list_ideas")).ideas.every((i: Body) => i.hasPage === false)).toBe(true);
+    });
+  });
 });
 
 describe("get_waitlist", () => {

@@ -64,6 +64,9 @@ import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { readableLists } from "@/lib/lists/definitions";
 import { listStub } from "@/lib/lists/search";
+import { isSitesBlocksEnabled } from "@/lib/sites/flags";
+import { pageStub } from "@/lib/sites/pages/search";
+import { getSitePageVersion } from "@/lib/sites/pages/service";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -603,6 +606,13 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   // Lists in use (LISTS_ENABLED, piece E): their names, purposes, stages and field labels, never who is
   // in them. Off, none are listed, so the sweep removes them.
   await read(["list"], async () => (isListsEnabled() ? (await readableLists(ctx)).map(listStub) : []));
+  // Idea pages' live versions (SITES_BLOCKS_ENABLED): the words visitors read, loaded only when a page
+  // changed. Off, none are listed, so the sweep removes them.
+  await read(["page"], async () =>
+    isSitesBlocksEnabled()
+      ? (await repo.sitePages.find({ limit: 500 })).map((p) => pageStub(p, (id, n) => getSitePageVersion(ctx, id, n))).filter((x): x is SearchStub => x !== null)
+      : [],
+  );
   // Sign-up voice chats' summaries (ADR-0032), a people kind, on the brand's turn only: a read of
   // every summed up chat each check would cost one read a chat every 10 minutes. Off, none are
   // listed, so the check on that turn removes them.

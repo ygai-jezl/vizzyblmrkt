@@ -114,7 +114,7 @@ def test_each_outside_kind_the_search_line_names_is_a_kind_search_returns(kind):
 # step) fails here until it is put on one side, so a new outside kind is never read as the brand's own.
 OWN_KINDS = (
     "article", "newsletter", "ebook", "post", "template", "journey_email", "broadcast", "brand_kit",
-    "subject", "situation", "question", "note", "repo_map", "image", "learned", "raise_doc", "raise_application", "list",
+    "subject", "situation", "question", "note", "repo_map", "image", "learned", "raise_doc", "raise_application", "list", "page",
 )
 
 

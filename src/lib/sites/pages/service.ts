@@ -6,6 +6,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { sitePageVersionId, type PageCheck, type SitePage, type SitePageVersion } from "@/lib/types/sitePage";
 import { firstDraft } from "../blocks/firstDraft";
+import { indexPageAfterPublish } from "./search";
 import type { PageDraft } from "../blocks/schema";
 
 /**
@@ -208,5 +209,7 @@ async function goLive(
     });
     movedToTesting = !!moved?.ok && moved.changed;
   }
+  // The live words in brand search, after the response (SITES_BLOCKS_ENABLED and the index).
+  indexPageAfterPublish(ctx, version);
   return ok({ page: { ...page, ...patch }, version, movedToTesting });
 }

@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { appendTenantParam } from "@/lib/http/tenantParam";
 import { forTenant, getPageTakedown, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
@@ -45,15 +44,7 @@ async function gate(req: Request, campaignId: string, opts: { write: boolean; ma
   return { ok: true, ctx, campaign };
 }
 
-/** The idea's address on YouGrow, with ?t= so it resolves the brand on the shared host. */
-export function pageAddress(origin: string, tenantId: string, campaignId: string): string {
-  return appendTenantParam(`${origin.replace(/\/+$/, "")}/waitlist/${encodeURIComponent(campaignId)}`, tenantId);
-}
-
-/** The draft's preview, for signed in members of the brand only. */
-export function previewAddress(origin: string, tenantId: string, campaignId: string): string {
-  return appendTenantParam(`${origin.replace(/\/+$/, "")}/waitlist/${encodeURIComponent(campaignId)}/preview`, tenantId);
-}
+export { pageAddress, previewAddress } from "./paths";
 
 /** What the page view and the page card read. */
 export interface SitePageView {

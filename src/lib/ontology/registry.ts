@@ -322,7 +322,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: { paths: [LAUNCH_DELETE] },
     export: { none: "the brand's own words for a page, with no one's personal data" },
-    search: { none: "searched from its live version (site_page_version)" },
+    // The live version's words only, never a draft, a quote's speaker or the contact (src/lib/sites/pages/search.ts).
+    search: { kinds: ["page"] },
     numbers: { none: "its visits are counted on the idea's address as the hosted page (widget_view_days)" },
   },
   {

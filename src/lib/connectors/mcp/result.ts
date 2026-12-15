@@ -157,6 +157,8 @@ export interface RowRules {
   dayKeys?: ReadonlySet<string>;
   /** An events stream's time key: a timestamp, written as a UTC instant (2026-12-01T09:30:00.000Z). */
   atKey?: string;
+  /** Keys that join on person: an email, trimmed and in lower case, so one person's rows go together. */
+  personKeys?: ReadonlySet<string>;
   /** The connection's account, a bare host for an MCP connector: the brand's own site. */
   account?: string;
   timeZone?: string;
@@ -227,7 +229,17 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
       }
       const text = keyText(valueAt(item, path));
       row[key] =
-        text === null ? null : rules.pageKeys?.has(key) ? ownPage(text, rules.account ?? "") : rules.dayKeys?.has(key) ? dayOf(text, rules.timeZone) : key === rules.atKey ? instantOf(text) : text;
+        text === null
+          ? null
+          : rules.pageKeys?.has(key)
+            ? ownPage(text, rules.account ?? "")
+            : rules.dayKeys?.has(key)
+              ? dayOf(text, rules.timeZone)
+              : key === rules.atKey
+                ? instantOf(text)
+                : rules.personKeys?.has(key)
+                  ? text.toLowerCase()
+                  : text;
     }
     for (const [measure, path] of Object.entries(block.measures)) {
       const n = numberAt(valueAt(item, path), rules.numbersAsText);

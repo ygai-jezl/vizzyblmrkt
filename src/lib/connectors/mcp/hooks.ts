@@ -111,6 +111,7 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
   return {
     pageKeys: joined("page"),
     dayKeys: joined("day"),
+    personKeys: joined("person"),
     account,
     timeZone: stream.timeZone ?? "UTC",
     ...(block?.numbersAsText ? { numbersAsText: true } : {}),

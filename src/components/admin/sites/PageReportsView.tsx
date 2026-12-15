@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { PageReportLists, PageReportRow } from "@/lib/sites/reports/admin";
+import type { PageReportLists, PageReportRow } from "@/lib/sites/reporting/admin";
 import { PAGE_REPORT_ERRORS, PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { Banner, Button, Section } from "../connect/ui";
 

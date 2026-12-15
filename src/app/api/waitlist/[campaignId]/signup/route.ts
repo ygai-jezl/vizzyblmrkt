@@ -39,7 +39,7 @@ import { isSitesPageKeysEnabled, isSitesPublishEnabled } from "@/lib/sites/flags
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isOwnAddress, previewPath } from "@/lib/sites/pages/preview";
-import { isTakenDown } from "@/lib/sites/reports/takedowns";
+import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
 import { isPageLimited } from "@/lib/sites/limits";
 import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";

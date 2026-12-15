@@ -17,7 +17,7 @@ vi.mock("@/lib/tenant", async (orig) => ({
   getTenantById: async () => ({ id: "ten_A", tenantName: "Fernhill Plants" }),
   forTenant: () => ({ campaigns: { getById: async () => m.campaign } }),
 }));
-vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: async () => m.down }));
+vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: async () => m.down }));
 vi.mock("@/components/sites/report/ReportForm", () => ({
   ReportForm: (p: { idea: string; endpoint: string }) => `form:${p.idea}:${p.endpoint}`,
 }));

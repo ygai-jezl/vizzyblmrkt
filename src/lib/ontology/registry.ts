@@ -348,7 +348,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "page_report",
     name: "Page report",
     description:
-      "What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLISH_ENABLED, src/lib/sites/reports/service.ts): the brand, the idea, one of five reasons, what they saw in up to 1,000 characters, and whether the people who run the copy dismissed it, took the page down for it or restored the page. Never the visitor's name, address, IP or browser, and the form asks them to leave out anyone's personal details. Not a kind of signal or event: a visitor's message to the people who run the copy, read across every brand.",
+      "What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLISH_ENABLED, src/lib/sites/reporting/service.ts): the brand, the idea, one of five reasons, what they saw in up to 1,000 characters, and whether the people who run the copy dismissed it, took the page down for it or restored the page. Never the visitor's name, address, IP or browser, and the form asks them to leave out anyone's personal details. Not a kind of signal or event: a visitor's message to the people who run the copy, read across every brand.",
     place: "idea",
     status: "built",
     madeBy: [],

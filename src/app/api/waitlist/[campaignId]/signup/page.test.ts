@@ -40,7 +40,7 @@ const m = vi.hoisted(() => ({
   isTeamAddress: vi.fn(async () => true),
   isTakenDown: vi.fn(async () => false),
 }));
-vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: m.isTakenDown }));
+vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: m.isTakenDown }));
 vi.mock("@/lib/sites/cors", async (orig) => {
   const actual = await orig<typeof import("@/lib/sites/cors")>();
   return { ...actual, checkPageRequest: vi.fn(async () => m.check) };

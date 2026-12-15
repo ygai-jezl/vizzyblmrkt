@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   resolved: [] as unknown[],
   takenDown: false,
 }));
-vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: async () => h.takenDown }));
+vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: async () => h.takenDown }));
 vi.mock("next/headers", () => ({
   headers: async () => ({ get: (k: string) => ({ host: "acme.example", "x-forwarded-proto": "https" })[k.toLowerCase()] ?? null }),
   cookies: async () => ({ get: () => undefined }),

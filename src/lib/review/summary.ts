@@ -77,7 +77,7 @@ import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { isSitesPublishEnabled } from "@/lib/sites/flags";
-import { pageReportReviewItems } from "@/lib/sites/reports/review";
+import { pageReportReviewItems } from "@/lib/sites/reporting/review";
 import { PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";

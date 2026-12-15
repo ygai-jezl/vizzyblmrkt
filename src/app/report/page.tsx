@@ -6,7 +6,7 @@ import { appendTenantParam } from "@/lib/http/tenantParam";
 import { localeInfo, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { getMessage } from "@/lib/i18n/messages";
 import { isSitesPublishEnabled } from "@/lib/sites/flags";
-import { isTakenDown } from "@/lib/sites/reports/takedowns";
+import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { forTenant, getTenantById, PAGE_REPORT_REASONS, resolveTenantForRequest } from "@/lib/tenant";
 import { ReportForm } from "@/components/sites/report/ReportForm";
 

@@ -8,7 +8,7 @@ import { loadOrganisationPageOwner } from "@/lib/connectors/organisationPage";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isLoopsOperator } from "@/lib/loops/operators";
-import { seesPageReports } from "@/lib/sites/reports/admin";
+import { seesPageReports } from "@/lib/sites/reporting/admin";
 
 export const dynamic = "force-dynamic";
 

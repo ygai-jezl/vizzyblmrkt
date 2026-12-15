@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => m.ctx }));
-vi.mock("@/lib/sites/reports/admin", async (orig) => ({ ...(await orig<object>()), pageReportLists: m.lists }));
+vi.mock("@/lib/sites/reporting/admin", async (orig) => ({ ...(await orig<object>()), pageReportLists: m.lists }));
 
 const { default: PageReportsPage } = await import("./page");
 

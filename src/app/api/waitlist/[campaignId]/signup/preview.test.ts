@@ -35,7 +35,7 @@ const m = vi.hoisted(() => ({
   forTenantCtx: [] as unknown[],
   takenDown: false,
 }));
-vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: vi.fn(async () => m.takenDown) }));
+vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: vi.fn(async () => m.takenDown) }));
 vi.mock("@/lib/auth/session", () => ({ getAdminContext: vi.fn(async () => m.admin) }));
 vi.mock("@/lib/sites/testSignups", async (orig) => {
   const actual = await orig<typeof import("@/lib/sites/testSignups")>();

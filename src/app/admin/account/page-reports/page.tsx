@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
 import { originFromHeaders } from "@/lib/http/origin";
 import { platformOrigin } from "@/lib/platform/origin";
-import { pageReportLists, seesPageReports } from "@/lib/sites/reports/admin";
+import { pageReportLists, seesPageReports } from "@/lib/sites/reporting/admin";
 import { PageReportsView } from "@/components/admin/sites/PageReportsView";
 
 export const dynamic = "force-dynamic";

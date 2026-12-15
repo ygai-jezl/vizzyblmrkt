@@ -29,7 +29,7 @@ function world(extra: Record<string, unknown> = {}): FakeFirestore {
   return db;
 }
 
-const deps = (db: FakeFirestore, more: Record<string, unknown> = {}) => ({ db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
+const deps = <M extends Record<string, unknown> = Record<string, never>>(db: FakeFirestore, more: M = {} as M) => ({ db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
 
 describe("makeSitePage", () => {
   it("makes the page from the idea's words in the brand's look, with no live version", async () => {

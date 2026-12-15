@@ -10,29 +10,31 @@ import { pageAddress, previewAddress, sitePageView } from "@/lib/sites/pages/adm
 import { runPageChecks } from "@/lib/sites/pages/checkRunner";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { forTenant, getTenantById } from "@/lib/tenant";
-import { renderDraftPage } from "@/components/sites/blocks/renderBlockPage";
+import { draftPageParts } from "@/components/sites/blocks/renderBlockPage";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 
 export const dynamic = "force-dynamic";
 
 /**
  * An idea's page (SITES_EDITOR_ENABLED): the draft drawn in its look, its checks run fresh (the
- * brand's look, privacy link or consent words may have changed since it was saved), Publish,
- * Preview and Versions. Before Make a page there is nothing here, so it goes back to the widget tab.
+ * brand's look, privacy link or consent words may have changed since it was saved), the editor,
+ * Publish, Preview and Versions. `?edit=1` opens straight into the editor for an admin. Before Make
+ * a page there is nothing here, so it goes back to the widget tab.
  */
-export default async function LaunchSitePage({ params }: { params: Promise<{ campaignId: string }> }) {
+export default async function LaunchSitePage({ params, searchParams }: { params: Promise<{ campaignId: string }>; searchParams: Promise<{ edit?: string | string[] }> }) {
   if (!isSitesEditorEnabled()) notFound();
   const ctx = await requireAdminContext();
   const { campaignId } = await params;
+  const { edit } = await searchParams;
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   if (!campaign || campaign.linkOnly) notFound();
   const page = await getSitePage(ctx, campaign.id);
   if (!page) redirect(`/admin/launches/${encodeURIComponent(campaign.id)}/widget`);
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
-  const [view, checks, drawn] = await Promise.all([
+  const [view, checks, parts] = await Promise.all([
     sitePageView(ctx, campaign, page),
     runPageChecks(ctx, page.draft, campaign, tenant).catch(() => page.draftChecks ?? []),
-    renderDraftPage(ctx, campaign, tenant, page.draft, { justVerified: false }),
+    draftPageParts(ctx, campaign, tenant, page.draft),
   ]);
   const here = originFromHeaders(await headers());
   // The preview opens where this person is signed in; the address is the one visitors use.
@@ -40,7 +42,8 @@ export default async function LaunchSitePage({ params }: { params: Promise<{ cam
   return (
     <SitePageView
       initial={{ ...view, checks }}
-      drawn={drawn}
+      parts={parts}
+      startEditing={edit === "1"}
       one={ideaWord(isIdeaWordsEnabled()).one}
       canEdit={ctx.role === "admin"}
       address={pageAddress(origin, ctx.tenantId, campaign.id)}

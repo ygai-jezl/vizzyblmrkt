@@ -10,7 +10,8 @@ import { localeInfo, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 import { isClosed } from "@/lib/waitlist/closed";
 import { listWaves } from "@/lib/invites/waves";
-import { pageTokens } from "@/lib/looks/tokens";
+import { PAGE_LOOK_KEYS, type PageLookKey } from "@/lib/looks/keys";
+import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import { activePlanOf } from "@/lib/plans/catalog";
 import { platformOrigin } from "@/lib/platform/origin";
 import { isPlansEnabled } from "@/lib/plans/flags";
@@ -23,6 +24,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import type { SignupConsent } from "@/components/waitlist/SignupForm";
 import type { buildSharePayload } from "@/lib/waitlist/postSignup";
+import { BLOCK_PAGE_WORD_KEYS, type DraftPageParts } from "./types";
 
 /** What the idea's address shows now: its waves and product are read only when its status needs them. */
 export async function addressState(ctx: TenantContext, campaign: Campaign): Promise<PageState> {
@@ -57,16 +59,17 @@ export interface BlockPageInput {
 }
 
 /**
- * An idea's page drawn from its blocks (SITES_BLOCKS_ENABLED): the look's tokens from Brand, the
- * Waitlist block holding today's form parts (or You're in after confirming, the closed state, or
- * Get started), and the footer every page we host carries.
+ * What a block page draws around its blocks: the look's tokens from Brand, the Waitlist block's
+ * form from today's sign-up page (or You're in after confirming, the closed state, or Get started),
+ * the lines the idea's status adds, the count, and the footer every page we host carries.
  */
-export async function renderBlockPage(input: BlockPageInput) {
-  const { ctx, campaign, tenant, draft, state, locale } = input;
+async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLookKey }) {
+  const { ctx, campaign, tenant, state, locale } = input;
   const t = (key: string, vars?: Record<string, string | number>) => getMessage(locale, key, vars);
   const messages = getWidgetMessages(locale);
   const theme = await loadThemeInput(ctx, { loadTenant: async () => tenant, fonts: async () => [] });
-  const tokens = pageTokens(theme, draft.look) ?? pageTokens(theme, "clean")!;
+  const tokensFor = (key: PageLookKey): PageTokens => pageTokens(theme, key) ?? pageTokens(theme, "clean")!;
+  const tokens = tokensFor(input.look);
   const buttonColor = tokens.button.fill;
   const style = campaign.configurationStyleJson;
   const successLine = style.statusDescription ?? t("widget.success.onList");
@@ -142,24 +145,41 @@ export async function renderBlockPage(input: BlockPageInput) {
   }
   if (state.line === "launched") notes.push(t("page.launched.line"));
 
+  return {
+    t,
+    tokens,
+    tokensFor,
+    locale,
+    dir: localeInfo(locale).dir,
+    brandName: tenant?.tenantName ?? "",
+    count: campaign.hideCounts || input.totalSignups <= 0 ? null : formatNumber(locale, input.totalSignups),
+    notes,
+    form,
+    footer: {
+      privacyUrl: resolvePrivacyUrl(tenant) || null,
+      privacyLabel: t("email.footer.privacy"),
+      reportHref: input.reportHref,
+      // YouGrow's own address, never the brand's domain the page may be served on.
+      madeWithHref: activePlanOf(tenant, isPlansEnabled())?.id === "free" ? `${platformOrigin()}/` : null,
+    },
+  };
+}
+
+/** An idea's page drawn from its blocks (SITES_BLOCKS_ENABLED), in the draft's look. */
+export async function renderBlockPage(input: BlockPageInput) {
+  const parts = await pageParts({ ...input, look: input.draft.look });
   return (
     <BlockPage
-      draft={draft}
-      tokens={tokens}
-      locale={locale}
-      dir={localeInfo(locale).dir}
-      brandName={tenant?.tenantName ?? ""}
-      t={t}
-      count={campaign.hideCounts || input.totalSignups <= 0 ? null : formatNumber(locale, input.totalSignups)}
-      notes={notes}
-      form={form}
-      footer={{
-        privacyUrl: resolvePrivacyUrl(tenant) || null,
-        privacyLabel: t("email.footer.privacy"),
-        reportHref: input.reportHref,
-        // YouGrow's own address, never the brand's domain the page may be served on.
-        madeWithHref: activePlanOf(tenant, isPlansEnabled())?.id === "free" ? `${platformOrigin()}/` : null,
-      }}
+      draft={input.draft}
+      tokens={parts.tokens}
+      locale={parts.locale}
+      dir={parts.dir}
+      brandName={parts.brandName}
+      t={parts.t}
+      count={parts.count}
+      notes={parts.notes}
+      form={parts.form}
+      footer={parts.footer}
       before={input.before}
     />
   );
@@ -171,28 +191,18 @@ export function blockMetadata(draft: PageDraft): { title: string; description?: 
   return { title: hero.heading, ...(hero.lede ? { description: hero.lede.replace(/\s+/g, " ") } : {}) };
 }
 
-/**
- * A draft drawn as the idea's address would draw it, even for an idea still exploring: the preview
- * (its form sends test sign-ups) and the page view in admin both use it. Members of the brand only.
- */
-export async function renderDraftPage(
-  ctx: TenantContext,
-  campaign: Campaign,
-  tenant: Tenant | null,
-  draft: PageDraft,
-  opts: { justVerified: boolean; before?: ReactNode },
-) {
+/** What a draft is drawn with as its address would draw it, even for an idea still exploring: its form sends test sign-ups. */
+async function draftInput(ctx: TenantContext, campaign: Campaign, tenant: Tenant | null, opts: { justVerified: boolean; before?: ReactNode }): Promise<Omit<BlockPageInput, "draft">> {
   const locale = resolveCampaignLocale(campaign, tenant);
   const [state, totalSignups, words] = await Promise.all([
     addressState(ctx, campaign),
     forTenant(ctx).signups.count([["campaignId", "==", campaign.id]]).catch(() => 0),
     isClosed(campaign) ? Promise.resolve(null) : shownWords(ctx, campaign, tenant).catch(() => null),
   ]);
-  return renderBlockPage({
+  return {
     ctx,
     campaign,
     tenant,
-    draft,
     state: { ...state, show: "block" },
     locale,
     totalSignups,
@@ -205,5 +215,41 @@ export async function renderDraftPage(
     reportHref: null,
     preview: true,
     before: opts.before,
-  });
+  };
+}
+
+/**
+ * A draft drawn as the idea's address would draw it, even for an idea still exploring: the preview
+ * uses it (its form sends test sign-ups). Members of the brand only.
+ */
+export async function renderDraftPage(
+  ctx: TenantContext,
+  campaign: Campaign,
+  tenant: Tenant | null,
+  draft: PageDraft,
+  opts: { justVerified: boolean; before?: ReactNode },
+) {
+  return renderBlockPage({ ...(await draftInput(ctx, campaign, tenant, opts)), draft });
+}
+
+/**
+ * The parts the page view and its editor draw a draft with (SITES_EDITOR_ENABLED): as
+ * renderDraftPage would, with each look's tokens and the catalogue words passed as they are, so the
+ * browser draws the blocks again on every change. The form keeps the draft's look's button colour;
+ * the editor's styles repaint it from the look in use. Members of the brand only.
+ */
+export async function draftPageParts(ctx: TenantContext, campaign: Campaign, tenant: Tenant | null, draft: PageDraft): Promise<DraftPageParts> {
+  const parts = await pageParts({ ...(await draftInput(ctx, campaign, tenant, { justVerified: false })), look: draft.look });
+  const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((key) => [key, parts.tokensFor(key)])) as Record<PageLookKey, PageTokens>;
+  return {
+    tokens,
+    locale: parts.locale,
+    dir: parts.dir,
+    brandName: parts.brandName,
+    words: Object.fromEntries(BLOCK_PAGE_WORD_KEYS.map((key) => [key, parts.t(key)])),
+    count: parts.count,
+    notes: parts.notes,
+    form: parts.form,
+    footer: parts.footer,
+  };
 }

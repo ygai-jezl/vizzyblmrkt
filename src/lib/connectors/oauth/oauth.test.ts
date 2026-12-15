@@ -587,6 +587,43 @@ describe("keeping it fresh", () => {
   });
 });
 
+describe("the callback", () => {
+  /** Starts a sign in as brand A's admin, and gives what coming back would carry. */
+  async function startedByA(s: ReturnType<typeof server>) {
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    if (!started.ok) throw new Error("not started");
+    return { connectorId: M.id, query: s.approve(started.value.url), cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` };
+  }
+  const exchanges = (s: ReturnType<typeof server>) => s.seen.filter((x) => x.form.grant_type === "authorization_code").length;
+
+  it("refuses another admin of the same brand, and leaves the sign in for the one who started it", async () => {
+    const s = server();
+    const back = await startedByA(s);
+    const otherAdmin: ConnectorActor = { kind: "human", uid: "usr_admin_two", role: "admin" };
+    expect(await finishMcpSignIn({ ...A, userId: "usr_admin_two" }, otherAdmin, back, deps(s))).toMatchObject({ ok: false, reason: "wrong_admin" });
+    expect(exchanges(s)).toBe(0);
+    expect(db.dump("data_connections")).toEqual([]);
+    expect(await finishMcpSignIn(A, adminA, back, deps(s))).toMatchObject({ ok: true });
+  });
+
+  it("refuses another brand's sign in, even with its cookie, and saves nothing in either brand", async () => {
+    const s = server();
+    const back = await startedByA(s);
+    expect(await finishMcpSignIn(B, adminB, back, deps(s))).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(exchanges(s)).toBe(0);
+    expect(db.dump("data_connections")).toEqual([]);
+  });
+
+  it("refuses the same state twice, so a replayed callback exchanges nothing", async () => {
+    const s = server();
+    const back = await startedByA(s);
+    expect(await finishMcpSignIn(A, adminA, back, deps(s))).toMatchObject({ ok: true });
+    expect(await finishMcpSignIn(A, adminA, back, deps(s))).toMatchObject({ ok: false, reason: "state_used" });
+    expect(exchanges(s)).toBe(1);
+    expect(db.dump("data_connections")).toHaveLength(1);
+  });
+});
+
 describe("the token endpoint's refusals", () => {
   it("takes the client as refused only for invalid_client or unauthorized_client, never a bare 401", () => {
     expect(tokenFailureCode(401, { error: "invalid_client" })).toEqual({ code: "signin_again", clientRefused: true });

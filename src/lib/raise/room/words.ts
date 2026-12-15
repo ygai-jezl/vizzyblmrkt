@@ -382,7 +382,7 @@ export const ROOM_VIEWS_WORDS = {
   /** When no one is named: everyone who opened it is outside the brand's People. */
   outside: (n: number) => (n === 1 ? "1 person not in your People" : `${n} people not in your People`),
   person: (name: string, ago: string, time: string) => [name, ago, time].filter(Boolean).join(", "),
-  /** Opened, but by no one this brand knows, on a check that asked who opened it. */
+  /** No one this brand knows named, on a check that asked who opened it and saw views that named no one. */
   needsEmail: "Papermark names only visitors who type their email. Turn on Require email on this link to see who opened it, and Verify email so Papermark checks the email is theirs.",
   /** Papermark has more views than one check reads. */
   peopleMore: "Papermark has more views of this link than one check reads, so the list may go on.",
@@ -412,12 +412,13 @@ export function viewerWords(p: { name?: string; at: string; seconds: number | nu
 
 /**
  * The lines under a Papermark item: what it found, then who opened it (names, then how many more),
- * or why no one is named (only on a check that asked who opened it). A link to one document inside a
- * data room says to add the room's own link only while people are named, as only then would it show
- * anything. The same lines Vizzy reads.
+ * or why no one is named (only on a check that asked who opened it and saw views that named no one,
+ * or an older document link check with views). A link to one document inside a data room says to add
+ * the room's own link only while people are named, as only then would it show anything. The same
+ * lines Vizzy reads.
  */
 export function viewsLines(
-  v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean; withPeople?: boolean; untimed?: boolean; dataroom?: boolean },
+  v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean; withPeople?: boolean; untimed?: boolean; unnamed?: boolean | null; dataroom?: boolean },
   nowMs: number,
   people: boolean,
 ): string[] {
@@ -429,8 +430,9 @@ export function viewsLines(
   const named = v.people.filter((p) => p.name).map((p) => viewerWords(p, nowMs));
   const who = [...named, ...(v.others ? [named.length ? ROOM_VIEWS_WORDS.more(v.others) : ROOM_VIEWS_WORDS.outside(v.others)] : [])];
   if (who.length) lines.push(who.join(" · "));
-  // Opened by no one this brand knows, on a check that asked; a data room link has no count to say whether it was opened.
-  else if ((v.views || v.dataroom) && v.withPeople) lines.push(ROOM_VIEWS_WORDS.needsEmail);
+  // No one named, on a check that asked: Require email helps only when some views named no one. A check
+  // kept before that was known goes by its count for a document link, and says nothing for a data room.
+  else if (v.withPeople && (v.unnamed === true || (v.unnamed == null && !v.dataroom && !!v.views))) lines.push(ROOM_VIEWS_WORDS.needsEmail);
   if (v.untimed && named.length) lines.push(ROOM_VIEWS_WORDS.untimed);
   if (v.more) lines.push(ROOM_VIEWS_WORDS.peopleMore);
   return lines;
@@ -442,7 +444,7 @@ export function viewsLines(
  * then "Last tried 5 minutes ago".
  */
 export function viewsItemLines(
-  item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more" | "withPeople" | "untimed" | "dataroom"> | null; viewsTried: RoomViewsTriedView | null },
+  item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more" | "withPeople" | "untimed" | "unnamed" | "dataroom"> | null; viewsTried: RoomViewsTriedView | null },
   nowMs: number,
   people: boolean,
 ): { lines: string[]; when: string[] } {

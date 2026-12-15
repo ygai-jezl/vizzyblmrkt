@@ -343,14 +343,15 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
   return wrote;
 }
 
-/** What a check keeps about people, which clearing drops: who, how many others, and whether it asked, went on or missed times. */
-const PEOPLE_KEYS = ["people", "others", "withPeople", "more", "untimed"] as const;
+/** What a check keeps about people, which clearing drops: who, how many others, and whether it asked, saw views that named no one, went on or missed times. */
+const PEOPLE_KEYS = ["people", "others", "withPeople", "more", "untimed", "unnamed"] as const;
 
 /**
  * With names from connected tools off (isRoomViewsPeopleEnabled false), as the Room tab is read: every
  * item's last Papermark check that keeps anything about people (keepsPeople), hidden items too, drops
- * it: the people, the count of anyone else, and whether it asked who opened it, the list went on or
- * some times weren't read. A check that doesn't read but keeps people is dropped, as the room reads.
+ * it: the people, the count of anyone else, and whether it asked who opened it, saw views that named
+ * no one, the list went on or some times weren't read. A check that doesn't read but keeps people is
+ * dropped, as the room reads.
  * A room that doesn't read is written as it is, with that taken off each check that keeps it (nothing
  * else in it is read or changed). Papermark isn't called, and who edited each item, and when, stay.
  * Gives the room as kept after, or null when nothing kept people or the room doesn't read.

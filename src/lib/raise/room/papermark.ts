@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { readByUse, type UseDeps, type UseResult } from "@/lib/connectors/byUse";
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { detailFailedNote } from "@/lib/connectors/mcp/hooks";
+import { unnamedNote } from "@/lib/connectors/people";
 import type { ServiceDeps } from "@/lib/connectors/service";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -31,7 +32,8 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
  * - With personal data on (isRoomViewsPeopleEnabled), who opened it, from the link's newest 500 views:
  *   each view's email is matched to a person already in the brand on the server and dropped
  *   (src/lib/connectors/people.ts). What is kept is each person's id, last time and the seconds on
- *   their latest view, and that the check asked (withPeople). Each is read again just before the write
+ *   their latest view, that the check asked (withPeople), and whether some views named no one
+ *   (unnamed: a visitor who typed no email). Each is read again just before the write
  *   (anyone gone, or not read, is left out), and once more after it: anyone gone by then is erased
  *   from the room (eraseRoomViews, tried twice), so a person erased while the check ran is never kept;
  *   anyone whose read fails twice comes off only the items that round wrote. Showing the names erases
@@ -361,6 +363,7 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
     let others = 0;
     let moreViews = false;
     let untimed = false;
+    let unnamed = false;
     if (people) {
       const v = await read(ctx, "room.views", { measures: [], by: "person", period: "last_28_days", shape: "events", personal: true, limit: LIVE_LIMITS.maxListRows, ...one }, useDeps);
       const r = v.reads[0];
@@ -375,8 +378,10 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
       moreViews = r.more;
       // A timing call that failed (our limiter's busy, say) leaves the rest untimed: the line says so.
       untimed = r.notes.includes(detailFailedNote(r.connector));
+      // Views that named no one (a visitor who typed no email): only then would Require email help.
+      unnamed = r.notes.includes(unnamedNote);
     }
-    const flags = { ...(moreViews ? { more: true } : {}), ...(people ? { withPeople: true } : {}), ...(untimed ? { untimed: true } : {}), ...(dataroom ? { dataroom: true } : {}) };
+    const flags = { ...(moreViews ? { more: true } : {}), ...(people ? { withPeople: true, unnamed } : {}), ...(untimed ? { untimed: true } : {}), ...(dataroom ? { dataroom: true } : {}) };
     writes.push({ itemId, views: { at: at(), link: s.link, state: "ok", ...totals, people: viewers, others, ...flags } });
   }
   return record();

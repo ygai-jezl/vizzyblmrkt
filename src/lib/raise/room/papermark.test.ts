@@ -8,6 +8,7 @@ import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import { LIVE_LIMITS, rowsCapOf } from "@/lib/connectors/manifest";
 import { papermarkManifest } from "@/lib/connectors/manifests/papermark";
 import { detailFailedNote } from "@/lib/connectors/mcp/hooks";
+import { unnamedNote } from "@/lib/connectors/people";
 import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { roomAdminChange, roomRead, viewsRefusal, type RoomRead } from "./api";
@@ -757,13 +758,42 @@ describe("matching an item to a Papermark link", () => {
     expect((await stored()).items.s_key_numbers!.views).toMatchObject({ views: null, viewers: null, dataroom: true });
     // It says a data room link keeps no totals.
     expect(viewsLines(itemOf(await tab(), "s_key_numbers").views!, NOW.getTime(), false)).toEqual([ROOM_VIEWS_WORDS.noTotals]);
-    // On a check that asked who opened it and named no one, it says how to have Papermark name them, as a document link does.
+    // On a check that asked who opened it and named no one, it says to turn on Require email only when
+    // some views named no one, as for a document link.
     const W = ROOM_VIEWS_WORDS;
-    const dr = { state: "ok" as const, views: null, viewers: null, people: [], others: 0, dataroom: true, withPeople: true };
+    const dr = { state: "ok" as const, views: null, viewers: null, people: [], others: 0, dataroom: true, withPeople: true, unnamed: true };
     expect(viewsLines(dr, NOW.getTime(), true)).toEqual([W.noTotals, W.needsEmail]);
+    expect(viewsLines({ ...dr, unnamed: false }, NOW.getTime(), true)).toEqual([W.noTotals]);
     expect(viewsLines({ ...dr, withPeople: false }, NOW.getTime(), true)).toEqual([W.noTotals]);
     expect(viewsLines({ ...dr, others: 2 }, NOW.getTime(), true)).toEqual([W.noTotals, W.outside(2)]);
     expect(viewsLines(dr, NOW.getTime(), false)).toEqual([W.noTotals]);
+    // A check kept before that was known: nothing to go on for a data room link; its count for a document link.
+    expect(viewsLines({ ...dr, unnamed: null }, NOW.getTime(), true)).toEqual([W.noTotals]);
+    const doc = { state: "ok" as const, views: 7, viewers: 3, people: [], others: 0, withPeople: true };
+    expect(viewsLines({ ...doc, unnamed: null }, NOW.getTime(), true)).toEqual([W.opened(7, 3), W.needsEmail]);
+    expect(viewsLines({ ...doc, unnamed: false }, NOW.getTime(), true)).toEqual([W.opened(7, 3)]);
+    expect(viewsLines({ ...doc, unnamed: true }, NOW.getTime(), true)).toEqual([W.opened(7, 3), W.needsEmail]);
+  });
+
+  it("keeps whether some views named no one, and says to turn on Require email only then, a data room link too", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    answers.list = { reads: [readOf([{ keys: { link: "lnk_room", url: ROOM_LINK, target: "dataroom", document: null, dataroom: "dr_1" }, m: {} }])], failed: [] };
+    await setItem("s_cap_table", ROOM_LINK);
+    // No views at all: nothing to say beyond the missing totals.
+    answers.people = { reads: [readOf([], { stream: "link_views" })], failed: [] };
+    await checkRoomViews(ACME, ["s_cap_table"], deps());
+    expect((await stored()).items.s_cap_table!.views).toMatchObject({ withPeople: true, unnamed: false, dataroom: true });
+    expect(viewsLines(itemOf(await tab(), "s_cap_table").views!, NOW.getTime(), true)).toEqual([ROOM_VIEWS_WORDS.noTotals]);
+    // Views by visitors who typed no email: Papermark's rows that name nobody are left out, with a note.
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    answers.people = { reads: [readOf([], { stream: "link_views", notes: [unnamedNote] })], failed: [] };
+    await checkRoomViews(ACME, ["s_cap_table"], deps());
+    expect((await stored()).items.s_cap_table!.views).toMatchObject({ withPeople: true, unnamed: true });
+    expect(viewsLines(itemOf(await tab(), "s_cap_table").views!, NOW.getTime(), true)).toEqual([ROOM_VIEWS_WORDS.noTotals, ROOM_VIEWS_WORDS.needsEmail]);
+    // It is about people: personal data off clears it with the rest.
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    await tab();
+    expect((await stored()).items.s_cap_table!.views!.unnamed).toBeUndefined();
   });
 });
 

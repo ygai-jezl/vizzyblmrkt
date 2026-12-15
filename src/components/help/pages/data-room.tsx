@@ -226,7 +226,7 @@ export default function DataRoomHelp({
             ) : null}
             <li>
               A data room link in Papermark has no totals, so the first line says so. When your YouGrow names people, those who opened it
-              are still named, or a line says to turn on Require email.
+              are still named. When some visitors typed no email, a line says to turn on Require email, for either kind of link.
             </li>
             <li>
               Pasting another link on the item, choosing another place for where it lives or clearing it{roomDrive ? ", or picking a file from Drive," : ""} drops

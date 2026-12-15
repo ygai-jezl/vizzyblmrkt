@@ -249,14 +249,14 @@ export function papermarkRoomDocument(raw: string | null | undefined): boolean {
 /**
  * True when a kept check, as stored and whether or not it reads, holds anything about people: anyone
  * named (people that is anything but an empty list), a count of anyone else, or whether it asked who
- * opened it, the list went on or some times weren't read. What clears with personal data off
- * (clearRoomViewsPeople).
+ * opened it, saw views that named no one, the list went on or some times weren't read. What clears
+ * with personal data off (clearRoomViewsPeople).
  */
 export function keepsPeople(v: unknown): boolean {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
   const named = o.people !== undefined && !(Array.isArray(o.people) && o.people.length === 0);
-  return named || (typeof o.others === "number" && o.others > 0) || o.withPeople === true || o.more === true || o.untimed === true;
+  return named || (typeof o.others === "number" && o.others > 0) || o.withPeople === true || o.more === true || o.untimed === true || o.unnamed === true;
 }
 
 const RoomViewerSchema = z.object({
@@ -291,6 +291,11 @@ export const RoomViewsSchema = z.object({
   withPeople: z.boolean().optional(),
   /** Papermark didn't give every time this check (a timing call failed), so some people show none. */
   untimed: z.boolean().optional(),
+  /**
+   * On a check that asked who opened it: whether some views named no one (a visitor who typed no
+   * email), the one case Require email would help. Absent in checks kept before it was.
+   */
+  unnamed: z.boolean().optional(),
   /** The link opens a data room, which has no totals. Absent: a document link, or a check kept before it was. */
   dataroom: z.boolean().optional(),
 });
@@ -395,6 +400,8 @@ export interface RoomViewsView {
   withPeople: boolean;
   /** Some times weren't read this check: only with people shown. */
   untimed: boolean;
+  /** Some views named no one (a visitor who typed no email): only with people shown; null for a check kept before this was. */
+  unnamed: boolean | null;
   /** The link opens a data room, which has no totals. */
   dataroom: boolean;
 }
@@ -478,7 +485,7 @@ export function viewsView(s: RoomItemState | undefined, people: boolean): RoomVi
   const v = s?.views;
   if (!v || s?.where !== "papermark" || !s.link || v.link !== s.link) return null;
   if (papermarkRoomDocument(s.link)) {
-    return { at: v.at, state: "in_room", views: null, viewers: null, seconds: null, people: [], others: 0, more: false, withPeople: false, untimed: false, dataroom: false };
+    return { at: v.at, state: "in_room", views: null, viewers: null, seconds: null, people: [], others: 0, more: false, withPeople: false, untimed: false, unnamed: false, dataroom: false };
   }
   return {
     at: v.at,
@@ -491,6 +498,7 @@ export function viewsView(s: RoomItemState | undefined, people: boolean): RoomVi
     more: people && v.more === true,
     withPeople: people && v.withPeople === true,
     untimed: people && v.untimed === true,
+    unnamed: people ? (v.unnamed ?? null) : false,
     dataroom: v.dataroom === true,
   };
 }

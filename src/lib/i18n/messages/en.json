@@ -137,6 +137,8 @@
   "page.waitlist.heading": "Be first in line",
   "page.waitlist.line": "Leave your details and we'll tell you when it's ready.",
   "page.count.line": "Join {count} others",
+  "page.proof.label": "What people say",
+  "page.faq.heading": "Questions",
   "page.validated.line": "We invite people in waves, in the order they joined.",
   "page.validated.nextWave": "Places in the next wave: {count}",
   "page.launched.line": "On the list? Your invite is on its way.",

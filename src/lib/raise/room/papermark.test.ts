@@ -240,6 +240,36 @@ describe("checking a Papermark item", () => {
     expect(JSON.stringify(await stored(FERNHILL))).toContain(ada);
   });
 
+  it("clears people from a room that doesn't read too, written as it is with only that taken off", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await setItem("s_cap_table", LINK);
+    for (const id of ["s_key_numbers", "s_cap_table"]) await checkRoomViews(ACME, [id], deps());
+    expect((await roomAdminChange(ACME, { op: "hide", id: "s_cap_table" }, deps())).status).toBe(200);
+    const id = roomDocId("ten_acme");
+    const raw = db.raw("raise_docs", id) as { items: Record<string, Record<string, unknown>> };
+    // The room no longer reads; one check also names people in a shape no check has.
+    const odd = { ...(raw.items.s_cap_table!.views as Record<string, unknown>), people: { [ada]: true } };
+    db.seed("raise_docs", id, { ...raw, kit: "not a kit", items: { ...raw.items, s_cap_table: { ...raw.items.s_cap_table!, views: odd } } });
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    read.mockClear();
+    await tab();
+    expect(read).not.toHaveBeenCalled();
+    const after = db.raw("raise_docs", id) as { kit: string; items: Record<string, Record<string, unknown>> };
+    expect(JSON.stringify(after)).not.toContain(ada);
+    expect(JSON.stringify(after)).not.toContain(ben);
+    expect(after.kit).toBe("not a kit");
+    for (const item of ["s_key_numbers", "s_cap_table"]) {
+      // The totals and the rest of the item stay; nothing about people does.
+      expect(after.items[item]!.views, item).toEqual({ at: NOW.toISOString(), link: LINK, state: "ok", views: 7, viewers: 3, seconds: 438.5, people: [], others: 0 });
+      expect(after.items[item]!.at).toBe(raw.items[item]!.at);
+    }
+    expect(after.items.s_cap_table!.hidden).toBe(true);
+    // Nothing left to clear: the next read writes nothing.
+    const before = JSON.stringify(after);
+    await tab();
+    expect(JSON.stringify(db.raw("raise_docs", id))).toBe(before);
+  });
+
   it("clears a check that keeps only a count, whether it asked, went on or missed times, and one that won't load, the gate and the clear alike", async () => {
     const id = roomDocId("ten_acme");
     await checkRoomViews(ACME, ["s_key_numbers"], deps());

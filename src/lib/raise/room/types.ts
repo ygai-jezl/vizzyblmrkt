@@ -246,13 +246,15 @@ export function papermarkRoomDocument(raw: string | null | undefined): boolean {
 
 /**
  * True when a kept check, as stored and whether or not it reads, holds anything about people: anyone
- * named, a count of anyone else, or whether it asked who opened it, the list went on or some times
- * weren't read. What clears with personal data off (clearRoomViewsPeople).
+ * named (people that is anything but an empty list), a count of anyone else, or whether it asked who
+ * opened it, the list went on or some times weren't read. What clears with personal data off
+ * (clearRoomViewsPeople).
  */
 export function keepsPeople(v: unknown): boolean {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
-  return (Array.isArray(o.people) && o.people.length > 0) || (typeof o.others === "number" && o.others > 0) || o.withPeople === true || o.more === true || o.untimed === true;
+  const named = o.people !== undefined && !(Array.isArray(o.people) && o.people.length === 0);
+  return named || (typeof o.others === "number" && o.others > 0) || o.withPeople === true || o.more === true || o.untimed === true;
 }
 
 const RoomViewerSchema = z.object({

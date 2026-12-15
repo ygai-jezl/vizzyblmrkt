@@ -4,6 +4,7 @@ import {
   MAX_TAG_ADDRESSES,
   MAX_TAG_CLAIMS_KEPT,
   TAG_MISSES_TO_DROP,
+  isLiveClaim,
   parsePageTagClaims,
   provenTagOrigins,
   type PageTagClaim,
@@ -89,13 +90,14 @@ export async function addPageTagClaim(
  *   one, dropping it at TAG_MISSES_TO_DROP (`unreachable` when the page couldn't be read, else
  *   `tag_gone`).
  *
- * Returns the claim as kept, with whether it was proven before, or null when it is gone.
+ * Returns the claim as kept, with whether it was proven, and live (isLiveClaim at `now`), as
+ * stored just before this write, or null when it is gone.
  */
 export async function setPageTagResult(
   tenantId: string,
   input: { origin: string; token: string; result: TagResult; now: string },
   db: FirestoreLike = defaultDb(),
-): Promise<{ claim: PageTagClaim; wasProven: boolean } | null> {
+): Promise<{ claim: PageTagClaim; wasProven: boolean; wasLive: boolean } | null> {
   const ref = db.collection("tenants").doc(tenantId);
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -120,7 +122,7 @@ export async function setPageTagResult(
       claim = checked;
     }
     tx.update(ref, claimsWrite(claims.map((c) => (c.origin === input.origin ? claim : c)), input.now));
-    return { claim, wasProven: current.state === "proven" };
+    return { claim, wasProven: current.state === "proven", wasLive: isLiveClaim(current, Date.parse(input.now)) };
   });
 }
 

@@ -130,16 +130,17 @@ async function runCheck(
   if (result === "found" && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs, mine: claim }))) result = "taken";
   let kept = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
   if (!kept) return null;
-  // Live now and not before this check (newly proven, or a lapsed proof found again): ask once more
-  // who holds the origin, now that this proof is written, and give way to any other holder at all.
-  // A DNS grant or another brand's proof that landed while the page was being read is seen here, or
-  // that brand sees this proof itself. Two brands racing may both give way, never both keep it; a
-  // person checks again and the first to do so keeps it.
-  if (isLiveClaim(kept.claim, nowMs) && !isLiveClaim(claim, nowMs) && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs }))) {
+  // Live now and not as stored just before this write (newly proven, a lapsed proof found again, or
+  // a proof a DNS grant dropped while the page was being read): ask once more who holds the origin,
+  // now that this proof is written, and give way to any other holder at all. A DNS grant or another
+  // brand's proof that landed while the page was being read is seen here, or that brand sees this
+  // proof itself. Two brands racing may both give way, never both keep it; a person checks again
+  // and the first to do so keeps it.
+  if (isLiveClaim(kept.claim, nowMs) && !kept.wasLive && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs }))) {
     result = "taken";
     const dropped = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
     if (!dropped) return null;
-    kept = { claim: dropped.claim, wasProven: kept.wasProven };
+    kept = { ...kept, claim: dropped.claim };
   }
   const proven = kept.claim.state === "proven";
   if (proven !== kept.wasProven) {

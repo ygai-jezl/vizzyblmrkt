@@ -88,9 +88,11 @@ describe("setPageTagResult", () => {
   it("proves an address when its tag is found, and lists it among the proven origins", async () => {
     const db = await pending();
     const r = await setPageTagResult("ten_a", { origin: ORIGIN, token: TOKEN, result: "found", now: T1 }, db);
-    expect(r).toMatchObject({ wasProven: false, claim: { state: "proven", provenAt: T1, lastCheckAt: T1, lastResult: "found", misses: 0 } });
+    expect(r).toMatchObject({ wasProven: false, wasLive: false, claim: { state: "proven", provenAt: T1, lastCheckAt: T1, lastResult: "found", misses: 0 } });
     expect((await stored(db)).pageTagOrigins).toEqual([ORIGIN]);
     expect((await stored(db)).allowedOrigins).toEqual(["https://fernhill.example"]);
+    // Found again: it was live as stored, so whoever asks who holds the origin needn't ask again.
+    expect(await setPageTagResult("ten_a", { origin: ORIGIN, token: TOKEN, result: "found", now: T1 }, db)).toMatchObject({ wasProven: true, wasLive: true });
   });
 
   it("leaves a pending address pending when the tag isn't there yet", async () => {

@@ -1,7 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { provisionWebRouting, revokeWebRouting } from "./provision";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { DomainOwnership } from "@/lib/types/tenant";
+
+// A one-shot hook that runs just before the origin is written, to land another brand's write there.
+const hooks = vi.hoisted(() => ({ beforeAdd: null as null | (() => void) }));
+vi.mock("@/lib/tenant", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/tenant")>();
+  return {
+    ...real,
+    addAllowedOrigin: (...args: Parameters<typeof real.addAllowedOrigin>) => {
+      const hook = hooks.beforeAdd;
+      hooks.beforeAdd = null;
+      hook?.();
+      return real.addAllowedOrigin(...args);
+    },
+  };
+});
 
 const NOW = "2026-06-18T20:00:00.000Z";
 const ownership: DomainOwnership = {
@@ -39,6 +54,19 @@ describe("provisionWebRouting", () => {
       expect(res, method).toEqual({ ok: false, reason: "tag_held" });
       expect(db.raw("tenants", "ten_me")?.allowedOrigins, method).toEqual([]);
       expect(db.raw("tenants", "ten_tagged")?.pageTagOrigins, method).toEqual(["https://acme.com"]);
+    }
+    // A tag proof that lands while a weak proof is being made: the weak proof gives way, unlogged.
+    for (const method of ["email_match", "mandrill_dns"] as const) {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_me", tenant());
+      db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged" }));
+      hooks.beforeAdd = () => db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim(NOW)] }));
+      let registered = false;
+      const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method }, now: NOW, db, registrar: async () => ((registered = true), { ok: true as const }) });
+      expect(res, method).toEqual({ ok: false, reason: "tag_held" });
+      expect(db.raw("tenants", "ten_me")?.allowedOrigins, method).toEqual([]);
+      expect(registered, method).toBe(false);
+      expect(db.dump("domain_grants"), method).toEqual([]);
     }
     // Once the tag proof is stale, a weak proof goes ahead, and leaves the stale claim be.
     const db = new FakeFirestore();

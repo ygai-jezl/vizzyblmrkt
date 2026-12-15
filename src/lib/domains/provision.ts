@@ -114,6 +114,13 @@ export async function provisionWebRouting(
   }
 
   const { added } = await addAllowedOrigin(input.tenantId, origin, input.db);
+  // Ask again now that the origin is written: a tag proof that landed meanwhile either sees this
+  // origin when it asks after its own write (src/lib/sites/pageAddresses.ts runCheck), or is seen
+  // here. Either way a weak proof never ends up beside a fresh tag proof. Nothing is logged yet.
+  if (!strong && (await liveTagHoldByOther(origin, input.tenantId, input.now, input.db))) {
+    if (added) await removeAllowedOrigin(input.tenantId, origin, input.db);
+    return { ok: false, reason: "tag_held" };
+  }
   const registrar = input.registrar ?? registerRecaptchaDomain;
   const recaptcha = await registrar(host);
 

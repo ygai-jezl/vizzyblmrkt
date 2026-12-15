@@ -176,6 +176,28 @@ describe("who holds an address", () => {
 });
 
 describe("a proof racing a DNS grant", () => {
+  it("never brings back a live proof a DNS grant dropped while its page was being read", async () => {
+    const db = world();
+    const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    if (!r.ok) throw new Error("not added");
+    await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: withTag(r.address.tag) });
+    // A's weekly check reads the page; meanwhile brand B verifies the origin by DNS, which drops A.
+    const { provisionWebRouting } = await import("@/lib/domains/provision");
+    db.onBeforeCommit = async () => {
+      const granted = await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T2, verifiedBy: "u_other", evidence: "dns" }, now: T2, db, registrar: async () => ({ ok: true }) });
+      expect(granted).toMatchObject({ ok: true, tagHoldsReleased: 1 });
+    };
+    const claim = (await (await import("@/lib/tenant")).readPageTagClaims("ten_a", db))[0]!;
+    const out = await recheckPageAddress("ten_a", claim, { db, now: T2, read: withTag(r.address.tag) });
+    expect(out).toMatchObject({ result: "taken", claim: { state: "dropped", droppedWhy: "taken" } });
+    expect(db.raw("tenants", "ten_a")?.pageTagOrigins).toEqual([]);
+    expect(grants(db).map((g) => [g.tenantId, g.action, g.method])).toEqual([
+      ["ten_a", "grant", "page_tag"],
+      ["ten_b", "grant", "dns_txt"],
+      ["ten_a", "revoke", "page_tag"],
+    ]);
+  });
+
   it("drops a proof written just after another brand verified the origin by DNS", async () => {
     const db = world();
     const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });

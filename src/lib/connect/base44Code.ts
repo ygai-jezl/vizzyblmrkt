@@ -44,17 +44,19 @@ const stateOf = (user: { created_date: string; email: string; full_name?: string
   updatedAt: new Date().toISOString(),
 });`;
 
-/** `sendToYouGrow`: sends the signed in person, or the user a workflow names. Never breaks sign up. */
+/**
+ * `sendToYouGrow`: sends the signed in person, and only them. It takes no user id: Base44 gives every
+ * function a public address, so a function that sent whoever a request named would let anyone make
+ * YouGrow writes, and spend the key's rate limit, for any user id. Never breaks sign up.
+ */
 export function base44FunctionCode(p: Base44CodeInput): string {
   return `${head(p)}
 
 export default async function (req: Request): Promise<Response> {
   const base44 = createClientFromRequest(req);
-  const body = await req.json().catch(() => ({}));
-  // Signed in: always their own state. From a workflow: the user it names.
-  const me = await base44.auth.me().catch(() => null);
-  const user = me ?? (body.userId ? await base44.asServiceRole.entities.User.get(body.userId) : null);
-  if (!user) return Response.json({ error: "no_user" }, { status: 400 });
+  // Only ever the person who is signed in: never a user id from the request.
+  const user = await base44.auth.me().catch(() => null);
+  if (!user) return Response.json({ error: "sign_in_first" }, { status: 401 });
 
   const secret = secrets.get("${BASE44_SECRET}");
   if (!secret) return Response.json({ error: "${BASE44_SECRET} is not set" }, { status: 500 });

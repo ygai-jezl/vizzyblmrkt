@@ -48,10 +48,7 @@ export default function Base44Docs() {
           A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (shown once).
         </li>
         <li>An app that asks people to sign in. With no sign in, there are no users to send.</li>
-        <li>
-          Backend functions, on any Base44 plan. Workflows need Base44&apos;s Builder plan or higher: without them, the app calls the
-          function itself.
-        </li>
+        <li>Backend functions, which every Base44 plan has.</li>
       </UL>
 
       <H2 id="secret">The secret</H2>
@@ -67,8 +64,10 @@ export default function Base44Docs() {
 
       <H2 id="function">The function</H2>
       <P>
-        A backend function named <C>{BASE44_FUNCTION}</C> sends one person with <C>{`PATCH ${origin}${V2_PATHS.user}`}</C>, using the Base44 user&apos;s <C>id</C> as the user id. A signed in person only ever sends their own
-        state. A workflow, with no one signed in, names the user in <C>userId</C>.
+        A backend function named <C>{BASE44_FUNCTION}</C> sends the signed in person with{" "}
+        <C>{`PATCH ${origin}${V2_PATHS.user}`}</C>, using the Base44 user&apos;s <C>id</C> as the user id. It never takes a user id
+        from the request: anyone can call a backend function&apos;s address, so a function that sent whoever a request named would
+        let a stranger make writes, and spend your key&apos;s limit, for any user.
       </P>
       <Code title={`${BASE44_FUNCTION}/entry.ts`}>{base44FunctionCode(code)}</Code>
       <P>
@@ -78,17 +77,10 @@ export default function Base44Docs() {
       <Code title="With fetch">{base44FetchCode()}</Code>
 
       <H2 id="signups">New sign ups</H2>
-      <UL>
-        <li>
-          <strong>On Builder or higher:</strong> a workflow with the <strong>App user auth</strong> trigger set to{" "}
-          <strong>Signup</strong>, and one set to <strong>Login</strong>, each running <C>{BASE44_FUNCTION}</C> with that
-          user&apos;s id as <C>userId</C>. On a public app, Signup runs the first time someone signs in.
-        </li>
-        <li>
-          <strong>On any other plan:</strong> the app calls <C>{`base44.functions.invoke("${BASE44_FUNCTION}", {})`}</C> right
-          after someone signs up, and each time they sign in.
-        </li>
-      </UL>
+      <P>
+        The app calls <C>{`base44.functions.invoke("${BASE44_FUNCTION}", {})`}</C> right after someone signs up, and each time
+        they sign in, on every Base44 plan. Not from a workflow: a workflow has no one signed in.
+      </P>
       <P>Sending the same state again is harmless, and each sign in catches up anything a failed call missed.</P>
 
       <H2 id="consent">Consent and opt outs</H2>

@@ -6,8 +6,9 @@ import { V2_LIMITS, V2_PATHS } from "./v2/contract";
  * Built with Base44 (BASE44_CONNECT_ENABLED): the prompt a person pastes into Base44's AI chat,
  * in place of the coding agent prompt. Base44's AI writes backend functions and workflows, not a
  * repo's code, so this one is shorter: the secret through a Set secrets request, one function
- * with its code in full, the Signup trigger (or calls from the app), consent, deletion, the people
- * the app already has, then the catalog's steps and facts.
+ * with its code in full, called from the app after sign up and at each sign in, consent, deletion,
+ * the people the app already has, then the catalog's steps and facts. The function only ever sends
+ * the signed in person, so no workflow or user id: see base44FunctionCode.
  *
  * Server side only, and no secrets: only the secret's name and the public key id. The checks are
  * ones the person can see in YouGrow (Events, Users → Look up), since Base44's AI can't call our API
@@ -52,7 +53,7 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
   step(
     "The function",
     [
-      `Write a backend function named \`${BASE44_FUNCTION}\` with this code. It sends one person's state with \`PATCH ${user}\`, using the Base44 user's \`id\` as the user id. A signed in person only ever sends their own state.`,
+      `Write a backend function named \`${BASE44_FUNCTION}\` with this code. It sends the signed in person's state with \`PATCH ${user}\`, using the Base44 user's \`id\` as the user id. Keep it that way: never let it take a user id from the request, since anyone can call a backend function's address.`,
       "",
       "```ts",
       base44FunctionCode({ origin: o, keyId: p.keyId }),
@@ -65,9 +66,8 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
   step(
     "New sign ups",
     [
-      `On Base44's Builder plan or higher: add a workflow with the **App user auth** trigger set to **Signup**, and one set to **Login**, each running \`${BASE44_FUNCTION}\` with that user's id as \`userId\`.`,
-      `On any other plan: call \`base44.functions.invoke("${BASE44_FUNCTION}", {})\` in the app right after someone signs up, and each time they sign in.`,
-      "Sending the same state again is harmless, so don't add checks to avoid it.",
+      `Call \`base44.functions.invoke("${BASE44_FUNCTION}", {})\` in the app right after someone signs up, and each time they sign in. This works on every Base44 plan. Don't run it from a workflow: a workflow has no one signed in.`,
+      "Sending the same state again is harmless, so don't add checks to avoid it. Each sign in also catches up a call that failed.",
     ],
     "a new test account shows in Events with `signedUpAt` and `email`.",
   );

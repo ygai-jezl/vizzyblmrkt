@@ -1,4 +1,4 @@
-import { C, Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { C, Code, H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
@@ -94,17 +94,11 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         need it again. What the AI reads is in <Open href="/developers/base44">Apps built with Base44</Open>.
       </P>
 
-      <H2 id="plans">Base44&apos;s plans</H2>
-      <UL>
-        <li>
-          <strong>Builder and higher:</strong> the AI adds a workflow that runs on each new sign up, using Base44&apos;s Signup
-          trigger, and one on each sign in.
-        </li>
-        <li>
-          <strong>Any other plan:</strong> the app calls the function itself, right after a sign up and at each sign in. It works
-          the same way.
-        </li>
-      </UL>
+      <H2 id="when">When your app sends</H2>
+      <P>
+        Your app calls the function right after someone signs up, and each time they sign in, on every Base44 plan. It only ever
+        sends the person who is signed in, so no one can send someone else. Each sign in also catches up a send that failed.
+      </P>
 
       <H2 id="existing">People your app already has</H2>
       <P>
@@ -155,7 +149,10 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         rows={[
           [
             "This product has no Base44 prompt.",
-            <>The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}.</>,
+            <>
+              The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}: the new connection has
+              its own key id and secret.
+            </>,
           ],
         ]}
       />

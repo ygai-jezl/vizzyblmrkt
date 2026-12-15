@@ -44,10 +44,12 @@ describe("the Base44 prompt", () => {
     expect(titles).toEqual(["The secret", "The function", "New sign ups", "Consent", "Deleting an account", "People you already have", "Getting started steps and facts", "Hand off"]);
   });
 
-  it("uses the Signup trigger on Builder, and calls from the app on any other plan", () => {
+  it("calls the function from the app after sign up and at each sign in, never from a workflow", () => {
     const p = buildBase44Prompt(input);
-    expect(p).toContain("**App user auth** trigger set to **Signup**");
-    expect(p).toContain(`base44.functions.invoke("${BASE44_FUNCTION}", {})`);
+    expect(p).toContain(`base44.functions.invoke("${BASE44_FUNCTION}", {})\` in the app right after someone signs up, and each time they sign in`);
+    expect(p).toContain("Don't run it from a workflow");
+    expect(p).toContain("never let it take a user id from the request");
+    expect(p).not.toMatch(/body\.userId|as `userId`/);
   });
 
   it("asks before sending the people the app already has", () => {
@@ -90,8 +92,11 @@ describe("the Base44 code", () => {
     expect(base44FetchCode()).toContain("btoa(`${KEY_ID}:${secret}`)");
   });
 
-  it("sends a signed in person only their own state, and lets only an admin send everyone", () => {
-    expect(base44FunctionCode(code)).toContain("const user = me ?? (body.userId ?");
+  it("sends only the signed in person, never a user a request names, and lets only an admin send everyone", () => {
+    const fn = base44FunctionCode(code);
+    expect(fn).toContain("const user = await base44.auth.me().catch(() => null);");
+    expect(fn).toContain('if (!user) return Response.json({ error: "sign_in_first" }, { status: 401 });');
+    expect(fn).not.toMatch(/userId|req\.json|asServiceRole/);
     expect(base44BackfillCode(code)).toContain('if (me?.role !== "admin")');
   });
 

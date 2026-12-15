@@ -13,7 +13,7 @@ import { isSearchIndexEnabled } from "@/lib/search/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled } from "@/lib/brandMap/flags";
-import { isSitesPagesEnabled } from "@/lib/sites/flags";
+import { isSitesPagesEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { isSettingsEraseEnabled } from "@/lib/settings/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
@@ -163,7 +163,7 @@ export async function POST(req: Request) {
   const signals = isSignalsDataForSeoEnabled();
   const autopilot = isAutopilotEnabled();
   const liveWatch = isBlogLiveWatchEnabled();
-  const pageChecks = isSitesPagesEnabled();
+  const pageChecks = isSitesPagesEnabled() || isSitesTagVerifyEnabled();
   const connectors = isConnectorsEnabled();
   const freshness = isBlogFreshnessEnabled();
   const refresh = isBlogRefreshEnabled();
@@ -254,8 +254,8 @@ export async function POST(req: Request) {
       const pageChecksRun = pageChecks
         ? timedTickJob("page-checks", async () => {
             const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + PAGE_CHECKS_BUDGET_MS);
-            const { runPageChecks } = await import("@/lib/sites/pageCheckLane");
-            return runPageChecks({ deadlineMs });
+            const { runPageLane } = await import("@/lib/sites/pageCheckLane");
+            return runPageLane({ deadlineMs });
           }).catch((err: unknown) => {
             console.warn(`[page-checks] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
             return null;
@@ -482,7 +482,7 @@ export async function POST(req: Request) {
         ...(signalResult?.tenants ? { signals: signalResult } : {}),
         ...(autopilotResult?.tenants ? { autopilot: autopilotResult } : {}),
         ...(liveWatchResult?.brands ? { liveWatch: liveWatchResult } : {}),
-        ...(pageChecksResult?.checked ? { pageChecks: pageChecksResult } : {}),
+        ...(pageChecksResult?.checked || pageChecksResult?.tags.checked ? { pageChecks: pageChecksResult } : {}),
         ...(connectorsResult?.brands ? { connectors: connectorsResult } : {}),
         ...(freshnessResult?.brands ? { freshness: freshnessResult } : {}),
         ...(refreshResult?.brands ? { refresh: refreshResult } : {}),

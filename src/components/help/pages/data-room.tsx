@@ -184,8 +184,8 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               <strong>{VW.checkAgain}</strong>.
             </li>
             <li>
-              Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;:
-              YouGrow keeps no email address or name for them.
+              Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;,
+              or &quot;{VW.outside(1)}&quot; when no one is named: YouGrow keeps no email address or name for them.
             </li>
             <li>
               A person is kept as a link to their page in People, and their name is read from there each time. Delete someone from

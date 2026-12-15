@@ -372,7 +372,7 @@ function isAppMessage(message: string): boolean {
   // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
-  if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
+  if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   return allConnectors().some((m) =>

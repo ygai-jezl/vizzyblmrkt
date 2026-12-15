@@ -1,11 +1,11 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpMethod, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
+import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
 import { withMcpSession, type McpTarget } from "./client";
-import { callArgs, currencyCode, keyText, needsPage, pageUrlOf, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
+import { callArgs, currencyCode, keyText, needsId, needsPage, numberAt, pageUrlOf, placeArg, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
 import type { McpSession } from "./client";
 
 /**
@@ -15,7 +15,8 @@ import type { McpSession } from "./client";
  *
  * - mcp.verify lists the server's tools (every tool the manifest calls must be there), calls the
  *   verify tool and reads the account the key belongs to from its result. On a saved connection
- *   the key must still read that same account.
+ *   the key must still read that same account. A provider whose answers name no account gives the
+ *   connector's id as the account (verify.account left out).
  * - mcp.live reads one stream: the window worked out as the other connectors do (a named period
  *   ends on the stream's last complete day, its lag after today in its zone; explicit days are
  *   capped there with a note), the arguments filled from it, and the rows mapped to the stream's
@@ -24,6 +25,12 @@ import type { McpSession } from "./client";
  *   only (the provider counts a month whole): its days move to the first of their first month and
  *   the end of their last finished one, with a note saying which, and a month not finished yet has
  *   nothing to read.
+ * - A list in pages (cursor) is followed page by page in the one session, until it ends, the rows
+ *   asked for are in, or its page cap is reached, which a note says. A stream read for one of the
+ *   provider's ids (an mcp fill of id) sends the id asked for. Detail calls (detail) add numbers
+ *   to the rows the list gave, newest first, each person's latest only where the manifest says so,
+ *   up to the manifest's cap; a detail call that fails stops the others and leaves those rows with
+ *   no numbers, with a note. An events stream's rows come newest first.
  * - mcp.collect keeps one row a day of a stream collected by day: the days due, newest first while
  *   it fills, read in one call, each day's numbers as the day's totals. A day the tool doesn't list
  *   is kept with no numbers (not measured), never as zeros. A day is final only once it is
@@ -49,6 +56,14 @@ export const noRowsNote = (provider: string) => `${provider} answered in a shape
 export const noCurrencyNote = (provider: string) => `${provider} didn't say which currency these amounts are in, so they have no figure. Check the key can read your account's details.`;
 /** The note for a stream whose call takes no days. */
 export const asTheyStandNote = (provider: string) => `${provider} gives these numbers as they stand now, not for the days asked.`;
+/** The same for a stream of the provider's records or of people's events, which aren't numbers. */
+export const listedNowNote = (provider: string) => `${provider} lists these as they are now, not only for the days asked.`;
+/** The note when a list in pages went on past the last page a read follows. */
+export const stoppedEarlyNote = (provider: string, pages: number) => `${provider} had more than ${pages} pages of these, so this answer stops after the first ${pages}.`;
+/** The note when some rows weren't detailed: past the cap, or after a detail call failed. */
+export const detailNote = (provider: string, max: number, per: string | undefined) =>
+  per ? `${provider}'s details are read for the newest row of each ${per} only, up to ${max} a read, so other rows have no numbers.` : `${provider}'s details are read for up to ${max} rows a read, so other rows have no numbers.`;
+export const detailFailedNote = (provider: string) => `${provider} didn't give the details for every row this time, so some rows have no numbers.`;
 
 /** Where a connection's calls go: its manifest's server, with its key. */
 function targetOf(input: { manifest: ConnectorManifest; connection: McpTarget["connection"]; token: string }): McpTarget | null {
@@ -66,12 +81,14 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
   return withMcpSession(target, deps, async (session) => {
     const listed = await session.listTools();
     if (!listed.ok) return listed;
-    const wanted = [method.verify.tool, ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool] : []))];
+    const wanted = [method.verify.tool, ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
     if (wanted.some((t) => !listed.tools.includes(t))) return failed("tool_missing");
     const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
-    const account = accountOf(valueAt(data, method.verify.account));
+    // No path: the provider names no account, so the connector's own id stands for it, once the tool answered with something.
+    if (!method.verify.account && (data === null || typeof data !== "object")) return failed("bad_response");
+    const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
     // Check now on a saved connection: the key must still read the account it was connected for.
     if (input.account && input.account !== account) return failed("account_refused");
@@ -95,6 +112,7 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
   return {
     pageKeys: joined("page"),
     dayKeys: joined("day"),
+    personKeys: joined("person"),
     account,
     timeZone: stream.timeZone ?? "UTC",
     ...(block?.numbersAsText ? { numbersAsText: true } : {}),
@@ -102,10 +120,128 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
   };
 }
 
-/** The fills a read offers: its days and their first and last moments, its rows, the account and the page. */
-function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC"): FillValues {
+/** The fills a read offers: its days and their first and last moments, its rows, the account, the page and the provider's id. */
+function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC", id?: string): FillValues {
   const pageUrl = pageUrlOf(account, page);
-  return { from, to, fromTime: dayStartInstant(from, timeZone), toTime: dayEndInstant(to, timeZone), limit: Math.min(limit, LIVE_LIMITS.maxRows), account, ...(page ? { page } : {}), ...(pageUrl ? { pageUrl } : {}) };
+  return {
+    from,
+    to,
+    fromTime: dayStartInstant(from, timeZone),
+    toTime: dayEndInstant(to, timeZone),
+    limit: Math.min(limit, LIVE_LIMITS.maxRows),
+    account,
+    ...(page ? { page } : {}),
+    ...(pageUrl ? { pageUrl } : {}),
+    ...(id ? { id } : {}),
+  };
+}
+
+/** The longest cursor sent back: a longer one is never cut (it would be another cursor), the list stops there. */
+const MAX_CURSOR = 1000;
+
+/** The cursor a page of a list names for the next one, or null on the last page. */
+function nextCursor(data: unknown, path: string): string | null {
+  const v = valueAt(data, path);
+  return (typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isFinite(v)) ? String(v) : null;
+}
+
+/**
+ * A stream's call, in one session: one call, or a list followed page by page through its cursor
+ * until it ends, `limit` rows are in, or its page cap. Each page's data, and whether the list still
+ * went on after the last page read (stopped early) or after the rows asked for (more).
+ */
+async function callPages(session: McpSession, block: McpStream, args: Record<string, unknown>, limit: number): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
+  const first = await session.callTool(block.tool, args);
+  if (!first.ok) return first;
+  const pages = [resultData(first.result)];
+  const paging = block.cursor;
+  if (!paging) return { ok: true, pages, stoppedEarly: false, more: false };
+  let rows = countRows(pages[0], block);
+  let cursor = nextCursor(pages[0], paging.next);
+  const seen = new Set<string>();
+  while (cursor && rows < limit && pages.length < paging.maxPages) {
+    // A cursor too long to send whole: stop, saying the list may go on.
+    if (cursor.length > MAX_CURSOR) return { ok: true, pages, stoppedEarly: false, more: true };
+    seen.add(cursor);
+    const next: Record<string, unknown> = structuredClone(args);
+    placeArg(next, paging.arg, cursor);
+    const r = await session.callTool(block.tool, next);
+    if (!r.ok) return r;
+    const data = resultData(r.result);
+    const after = nextCursor(data, paging.next);
+    // A cursor named again means the server isn't paging (it may be answering the first page again):
+    // that page is left out, and the list may go on.
+    if (after && seen.has(after)) return { ok: true, pages, stoppedEarly: false, more: true };
+    pages.push(data);
+    rows += countRows(data, block);
+    cursor = after;
+  }
+  return { ok: true, pages, stoppedEarly: !!cursor && rows < limit, more: !!cursor };
+}
+
+/** How many rows a page holds where the manifest says, for knowing when enough are in. */
+const countRows = (data: unknown, block: McpStream) => {
+  const list = valueAt(data, block.rows);
+  return Array.isArray(list) ? list.length : 0;
+};
+
+/**
+ * The rows a detail call is made for: each row whose key `from` has a value, the newest of each
+ * `latestPer` where the manifest names one (by the stream's time key), at most `max` of them.
+ */
+function rowsToDetail(rows: readonly LiveRow[], detail: NonNullable<McpStream["detail"]>, at: string | undefined): LiveRow[] {
+  const withKey = rows.filter((row) => typeof row[detail.from] === "string");
+  if (!detail.latestPer || !at) return withKey;
+  const newest = new Map<string, LiveRow>();
+  for (const row of withKey) {
+    const per = row[detail.latestPer];
+    if (typeof per !== "string") continue;
+    const had = newest.get(per);
+    if (!had || String(row[at] ?? "") > String(had[at] ?? "")) newest.set(per, row);
+  }
+  return [...newest.values()];
+}
+
+/**
+ * Detail calls in the session: each chosen row's numbers from its own call. Rows past the cap, and
+ * every row after a call fails, keep no numbers, with a note saying which. Where the rows are
+ * picked per person, only the brand's own people are detailed (`people`; none without it): anyone
+ * else's rows are dropped after the read, so no call is spent on them.
+ */
+async function addDetails(session: McpSession, rows: LiveRow[], stream: ProducedStream, provider: string, people?: PeopleIn): Promise<string[]> {
+  const detail = stream.mcp?.detail;
+  if (!detail) return [];
+  for (const row of rows) for (const m of Object.keys(detail.measures)) row[m] = null;
+  const per = detail.latestPer;
+  let eligible = rows.filter((row) => typeof row[detail.from] === "string" && (!per || typeof row[per] === "string"));
+  const notes: string[] = [];
+  if (per && stream.joins[per] === "person") {
+    const named = [...new Set(eligible.map((row) => row[per] as string))];
+    // Not knowing who is in the brand (a lookup failed) times nobody, and says so.
+    const known = people && named.length ? await people(named).catch(() => null) : new Set<string>();
+    if (!known) notes.push(detailFailedNote(provider));
+    eligible = eligible.filter((row) => !!known && known.has(row[per] as string));
+  }
+  const wanted = rowsToDetail(eligible, detail, stream.at);
+  const chosen = wanted.slice(0, detail.max);
+  if (wanted.length < eligible.length || wanted.length > chosen.length) notes.push(detailNote(provider, detail.max, per));
+  for (const row of chosen) {
+    const args: Record<string, unknown> = {};
+    placeArg(args, detail.arg, row[detail.from]);
+    const r = await session.callTool(detail.tool, args);
+    // One row gone since it was listed leaves the others to be read; any other failure stops the calls.
+    if (!r.ok && r.code === "item_not_found") {
+      if (!notes.includes(detailFailedNote(provider))) notes.push(detailFailedNote(provider));
+      continue;
+    }
+    if (!r.ok) {
+      notes.push(detailFailedNote(provider));
+      break;
+    }
+    const data = resultData(r.result);
+    for (const [m, path] of Object.entries(detail.measures)) row[m] = numberAt(valueAt(data, path), stream.mcp?.numbersAsText);
+  }
+  return notes;
 }
 
 /**
@@ -130,6 +266,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   const target = targetOf(input);
   if (!stream || !block || !target || !stream.liveBy.includes(query.by)) return failed("query_refused");
   if (needsPage(block) && !query.page) return failed("query_refused");
+  if (needsId(block) && !query.id) return failed("query_refused");
   const lastComplete = addDays(input.today, -Math.max(1, stream.lagDays));
   const asked = resolveWindow(query, lastComplete);
   const byMonth = query.by === "month";
@@ -143,28 +280,39 @@ export const mcpLive: LiveHook = async (input, deps) => {
     return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false };
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
-  const args = callArgs(block, fillsFor(input.account, window.from, window.to, query.limit, query.page, stream.timeZone ?? "UTC"));
+  const limit = Math.min(query.limit, rowsCapOf(stream));
+  const args = callArgs(block, fillsFor(input.account, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
   if (!args) return failed("query_refused");
 
-  // One session: the stream's call, then the account's currency only when a row names none.
+  // One session: the stream's call (page by page for a list with a cursor), the account's currency
+  // only when a row names none, then any detail calls.
+  const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
   const r = await withMcpSession(target, deps, async (session) => {
-    const called = await session.callTool(block.tool, args);
+    const called = await callPages(session, block, args, limit);
     if (!called.ok) return called;
-    const data = resultData(called.result);
-    const accountCurrency = rowsLackCurrency(data, block) ? await accountCurrencyOf(session, manifest) : null;
-    return { ok: true as const, data, accountCurrency };
+    const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, manifest) : null;
+    const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
+    // Rows that aren't where the manifest says, on any page, give none.
+    if (read.some((page) => page === null)) return { ok: true as const, mapped: null, details: [] as string[], stoppedEarly: false };
+    const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more) };
+    // Newest first for events, before the details pick each person's latest.
+    if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
+    const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name, input.people);
+    return { ok: true as const, mapped, details, stoppedEarly: called.stoppedEarly };
   });
   if (!r.ok) return r;
-  const mapped = streamRows(r.data, block, rulesOf(stream, input.account, r.accountCurrency));
+  const mapped = r.mapped;
   const notes: string[] = [];
   if (months?.changed) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
   else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
-  if (!dated) notes.push(asTheyStandNote(manifest.name));
+  if (!dated) notes.push(stream.shape === "numbers" ? asTheyStandNote(manifest.name) : listedNowNote(manifest.name));
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
+  if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
+  notes.push(...r.details);
   if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
-  // anything else in the tool's own order.
+  // anything else in the tool's own order (events newest first).
   const rows: LiveRow[] =
     (query.by === "day" || byMonth) && dayKey
       ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))

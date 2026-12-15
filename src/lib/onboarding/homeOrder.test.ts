@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeGrowth, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
-import { nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
+import { base44Card, nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
 
 const ALL: StageKey[] = ["ready", "launch", "grow", "product", "retain"];
 const LABEL: Record<StageKey, string> = { ready: "Get ready", launch: "Launch", grow: "Grow audience", product: "Launch product", retain: "Onboard & retain" };
@@ -109,5 +109,40 @@ describe("Your next action", () => {
   it("titles the card Your next action with the switch on, and as before with it off", () => {
     expect(nextActionTitle(true, { label: "Grow audience" })).toBe("Your next action");
     expect(nextActionTitle(false, { label: "Grow audience" })).toBe("Next for grow audience");
+  });
+});
+
+describe("Home's Base44 card", () => {
+  const SENDING = { label: "Settings › Sending", href: "/admin/account" };
+  const SETUP = { domainVerified: false, senderDetails: false, logo: false, voice: false, emailStyle: null, knowledge: false, brandMapSaved: true, social: false, git: false };
+  const base = { eventsReceived: false, firstLaunchId: "c1", setup: { ...SETUP, siteOnBase44: false } };
+
+  it("is null while Built with Base44 is off", () => {
+    expect(base44Card({ ...base, setup: { ...SETUP, siteOnBase44: true } }, SENDING)).toBeNull();
+  });
+
+  it("shows for a product built with Base44 until it sends its first sign up", () => {
+    const view = base44Card({ ...base, base44: { productId: "pcn_1", sent: false } }, SENDING)!;
+    expect(view.rows.map((r) => [r.key, r.href])).toEqual([
+      ["waitlist", "/admin/launches/c1/widget"],
+      ["signups", "/admin/products/pcn_1"],
+      ["welcome", null],
+    ]);
+    expect(view.domain).toBeNull();
+    expect(base44Card({ ...base, base44: { productId: "pcn_1", sent: true } }, SENDING)).toBeNull();
+  });
+
+  it("shows for a brand map site on base44.app before any product, with the domain note", () => {
+    const s = { ...base, firstLaunchId: null, setup: { ...SETUP, siteOnBase44: true }, base44: { productId: null, sent: false } };
+    const view = base44Card(s, SENDING)!;
+    expect(view.rows.map((r) => r.href)).toEqual(["/admin/launches/new", "/admin/products", null]);
+    expect(view.domain).toEqual({ text: expect.stringContaining("Settings › Sending"), href: "/admin/account" });
+    // A verified sending domain drops the note; another product's first sign up drops the card.
+    expect(base44Card({ ...s, setup: { ...s.setup, domainVerified: true } }, SENDING)!.domain).toBeNull();
+    expect(base44Card({ ...s, eventsReceived: true }, SENDING)).toBeNull();
+  });
+
+  it("stays away from a brand with nothing built on Base44", () => {
+    expect(base44Card({ ...base, base44: { productId: null, sent: false } }, SENDING)).toBeNull();
   });
 });

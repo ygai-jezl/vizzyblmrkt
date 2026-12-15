@@ -6305,7 +6305,10 @@ Decisions:
 - **The registry** (`src/lib/connectors/registry.ts`) offers a connector only while its own switch
   is on (each needs `CONNECTORS_ENABLED`), refuses a sign-in method not built yet (token_fields now,
   oauth_pkce with group 2, share_access with group 3) and any stream marked personal until the data
-  processing agreement covers it.
+  processing agreement covers it. Update, 15 Dec 2026: the deployment switch
+  `CONNECTOR_PERSONAL_DATA_ENABLED` replaced that refusal. While it is off, only a connector's
+  personal streams and their shares line are held back; a copy turns it on once its privacy notice
+  and data processing terms name the data.
 - **Switch off and rollback.** With `CONNECTORS_ENABLED` off every connector route answers 404
   before it reads the session, nothing calls a provider, and sealed tokens stay sealed, working
   again when the switch is turned back on. Rolling back means turning the switch off; removing the

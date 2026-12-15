@@ -46,7 +46,7 @@ export const RESERVED_CONNECTOR_IDS = ["browse", "callback", "connections", "con
  * claim one, as its own switch or a sign in method's, or turning a connector on would turn on
  * something else.
  */
-export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED"] as const;
+export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED", "CONNECTOR_PERSONAL_DATA_ENABLED"] as const;
 
 /** A connector's switch: CONNECTOR_<NAME>_ENABLED, never one of the platform's own. */
 const ConnectorSwitch = z
@@ -61,44 +61,57 @@ export type ConnectMethodName = (typeof CONNECT_METHODS)[number];
  * What a connector is about, kept fine grained in the manifest. Browse groups them only for display
  * (src/components/admin/connectors/words.ts, CATEGORY_GROUPS): analytics and search under "Search
  * and analytics", traffic under "Website and traffic", payments under "Payments and sales", files
- * under "Files and documents".
+ * under "Files and documents", fundraising (data rooms, decks shared with investors) under
+ * "Fundraising".
  */
-export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop", "payments", "files"] as const;
+export const CONNECTOR_CATEGORIES = ["analytics", "search", "traffic", "social", "email", "code", "crm", "shop", "payments", "files", "fundraising"] as const;
 export type ConnectorCategory = (typeof CONNECTOR_CATEGORIES)[number];
 /**
- * What a stream gives. numbers are read live and may be collected; files are a person's own files
- * at the provider, picked in the provider's own picker and never read live or collected here (a
- * files connector gives no numbers, and features use its files through its files uses).
+ * What a stream gives. numbers are read live and may be collected; records are the provider's own
+ * things (its links, its documents) with their ids and addresses, read live; events are things a
+ * person did, each naming the person by email with a time and optional numbers, read live and
+ * matched on the server to people already in the brand, the email then dropped (service.ts,
+ * matchPeople); files are a person's own files at the provider, picked in the provider's own picker
+ * and never read live or collected here (a files connector gives no numbers, and features use its
+ * files through its files uses).
  */
 export const STREAM_SHAPES = ["numbers", "events", "records", "text", "files"] as const;
-/** The shared keys a stream may join on (ontology rule: one way of writing each). */
-export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea"] as const;
+/**
+ * The shared keys a stream may join on (ontology rule: one way of writing each). link is one of the
+ * provider's own share links, by the provider's id for it; person is a person, named by email in
+ * the provider's rows and by their contact id once matched.
+ */
+export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea", "link"] as const;
 export type JoinKey = (typeof JOIN_KEYS)[number];
 /**
  * The fixed list of dimensions a live read may group by. A month is a whole calendar month, its
  * row keyed by its first day (a month's row joins on day), offered only while
- * CONNECTOR_MONTHS_ENABLED is on (registry.ts streamOffered).
+ * CONNECTOR_MONTHS_ENABLED is on (registry.ts streamOffered). A link is a row for each of the
+ * provider's share links, a person a row for each thing a person did (an events stream).
  */
-export const LIVE_BY = ["day", "page", "topic", "landing", "month"] as const;
+export const LIVE_BY = ["day", "page", "topic", "landing", "month", "link", "person"] as const;
 export type LiveBy = (typeof LIVE_BY)[number];
 /** The groupings a day is collected by: never a month, as a collected day is one day's totals. */
 export const COLLECT_BY = ["day", "page", "topic", "landing"] as const;
 /** The shared key each grouping's rows join on: a landing page is a page, a month its first day. */
-export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page", month: "day" };
+export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page", month: "day", link: "link", person: "person" };
 /**
- * The filters a live read may use, where its stream lists them: one page path. Google Analytics
- * matches it exactly; Search Console matches it on every host of the site, keeping hosts apart
- * (src/lib/connectors/handlers/searchConsole.ts, pagePattern).
+ * The filters a live read may use, where its stream lists them: one page path, or one of the
+ * provider's own ids (a link's, a view's) for an MCP stream whose call is about one thing. Google
+ * Analytics matches the page exactly; Search Console matches it on every host of the site, keeping
+ * hosts apart (src/lib/connectors/handlers/searchConsole.ts, pagePattern). An id is sent to the
+ * tool as it is (the stream's mcp fill "id") and joins on nothing.
  */
-export const LIVE_FILTERS = ["page"] as const;
+export const LIVE_FILTERS = ["page", "id"] as const;
 /**
  * The kinds of data a connector gives, which features read by kind and never by vendor
  * (src/lib/connectors/byUse.ts, ADR-0019): vizzy.read (Vizzy may read it), searches, traffic,
  * crawler visits, AI answers (how a brand shows up in the answers of AI engines) and revenue
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
- * which the Raise kit's decks read).
+ * which the Raise kit's decks read) and room views (who opened the decks and data rooms a founder
+ * shared, and how often: share links with their totals, and each view by a person in the brand).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick", "files.save"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "files.pick", "files.save"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
@@ -113,7 +126,20 @@ const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includ
  * Hard caps on every live read, whatever a manifest says: 93 days, or, for a read by month, 13
  * whole months (a lender's 12 and the month they fall in), and 100 rows either way.
  */
-export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxBytes: 512 * 1024 } as const;
+export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 } as const;
+
+/**
+ * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
+ * hold at maxRows a page, up to maxListRows; any other stream maxRows.
+ */
+/** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them. */
+export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> } }) =>
+  !stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
+
+export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined): number {
+  const pages = stream?.mcp?.cursor?.maxPages;
+  return pages ? Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows) : LIVE_LIMITS.maxRows;
+}
 
 /** Plain words a person reads: one line, no markup. The house style test checks the words. */
 const Copy = (max = 300) =>
@@ -328,10 +354,11 @@ export function argsNest(names: readonly string[]): boolean {
  * YYYY-MM-DD in the stream's zone), the first and last moments of those days as UTC instants
  * (fromTime, toTime: 2026-11-01T00:00:00Z and 2026-11-30T23:59:59Z for a read in UTC), the rows
  * asked for (limit, at most LIVE_LIMITS.maxRows), the connection's account, the page path asked
- * for (page) or that page on the account's host (pageUrl, https://<account><page>). A stream whose
- * fills name page or pageUrl is read for one page only.
+ * for (page) or that page on the account's host (pageUrl, https://<account><page>), or the
+ * provider's own id asked for (id). A stream whose fills name page or pageUrl is read for one page
+ * only, and one whose fills name id for one thing only.
  */
-export const MCP_FILLS = ["from", "to", "fromTime", "toTime", "limit", "account", "page", "pageUrl"] as const;
+export const MCP_FILLS = ["from", "to", "fromTime", "toTime", "limit", "account", "page", "pageUrl", "id"] as const;
 export type McpFill = (typeof MCP_FILLS)[number];
 
 /**
@@ -340,6 +367,8 @@ export type McpFill = (typeof MCP_FILLS)[number];
  * sent as `Authorization: Bearer <key>` (OAuth to an MCP server is a later kind of the same
  * method). `verify` is the tool that proves a key works before anything is saved, and the path in
  * its result to the account the key reads (and, where it has one, that account's name).
+ * `toolErrors` says where a tool that refused (`isError`) names why, in the JSON of its text, and
+ * which of the provider's codes mean a plan without the API, a refused key, or slow down.
  */
 const McpMethodSchema = z
   .object({
@@ -349,9 +378,31 @@ const McpMethodSchema = z
     /**
      * The tool that proves a key works, and where its result names the account the key reads, that
      * account's name (label) and, for a connector with money, the account's own currency: the one a
-     * stream's row is in when the row names none.
+     * stream's row is in when the row names none. A provider whose answers name no account (a key
+     * is its team's, and nothing says which) leaves `account` out: the connection's account is then
+     * the connector's id, so a brand holds one such connection, and a key for another team can't be
+     * told apart from the first.
      */
-    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath, label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
+    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
+    /**
+     * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
+     * reasons are a plan without the API (plan_refused), a key turned down or missing a read
+     * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
+     * there (item_not_found, which leaves the connection's health alone) or the provider's own
+     * fault (provider_error). Any other reason, or a text that isn't JSON, is query_refused. The
+     * provider's words are never kept.
+     */
+    toolErrors: z
+      .object({
+        code: JsonPath,
+        plan: z.array(z.string().min(1).max(60)).max(5).optional(),
+        token: z.array(z.string().min(1).max(60)).max(5).optional(),
+        rate: z.array(z.string().min(1).max(60)).max(5).optional(),
+        missing: z.array(z.string().min(1).max(60)).max(5).optional(),
+        server: z.array(z.string().min(1).max(60)).max(5).optional(),
+      })
+      .strict()
+      .optional(),
     /** What the key must be allowed to do, in the provider's own words. */
     permissions: z.array(Copy(80)).min(1).max(10),
     tokenLink: HttpsUrl.optional(),
@@ -360,11 +411,24 @@ const McpMethodSchema = z
   })
   .strict();
 
+/** The most pages one read follows through a tool's cursor, and the most detail calls it makes. */
+export const MCP_MAX_PAGES = 10;
+export const MCP_MAX_DETAILS = 20;
+
 /**
  * How an MCP connector's stream is read: the tool it calls, its fixed arguments, the arguments
  * filled on each read, where its rows are in the tool's result (`rows`, a path into the parsed text
  * or structuredContent), where the tool says it has more (`more`), and where each of the stream's
  * keys and numbers is in a row. No code per connector: the engine reads any stream from this.
+ *
+ * - oneRow: the rows path names one object (a link's totals), read as a single row.
+ * - cursor: a list in pages. The engine sends the page's cursor in `arg`, reads the next one at
+ *   `next` (none, null or empty is the last page), and follows at most `maxPages` pages or until it
+ *   has the rows asked for. A list still going after its last page says the read stopped early.
+ * - detail: one more call for each row, for numbers the list doesn't give (how long a view lasted):
+ *   the row's key `from` sent in `arg`, each number read from that call's result. With `latestPer`,
+ *   only the newest row of each value of that key (each person's latest view, newest by the
+ *   stream's `at` key) is detailed. At most `max` calls a read; rows not detailed have no numbers.
  */
 export const McpStreamSchema = z
   .object({
@@ -387,6 +451,19 @@ export const McpStreamSchema = z
     minorUnits: z.boolean().optional(),
     /** The tool's own decimal places for a currency where they differ from ISO 4217 (Stripe writes ISK and UGX with 2, MGA with none). */
     currencyDigits: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().min(0).max(4)).optional(),
+    oneRow: z.literal(true).optional(),
+    cursor: z.object({ arg: ArgName, next: JsonPath, maxPages: z.number().int().min(2).max(MCP_MAX_PAGES) }).strict().optional(),
+    detail: z
+      .object({
+        tool: ToolName,
+        arg: ArgName,
+        from: z.string(),
+        measures: z.record(z.string(), JsonPath),
+        latestPer: z.string().optional(),
+        max: z.number().int().min(1).max(MCP_MAX_DETAILS),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
@@ -396,6 +473,19 @@ export const McpStreamSchema = z
     for (const name of Object.keys(s.fill ?? {})) if (s.args && name in s.args) ctx.addIssue({ code: "custom", message: `the argument ${name} is both fixed and filled` });
     const fills = Object.values(s.fill ?? {});
     if (new Set(fills).size !== fills.length) ctx.addIssue({ code: "custom", message: "a fill is used twice" });
+    if (s.oneRow && (s.cursor || s.more)) ctx.addIssue({ code: "custom", message: "a stream read as one row has no pages (cursor or more)" });
+    if (s.cursor && s.more) ctx.addIssue({ code: "custom", message: "a list in pages says it has more by its cursor, not more" });
+    if (s.cursor) {
+      const name = s.cursor.arg;
+      const clash = [...Object.keys(s.args ?? {}), ...Object.keys(s.fill ?? {})].some((n) => n === name || n.startsWith(`${name}.`) || name.startsWith(`${n}.`));
+      if (clash) ctx.addIssue({ code: "custom", message: "the cursor's argument is also fixed or filled" });
+    }
+    if (s.detail) {
+      if (!Object.prototype.hasOwnProperty.call(s.keys, s.detail.from)) ctx.addIssue({ code: "custom", message: "detail.from must be one of the stream's keys" });
+      if (s.detail.latestPer && !Object.prototype.hasOwnProperty.call(s.keys, s.detail.latestPer)) ctx.addIssue({ code: "custom", message: "detail.latestPer must be one of the stream's keys" });
+      if (!Object.keys(s.detail.measures).length) ctx.addIssue({ code: "custom", message: "a detail call reads at least one number" });
+      for (const m of Object.keys(s.detail.measures)) if (Object.prototype.hasOwnProperty.call(s.measures, m)) ctx.addIssue({ code: "custom", message: `${m} is read from both the list and the detail call` });
+    }
   });
 export type McpStream = z.infer<typeof McpStreamSchema>;
 
@@ -438,8 +528,14 @@ export const ShareSchema = z
     where: Copy(160),
     /** The permissions or scopes this line relies on: every one a sign-in asks for is named by a line. */
     needs: z.array(z.string().min(1).max(200)).max(10).default([]),
+    /**
+     * A read line about people, shown only while this copy reads personal data from connectors
+     * (CONNECTOR_PERSONAL_DATA_ENABLED), as the personal streams it describes are offered only then.
+     */
+    personal: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((s) => !s.personal || s.direction === "read", "only a read line is about people");
 
 /**
  * The features that offer more of a connector while their own switch is on: saving a deck as Google
@@ -519,8 +615,14 @@ export const ProduceSchema = z
     timeZone: z.string().refine(isTimeZone, "an IANA time zone such as America/Los_Angeles").optional(),
     /** How a read's days match the provider's own report, in plain words, for people and agents. */
     days: Copy().optional(),
-    /** True when a row is about a person. Refused until the data processing agreement covers it. */
+    /**
+     * True when a row is about a person: offered only while this copy reads personal data from
+     * connectors (CONNECTOR_PERSONAL_DATA_ENABLED), once its privacy notice and data processing
+     * agreement name the data. A stream with a key that joins on person always is.
+     */
     personal: z.boolean(),
+    /** For an events stream: the key that holds when each event happened, written as a UTC instant. */
+    at: z.string().optional(),
     /** The dimensions a live read of this stream may group by: at least one, or none for a files stream, which is never read live. */
     liveBy: z.array(z.enum(LIVE_BY)).max(LIVE_BY.length),
     /** The filters a live read of this stream may use. */
@@ -537,7 +639,20 @@ export const ProduceSchema = z
   .strict()
   .superRefine((p, ctx) => {
     if (p.shape === "numbers" && p.measures.length === 0) ctx.addIssue({ code: "custom", message: "a numbers stream needs at least one measure" });
-    if (p.shape !== "numbers" && p.measures.length > 0) ctx.addIssue({ code: "custom", message: "only a numbers stream has measures" });
+    // An event may carry numbers of its own (how long a view lasted); records, text and files never do.
+    if (p.shape !== "numbers" && p.shape !== "events" && p.measures.length > 0) ctx.addIssue({ code: "custom", message: "only a numbers or events stream has measures" });
+    const personKeys = Object.entries(p.joins).filter(([, shared]) => shared === "person");
+    if (personKeys.length && !p.personal) ctx.addIssue({ code: "custom", message: "a stream with a key that joins on person is personal" });
+    // Its people are matched to the brand's own through that key; a personal stream without one would pass emails on.
+    if (p.personal && !personKeys.length) ctx.addIssue({ code: "custom", message: "a personal stream has a key that joins on person" });
+    if (p.shape === "events") {
+      // Each event names a person, matched to the brand's own people on the server, and says when.
+      if (personKeys.length !== 1) ctx.addIssue({ code: "custom", message: "an events stream has one key that joins on person" });
+      if (!p.at || !p.keys.includes(p.at)) ctx.addIssue({ code: "custom", message: "an events stream names its time key (at), one of its keys" });
+      if (p.at && p.joins[p.at]) ctx.addIssue({ code: "custom", message: "the time key (at) joins on nothing" });
+      if (!p.mcp) ctx.addIssue({ code: "custom", message: "an events stream is read through an mcp block" });
+    } else if (p.at !== undefined) ctx.addIssue({ code: "custom", message: "only an events stream has a time key (at)" });
+    if (p.shape === "records" && !p.mcp) ctx.addIssue({ code: "custom", message: "a records stream is read through an mcp block" });
     if (p.shape === "files") {
       // A person's own files, picked in the provider's picker: never read live, collected or read through an MCP tool here.
       if (p.liveBy.length || p.liveFilters?.length) ctx.addIssue({ code: "custom", message: "a files stream is never read live (no liveBy or liveFilters)" });
@@ -558,10 +673,14 @@ export const ProduceSchema = z
     if (byMonth && p.liveBy.length === 1 && p.maxDays !== undefined) ctx.addIssue({ code: "custom", message: "a stream read only by month caps its months (maxMonths), not its days" });
     // An MCP stream whose call takes the page is filtered by its tool, so its rows needn't carry it.
     const pageFilled = Object.values(p.mcp?.fill ?? {}).some((f) => f === "page" || f === "pageUrl");
+    // An id is the provider's own, sent to its tool as it is: it joins on nothing.
+    const idFilled = Object.values(p.mcp?.fill ?? {}).includes("id");
     for (const f of p.liveFilters ?? []) {
-      if (!Object.values(p.joins).includes(f) && !(f === "page" && pageFilled)) ctx.addIssue({ code: "custom", message: `liveFilters ${f} has no key that joins on it` });
+      if (f === "id") continue;
+      if (!(Object.values(p.joins) as string[]).includes(f) && !(f === "page" && pageFilled)) ctx.addIssue({ code: "custom", message: `liveFilters ${f} has no key that joins on it` });
     }
     if (pageFilled && !(p.liveFilters ?? []).includes("page")) ctx.addIssue({ code: "custom", message: "an mcp call that takes a page needs liveFilters page, so a read can give one" });
+    if (idFilled !== (p.liveFilters ?? []).includes("id")) ctx.addIssue({ code: "custom", message: "liveFilters id and an mcp fill of id come together: a read gives the id its tool takes" });
     if (new Set(p.measures).size !== p.measures.length) ctx.addIssue({ code: "custom", message: "a measure is listed twice" });
     for (const by of p.collect?.by ?? []) {
       if (!p.liveBy.includes(by)) ctx.addIssue({ code: "custom", message: `collect.by ${by} is not one of its liveBy groupings` });
@@ -572,7 +691,10 @@ export const ProduceSchema = z
       // Every key and every number has a place in a row, and nothing else is read.
       const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((k) => b.includes(k));
       if (!same(Object.keys(p.mcp.keys), p.keys)) ctx.addIssue({ code: "custom", message: "mcp.keys must name each of the stream's keys, and only those" });
-      if (!same(Object.keys(p.mcp.measures), p.measures)) ctx.addIssue({ code: "custom", message: "mcp.measures must name each of the stream's measures, and only those" });
+      const read = [...Object.keys(p.mcp.measures), ...Object.keys(p.mcp.detail?.measures ?? {})];
+      if (!same(read, p.measures)) ctx.addIssue({ code: "custom", message: "mcp.measures and mcp.detail.measures must name each of the stream's measures, and only those" });
+      if (p.mcp.detail?.latestPer && !p.at) ctx.addIssue({ code: "custom", message: "detail.latestPer needs the stream's time key (at), to know which row is newest" });
+      if (p.collect && (p.mcp.cursor || p.mcp.detail || p.mcp.oneRow)) ctx.addIssue({ code: "custom", message: "a collected stream is read in one call (no cursor, detail or oneRow)" });
       // The engine collects a day's totals, one row a day, as Cloudflare's zone totals are kept.
       if (p.collect && (p.collect.by.length !== 1 || p.collect.by[0] !== "day")) ctx.addIssue({ code: "custom", message: "an MCP stream is collected by day only" });
       if (p.mcp.currency && !p.keys.includes(p.mcp.currency)) ctx.addIssue({ code: "custom", message: "mcp.currency must be one of the stream's keys" });
@@ -606,6 +728,11 @@ export const ConnectorManifestSchema = z
     home: HttpsUrl.optional(),
     /** One line for Browse. */
     summary: Copy(160),
+    /**
+     * Which of the provider's plans include its API, in one line, for the message when a key's plan
+     * has none (plan_refused): "This <name> plan has no API." and then this.
+     */
+    planNeeded: Copy(160).optional(),
     category: z.enum(CONNECTOR_CATEGORIES),
     publisher: z.literal("yougrow"),
     /** The switch that lists it (src/lib/connectors/flags.ts reads it); never a platform switch. */
@@ -665,6 +792,9 @@ export const ConnectorManifestSchema = z
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
+      // Collecting retries a day until it is read; an item that isn't there would never say so.
+      if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
+      if (mcp.toolErrors?.plan?.length && !m.planNeeded) ctx.addIssue({ code: "custom", message: "a connector whose tools can refuse for the plan says which plan includes the API (planNeeded)" });
     } else {
       for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {
         if (!hook.startsWith(`${m.id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}.`)) {
@@ -757,6 +887,10 @@ export const ConnectorManifestSchema = z
     if (!collected.length && m.hooks.collect) ctx.addIssue({ code: "custom", message: "hooks.collect needs a stream with a collect block" });
     // Brands never share people (v5; ADR-0011's registry rule): a connector with a personal stream is never shared.
     if (m.api.limits.source && m.produces.some((p) => p.personal)) ctx.addIssue({ code: "custom", message: "a connector with a personal stream is never shared (limits.source)" });
+    // What it reads about people is said in its own line, shown only while personal data is read.
+    const personal = m.produces.some((p) => p.personal);
+    if (personal !== m.shares.some((s) => s.personal)) ctx.addIssue({ code: "custom", message: "a personal stream and a personal shares line come together" });
+    if (m.planNeeded && !mcp?.toolErrors?.plan?.length) ctx.addIssue({ code: "custom", message: "planNeeded is for a connector whose tools refuse for the plan (toolErrors.plan)" });
   });
 
 export type ConnectorManifest = z.infer<typeof ConnectorManifestSchema>;

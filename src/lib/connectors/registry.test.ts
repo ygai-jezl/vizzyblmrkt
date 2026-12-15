@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { testMcpManifest } from "./testing/mcpServer";
-import { allConnectors, BUILT_METHODS, CONNECTOR_SWITCHES, getConnector, knownConnector, listConnectors, METHOD_SWITCHES, readyMethods, refusals } from "./registry";
+import { allConnectors, BUILT_METHODS, CONNECTOR_SWITCHES, getConnector, knownConnector, listConnectors, METHOD_SWITCHES, readyMethods, refusals, streamOffered, withOfferedStreams } from "./registry";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -121,15 +121,36 @@ describe("the connector registry", () => {
     for (const m of allConnectors()) for (const c of m.connect) if (c.method === "oauth_pkce" && c.switch) expect(METHOD_SWITCHES[c.switch], c.switch).toBeDefined();
   });
 
-  it("refuses a personal stream while the data processing agreement is closed, and an unknown switch", () => {
+  it("never refuses a connector for a personal stream, only an unknown switch", () => {
     const m = cf();
-    expect(refusals({ ...m, produces: [{ ...m.produces[0]!, personal: true }] })).toEqual([
-      "cloudflare: zone_daily is personal, which waits for the data processing agreement",
-    ]);
+    expect(refusals({ ...m, produces: [{ ...m.produces[0]!, personal: true }] })).toEqual([]);
     expect(refusals({ ...m, switch: "CONNECTOR_NOBODY_ENABLED" })).toEqual(["cloudflare: no switch reads CONNECTOR_NOBODY_ENABLED"]);
     const ga = knownConnector("google-analytics")!;
     const unread = { ...ga, connect: ga.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, switch: "CONNECTOR_NOBODY_SIGNIN_ENABLED" } : c)) };
     expect(refusals(unread)).toEqual(["google-analytics: no switch reads CONNECTOR_NOBODY_SIGNIN_ENABLED"]);
+  });
+
+  it("holds back personal streams and their shares lines until CONNECTOR_PERSONAL_DATA_ENABLED, keeping the rest", () => {
+    const m = cf();
+    const people = {
+      ...m,
+      produces: [...m.produces, { ...m.produces[0]!, stream: "visitors", personal: true }],
+      shares: [...m.shares, { what: "Who visited", direction: "read" as const, where: "Read live.", needs: [], personal: true as const }],
+    };
+    expect(streamOffered({ liveBy: ["day"], personal: true })).toBe(false);
+    const off = withOfferedStreams(people);
+    expect(off.produces.map((p) => p.stream)).toEqual(m.produces.map((p) => p.stream));
+    expect(off.shares).toEqual(m.shares);
+    // The core is needed too: the exact "true" alone isn't enough.
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    expect(withOfferedStreams(people).produces).toHaveLength(m.produces.length);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "TRUE");
+    expect(withOfferedStreams(people).produces).toHaveLength(m.produces.length);
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    expect(withOfferedStreams(people)).toBe(people);
+    // A manifest with nothing about people comes back as it is either way.
+    expect(withOfferedStreams(m)).toBe(m);
   });
 
   it("offers an MCP server's key only with CONNECTOR_MCP_ENABLED and the core (ADR-0019)", () => {

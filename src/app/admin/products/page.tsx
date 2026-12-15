@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { ProductsHome } from "@/components/admin/connect/ProductsHome";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +14,6 @@ export const dynamic = "force-dynamic";
 export default async function ProductsPage() {
   const ctx = await requireAdminContext();
   if (!isLifecycleEnabled()) notFound();
-  return <ProductsHome canEdit={ctx.role === "admin"} />;
+  const base44 = isBase44ConnectEnabled() ? { guideUrl: isDevelopersDocsEnabled() ? "/developers/base44" : null } : null;
+  return <ProductsHome canEdit={ctx.role === "admin"} base44={base44} />;
 }

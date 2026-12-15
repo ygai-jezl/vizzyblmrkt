@@ -7,7 +7,8 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { givesFiles, LIVE_BY, LIVE_LIMITS } from "./manifest";
+import { givesFiles, LIVE_LIMITS, streamOf, type LiveBy, type ProducedStream } from "./manifest";
+import { needsId } from "./mcp/result";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage } from "./messages";
 import { getConnector, knownConnector, withOfferedStreams } from "./registry";
@@ -29,10 +30,22 @@ import { PartCache, partLive } from "./sources";
  *   it read (period.words), the provider's totals where it gives them, and whether rows were left
  *   out (more). Every number in an answer has its meaning, and nothing else in an answer is a
  *   number. Each read is logged as "read" by agent:vizzy, with what was asked (no numbers).
+ * - Vizzy's generic reads are numbers only, for the whole account, grouped the ways its tools know
+ *   (AGENT_BY): a stream about people, of records or events, or read for one of the provider's ids
+ *   is never listed, and a read of one is refused, so no email or person reaches Vizzy here.
  */
 
 const LIST_LIMIT = 200;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The groupings Vizzy's connector tools know (agents/root_agent/tools/connectors_client.py, LIVE_BY). */
+export const AGENT_BY = ["day", "page", "topic", "landing", "month"] as const satisfies readonly LiveBy[];
+const agentBy = (by: LiveBy) => (AGENT_BY as readonly string[]).includes(by);
+
+/** Whether Vizzy's generic reads may read a stream: numbers, not about people, for the whole account, with a grouping it knows. */
+export function agentReadable(p: Pick<ProducedStream, "shape" | "personal" | "liveBy" | "mcp">): boolean {
+  return p.shape === "numbers" && !p.personal && !needsId(p.mcp) && p.liveBy.some(agentBy);
+}
 
 export const NO_AGENT_GRANT = "Vizzy isn't allowed to read this connection. An admin can allow it on the connection in Settings › Connections › Connected.";
 export const NO_MEMBER_READ =
@@ -85,15 +98,17 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
       ...(files ? {} : { label: c.label }),
       health: state,
       // Vizzy reads this, so it reads connected data: a turned down token names its tool and Vizzy.
-      problem: c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null, files }) : null,
+      problem:
+        c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null, files, plan: m?.planNeeded ?? null }) : null,
       canRead: why === null,
       cannotReadBecause: why,
       ...(files ? { gives: "files" as const } : {}),
-      // Only streams of numbers: a files stream has nothing to read live.
-      streams: (m?.produces ?? []).filter((p) => p.shape !== "files").map((p) => ({
+      // Only streams of numbers for the whole account: a files stream has nothing to read live, and
+      // one about people, of records or events, or for one id is never Vizzy's (agentReadable).
+      streams: (m?.produces ?? []).filter(agentReadable).map((p) => ({
         stream: p.stream,
         description: p.description,
-        by: p.liveBy,
+        by: p.liveBy.filter(agentBy),
         pageFilter: (p.liveFilters ?? []).includes("page"),
         lag: lagWords(p.lagDays),
         ...(p.days ? { days: p.days } : {}),
@@ -120,7 +135,7 @@ export const AgentLiveSchema = z
     period: z.enum(LIVE_PERIODS).optional(),
     from: z.string().regex(DATE).optional(),
     to: z.string().regex(DATE).optional(),
-    by: z.enum(LIVE_BY).optional(),
+    by: z.enum(AGENT_BY).optional(),
     limit: z.number().int().min(1).max(LIVE_LIMITS.maxRows).optional(),
     page: PagePathSchema.optional(),
   })
@@ -145,6 +160,10 @@ export async function agentLiveRead(ctx: TenantContext, actor: ConnectorActor, b
   if (!conn) return { status: 404, body: { error: "not_found" } };
   if (!can(actor, "see", conn.grants)) return { status: 403, body: { error: "no_agent_grant", message: NO_AGENT_GRANT } };
   if (!can(actor, "read_live", conn.grants)) return { status: 403, body: { error: "no_read_grant", message: NO_MEMBER_READ } };
+  // A stream Vizzy's generic reads never list is refused as unknown, before any provider is called.
+  const offered = getConnector(conn.connectorId);
+  const stream = offered ? streamOf(offered, query.stream) : null;
+  if (stream && !agentReadable(stream)) return { status: 400, body: { error: "unknown_stream" } };
   const r = await readLiveFor(ctx, actor, connectionId, query, deps, "read");
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.message ? { message: r.message } : {}) } };
   const a = r.value;

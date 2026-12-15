@@ -781,7 +781,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "A product connected to the brand: its keys, endpoints, catalog and what has arrived from it so far.",
     place: "product",
     status: "built",
-    madeBy: [],
+    madeBy: ["built_with"],
     home: "brand",
     personal: "none",
     stores: [
@@ -3319,7 +3319,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "connector_stream",
     name: "Connector stream",
     description:
-      "Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every built stream is about the brand's own site, never a person (a stream marked personal is refused until the data processing agreement covers it).",
+      "Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every collected stream is about the brand's own site, never a person: a personal stream is never collected, and is read live only while the copy reads personal data from connectors.",
     place: "signals",
     status: "built",
     madeBy: [],

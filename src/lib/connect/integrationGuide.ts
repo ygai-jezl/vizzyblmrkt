@@ -6,6 +6,8 @@ import type { ProductMap } from "./productMapSchema";
 import { RESERVED_EVENTS } from "./protocol";
 import { EventRequestSchema, UserPatchSchema, V2_PATHS } from "./v2/contract";
 import { buildAgentPrompt } from "./agentPrompt";
+import { buildBase44Prompt } from "./base44Prompt";
+import { isBase44ConnectEnabled } from "./flags";
 import { buildIntegrationTasks, type IntegrationTask } from "./integrationTasks";
 
 /**
@@ -73,6 +75,8 @@ export interface IntegrationGuide {
   tasks: IntegrationTask[];
   /** Ready to paste into a coding agent in their repo. No secrets. */
   agentPrompt: string;
+  /** For a product built with Base44 (BASE44_CONNECT_ENABLED): ready to paste into Base44's AI chat. No secrets. */
+  base44Prompt: string | null;
   warnings: string[];
   fromRepo: boolean;
 }
@@ -98,7 +102,7 @@ const onlyFor = (who: string) => ` Only for ${who} — leave it out for the rest
 const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 export function buildIntegrationGuide(input: {
-  connection: Pick<ProductConnection, "keyId" | "catalog" | "contextEndpoint" | "webhookEndpoint" | "health">;
+  connection: Pick<ProductConnection, "keyId" | "catalog" | "contextEndpoint" | "webhookEndpoint" | "health" | "builtWith">;
   /** The latest analysis with a map (accepted or not) — adds what we learned from the code. */
   analysis?: Pick<RepoAnalysis, "map"> | null;
   origin: string;
@@ -229,6 +233,18 @@ export function buildIntegrationGuide(input: {
     send,
     warnings: map?.warnings ?? [],
   });
+  const base44Prompt =
+    isBase44ConnectEnabled() && connection.builtWith?.platform === "base44"
+      ? buildBase44Prompt({
+          productName: input.productName ?? "our product",
+          keyId: connection.keyId,
+          origin,
+          docs,
+          steps: promptSteps,
+          facts: promptFacts,
+          proposed: { steps: !steps.length && promptSteps.length > 0, facts: !facts.length && promptFacts.length > 0 },
+        })
+      : null;
 
   return {
     keyId: connection.keyId,
@@ -244,6 +260,7 @@ export function buildIntegrationGuide(input: {
     notes,
     tasks,
     agentPrompt,
+    base44Prompt,
     warnings: map?.warnings ?? [],
     fromRepo: Boolean(map),
   };

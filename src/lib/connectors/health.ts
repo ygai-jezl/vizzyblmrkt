@@ -34,7 +34,7 @@ const MIN = 60_000;
 const RATE_PAUSE_MS = 15 * MIN;
 const FAILURE_PAUSE_MS = 60 * MIN;
 
-const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "share_not_visible", "share_access_lost"]);
+const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "share_not_visible", "share_access_lost", "plan_refused"]);
 const OURS: ReadonlySet<ConnectorErrorCode> = new Set([
   "busy",
   "paused",
@@ -76,9 +76,12 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
   return healthyAt(now);
 }
 
-/** True when a code is about the provider or the connection, not one of YouGrow's own refusals. */
+/** About one item asked for, not the connection: a deleted link leaves the connection's health alone. */
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found"]);
+
+/** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {
-  return !OURS.has(code);
+  return !OURS.has(code) && !ABOUT_ONE_ITEM.has(code);
 }
 
 /**

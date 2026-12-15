@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { brandMapDocId } from "@/lib/types/brandMap";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -141,5 +142,37 @@ describe("loadWeekCounts", () => {
     const w = await loadWeekCounts(ctx, { lifecycle: true, now: new Date("2026-09-23T12:00:00Z") }, db);
     expect(w.signups).toBe(2); // s1 and the offboarded s3 joined this week
     expect(w.liveJourneys).toBe(0);
+  });
+});
+
+describe("loadGrowthSignals for Built with Base44", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const setup = { emailStyle: false, brandMap: true };
+
+  it("adds nothing while the switch is off", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    const s = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
+    expect(s).not.toHaveProperty("base44");
+    expect(s.setup).not.toHaveProperty("siteOnBase44");
+  });
+
+  it("names the newest product built with Base44, whether it has sent, and a brand map site on base44.app", async () => {
+    vi.stubEnv("API_V2_ENABLED", "true");
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "true");
+    const db = new FakeFirestore();
+    seed(db);
+    const s0 = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
+    expect(s0.base44).toEqual({ productId: null, sent: false });
+    expect(s0.setup?.siteOnBase44).toBe(false);
+
+    const builtWith = { platform: "base44", appId: null, by: "chosen", at: "2026-12-15T09:00:00Z" };
+    db.seed("product_connections", "pc_b44", { tenantId: "ten_A", kind: "custom", status: "active", createdAt: "2026-12-15T09:00:00Z", catalog: { onboardingSteps: [] }, health: {}, builtWith });
+    db.seed("product_connections", "pc_b44_other", { tenantId: "ten_B", kind: "custom", status: "active", createdAt: "2026-12-16T09:00:00Z", catalog: { onboardingSteps: [] }, health: { lastEventAt: "2026-12-16T10:00:00Z" }, builtWith });
+    db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, identity: { site: "https://fernhill.base44.app" } });
+    const s = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
+    expect(s.base44).toEqual({ productId: "pc_b44", sent: false });
+    expect(s.setup?.siteOnBase44).toBe(true);
+    expect((await loadGrowthSignals(other, { lifecycle: true }, db)).base44).toEqual({ productId: "pc_b44_other", sent: true });
   });
 });

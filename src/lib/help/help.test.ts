@@ -17,7 +17,7 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
@@ -250,6 +250,9 @@ vi.hoisted(() => {
   process.env.KNOWLEDGE_GOOGLE_DRIVE_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
+  // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
+  process.env.API_V2_ENABLED = "true";
+  process.env.BASE44_CONNECT_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
@@ -363,7 +366,7 @@ function isAppMessage(message: string): boolean {
   // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
+    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
   );
 }
 
@@ -1145,6 +1148,15 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
+  it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
+    const text = md(true);
+    expect(text).not.toContain("read live when you or Vizzy ask");
+    const line = text.split("\n").find((l) => l.includes("Vizzy reads those from"))!;
+    expect(line).toContain("Cloudflare");
+    expect(line.split("Vizzy reads those from")[1]).not.toContain("Papermark");
+    expect(md(false)).not.toContain("Vizzy reads those from");
+  });
+
   it("has a Vizzybl section from its manifest: the key's steps, what it never does, and its quoted messages (ADR-0019)", () => {
     const text = md(true);
     expect(text).toMatch(/^## Vizzybl$/m);
@@ -1193,7 +1205,9 @@ describe("Connected data", () => {
     const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
-      expect(heading, c.id).toContain(`<img src="${c.icon!.light}" alt=""`);
+      // A connector with no mark yet shows its name alone.
+      if (c.icon) expect(heading, c.id).toContain(`<img src="${c.icon.light}" alt=""`);
+      else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);
     }
     const text = md(true);

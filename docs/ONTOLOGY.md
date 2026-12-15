@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-129 types: 111 built and 18 planned.
+125 types: 107 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -102,74 +102,6 @@ A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED
 - Export: none. A page's address, with no one's personal data.
 - Search: none. A page's address, never searched.
 - Numbers: none. Its visits are counted with the form views (widget_view_days), by page.
-
-### Idea page (`site_page`)
-
-The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer in one of the six looks, made from the idea's own words, with a draft and a pointer to its live version. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.
-
-- Status: built
-- Home: the brand's region
-- Personal: no
-- Stores:
-  - `site_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id: the draft's blocks and look, the checks it last ran, and the live version's number; read by id.
-- Links: `idea` through site_pages.campaignId
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-- Export: none. The brand's own words for a page, with no one's personal data.
-- Search: `page`
-- Numbers: none. Its visits are counted on the idea's address as the hosted page (widget_view_days).
-- Made by: `page_first_draft`, `page_checks` (see Learning)
-
-### Idea page version (`site_page_version`)
-
-One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and look as they went live, the checks they passed, and who published it and when. Never changes after it is made; a restore makes an earlier version's words a new version.
-
-- Status: built
-- Home: the brand's region
-- Personal: no
-- Stores:
-  - `site_page_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per version (`<idea id>_v<number>`); read by id, and by equality on campaignId for the Versions list, sorted in code.
-- Links: `idea` through site_page_versions.campaignId
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-- Export: none. The brand's own words for a page, with no one's personal data.
-- Search: none. A version is never searched on its own.
-- Numbers: none. No numbers an agent reads.
-
-### Page report (`page_report`)
-
-What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLISH_ENABLED, src/lib/sites/reporting/service.ts): the brand, the idea, one of five reasons, what they saw in up to 1,000 characters, and whether the people who run the copy dismissed it, took the page down for it or restored the page. Never the visitor's name, address, IP or browser, and the form asks them to leave out anyone's personal details. Not a kind of signal or event: a visitor's message to the people who run the copy, read across every brand.
-
-- Status: built
-- Home: the control plane
-- Personal: no
-- Stores:
-  - `page_reports`, control plane Firestore, in `src/lib/tenant/pageReports.ts`. One document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state; residency gap: every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
-- Links: `idea` through page_reports.tenantId and campaignId
-- States: `open`, `dismissed`, `taken_down`, `restored`
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `deletePageReportsFor` in `src/lib/tenant/pageReports.ts`, on removing the record
-- Export: none. A visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept.
-- Search: none. Read only by the people who run the copy, on Page reports.
-- Numbers: none. Review counts the open ones for the people who run the copy; never a number for a brand.
-
-### Page take down (`page_takedown`)
-
-An idea's page taken down by the people who run this copy after a report (SITES_PUBLISH_ENABLED): while it stands the idea's address says the page isn't available, its sign-ups and reports answer 410, and Publish and Restore are refused. Keeps the reason, the report it came from, when, and who took it down (a user id). Not a state of the idea page: the brand can't change it, and the public address reads it before anything else.
-
-- Status: built
-- Home: the control plane
-- Personal: no
-- Stores:
-  - `page_takedowns`, control plane Firestore, in `src/lib/tenant/pageTakedowns.ts`. One document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server; residency gap: every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
-- Links: `idea` through page_takedowns.tenantId and campaignId; `page_report` through page_takedowns.reportId
-- Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `liftPageTakedown` in `src/lib/tenant/pageTakedowns.ts`, on removing the record
-- Export: none. A decision by the people who run the copy, with no one's personal data.
-- Search: none. A decision, never searched.
-- Numbers: none. No numbers an agent reads.
 
 ### Sign-up (`signup`)
 
@@ -535,7 +467,7 @@ An organisation's own link to an outside source of numbers (Connectors 3, ADR-00
 
 ### Connector stream (`connector_stream`)
 
-Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every built stream is about the brand's own site, never a person (a stream marked personal is refused until the data processing agreement covers it).
+Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every collected stream is about the brand's own site, never a person: a personal stream is never collected, and is read live only while the copy reads personal data from connectors.
 
 - Status: built
 - Home: the brand's region
@@ -607,6 +539,7 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
 - Export: none. The brand's own settings.
 - Search: none. Found on the Connections screen; its product map is searched as repo_map.
 - Numbers: gap. People counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`).
+- Made by: `built_with` (see Learning)
 
 ### Catalog (`catalog`)
 
@@ -2579,8 +2512,6 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 Stores that don't keep to the brand's region.
 
-- Page report: `page_reports` in `src/lib/tenant/pageReports.ts`. Every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
-- Page take down: `page_takedowns` in `src/lib/tenant/pageTakedowns.ts`. Every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
 - Scrapbook clipping: `workspace/{tenantId}/{workspaceId}/{file}` in `src/lib/workspace/assetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - What posts and image votes taught: `tenants` in `src/lib/tenant/control.ts`. The brand record is in the control plane, in the United States, whatever the brand's region.
 - Generated image: `{tenantId}/{campaignId}/{file}` in `src/lib/agents/imageStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
@@ -2612,11 +2543,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-140 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 65 none.
+139 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 64 none.
 
-186 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 89 none.
+185 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 88 none.
 
-Not learning: 144 of 186 call sites, under gap and none lines.
+Not learning: 143 of 185 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2950,6 +2881,8 @@ No line says this yet.
   - `src/lib/waitlist/scoring.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
+- `built_with` (rule, App builder recognised). Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says.
+  - `src/lib/connect/builtWith.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.
   - `src/lib/onboarding/sidebarFit.ts`
 - `work_check_due` (rule, Work check due). A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.
@@ -2968,10 +2901,6 @@ No line says this yet.
   - `src/lib/ontology/consent.ts`
 - `confirm_by_region` (rule, Confirming on for new ideas). Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens.
   - `src/lib/consent/confirmByRegion.ts`
-- `page_first_draft` (rule, An idea page's first draft). The first draft copies what the idea already says into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
-  - `src/lib/sites/blocks/firstDraft.ts`
-- `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
-  - `src/lib/sites/pages/checks.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

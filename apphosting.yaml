@@ -736,6 +736,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Built with Base44 in Connect a product: the prompt for Base44's AI, the guide at
+  # /developers/base44 and the Base44 card on Home (needs API_V2_ENABLED).
+  - variable: BASE44_CONNECT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The person view, Vizzy reading one person (needs the view), and a plan per person
   # (needs the brief).
   - variable: AUDIENCE_PERSON_VIEW
@@ -1978,6 +1984,21 @@ env:
   # recurring revenue and paying subscribers, so a lender pack's 12 months come from Stripe
   # (needs CONNECTORS_ENABLED; Stripe needs CONNECTOR_STRIPE_ENABLED).
   - variable: CONNECTOR_MONTHS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Papermark, read from Papermark's MCP server with a Read Only API token: each share link's views,
+  # viewers and time spent, and, with CONNECTOR_PERSONAL_DATA_ENABLED, who in the brand opened it
+  # (needs CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED).
+  - variable: CONNECTOR_PAPERMARK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Personal data from connectors: streams about people, such as who opened a shared link, matched
+  # by email to people already in the brand and the email then dropped. Turn it on only once your
+  # privacy notice and data processing agreement name the data. Off, connectors still connect and
+  # give everything else (needs CONNECTORS_ENABLED).
+  - variable: CONNECTOR_PERSONAL_DATA_ENABLED
     value: "false"
     availability:
       - RUNTIME

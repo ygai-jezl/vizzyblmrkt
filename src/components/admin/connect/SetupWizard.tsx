@@ -8,20 +8,25 @@ import { KeyReveal } from "./KeyReveal";
 import { EventDebugger } from "./EventDebugger";
 import { Banner, Button, Field, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { Base44Steps } from "./Base44Steps";
 
 const PHASE3 = isNavV2Phase3Enabled();
 
-type Step = "name" | "keys" | "learn" | "install" | "listen";
+type Step = "name" | "keys" | "learn" | "install" | "base44" | "listen";
 
 /**
  * Connect a product, or create a Sandbox, in a few steps:
  *   name → keys (shown once) → learn from your repo (recommended) → install snippet → wait for the first event.
  * A sandbox skips install/listen: it can fire its own events.
+ * Built with Base44 (BASE44_CONNECT_ENABLED): name → keys → the Base44 steps (copy the prompt for
+ * Base44's AI) → wait for the first event.
  */
 export function SetupWizard({
   open,
   kind,
   preset = null,
+  base44 = null,
   onClose,
   onCreated,
 }: {
@@ -29,6 +34,8 @@ export function SetupWizard({
   kind: "custom" | "sandbox";
   /** Connecting another environment of an existing product (nav v2 phase 3). */
   preset?: { name: string; environment: "staging" | "production" } | null;
+  /** Set while BASE44_CONNECT_ENABLED is on: the name step asks how the app is built. */
+  base44?: { guideUrl: string | null } | null;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -40,6 +47,9 @@ export function SetupWizard({
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ connection: PublicConnection; secret: string } | null>(null);
   const [stored, setStored] = useState(false);
+  const [built, setBuilt] = useState<"base44" | "other">("other");
+  const askBuilt = Boolean(base44) && kind === "custom";
+  const isBase44 = askBuilt && built === "base44";
 
   useEffect(() => {
     if (open) {
@@ -49,6 +59,7 @@ export function SetupWizard({
       setError(null);
       setCreated(null);
       setStored(false);
+      setBuilt("other");
     }
   }, [open, kind, preset]);
 
@@ -57,9 +68,10 @@ export function SetupWizard({
     setError(null);
     const r = await api<{ connection: PublicConnection; secret: string }>("/api/admin/connections", {
       method: "POST",
-      body: JSON.stringify(
-        PHASE3 && kind === "custom" ? { name, kind, environment: environment || null } : { name, kind },
-      ),
+      body: JSON.stringify({
+        ...(PHASE3 && kind === "custom" ? { name, kind, environment: environment || null } : { name, kind }),
+        ...(isBase44 ? { builtWith: "base44" } : {}),
+      }),
     });
     setBusy(false);
     if (!r.ok) return setError(errorText(r.data));
@@ -77,7 +89,7 @@ export function SetupWizard({
   const title = kind === "sandbox" ? "Create a sandbox" : "Connect a product";
 
   return (
-    <Modal open={open} onClose={onClose} title={title} wide={step === "install" || step === "listen"}>
+    <Modal open={open} onClose={onClose} title={title} wide={step === "install" || step === "base44" || step === "listen"}>
       <div className="space-y-4">
         {error ? <Banner tone="err">{error}</Banner> : null}
 
@@ -98,6 +110,25 @@ export function SetupWizard({
                 autoFocus
               />
             </Field>
+            {askBuilt ? (
+              <fieldset className="space-y-1">
+                <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.builtLabel}</legend>
+                <div className="flex flex-wrap gap-4 text-sm">
+                  {(
+                    [
+                      ["base44", BASE44_WORDS.builtBase44],
+                      ["other", BASE44_WORDS.builtOther],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value} className="flex items-center gap-2">
+                      <input type="radio" name="built" value={value} checked={built === value} onChange={() => setBuilt(value)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <span className="block text-xs text-neutral-500">{BASE44_WORDS.builtHint}</span>
+              </fieldset>
+            ) : null}
             {PHASE3 && kind === "custom" ? (
               <Field
                 label="Which copy of your product is this?"
@@ -125,6 +156,7 @@ export function SetupWizard({
         {step === "keys" && created ? (
           <>
             <KeyReveal keyId={created.connection.keyId} secret={created.secret} />
+            {isBase44 ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.keysHint}</p> : null}
             {kind === "custom" ? (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={stored} onChange={(e) => setStored(e.target.checked)} />
@@ -137,7 +169,7 @@ export function SetupWizard({
                   Open the sandbox
                 </Button>
               ) : (
-                <Button tone="primary" disabled={!stored} onClick={() => setStep("learn")}>
+                <Button tone="primary" disabled={!stored} onClick={() => setStep(isBase44 ? "base44" : "learn")}>
                   Next
                 </Button>
               )}
@@ -175,11 +207,21 @@ export function SetupWizard({
           </>
         ) : null}
 
+        {step === "base44" && created ? (
+          <Base44Steps connectionId={created.connection.id} guideUrl={base44?.guideUrl ?? null} onNext={() => setStep("listen")} />
+        ) : null}
+
         {step === "listen" && created ? (
           <>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Send a user&apos;s state from your product. It appears here within a few seconds —
-              rejected writes show their reason.
+              {isBase44 ? (
+                BASE44_WORDS.listen
+              ) : (
+                <>
+                  Send a user&apos;s state from your product. It appears here within a few seconds, and a
+                  rejected write shows its reason.
+                </>
+              )}
             </p>
             <EventDebugger connectionId={created.connection.id} compact />
             <div className="flex justify-end">

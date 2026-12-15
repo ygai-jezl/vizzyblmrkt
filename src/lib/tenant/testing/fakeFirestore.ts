@@ -321,6 +321,7 @@ class FakeCollection extends FakeQuery implements CollectionLike {
       id: docId,
       _vkey: vkey,
       async get(): Promise<DocSnapLike> {
+        if (owner.getFails?.(colName, docId)) throw Object.assign(new Error(`UNAVAILABLE: get() of ${docId} turned down`), { code: 14 });
         const data = store.get(docId);
         return { id: docId, exists: store.has(docId), data: () => data };
       },
@@ -371,6 +372,8 @@ export class FakeFirestore implements FirestoreLike {
    * database turned down (UNAVAILABLE), whenever this says so for its collection and id.
    */
   createFails?: (collection: string, id: string) => boolean;
+  /** TEST HOOK: a plain doc get() throws (UNAVAILABLE) whenever this says so for its collection and id. */
+  getFails?: (collection: string, id: string) => boolean;
   /**
    * TEST HOOK: a plain (non-transactional) create() in a collection waits for the promise this
    * gives for its collection and id before it writes, as a slow regional write.

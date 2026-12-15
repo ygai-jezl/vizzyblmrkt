@@ -1,4 +1,6 @@
-import type { Growth, StageKey, StageView } from "@/lib/nav/growth";
+import type { Growth, GrowthSignals, StageKey, StageView } from "@/lib/nav/growth";
+import type { GrowthExtras } from "@/lib/nav/growthSignals";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
 import { HOME_WORDS } from "./words";
 
@@ -52,4 +54,47 @@ export function nextActionStage(growth: Pick<Growth, "stages" | "current">, answ
 /** The card's title: "Your next action" with the switch on, whether the brand answered or skipped. */
 export function nextActionTitle(onboarding: boolean, stage: Pick<StageView, "label">): string {
   return onboarding ? HOME_WORDS.nextAction : `Next for ${stage.label.toLowerCase()}`;
+}
+
+/** One row of Home's Base44 card. A locked row waits on the one before it, so it has no link. */
+export interface Base44CardRow {
+  key: "waitlist" | "signups" | "welcome";
+  title: string;
+  detail: string;
+  href: string | null;
+}
+
+export interface Base44CardView {
+  title: string;
+  lead: string;
+  rows: Base44CardRow[];
+  /** On a base44.app address with no verified sending domain: where to add one. */
+  domain: { text: string; href: string } | null;
+}
+
+/**
+ * Home's Base44 card (BASE44_CONNECT_ENABLED): in the next action card's place while the brand's
+ * app is built with Base44 and hasn't sent its first sign up. Built with Base44 means a connected
+ * product built with it, or, before any is connected, a brand map site on base44.app. Pure: it
+ * reads the facts Home has already loaded, and is null while the switch is off.
+ */
+export function base44Card(
+  s: Pick<GrowthSignals & GrowthExtras, "base44" | "eventsReceived" | "firstLaunchId" | "setup">,
+  sending: { label: string; href: string },
+): Base44CardView | null {
+  if (!s.base44) return null;
+  const site = s.setup?.siteOnBase44 === true;
+  const waiting = s.base44.productId ? !s.base44.sent : site && !s.eventsReceived;
+  if (!waiting) return null;
+  const W = BASE44_WORDS.card;
+  return {
+    title: W.title,
+    lead: W.lead,
+    rows: [
+      { key: "waitlist", ...W.waitlist, href: s.firstLaunchId ? `/admin/launches/${s.firstLaunchId}/widget` : "/admin/launches/new" },
+      { key: "signups", ...W.signups, href: s.base44.productId ? `/admin/products/${s.base44.productId}` : "/admin/products" },
+      { key: "welcome", ...W.welcome, href: null },
+    ],
+    domain: site && s.setup?.domainVerified !== true ? { text: W.domain(sending.label), href: sending.href } : null,
+  };
 }

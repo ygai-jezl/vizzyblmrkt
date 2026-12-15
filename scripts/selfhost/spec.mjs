@@ -184,6 +184,8 @@ export const KEPT_OFF = {
   CONNECTOR_VIZZYBL_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_STRIPE_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_MONTHS_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_STRIPE_ENABLED" },
+  CONNECTOR_PAPERMARK_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
+  CONNECTOR_PERSONAL_DATA_ENABLED: { addon: null, why: "reads data about people from connectors: turn it on only once your privacy notice and data processing agreement name it" },
   CONNECTOR_SEARCH_CONSOLE_ENABLED: { addon: null, why: "needs a Google OAuth client or the identities project (docs/self-host.md, Connect Google data on your own copy)" },
   CONNECTOR_GOOGLE_DRIVE_ENABLED: { addon: null, why: "needs a Google OAuth client with drive.file and a Picker key (docs/self-host.md, Google Drive and Slides)" },
   RAISE_SLIDES_EXPORT_ENABLED: { addon: null, why: "needs CONNECTOR_GOOGLE_DRIVE_ENABLED and the Google Slides API (docs/self-host.md, Google Drive and Slides)" },

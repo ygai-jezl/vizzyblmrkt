@@ -100,6 +100,7 @@ export function IntegrationGuide({ connection }: { connection: PublicConnection 
         ) : null}
       </Section>
 
+      {guide.base44Prompt ? <CopyAgentPrompt connectionId={connection.id} prompt={guide.base44Prompt} which="base44" /> : null}
       <CopyAgentPrompt connectionId={connection.id} prompt={guide.agentPrompt} />
 
       <Section

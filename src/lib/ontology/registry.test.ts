@@ -17,6 +17,9 @@ const ROOT = process.cwd();
  */
 const NOT_SERVED_YET: Record<string, string> = {
   conversions: "Nothing counts it yet; a Work measure shows it in the brand's own word.",
+  pmLinkViews: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
+  pmLinkViewers: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
+  pmViewSeconds: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
 };
 
 /**

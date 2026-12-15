@@ -10,13 +10,13 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { PageDraft } from "../blocks/schema";
 import { isSitesEditorEnabled, isSitesPublishEnabled } from "../flags";
 import { runPageChecks } from "./checkRunner";
-import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, type PageDeps, type VersionLine } from "./service";
+import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
 
 /**
- * The admin APIs behind an idea's page (SITES_PUBLISH_ENABLED; Make a page also needs
- * SITES_EDITOR_ENABLED): read it with its checks and versions, make it, publish it, restore a
- * version. Gate: origin, switch (404 while off), sign-in, then admin for anything that changes it;
- * the idea must be this brand's, and a link only list never has a page.
+ * The admin APIs behind an idea's page (SITES_PUBLISH_ENABLED; Make a page and saving the draft
+ * also need SITES_EDITOR_ENABLED): read it with its checks and versions, make it, save its draft,
+ * publish it, restore a version. Gate: origin, switch (404 while off), sign-in, then admin for
+ * anything that changes it; the idea must be this brand's, and a link only list never has a page.
  */
 
 export interface PageAdminDeps {
@@ -31,10 +31,10 @@ const json = (status: number, body: unknown) => NextResponse.json(body, { status
 
 type Gate = { ok: true; ctx: TenantContext; campaign: Campaign } | { ok: false; response: Response };
 
-async function gate(req: Request, campaignId: string, opts: { write: boolean; make?: boolean }, deps: PageAdminDeps): Promise<Gate> {
+async function gate(req: Request, campaignId: string, opts: { write: boolean; editor?: boolean }, deps: PageAdminDeps): Promise<Gate> {
   const blocked = sameOriginGuard(req);
   if (blocked) return { ok: false, response: blocked };
-  if (!isSitesPublishEnabled() || (opts.make && !isSitesEditorEnabled())) return { ok: false, response: json(404, { error: "not_found" }) };
+  if (!isSitesPublishEnabled() || (opts.editor && !isSitesEditorEnabled())) return { ok: false, response: json(404, { error: "not_found" }) };
   const ctx = await getAdminContext();
   if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
   if (opts.write && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
@@ -53,6 +53,8 @@ export interface SitePageView {
   draft: PageDraft;
   checks: PageCheck[];
   draftChanged: boolean;
+  /** When the draft last changed: the editor sends it back with each save, so a change since is caught. */
+  updatedAt: string;
   liveVersion: number | null;
   liveSince: string | null;
   versions: VersionLine[];
@@ -71,6 +73,7 @@ export async function sitePageView(ctx: TenantContext, campaign: Campaign, page:
     draft: page.draft,
     checks: page.draftChecks ?? [],
     draftChanged: page.draftChanged,
+    updatedAt: page.updatedAt,
     liveVersion: page.liveVersion,
     liveSince: page.liveSince,
     versions: await listSitePageVersions(ctx, campaign.id, deps),
@@ -99,7 +102,7 @@ export async function handleGetSitePage(req: Request, campaignId: string, deps: 
 
 /** POST: Make a page from the idea's own words. Admins only. */
 export async function handleMakeSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
-  const g = await gate(req, campaignId, { write: true, make: true }, deps);
+  const g = await gate(req, campaignId, { write: true, editor: true }, deps);
   if (!g.ok) return g.response;
   const tenant = deps.tenant !== undefined ? deps.tenant : await getTenantById(g.ctx.tenantId).catch(() => null);
   const made = await makeSitePage(g.ctx, campaignId, { ...pageDeps(g.ctx, deps), tenant });
@@ -131,4 +134,32 @@ export async function handleRestoreSitePage(req: Request, campaignId: string, de
   const done = await restoreSitePage(g.ctx, campaignId, body.data.version, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion });
   if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
   return json(200, { page: await sitePageView(g.ctx, g.campaign, done.value.page, deps), version: done.value.version.number });
+}
+
+/** The most a draft save's body may weigh: six blocks at their limits come to well under half of it. */
+export const DRAFT_BODY_LIMIT = 64_000;
+
+const DraftBodySchema = z.object({ draft: z.unknown(), expectUpdatedAt: z.string().min(1).max(40) }).strict();
+
+/**
+ * PUT: save the draft the editor holds, with `expectUpdatedAt` from the person's last read or save.
+ * Answers when it saved, the checks and whether it differs from live; 409 draft_changed when it
+ * changed since; 400 invalid_draft with where. Admins only, with the editor on.
+ */
+export async function handleSaveSitePageDraft(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: true, editor: true }, deps);
+  if (!g.ok) return g.response;
+  const text = await req.text().catch(() => "");
+  if (text.length > DRAFT_BODY_LIMIT) return json(413, { error: "too_large" });
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    raw = null;
+  }
+  const body = DraftBodySchema.safeParse(raw);
+  if (!body.success) return json(400, { error: "invalid_input" });
+  const saved = await saveSitePageDraft(g.ctx, campaignId, body.data.draft, { ...pageDeps(g.ctx, deps), expectUpdatedAt: body.data.expectUpdatedAt });
+  if (!saved.ok) return json(saved.status, { error: saved.error, ...(saved.error === "invalid_draft" ? { issues: saved.detail } : {}) });
+  return json(200, { saved: { updatedAt: saved.value.updatedAt, checks: saved.value.draftChecks, draftChanged: saved.value.draftChanged } });
 }

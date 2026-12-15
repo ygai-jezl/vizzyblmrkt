@@ -7,7 +7,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { handleGetSitePage, handleMakeSitePage, handlePublishSitePage, handleRestoreSitePage, pageAddress, previewAddress } from "./admin";
+import { DRAFT_BODY_LIMIT, handleGetSitePage, handleMakeSitePage, handlePublishSitePage, handleRestoreSitePage, handleSaveSitePageDraft, pageAddress, previewAddress } from "./admin";
+import type { PageDraft } from "../blocks/schema";
 
 // An idea page's admin APIs: origin, switches, sign-in, admins for changes, and only this brand's idea.
 
@@ -128,6 +129,72 @@ describe("make, publish and restore", () => {
     const { deps } = world();
     expect((await handlePublishSitePage(req("POST", { expectVersion: -1 }), "sensor", deps)).status).toBe(400);
     expect((await handleRestoreSitePage(req("POST", { version: 1 }), "sensor", deps)).status).toBe(400);
+  });
+});
+
+describe("saving the draft", () => {
+  type Saved = { error?: string; saved?: { updatedAt: string; checks: PageCheck[]; draftChanged: boolean }; issues?: unknown };
+  async function made() {
+    const w = world();
+    const res = (await (await handleMakeSitePage(req("POST"), "sensor", w.deps)).json()) as { page: { draft: PageDraft; updatedAt: string } };
+    return { ...w, draft: res.page.draft, updatedAt: res.page.updatedAt };
+  }
+  const put = (body: unknown, headers: Record<string, string> = {}) => req("PUT", body, headers);
+
+  it("saves for an admin and answers when, the checks and whether it differs from live", async () => {
+    const { db, deps, draft, updatedAt } = await made();
+    const next = { ...draft, look: "dark" as const };
+    const res = await handleSaveSitePageDraft(put({ draft: next, expectUpdatedAt: updatedAt }), "sensor", { ...deps, nowMs: NOW + 1_000 });
+    expect(res.status).toBe(200);
+    expect((await res.json()) as Saved).toEqual({ saved: { updatedAt: "2026-12-15T10:00:01.000Z", checks: [], draftChanged: true } });
+    expect((db.raw("site_pages", "sensor")?.draft as PageDraft).look).toBe("dark");
+  });
+
+  it("is 404 with the editor off, 403 for a member and for a cross-site request, 401 signed out", async () => {
+    const { deps, draft, updatedAt } = await made();
+    const body = { draft, expectUpdatedAt: updatedAt };
+    vi.stubEnv("SITES_EDITOR_ENABLED", "");
+    expect((await handleSaveSitePageDraft(put(body), "sensor", deps)).status).toBe(404);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await handleSaveSitePageDraft(put(body), "sensor", deps)).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await handleSaveSitePageDraft(put(body, { origin: "https://evil.test" }), "sensor", deps)).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await handleSaveSitePageDraft(put(body), "sensor", deps)).status).toBe(401);
+  });
+
+  it("is 404 for another brand's idea and 409 for a link only list", async () => {
+    const { deps, draft, updatedAt } = await made();
+    expect((await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "theirs", deps)).status).toBe(404);
+    session.getAdminContext.mockResolvedValue(other);
+    expect((await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", deps)).status).toBe(404);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "updates", deps)).status).toBe(409);
+  });
+
+  it("answers 409 draft_changed for a stale save", async () => {
+    const { deps, draft, updatedAt } = await made();
+    await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", { ...deps, nowMs: NOW + 1_000 });
+    const stale = await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", { ...deps, nowMs: NOW + 2_000 });
+    expect(stale.status).toBe(409);
+    expect((await stale.json()) as Saved).toEqual({ error: "draft_changed" });
+  });
+
+  it("answers 400 with where for a draft that won't save, and refuses a body it doesn't expect or one too big", async () => {
+    const { deps, draft, updatedAt } = await made();
+    const bad = { ...draft, blocks: draft.blocks.map((b) => (b.kind === "footer" ? { ...b, contact: "javascript:alert(1)" } : b)) };
+    const res = await handleSaveSitePageDraft(put({ draft: bad, expectUpdatedAt: updatedAt }), "sensor", deps);
+    expect(res.status).toBe(400);
+    expect((await res.json()) as Saved).toEqual({ error: "invalid_draft", issues: [{ path: "blocks.5.contact", problem: "link_not_safe" }] });
+    expect((await handleSaveSitePageDraft(put({ draft }), "sensor", deps)).status).toBe(400);
+    expect((await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt, extra: 1 }), "sensor", deps)).status).toBe(400);
+    const huge = new Request("https://yougrow.test/api/admin/campaigns/sensor/site-page/draft", {
+      method: "PUT",
+      headers: { host: "yougrow.test", "content-type": "application/json" },
+      body: JSON.stringify({ draft, expectUpdatedAt: updatedAt, pad: "x".repeat(DRAFT_BODY_LIMIT) }),
+    });
+    expect((await handleSaveSitePageDraft(huge, "sensor", deps)).status).toBe(413);
   });
 });
 

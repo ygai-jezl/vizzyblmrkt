@@ -105,7 +105,8 @@ env:
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
   #     LOOPS_OPERATOR_EMAILS                                       who sees this copy's own learning loop
-  #                                                                 and its weekly retro
+  #                                                                 and its weekly retro, and who sees
+  #                                                                 page reports and can take pages down
   #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name; also
   #                                                                 the repo Work's delivery line follows here
   #                                                                 and the repo whose pull requests the weekly
@@ -604,6 +605,24 @@ env:
   # The Build in Antigravity sheet on an idea's Page & widget tab and its help page (needs
   # SITES_MCP_ENABLED).
   - variable: SITES_EDITOR_DOOR_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Block pages at an idea's own address (/waitlist/<idea>): the live version in its look, by the
+  # idea's status (needs SITES_PAGES_ENABLED and SITES_LOOKS_ENABLED).
+  - variable: SITES_BLOCKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Drafts, checks, Publish, Versions, the team only preview, Report this page, Page reports and
+  # take downs (needs SITES_BLOCKS_ENABLED).
+  - variable: SITES_PUBLISH_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Make a page, the page card on the Page & widget tab and the page view (needs
+  # SITES_PUBLISH_ENABLED).
+  - variable: SITES_EDITOR_ENABLED
     value: "false"
     availability:
       - RUNTIME

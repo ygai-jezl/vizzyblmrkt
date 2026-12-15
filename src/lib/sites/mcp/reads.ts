@@ -8,7 +8,7 @@ import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { platformOrigin } from "@/lib/platform/origin";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
 import { readBrandMap, type BrandMapRead } from "@/lib/brandMap/store";
-import { searchBrand } from "@/lib/search/query";
+import { searchBrand, type SearchHit } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -33,9 +33,9 @@ import { SITES_READ_WORDS as W } from "./words";
 
 /**
  * The search kinds an editor may read: what the brand wrote, and the pages and files its programmes
- * read (knowledge), never people, private papers, competitors' articles or research from outside
- * (Google results, imported files, Search Console terms), so a page never takes another business's
- * words or figures as the brand's own.
+ * read (knowledge, but never a file read from Google Drive: siteMayShow), never people, private
+ * papers, competitors' articles or research from outside (Google results, imported files, Search
+ * Console terms), so a page never takes another business's words or figures as the brand's own.
  */
 export const SITE_SEARCH_KINDS = [
   "article",
@@ -54,6 +54,23 @@ export const SITE_SEARCH_KINDS = [
 
 /** Kinds that hold what the brand's programmes read rather than what the brand wrote: marked so in each hit. */
 const READ_KINDS: ReadonlySet<string> = new Set(["knowledge"]);
+
+/**
+ * Hits asked of search: as many as it ranks anyway (it reranks its first 20 whatever the limit), so
+ * leaving some out still fills the answer, in the same order.
+ */
+const SITE_SEARCH_POOL = 20;
+
+/**
+ * Whether an outside editor may see a hit. Knowledge read from Google Drive stays in the app: Vizzy
+ * and drafts use its text, a site never does. Told by the source's own ticket (a knowledge hit's ref),
+ * so a hit whose source is gone is left out too.
+ */
+async function siteMayShow(call: SitesCall, hit: SearchHit): Promise<boolean> {
+  if (hit.kind !== "knowledge") return true;
+  const source = await forTenant(call.ctx, dbOf(call)).ingestionTickets.getById(hit.ref);
+  return Boolean(source) && source!.source !== "google_drive";
+}
 
 const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
 
@@ -263,11 +280,17 @@ const searchBrandTool = sitesTool({
     const out = await searchBrand(
       call.ctx,
       args.query,
-      { kinds: [...SITE_SEARCH_KINDS], limit: args.limit ?? 5 },
+      { kinds: [...SITE_SEARCH_KINDS], limit: SITE_SEARCH_POOL },
       { db: dbOf(call), controlDb: call.deps.controlDb, regionDb: call.deps.regionDb },
     );
     if (!out.ok) return sitesDone({ hits: [], off: out.error === "search_disabled" ? W.searchOff : W.searchNotGranted });
-    const hits = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
+    // Only the kinds asked for, and never a file read from Google Drive: up to the limit, in rank order.
+    const limit = args.limit ?? 5;
+    const hits: SearchHit[] = [];
+    for (const h of out.result.hits) {
+      if (hits.length >= limit) break;
+      if ((SITE_SEARCH_KINDS as readonly string[]).includes(h.kind) && (await siteMayShow(call, h))) hits.push(h);
+    }
     return sitesDone({
       hits: hits.map((h) => ({ kind: h.kind, by: READ_KINDS.has(h.kind) ? "read" : "brand", title: h.title, snippet: h.snippet, url: h.url })),
       about: W.searchRead,

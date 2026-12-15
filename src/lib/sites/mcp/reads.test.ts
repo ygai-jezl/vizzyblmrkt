@@ -22,6 +22,8 @@ let w: World;
 let deps: SitesMcpDeps;
 let lumen: string;
 let fern: string;
+/** A knowledge source of Lumen's, as search's knowledge hits point at it by ref. */
+let knowledgeSource: (id: string, source: string, sourceUri: string) => void;
 
 const HOST = "app.lumen.test";
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -91,6 +93,8 @@ beforeEach(async () => {
     suggestions: [],
   });
   w.eu.seed("campaigns", "fern", idea(FERNHILL, "fern", { waitlistName: "Fern club", emailFromAddress: "club@fernhill.example" }));
+  knowledgeSource = (id, source, sourceUri) =>
+    w.us.seed("ingestion_tickets", id, { id, tenantId: LUMEN_US, ownerKind: "campaign", ownerId: "spring", source, sourceUri, status: "done", createdAt: T0 });
   deps = {
     ...w.deps,
     account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })),
@@ -205,6 +209,7 @@ describe("search_brand", () => {
   it("asks only for what the brand wrote and read, with no viewer, marks what it read, and keeps no other kind it gets back", async () => {
     vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
     vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("k1", "website", "https://help.example.com/offline");
     search.fn.mockResolvedValue({
       ok: true,
       result: {
@@ -228,12 +233,46 @@ describe("search_brand", () => {
     const [ctx, query, opts] = search.fn.mock.calls[0]!;
     expect(ctx).toMatchObject({ tenantId: LUMEN_US });
     expect(query).toBe("offline");
-    expect(opts).toEqual({ kinds: [...SITE_SEARCH_KINDS], limit: 5 });
+    // As many as search ranks anyway, so a hit left out still leaves the answer full.
+    expect(opts).toEqual({ kinds: [...SITE_SEARCH_KINDS], limit: 20 });
     // No viewer, so no connection's grant (Vizzy's included) lets its searches through.
     expect(opts).not.toHaveProperty("viewer");
     for (const k of ["voice_chat", "raise_doc", "raise_application", "list", "journey_email", "broadcast", "repo_map", "learned", "competitor", "research"]) expect(opts.kinds).not.toContain(k);
     search.fn.mockResolvedValue({ ok: false, error: "not_granted" });
     expect(await tool(lumen, "search_brand", { query: "offline" })).toMatchObject({ hits: [], off: SITES_READ_WORDS.searchNotGranted });
+  });
+
+  it("finds a website's passage but never a file read from Google Drive, and still fills the answer up to its limit", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("tkt_site", "website", "https://notes.lumen.example/pricing");
+    knowledgeSource("tkt_drive", "google_drive", "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv");
+    const hit = (kind: string, ref: string, title: string, url: string) => ({ sourceKey: `${kind}:${ref}`, kind, ref, title, url, snippet: `${title}.`, matched: "both", score: 1 });
+    search.fn.mockResolvedValue({
+      ok: true,
+      result: {
+        hits: [
+          hit("knowledge", "tkt_drive", "Pricing notes", "/admin/workspace/ws1/curate/grounding"),
+          hit("knowledge", "tkt_site", "Pricing", "https://notes.lumen.example/pricing"),
+          // A source deleted since it was indexed is left out too.
+          hit("knowledge", "tkt_gone", "Old page", "https://notes.lumen.example/old"),
+          hit("article", "a1", "Notes on a plane", "/blog/notes-on-a-plane"),
+          hit("article", "a2", "Notes on a train", "/blog/notes-on-a-train"),
+        ],
+        reranked: false,
+        meaning: true,
+      },
+    });
+    const s = await tool(lumen, "search_brand", { query: "pricing", limit: 2 });
+    expect(s.hits.map((h: Body) => [h.kind, h.title])).toEqual([
+      ["knowledge", "Pricing"],
+      ["article", "Notes on a plane"],
+    ]);
+    expect(JSON.stringify(s)).not.toMatch(/Pricing notes|drive\.google\.com|grounding/);
+    // The same source in another brand's store doesn't count for this one.
+    w.eu.seed("ingestion_tickets", "tkt_eu", { id: "tkt_eu", tenantId: FERNHILL, ownerKind: "campaign", ownerId: "fern", source: "website", sourceUri: "https://fernhill.example/", status: "done", createdAt: T0 });
+    search.fn.mockResolvedValue({ ok: true, result: { hits: [hit("knowledge", "tkt_eu", "Fern care", "https://fernhill.example/")], reranked: false, meaning: true } });
+    expect((await tool(lumen, "search_brand", { query: "fern" })).hits).toEqual([]);
   });
 });
 

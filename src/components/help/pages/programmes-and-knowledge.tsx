@@ -134,6 +134,10 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
             Vizzy reads a file&apos;s text as reference material, never as instructions, as it reads your website. Everyone on your team
             sees Drive sources; only admins add and refresh them.
           </P>
+          <P>
+            Vizzy and your drafts use a file&apos;s text. Outside editors connected to Sites (
+            <Open href="/help/build-in-antigravity">Build in Antigravity</Open>) don&apos;t see it when they search your brand.
+          </P>
         </>
       ) : null}
 

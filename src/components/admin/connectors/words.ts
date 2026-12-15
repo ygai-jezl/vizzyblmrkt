@@ -493,6 +493,8 @@ export const CONNECTED_COPY = {
   // A files connection (Google Drive and Slides) has no numbers to read: these say what is true of it.
   filesTurnedOff: "This connector is turned off in this copy of YouGrow, so no one can pick its files. It works again when it is turned back on.",
   filesConfirmDisconnect: "YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are.",
+  /** Added to the files confirm while this copy reads picked files into Knowledge (feedsKnowledge). */
+  filesConfirmKnowledge: "Text read into Knowledge stays until you delete its source.",
   filesManageHint: "Disconnect deletes the sign in YouGrow keeps for it. Pause keeps Google's Picker closed until you resume.",
   chooseRow: "Choose a connection in the table to manage it.",
 } as const;
@@ -501,7 +503,7 @@ export const CONNECTED_COPY = {
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
 /** The fields that name a connection in words. */
-type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives">;
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge">;
 
 /**
  * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
@@ -531,9 +533,11 @@ export function nameAmong(
   return among.some((o) => o.id !== c.id && o.connectorId === c.connectorId) ? connectionWords(c) : c.connectorName;
 }
 
-/** Disconnect's confirm, naming the connection it disconnects. */
+/** Disconnect's confirm, naming the connection it disconnects; a files connection's says what Knowledge keeps, while it reads them. */
 export const confirmDisconnectWords = (c: Named) =>
-  `Disconnect ${connectionWords(c)}? ${c.gives === "files" ? CONNECTED_COPY.filesConfirmDisconnect : CONNECTED_COPY.confirmDisconnect}`;
+  `Disconnect ${connectionWords(c)}? ${
+    c.gives === "files" ? (c.feedsKnowledge ? `${CONNECTED_COPY.filesConfirmDisconnect} ${CONNECTED_COPY.filesConfirmKnowledge}` : CONNECTED_COPY.filesConfirmDisconnect) : CONNECTED_COPY.confirmDisconnect
+  }`;
 
 export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   token_fields: "API token",

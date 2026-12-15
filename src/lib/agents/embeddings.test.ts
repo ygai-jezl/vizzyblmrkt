@@ -265,6 +265,42 @@ describe("embedDocuments", () => {
     expect(body.instances.map((i: { task_type: string }) => i.task_type)).toEqual(["RETRIEVAL_DOCUMENT", "RETRIEVAL_DOCUMENT"]);
   });
 
+  it("hands a caller's signal to the request, and a request it stops leaves every slot null", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    // A request that only ends when its signal aborts, as fetch does.
+    const fetchMock = vi.fn((_url: string, init: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stop = new AbortController();
+    const pending = embedDocuments([{ content: "a" }, { content: "b" }], "us", { signal: stop.signal });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0]![1].signal).toBe(stop.signal);
+    stop.abort(new Error("timed_out"));
+    expect(await pending).toEqual([null, null]);
+    // Already stopped: no request at all.
+    expect(await embedDocuments([{ content: "a" }], "us", { signal: stop.signal })).toEqual([null]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no signal when the caller gives none", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ predictions: [{ embeddings: { values: [1, 0] } }] }) });
+    vi.stubGlobal("fetch", fetchMock);
+    await embedDocuments([{ content: "a" }], "us");
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty("signal");
+  });
+
+  it("hands the signal to the Gemini Developer API on a laptop", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubEnv("GOOGLE_GENAI_USE_VERTEXAI", "");
+    embedContentMock.mockResolvedValueOnce({ embeddings: [{ values: Array.from({ length: 768 }, () => 1) }] });
+    const stop = new AbortController();
+    await embedDocuments([{ content: "a" }], "us", { signal: stop.signal });
+    expect(embedContentMock.mock.calls.at(-1)![0].config.abortSignal).toBe(stop.signal);
+  });
+
   it("gives every slot null when unconfigured or when the API errors (never throws)", async () => {
     vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
     expect(await embedDocuments([{ content: "a" }], "us")).toEqual([null]);

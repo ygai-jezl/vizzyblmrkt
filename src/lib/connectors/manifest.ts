@@ -441,6 +441,35 @@ export const ShareSchema = z
   })
   .strict();
 
+/**
+ * The features that offer more of a connector while their own switch is on: saving a deck as Google
+ * Slides (`saving`, files.save) and Google Drive files in Knowledge (`knowledge`). The registry reads
+ * their switches (offeredNow); the help page passes what the server said.
+ */
+export const OFFERED_FEATURES = ["saving", "knowledge"] as const;
+export type OfferedFeature = (typeof OFFERED_FEATURES)[number];
+/** Which of those features this copy offers now. */
+export type Offered = Readonly<Record<OfferedFeature, boolean>>;
+/** None of them: what a copy with every one of their switches off shows. */
+export const NOTHING_OFFERED: Offered = { saving: false, knowledge: false };
+
+/**
+ * What a connector shows while one feature that uses it is offered: the summary, Google's asks line
+ * and the Disconnect words in its place, read lines it adds, and the hosts and timeout its own calls
+ * need (savingCalls). Each one only where that feature needs it.
+ */
+const WhileOnSchema = z
+  .object({
+    summary: Copy(160).optional(),
+    asks: Copy(200).optional(),
+    disconnect: Copy().optional(),
+    shares: z.array(ShareSchema).min(1).max(2).optional(),
+    hosts: z.array(Host).min(1).max(2).optional(),
+    timeoutMs: z.number().int().min(1000).max(30_000).optional(),
+  })
+  .strict();
+export type WhileOn = z.infer<typeof WhileOnSchema>;
+
 /** The most days of collected numbers any stream keeps (decision 35). */
 export const MAX_KEEP_DAYS = 90;
 /** The most rows a collected grouping keeps for one day (decision 35). */
@@ -595,16 +624,15 @@ export const ConnectorManifestSchema = z
     produces: z.array(ProduceSchema).min(1).max(10),
     uses: z.array(z.enum(USES)).max(USES.length),
     /**
-     * A files connector that saves (files.save), while saving is offered on this copy: its Browse
-     * line, its Sign in asks line, the hosts its saves call, and how long a save's call may take.
-     * The summary, asks and api above are for a copy where saving is off (withSaving below; the
-     * registry applies it with the switch). The longer timeout is for the save's calls only
-     * (savingCalls), so the verify request keeps api.timeoutMs.
+     * What a files connector shows while each feature that uses it is offered on this copy
+     * (OFFERED_FEATURES), by feature. The rest of the manifest is what a copy with them all off
+     * shows, except that a save (files.save) and its write line stay listed for the raw catalogue:
+     * offeredAs below drops them while saving is off, and applies each block whose feature is on.
+     * `saving` holds its Browse line, its Sign in asks line, the hosts its saves call and how long
+     * a save's call may take (for the save's calls only, savingCalls, so the verify request keeps
+     * api.timeoutMs). `knowledge` holds what Knowledge reads and what Disconnect leaves there.
      */
-    whileSaving: z
-      .object({ summary: Copy(160), asks: Copy(200), hosts: z.array(Host).min(1).max(2), timeoutMs: z.number().int().min(1000).max(30_000) })
-      .strict()
-      .optional(),
+    whileOn: z.object({ saving: WhileOnSchema.optional(), knowledge: WhileOnSchema.optional() }).strict().optional(),
     /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
@@ -684,7 +712,9 @@ export const ConnectorManifestSchema = z
         ctx.addIssue({ code: "custom", message: "files.save and a write line come together" });
       }
       // Its words while saving is on: the plain summary and asks line stay true while it is off.
-      if (m.uses.includes("files.save") !== !!m.whileSaving) ctx.addIssue({ code: "custom", message: "files.save comes with its whileSaving words" });
+      const saving = m.whileOn?.saving;
+      if (m.uses.includes("files.save") !== !!saving) ctx.addIssue({ code: "custom", message: "files.save comes with its words for while saving is on (whileOn.saving)" });
+      if (saving && !(saving.summary && saving.asks && saving.hosts && saving.timeoutMs)) ctx.addIssue({ code: "custom", message: "whileOn.saving names its summary, asks, hosts and timeoutMs" });
       if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
@@ -695,6 +725,28 @@ export const ConnectorManifestSchema = z
       if (m.category === "files") ctx.addIssue({ code: "custom", message: "only a files connector is in the files category" });
       // A numbers sign in asks to read only: the help page says so, in its own words.
       if (m.connect.some((c) => c.method === "oauth_pkce" && c.asks)) ctx.addIssue({ code: "custom", message: "only a files connector says what Google's screen asks (asks)" });
+    }
+    // What each feature adds while it is on: a files connector's only, read lines on the scopes it
+    // asks for, and never two features setting the same words, so every mix of switches reads right.
+    if (m.whileOn) {
+      if (!files) ctx.addIssue({ code: "custom", message: "only a files connector has whileOn" });
+      const scopes = new Set(m.connect.flatMap((c) => (c.method === "oauth_pkce" || c.method === "share_access" ? c.scopes : [])));
+      const setBy = new Map<string, string>();
+      for (const f of OFFERED_FEATURES) {
+        const w = m.whileOn[f];
+        if (!w) continue;
+        for (const s of w.shares ?? []) {
+          if (s.direction !== "read") ctx.addIssue({ code: "custom", message: `whileOn.${f} adds read lines only` });
+          for (const n of s.needs) if (!scopes.has(n)) ctx.addIssue({ code: "custom", message: `whileOn.${f}'s line needs ${n}, which the connector doesn't ask for` });
+        }
+        if (!!w.hosts !== !!w.timeoutMs) ctx.addIssue({ code: "custom", message: `whileOn.${f} names its hosts and their timeout together` });
+        for (const words of ["summary", "asks", "disconnect"] as const) {
+          if (!w[words]) continue;
+          const other = setBy.get(words);
+          if (other) ctx.addIssue({ code: "custom", message: `whileOn.${other} and whileOn.${f} both set the ${words}` });
+          setBy.set(words, f);
+        }
+      }
     }
     const streams = m.produces.map((p) => p.stream);
     if (new Set(streams).size !== streams.length) ctx.addIssue({ code: "custom", message: "a stream is listed twice" });
@@ -791,25 +843,46 @@ export function keepsWords(collect: StreamCollect): string {
   return parts.length ? `Each day keeps ${parts.join(" and ")}.` : "Each day keeps its totals.";
 }
 
-/**
- * A connector as offered with saving on or off. On, a files connector that saves uses its
- * whileSaving summary and asks line; off, it has no files.save and no write line, and keeps the
- * words that name only the files a person picks. Any other manifest comes back as it is. Pure, so
- * the help page can call it with the switch it was given.
- */
-export function withSaving(m: ConnectorManifest, on: boolean): ConnectorManifest {
-  if (!m.uses.includes("files.save")) return m;
-  const { whileSaving: saving, ...base } = m;
-  if (!on || !saving) return { ...base, uses: m.uses.filter((u) => u !== "files.save"), shares: m.shares.filter((s) => s.direction !== "write") };
+/** One feature's block applied: its words in place, its read lines after the others, its hosts added. */
+function applyWhileOn(m: ConnectorManifest, w: WhileOn): ConnectorManifest {
+  const at = m.shares.findIndex((s) => s.direction !== "read");
+  const i = at < 0 ? m.shares.length : at;
   return {
     ...m,
-    summary: saving.summary,
-    connect: m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: saving.asks } : c)),
-    api: { ...m.api, hosts: [...m.api.hosts, ...saving.hosts.filter((h) => !m.api.hosts.includes(h))] },
+    ...(w.summary ? { summary: w.summary } : {}),
+    ...(w.disconnect ? { disconnect: w.disconnect } : {}),
+    connect: w.asks ? m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: w.asks } : c)) : m.connect,
+    shares: w.shares ? [...m.shares.slice(0, i), ...w.shares, ...m.shares.slice(i)] : m.shares,
+    api: w.hosts ? { ...m.api, hosts: [...m.api.hosts, ...w.hosts.filter((h) => !m.api.hosts.includes(h))] } : m.api,
   };
+}
+
+/**
+ * A connector as offered with each feature that uses it on or off (`on`). Off, saving takes its
+ * files.save and write line away, and the words that name only the files a person picks stand.
+ * Each feature that is on applies its whileOn block, in OFFERED_FEATURES order: no two set the same
+ * words (the parser checks), so the order never changes what they say. The blocks of the features on
+ * stay on the result (savingCalls reads saving's timeout); with none on there is no whileOn. A
+ * manifest with no save and no whileOn comes back as it is. Pure, so the help page can call it with
+ * the switches it was given.
+ */
+export function offeredAs(m: ConnectorManifest, on: Offered): ConnectorManifest {
+  const saves = m.uses.includes("files.save");
+  if (!m.whileOn && !saves) return m;
+  const { whileOn: blocks, ...base } = m;
+  let out: ConnectorManifest = saves && !on.saving ? { ...base, uses: base.uses.filter((u) => u !== "files.save"), shares: base.shares.filter((s) => s.direction !== "write") } : base;
+  const kept: Partial<Record<OfferedFeature, WhileOn>> = {};
+  for (const f of OFFERED_FEATURES) {
+    const w = blocks?.[f];
+    if (!w || !on[f]) continue;
+    kept[f] = w;
+    out = applyWhileOn(out, w);
+  }
+  return Object.keys(kept).length ? { ...out, whileOn: kept } : out;
 }
 
 /** The manifest a save's calls go through: its saving timeout, where it has one. Every other call keeps api.timeoutMs. */
 export function savingCalls(m: ConnectorManifest): ConnectorManifest {
-  return m.whileSaving ? { ...m, api: { ...m.api, timeoutMs: m.whileSaving.timeoutMs } } : m;
+  const ms = m.whileOn?.saving?.timeoutMs;
+  return ms ? { ...m, api: { ...m.api, timeoutMs: ms } } : m;
 }

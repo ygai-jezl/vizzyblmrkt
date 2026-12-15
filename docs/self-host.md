@@ -418,6 +418,17 @@ the switch off.
 - Each brand can save 3 copies a minute and 30 an hour. Google allows 60 writes a minute for each
   person, and a save usually takes 2 to 6 of them.
 
+**Google Drive files in Knowledge.** `KNOWLEDGE_GOOGLE_DRIVE_ENABLED` lets an admin add Google Docs,
+Slides decks and Sheets picked from Drive to a programme's Knowledge, and any admin refresh one. It
+needs `CONNECTOR_GOOGLE_DRIVE_ENABLED` and its setup above, and asks for no new permission:
+`drive.file` already covers the files someone picks. The app reads each file itself through the
+Drive API and embeds its text with Vertex AI in your project (the core steps' `apis` and `backend`),
+so it needs no knowledge worker: `addon:knowledge` stays for websites and repos. The text it embeds
+is counted in usage as search vectors, under the `knowledge` purpose. Drafts and Vizzy write from
+knowledge only while `KNOWLEDGE_RAG_ENABLED` is on, for files as for websites. `npm run selfhost`
+keeps the switch off; set it to `"true"` in `apphosting.live.yaml` and roll out. Turning it off again keeps the text
+already read, as Disconnect does, until someone deletes the source.
+
 **Vizzy reading connected data.** `CONNECTORS_CHAT_ENABLED` lets Vizzy list a brand's connections and
 read them live (addon `vizzy`, and a Vizzy redeploy with its connector tools). Vizzy reads only the
 connections an admin lets it read, never changes one, and every number it gives has its meaning.

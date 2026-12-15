@@ -290,6 +290,28 @@ describe("signing in to Google Drive and Slides", () => {
     expect(connections().filter((c) => c.status === "connected")).toHaveLength(1);
   });
 
+  it("says in Disconnect's note that text read into Knowledge stays, only while Knowledge reads Drive files", async () => {
+    const kept = "Text read into Knowledge stays until you delete its source.";
+    const disconnect = async () => {
+      const id = await connect();
+      const one = await connectionRoute.GET(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}`, { headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+      const view = (await one.json()) as Record<string, unknown>;
+      const res = await connectionRoute.DELETE(new Request(`${ORIGIN}/api/admin/connectors/connections/${id}`, { method: "DELETE", headers: { host: "app.yougrow.test" } }), { params: Promise.resolve({ connectionId: id }) });
+      expect(res.status).toBe(200);
+      return { view, message: ((await res.json()) as { message: string }).message };
+    };
+    const off = await disconnect();
+    expect(off.message).toBe(
+      "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and files picked for the data room stay listed there, without checks. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+    );
+    expect(off.view).not.toHaveProperty("feedsKnowledge");
+    vi.stubEnv("KNOWLEDGE_GOOGLE_DRIVE_ENABLED", "true");
+    const on = await disconnect();
+    expect(on.message).toContain(kept);
+    // The connection says so before, for Disconnect's confirm.
+    expect(on.view.feedsKnowledge).toBe(true);
+  });
+
   it("shows a member the tool's name, never the signer's Google address, in the list and on its own", async () => {
     const id = await connect();
     const list = () => listRoute.GET(new Request(`${ORIGIN}/api/admin/connectors`, { headers: { host: "app.yougrow.test" } }));

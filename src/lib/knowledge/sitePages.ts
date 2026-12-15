@@ -29,11 +29,13 @@ export type ListedSource = Pick<IngestionTicket, "id" | "source" | "tags" | "sta
 /**
  * Which of a workspace's sources have their pages listed: the most recently read, a few
  * of them. With cite sources on, those are counted apart — a shelf of twenty studies
- * added last week must not push the brand's own site (read last year) off the list.
+ * added last week must not push the brand's own site (read last year) off the list. A
+ * file from Google Drive is no page on a site or file in a repo, so it is never listed
+ * (nor counted against the few).
  */
 export function sourcesToList<T extends ListedSource>(tickets: T[], citeOn = isCiteSourcesEnabled()): { own: T[]; cited: T[] } {
   const read = tickets
-    .filter((t) => (t.status === "done" || t.status === "partial") && t.chunksWritten > 0)
+    .filter((t) => (t.status === "done" || t.status === "partial") && t.chunksWritten > 0 && t.source !== "google_drive")
     .sort((a, b) => (b.finishedAt ?? b.createdAt ?? "").localeCompare(a.finishedAt ?? a.createdAt ?? ""));
   if (!citeOn) return { own: read.slice(0, MAX_SOURCES_LISTED), cited: [] };
   const cite = (t: T) => isWebSource(t.source) && isCiteSource(t.tags);

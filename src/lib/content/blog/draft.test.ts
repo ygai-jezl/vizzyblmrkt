@@ -141,6 +141,15 @@ describe("the blog writer", () => {
     expect(d!.warnings).toEqual(["unsupported_figures", "unlisted_links_removed", "citable_gaps"]);
   });
 
+  it("never keeps a link to a file added from Google Drive, even if its address reached the knowledge links", async () => {
+    const drive = "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv";
+    const linked = SAMPLE_ARTICLE.replace("Acme Visibility is an alternative to Rivalco.", `Acme Visibility is an alternative to Rivalco, as [our pricing notes](${drive}) say.`);
+    const d = await draftBlogArticle(input({ quick: true, knowledgeUrls: ["https://acme.example/customers/harbor", drive] }), { generate: async () => answer(linked), now: clock(1000) });
+    expect(d!.body).not.toContain("drive.google.com");
+    expect(d!.body).toContain("as our pricing notes say.");
+    expect(d!.meta.removedLinks).toEqual([drive]);
+  });
+
   it("never counts a competitor's number it was shown as checked from their question, and keeps the list it read on the meta", async () => {
     vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
     onTestFinished(() => void vi.unstubAllEnvs());

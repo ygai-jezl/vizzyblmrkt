@@ -238,6 +238,10 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
+  // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED, with Google Drive and Slides): the
+  // knowledge page's Drive section, its link to Connected data's Drive section and the messages it quotes.
+  process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
+  process.env.KNOWLEDGE_GOOGLE_DRIVE_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

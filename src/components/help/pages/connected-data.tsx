@@ -5,13 +5,15 @@ import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activi
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { withSaving } from "@/lib/connectors/manifest";
+import { offeredAs } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -21,7 +23,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive, knowledgeDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean; knowledgeDrive: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -147,6 +149,19 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: Connecto
               </P>
             </>
           ) : null}
+          {knowledgeDrive ? (
+            <>
+              <H3>In Knowledge</H3>
+              <P>
+                On a programme&apos;s Knowledge tab, choose <strong>{KNOWLEDGE_DRIVE_WORDS.tab}</strong> and press{" "}
+                <strong>{KNOWLEDGE_DRIVE_WORDS.pick}</strong> to add a Google Doc, Slides deck or Sheet. YouGrow reads the file&apos;s
+                text and keeps it in knowledge, with the file&apos;s name, so Vizzy can write from it. Any admin can press{" "}
+                <strong>{KNOWLEDGE_DRIVE_WORDS.refresh}</strong> to read it again through this connection. Disconnecting keeps the text
+                already read: delete the source in Knowledge to take it out. See{" "}
+                <Open href="/help/programmes-and-knowledge#google-drive">Programmes and knowledge</Open>.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
       <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
@@ -172,7 +187,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: Connecto
  * connections (CONNECTORS_SHARING_ENABLED): then a part your organisation gives your brand, as the
  * brand's own Connected view shows it, has its own section. `roomDrive` is whether a data room
  * item's file can be picked from Google Drive (isRoomDriveEnabled): then the Drive section says what
- * the room keeps and checks. `slidesExport` is whether Save to Google Slides is on
+ * the room keeps and checks; `knowledgeDrive` (isKnowledgeDriveEnabled), what Knowledge keeps and
+ * that Disconnect leaves it. `slidesExport` is whether Save to Google Slides is on
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
  * line. The How to drawer passes what the server said.
  */
@@ -185,9 +201,11 @@ export default function ConnectedDataHelp({
   raiseNumbers = isRaiseNumbersEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
   roomDrive = isRoomDriveEnabled(),
+  knowledgeDrive = isKnowledgeDriveEnabled(),
 }: HelpBodyProps = {}) {
-  // Saving to Google Slides adds Drive's write line and its words only while it is offered.
-  const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
+  // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
+  // Disconnect words, each only while it is offered.
+  const help = connectedDataHelp(allConnectors().map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
@@ -267,7 +285,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} knowledgeDrive={knowledgeDrive} />
       ))}
 
       {google.length ? (

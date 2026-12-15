@@ -64,10 +64,15 @@ export async function DELETE(req: Request, { params }: RouteParams) {
   const ticket = await forTenant(ctx).ingestionTickets.getById(ticketId);
   if (!ticket) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const deletedChunks = await deleteOwnerKnowledge(ctx, ticket.ownerKind, ticket.ownerId, {
+  let deletedChunks = await deleteOwnerKnowledge(ctx, ticket.ownerKind, ticket.ownerId, {
     ticketId,
   });
   await forTenant(ctx).ingestionTickets.delete(ticketId);
+  // A Google Drive read in the request writes its chunks only while the ticket is there: one that
+  // committed between the delete above and the ticket's is taken out now.
+  if (ticket.source === "google_drive") {
+    deletedChunks += await deleteOwnerKnowledge(ctx, ticket.ownerKind, ticket.ownerId, { ticketId });
+  }
   // Its text leaves brand search too (off: nothing; the scheduled check would catch it anyway).
   removeInBackground(ctx, "knowledge", ticketId);
   return NextResponse.json({ ok: true, deletedChunks });

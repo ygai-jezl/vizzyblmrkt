@@ -7,7 +7,9 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file";
  * person picks their own files in Google's Picker for a feature to use (files.pick), and an admin
  * saves a deck version as a new Google Slides file in their own Drive (files.save, the write line;
  * src/lib/raise/docs/slides/, behind RAISE_SLIDES_EXPORT_ENABLED). YouGrow never changes, moves or
- * deletes a file it made.
+ * deletes a file it made. An admin may add a picked file's text to a programme's Knowledge
+ * (src/lib/knowledge/drive.ts, behind KNOWLEDGE_GOOGLE_DRIVE_ENABLED): its read line and Disconnect
+ * words show only then.
  *
  * - One scope, drive.file, which Google classes as non sensitive (only Google's brand check): it
  *   reaches only the files a person uses with this app: the ones they pick in Google's Picker, and
@@ -97,12 +99,31 @@ export const googleDriveManifest = {
     },
   ],
   uses: ["files.pick", "files.save"],
-  // While saving is offered (RAISE_SLIDES_EXPORT_ENABLED): off, the registry drops files.save and the write line, and the words and api above stand.
-  whileSaving: {
-    hosts: ["slides.googleapis.com"],
-    timeoutMs: 30_000,
-    summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.",
-    asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
+  // What shows while each feature that uses it is offered (offeredAs). With both off, the registry
+  // drops files.save and the write line, and the words and api above stand.
+  whileOn: {
+    // Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED).
+    saving: {
+      hosts: ["slides.googleapis.com"],
+      timeoutMs: 30_000,
+      summary: "Pick files from your Drive in Google's Picker. YouGrow can only ever reach the files you pick and the Slides files it makes for you.",
+      asks: "On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it: the files you pick and the Slides files it makes. YouGrow never sees the rest of your Drive.",
+    },
+    // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED). Knowledge picks files too, so
+    // the summary and Google's asks line stay true as they are.
+    knowledge: {
+      shares: [
+        {
+          what: "The text of files you add to Knowledge",
+          detail: "the words of each Doc, Slides deck or Sheet you add, and its name",
+          direction: "read",
+          where: "Kept in that programme's Knowledge, so Vizzy and drafts can write from it. Read again only when an admin presses Refresh.",
+          needs: [SCOPE],
+        },
+      ],
+      disconnect:
+        "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and data room files stay listed without checks. Text read into Knowledge stays until you delete its source. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+    },
   },
   hooks: {},
   disconnect: "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and files picked for the data room stay listed there, without checks. To end access at Google too, remove YouGrow from your Google account's third party connections.",

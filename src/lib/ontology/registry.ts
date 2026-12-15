@@ -1066,14 +1066,18 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "knowledge",
     name: "Knowledge",
-    description: "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run.",
+    description:
+      "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run. With KNOWLEDGE_GOOGLE_DRIVE_ENABLED also Google Docs, Slides decks and Sheets an admin picked from Google Drive, read by the app itself; their text stays after the Google account is disconnected, until the source is deleted.",
     place: "support",
     status: "built",
     madeBy: ["knowledge"],
     home: "brand",
     personal: "none",
     stores: [
-      regional("ingestion_tickets", "one per run"),
+      regional(
+        "ingestion_tickets",
+        "one per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over",
+      ),
       side("knowledge_bases", KNOWLEDGE, { path: "campaigns/{campaignId}/knowledge_bases" }),
       side("knowledge_bases", KNOWLEDGE, { path: "workspaces/{workspaceId}/knowledge_bases" }),
       side("knowledge_pages", KNOWLEDGE, { path: "campaigns/{campaignId}/knowledge_pages" }),
@@ -1085,6 +1089,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "idea", via: "campaigns/{campaignId}", many: false },
       { to: "workspace", via: "workspaces/{workspaceId}", many: false },
+      { to: "data_connection", via: "driveFile.connectionId on a Google Drive source, which Refresh reads with", many: true },
     ],
     events: [],
     erase: {

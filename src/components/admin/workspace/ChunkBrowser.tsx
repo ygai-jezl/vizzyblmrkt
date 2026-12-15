@@ -49,7 +49,7 @@ export function ChunkBrowser({
       >
         <div className="mb-3 flex items-start justify-between gap-2">
           <h3 className="truncate text-sm font-semibold" title={ticket.sourceUri}>
-            Chunks · {ticket.sourceUri}
+            Chunks · {ticket.driveFile?.name ?? ticket.sourceUri}
           </h3>
           <button onClick={onClose} className="text-neutral-400 hover:text-neutral-700">
             ×

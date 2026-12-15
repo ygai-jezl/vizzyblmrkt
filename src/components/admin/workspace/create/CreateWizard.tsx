@@ -570,7 +570,8 @@ export function CreateWizard({
                   {doneSources.slice(0, 8).map((s) => (
                     <li key={s.id} className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400">
                       <span className="text-green-600">●</span>
-                      <span className="truncate">{s.sourceUri}</span>
+                      {/* A file from Google Drive goes by its name, not its address. */}
+                      <span className="truncate">{s.driveFile?.name ?? s.sourceUri}</span>
                       {s.topic ? <span className="text-neutral-400">· {contentMatrixLabel(s.topic)}</span> : null}
                     </li>
                   ))}

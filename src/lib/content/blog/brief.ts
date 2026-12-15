@@ -87,6 +87,15 @@ export function isCodeHostUrl(raw: string): boolean {
 }
 
 /**
+ * The address a file added to knowledge from Google Drive has (driveSourceUri): never a link in
+ * anything written. Retrieval already leaves a Drive passage's address out; this keeps one out of a
+ * draft's links even so. A page published from Google Docs, read as a web page, is not one.
+ */
+export function isDriveFileUrl(raw: string): boolean {
+  return hostOf(raw) === "drive.google.com";
+}
+
+/**
  * Whether the press's sources count (PUBLISHER_SOURCES_ENABLED and the brand granted publisher
  * articles), as the server decided it: this module runs in the browser too, where no server switch
  * can be read, so callers pass the answer. Left out: they don't count.

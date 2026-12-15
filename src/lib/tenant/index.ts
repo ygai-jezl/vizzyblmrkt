@@ -38,9 +38,10 @@ export {
   listKnowledgePages,
   deleteOwnerKnowledge,
   setKnowledgeTags,
+  writeKnowledgeChunks,
   KNOWLEDGE_SUBCOLLECTION,
 } from "./knowledge";
-export type { KnowledgeChunkView, KnowledgePage } from "./knowledge";
+export type { KnowledgeChunkView, KnowledgeChunkWrite, KnowledgeChunkWriteResult, KnowledgePage } from "./knowledge";
 export {
   performanceExemplarsRef,
   writePerformanceExemplar,

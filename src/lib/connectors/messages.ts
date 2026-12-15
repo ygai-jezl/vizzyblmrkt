@@ -216,6 +216,7 @@ export const SIGNIN_REASONS = {
   provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
   account_taken: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
+  oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

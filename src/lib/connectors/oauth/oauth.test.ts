@@ -42,6 +42,8 @@ const HEADERS = new Headers({ origin: ORIGIN, host: "app.example.test" });
 const M = parseManifest(testMcpOAuthManifest);
 const OTHER = parseManifest(otherMcpOAuthManifest);
 const CALLBACK = "/api/admin/connectors/mcp-callback/acme-signin";
+/** How a public client proves itself: nothing to send. */
+const PUBLIC = { secret: null, problem: null };
 
 const TOOLS = (companies: { id: string; name: string }[]) => ({
   who_am_i: () => ({ team: "Made-up team" }),
@@ -207,6 +209,18 @@ describe("signing in", () => {
     const { done } = await signIn(A, adminA, server(), { approve: { iss: "https://other.example.test" } });
     expect(done).toMatchObject({ ok: false, reason: "wrong_issuer" });
     expect(db.dump("data_connections")).toEqual([]);
+  });
+
+  it("says this copy's setup is missing, in its own words, when the client registered ahead changed during the sign in", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) } });
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    if (!started.ok) throw new Error("not started");
+    const query = s.approve(started.value.url);
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-rotated");
+    const done = await finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` }, deps(s));
+    expect(done).toMatchObject({ ok: false, reason: "oauth_unconfigured" });
+    expect(SIGNIN_REASONS.oauth_unconfigured).not.toMatch(/Google/);
   });
 
   it("refuses another browser, and says when access wasn't given", async () => {
@@ -389,7 +403,7 @@ describe("keeping it fresh", () => {
       // The claim goes through; the next `failures` writes fail as the database would.
       let calls = 0;
       const port: KeeperPort = { ...real, change: async (plan) => (++calls > 1 && calls <= 1 + failures ? Promise.reject(new Error("made-up outage")) : real.change(plan)) };
-      const r = await keepFresh(port, conn, "usr_admin", deps(s), mcpRefresher(M.id, conn.oauth!, null));
+      const r = await keepFresh(port, conn, "usr_admin", deps(s), mcpRefresher(M.id, conn.oauth!, PUBLIC));
       expect(r.ok).toBe(true);
       const after = await load(A, conn.id);
       const newRefresh = openConnectorSecret("ten_a", conn.id, REFRESH_SLOT, after.secrets[REFRESH_SLOT]!);
@@ -401,11 +415,26 @@ describe("keeping it fresh", () => {
     }
   });
 
+  it("asks to sign in again when the client registered ahead was swapped for another, and says the setup is missing when only its secret is", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", "made-up-registered-secret");
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, expiresIn: 30 });
+    await signIn(A, adminA, s);
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", "");
+    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: false, error: "oauth_unconfigured" });
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-rotated");
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", "made-up-rotated-secret");
+    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: false, error: "signin_again" });
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again" });
+    // No refresh went out with either.
+    expect(s.seen.some((x) => x.form.grant_type === "refresh_token")).toBe(false);
+  });
+
   it("never opens another brand's sign in", async () => {
     const s = server();
     await signIn(B, adminB, s);
     const theirs = await load(B, "dcn_aaaaaaaaaaaaaaaaaaaa");
-    expect(await freshMcpAccessToken(A, theirs, null, "usr_admin", deps(s))).toMatchObject({ ok: false, code: "secret_unopenable" });
+    expect(await freshMcpAccessToken(A, theirs, PUBLIC, "usr_admin", deps(s))).toMatchObject({ ok: false, code: "secret_unopenable" });
   });
 });
 

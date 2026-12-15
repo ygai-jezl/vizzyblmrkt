@@ -96,10 +96,15 @@ export const googleRefresher: Refresher = {
   refresh: (refreshToken, deps) => refreshGoogleToken(refreshToken, googleClient()!, deps),
 };
 
-/** An MCP server's refresh, at the token endpoint the connection keeps, as the client it signed in as. */
-export function mcpRefresher(connectorId: string, grant: McpOAuthGrant, secret: string | null): Refresher {
+/**
+ * An MCP server's refresh, at the token endpoint the connection keeps, as the client it signed in
+ * as. `proof` is how that client proves itself now (oauth/clients.ts mcpClientProof): a problem
+ * there (another client set up here, or its secret missing) stops the refresh before any request.
+ */
+export function mcpRefresher(connectorId: string, grant: McpOAuthGrant, proof: { secret: string | null; problem: ConnectorErrorCode | null }): Refresher {
+  const secret = proof.secret;
   return {
-    unconfigured: () => (grant.auth !== "none" && !secret ? "oauth_unconfigured" : null),
+    unconfigured: () => proof.problem ?? (grant.auth !== "none" && !secret ? "oauth_unconfigured" : null),
     ended: "signin_again",
     refresh: (refreshToken, deps) => refreshTokens(grant, secret, refreshToken, deps),
     clientRefused: (deps) => forgetRegisteredOnTheSpot(connectorId, grant, { controlDb: deps.controlDb }),
@@ -370,17 +375,16 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
 /**
  * A usable access token for a connection signed in to an MCP server (ADR-0046), refreshed at its
  * own token endpoint when it runs out within 5 minutes, or at once with `force` (the MCP server
- * just refused the token). `secret` is a registered client's secret, when it signed in as one that
- * has a secret; null otherwise.
+ * just refused the token). `proof` is how its client proves itself now (mcpClientProof).
  */
 export async function freshMcpAccessToken(
   ctx: TenantContext,
   conn: Conn & { connectorId: string; oauth?: McpOAuthGrant },
-  secret: string | null,
+  proof: { secret: string | null; problem: ConnectorErrorCode | null },
   by: string,
   deps: KeeperDeps = {},
   opts: { force?: boolean } = {},
 ): Promise<KeeperResult> {
   if (!conn.oauth) return fail("secret_unopenable");
-  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, secret), opts);
+  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, proof), opts);
 }

@@ -621,6 +621,7 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
                 [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
                 [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first."],
+                [help.messages.oauth_unconfigured, "Whoever runs your copy checks the tool's app settings, then you sign in again."],
               ] as Array<[string, string]>)
             : []),
           [help.signInReasons.scope_not_granted, "Start again and tick the permission to read on Google's screen."],

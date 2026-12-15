@@ -79,6 +79,26 @@ export function registeredClient(oauth: Pick<McpOAuth, "client">, env: NodeJS.Pr
   return { clientId, secret: secret || null };
 }
 
+/**
+ * How a connection proves its client now, from what it signed in as and what this copy has set:
+ * nothing to prove for a public client (a client metadata document, or registered on the spot);
+ * for a client registered ahead, its secret, or a problem. The client set here is another one (its
+ * id rotated, removed, or registered with another issuer): the sign in was for a client this copy
+ * no longer uses, so it must be done again (signin_again, which shows Sign in again). The same
+ * client with its secret missing here: this copy's setup (oauth_unconfigured).
+ */
+export function mcpClientProof(
+  oauth: Pick<McpOAuth, "client">,
+  grant: Pick<McpOAuthGrant, "client" | "clientId" | "auth" | "issuer">,
+  env: NodeJS.ProcessEnv = process.env,
+): { secret: string | null; problem: "signin_again" | "oauth_unconfigured" | null } {
+  if (grant.client !== "registered") return { secret: null, problem: null };
+  const registered = registeredClient(oauth, env);
+  if (!registered || registered.clientId !== grant.clientId || oauth.client?.issuer !== grant.issuer) return { secret: null, problem: "signin_again" };
+  if (grant.auth === "none") return { secret: null, problem: null };
+  return registered.secret ? { secret: registered.secret, problem: null } : { secret: null, problem: "oauth_unconfigured" };
+}
+
 /** How a registered client with a secret proves itself: in the form when the server takes that, else Basic. */
 function secretAuth(server: Pick<AuthServer, "authMethods">): ClientAuth {
   return server.authMethods.includes("client_secret_post") ? "client_secret_post" : "client_secret_basic";

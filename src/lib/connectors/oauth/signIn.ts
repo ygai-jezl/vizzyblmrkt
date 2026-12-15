@@ -14,7 +14,7 @@ import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../se
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
 import { isVaultConfigured, sealConnectorSecret, signConnectorState } from "../vault";
-import { forgetRegisteredOnTheSpot, registeredClient, resolveClient } from "./clients";
+import { forgetRegisteredOnTheSpot, mcpClientProof, resolveClient } from "./clients";
 import { discover } from "./discovery";
 import { type OAuthDeps } from "./http";
 import { mcpCallbackPath } from "./paths";
@@ -206,10 +206,11 @@ export async function finishMcpSignIn(
   if (!isVaultConfigured()) return fail("vault_unconfigured");
   // The address the sign in started with, as it was sent to the server: never rebuilt from this request.
   const redirectUri = grant.redirectUri;
-  const registered = grant.client === "registered" ? registeredClient(method.auth) : null;
-  if (grant.client === "registered" && (!registered || registered.clientId !== grant.clientId || (grant.auth !== "none" && !registered.secret))) return fail("signin_unconfigured");
+  // A client registered ahead must still be the one set here, with its secret when it has one.
+  const proof = mcpClientProof(method.auth, grant);
+  if (proof.problem) return fail("oauth_unconfigured");
 
-  const swapped = await exchangeCode({ grant, secret: registered?.secret ?? null, code, redirectUri, codeVerifier: verifier }, deps);
+  const swapped = await exchangeCode({ grant, secret: proof.secret, code, redirectUri, codeVerifier: verifier }, deps);
   if (!swapped.ok) {
     if (swapped.clientRefused) await forgetRegisteredOnTheSpot(m.id, grant, deps);
     return fail("provider_exchange_failed");

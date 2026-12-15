@@ -58,8 +58,16 @@ vendor by hand.
    sure of it: every stream's call must fill `account`, and such a connector has no detail calls,
    which send only the row's key and would read the vendor's default account.
 6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own
-   token endpoint. A refresh the server refuses (`invalid_grant`, or the client unknown) marks it
-   broken with `signin_again`, whose words end "Sign in again to fix it".
+   token endpoint. A refresh the server refuses with `invalid_grant`, `invalid_scope` or
+   `invalid_target`, or with `invalid_client` or `unauthorized_client` (the client unknown, which
+   also forgets a client registered on the spot), marks it broken with `signin_again`, whose words
+   end "Sign in again to fix it"; anything else, a bare 401 included, is soft. When the MCP server
+   refuses a token before it runs out, it is refreshed at once and the call made once more. A
+   rotated refresh token is saved again, then alone, if the first save fails. A token with no
+   `expires_in` counts as 15 minutes. A connection that signed in as a client registered ahead
+   which this copy no longer has set (its id rotated or removed, or registered with another
+   issuer) shows Sign in again; the same client with its secret missing is this copy's setup
+   (`oauth_unconfigured`).
 7. Disconnect revokes the refresh token at the server's revocation endpoint when it lists one
    (RFC 7009); otherwise, or when that fails, its words are the manifest's `remove`.
 

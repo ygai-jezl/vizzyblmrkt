@@ -28,7 +28,7 @@ import { revokeGoogleToken } from "./google";
 import { createShareAccount, deleteShareAccount, forgetShareTokens, identitiesProject, projectOfShareAccount, shareAccessToken, type ShareDeps, type ShareResult } from "./shareAccess";
 import { organisationSignInMayShareAccount, PartCache, partFactsOf, partFailure, sourceToken, storesOf, type PartFacts, type PartReads, type SourceDeps } from "./sources";
 import { ACCESS_SLOT, freshAccessToken, freshMcpAccessToken, REFRESH_SLOT, type KeeperResult } from "./tokenKeeper";
-import { registeredClient } from "./oauth/clients";
+import { mcpClientProof } from "./oauth/clients";
 import { revokeAtSource } from "./oauth/tokens";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, VaultOpenError, type SealedSecret } from "./vault";
 
@@ -831,7 +831,7 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
   if (conn.method === "mcp_oauth" && conn.oauth) {
     const method = mcpOAuthOf(manifest);
     if (!isMcpOAuthEnabled() || !method) return { ok: false, code: "oauth_off", retryAfterSec: null, recorded: false };
-    const kept = await freshMcpAccessToken(ctx, conn, clientSecretFor(method.auth, conn.oauth), by, deps);
+    const kept = await freshMcpAccessToken(ctx, conn, mcpClientProof(method.auth, conn.oauth), by, deps);
     return kept.ok ? { ok: true, token: kept.token } : { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec, recorded: Boolean(kept.recorded) };
   }
   // A pasted token, or an MCP server's key: the secret field that goes out as the bearer token.
@@ -873,14 +873,7 @@ export async function forcedMcpToken(ctx: TenantContext, conn: DataConnection, m
   if (conn.source || conn.method !== "mcp_oauth" || !conn.oauth || !isMcpOAuthEnabled()) return null;
   const method = mcpOAuthOf(manifest);
   if (!method) return null;
-  return freshMcpAccessToken(ctx, conn, clientSecretFor(method.auth, conn.oauth), by, deps, { force: true });
-}
-
-/** A registered client's secret, for a connection that signed in as that client and proves itself with one; else null. */
-function clientSecretFor(auth: Parameters<typeof registeredClient>[0], grant: McpOAuthGrant): string | null {
-  if (grant.client !== "registered" || grant.auth === "none") return null;
-  const registered = registeredClient(auth);
-  return registered && registered.clientId === grant.clientId ? registered.secret : null;
+  return freshMcpAccessToken(ctx, conn, mcpClientProof(method.auth, conn.oauth), by, deps, { force: true });
 }
 
 /** A token for a shared connection's address, with the connector's one read scope. */
@@ -1689,7 +1682,7 @@ async function endMcpSignIn(
   };
   let revoked = false;
   if (method && isMcpOAuthEnabled() && signedIn.grant.revocationEndpoint) {
-    revoked = await revokeAtSource(signedIn.grant, clientSecretFor(method.auth, signedIn.grant), { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps);
+    revoked = await revokeAtSource(signedIn.grant, mcpClientProof(method.auth, signedIn.grant).secret, { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps);
   }
   const name = known?.name ?? connection.connectorId;
   return { connection, revoked, addressDeleted: null, message: revoked ? mcpRevokedMessage(name) : `Disconnected. ${method?.auth.remove ?? known?.disconnect ?? ""}`.trim() };

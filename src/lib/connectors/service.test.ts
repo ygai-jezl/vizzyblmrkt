@@ -52,6 +52,8 @@ describe("connect", () => {
   it("checks the token first, then saves the record with the token sealed and a connected row", async () => {
     const r = await connectOk();
     expect(r).toMatchObject({ ok: true, status: 201, value: { id: ID, label: "Main site", health: { state: "ok" }, details: { account: ZONE, ownerUid: "usr_admin", grants: [] } } });
+    // Cloudflare is out of beta, so Connected shows no Beta tag for it.
+    expect(r.ok && r.value.connectorBeta).toBeUndefined();
     expect(transport).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(raw())).not.toContain(TOKEN);
     expect(raw().secrets).toMatchObject({ token: { encKeyId: expect.stringMatching(/^[0-9a-f]{16}$/) } });

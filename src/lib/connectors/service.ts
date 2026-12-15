@@ -194,6 +194,8 @@ export interface ConnectorListing {
   /** Its own marks (files on this site), when the manifest has them; else the tile shows the letters. */
   icon?: ConnectorIcon;
   summary: string;
+  /** Why it is in beta, when it is (its manifest's beta line): the screens show a Beta tag with it. */
+  beta?: string;
   category: string;
   connect: ConnectorManifest["connect"];
   /** The sign-in methods this copy can use now (Sign in with Google needs its client). */
@@ -225,6 +227,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
     ...(m.initials ? { initials: m.initials } : {}),
     ...(m.icon ? { icon: m.icon } : {}),
     summary: m.summary,
+    ...(m.beta ? { beta: m.beta } : {}),
     category: m.category,
     connect: m.connect,
     ready: readyMethods(m),
@@ -318,6 +321,8 @@ export interface ConnectionView {
   /** The connector's tile: its marks, or the two letters its manifest gives, when it has them. */
   connectorIcon?: ConnectorIcon;
   connectorInitials?: string;
+  /** True while the connector is in beta: Connected shows a Beta tag beside its name. */
+  connectorBeta?: true;
   /** False when this copy has the connector switched off: the connection stays, unread. */
   connectorOn: boolean;
   /** What it gives: numbers to read, or files a person picks (Google Drive and Slides). */
@@ -435,6 +440,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     connectorName: known?.name ?? conn.connectorId,
     ...(known?.icon ? { connectorIcon: known.icon } : {}),
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
+    ...(known?.beta ? { connectorBeta: true as const } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
     gives: files ? "files" : "numbers",
     ...(files && known?.whileOn?.knowledge && offeredNow().knowledge ? { feedsKnowledge: true as const } : {}),

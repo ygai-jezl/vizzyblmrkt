@@ -140,6 +140,17 @@ export const TONE_CLASS: Readonly<Record<Tone, string>> = {
 export const CARD = "rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950";
 export const HINT = "text-xs leading-relaxed text-neutral-500 dark:text-neutral-400";
 export const TAG = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs";
+/** A connector in beta: sky, so it reads as new, never amber, which says something needs fixing; normal weight in a bold heading too. */
+export const BETA_TAG = "border-sky-300 font-normal text-sky-800 dark:border-sky-800 dark:text-sky-300";
+export const BETA_LABEL = "Beta";
+/** What a person does when a beta connector looks wrong. */
+export const BETA_ASK = "If something looks wrong, tell whoever runs your copy of YouGrow.";
+
+/** A beta connector's line on its Listing and the help page: "The Papermark connector is in beta. <why> <ask>". */
+export function betaLine(name: string, reason: string): string {
+  return `The ${name} connector is in beta. ${reason} ${BETA_ASK}`;
+}
+
 export const BUTTON =
   "inline-flex items-center justify-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 export const BUTTON_PRIMARY =

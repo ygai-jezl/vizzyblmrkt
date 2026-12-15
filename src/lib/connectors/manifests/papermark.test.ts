@@ -13,7 +13,8 @@ import { PEOPLE_UNAVAILABLE, planRefusedMessage } from "../messages";
 import { detailNote, listedNowNote, asTheyStandNote, mcpLive, mcpVerify, stoppedEarlyNote } from "../mcp/hooks";
 import { unmatchedNote, unnamedNote } from "../people";
 import { getConnector, readyMethods } from "../registry";
-import { check, connect, readLiveFor, setGrants } from "../service";
+import { connectorHelp } from "../helpText";
+import { check, connect, listingOf, readLiveFor, setGrants } from "../service";
 import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "../testing/mcpServer";
 import { PLANNING } from "../testing/signals";
 import { papermarkManifest } from "./papermark";
@@ -133,6 +134,12 @@ function toolsOf(m: ConnectorManifest): string[] {
 const writes = (names: readonly string[]) => names.filter((t) => /^(?:create|update|delete|upload|reply)_/.test(t));
 
 describe("the Papermark manifest", () => {
+  it("is in beta until a real Papermark account has been tried, and its listing and help say so", () => {
+    expect(manifest.beta).toBe("It was built from Papermark's own documentation and not yet tried with a real account.");
+    expect(listingOf(manifest).beta).toBe(manifest.beta);
+    expect(connectorHelp(manifest).beta).toBe(manifest.beta);
+  });
+
   it("parses, and its server's host is one of its api hosts", () => {
     expect(manifest.id).toBe("papermark");
     const method = mcpMethod(manifest)!;
@@ -431,7 +438,7 @@ describe("connecting Papermark, and who reads what", () => {
 
   it("checks the token with a read first, then saves it sealed, named for Papermark, once a brand", async () => {
     const r = await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
-    expect(r).toMatchObject({ ok: true, status: 201, value: { id: ID, label: "Papermark", details: { account: "papermark" } } });
+    expect(r).toMatchObject({ ok: true, status: 201, value: { id: ID, label: "Papermark", connectorBeta: true, details: { account: "papermark" } } });
     expect(toolCalls(server.requests)).toEqual([{ name: "list_links", args: { limit: 1 } }]);
     const raw = db.raw("data_connections", ID)!;
     expect(raw.secrets).toMatchObject({ apiToken: { encKeyId: expect.stringMatching(/^[0-9a-f]{16}$/) } });

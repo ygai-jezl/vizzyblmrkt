@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { BrowseView } = await import("./BrowseView");
-const { CATEGORY_GROUPS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
+const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
 const { CONNECTOR_CATEGORIES } = await import("@/lib/connectors/manifest");
 const { allConnectors } = await import("@/lib/connectors/catalog");
 
@@ -36,6 +36,14 @@ describe("Browse", () => {
     expect(SCREEN_COPY.browseFoot).toContain("Your accounts for code and posts stay under Accounts, and email sending is under Sending.");
     // The chips, in the order the connectors come, named as the approved Browse screen names them.
     expect(text).toContain("All Search and analytics Website and traffic");
+  });
+
+  it("tags a connector in beta, and only that one", () => {
+    const text = textOf(render({ connectors: [...ALL, listingFor("papermark", ["mcp"])] }));
+    expect(text).toContain("Papermark Fundraising · Built by YouGrow");
+    expect(text).toContain(`Ready ${BETA_LABEL} ${METHOD_LABELS.mcp}`);
+    expect(text.split(BETA_LABEL).length).toBe(2);
+    expect(textOf(render())).not.toContain(BETA_LABEL);
   });
 
   it("leaves out a connector whose switch is off, because the list route never sends it", () => {

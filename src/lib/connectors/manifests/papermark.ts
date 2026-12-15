@@ -8,7 +8,8 @@ import type { ConnectorManifestInput } from "../manifest";
  * engine (src/lib/connectors/mcp) runs it.
  *
  * From Papermark's own docs (papermark.com/docs, the MCP tools page and its OpenAPI file), read on
- * 15 Dec 2026; a probe with a real token confirms them before the switch goes on anywhere:
+ * 15 Dec 2026. Papermark's API needs a paid plan, so the first brand that connects a real account
+ * confirms them (the connector is in beta until then):
  * - The server is https://mcp.papermark.com/mcp, signed in with a team's API token (pm_live_...)
  *   as a bearer token. Tool results mirror the REST API field for field. A tool the token's scopes
  *   don't cover answers with Papermark's error envelope, { error: { code, message } }, codes such
@@ -44,6 +45,9 @@ export const papermarkManifest: ConnectorManifestInput = {
   initials: "PM",
   summary: "Your Papermark share links, with how often and how long each was opened, read live when you ask.",
   planNeeded: "Papermark's Business or Data Rooms plan includes it.",
+  // Papermark's API needs a paid plan, so nothing here has met a real account yet: the first brand
+  // that connects one confirms the tool names, arguments and result paths noted above.
+  beta: "It was built from Papermark's own documentation and not yet tried with a real account.",
   category: "fundraising",
   publisher: "yougrow",
   switch: "CONNECTOR_PAPERMARK_ENABLED",

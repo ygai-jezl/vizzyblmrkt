@@ -8,7 +8,7 @@ import type { ConnectorAccount } from "@/lib/connectors/handlers/types";
 import type { OrganisationListing } from "@/lib/connectors/organisationConnect";
 import type { ConnectionView, ConnectorListing } from "@/lib/connectors/service";
 import { callApi, ORG_ROUTES, ROUTES, startOrganisationSignIn, startSignIn } from "./api";
-import { ConnectorLockup, ConnectorTile, GoogleSignInArt } from "./ConnectorTile";
+import { BetaTag, ConnectorLockup, ConnectorTile, GoogleSignInArt } from "./ConnectorTile";
 import { checkPastedToken, connectWithToken, secretsOf } from "./tokenConnect";
 import {
   BUTTON,
@@ -25,6 +25,7 @@ import {
   ORGANISATION_PATH,
   TAG,
   TONE_CLASS,
+  betaLine,
   categoryLabel,
   chosenAtFirst,
   connectorStatus,
@@ -99,10 +100,17 @@ export function ListingView({ listing, connections, isAdmin, chat, banner, repla
           <h2 className="text-lg font-semibold">{listing.name}</h2>
           <p className={HINT}>
             Built by YouGrow · {categoryLabel(listing.category)} · <span className={`${TAG} ${TONE_CLASS[status.tone]}`}>{status.label}</span>
+            {listing.beta ? (
+              <>
+                {" "}
+                · <BetaTag />
+              </>
+            ) : null}
           </p>
         </div>
       </div>
       <p className="max-w-3xl text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{listing.summary}</p>
+      {listing.beta ? <p className={`max-w-3xl ${HINT}`}>{betaLine(listing.name, listing.beta)}</p> : null}
       {banner ? (
         <p role="status" className={banner.tone === "ok" ? NOTE_OK : NOTE_ERR}>
           {banner.text}

@@ -24,7 +24,8 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
  * - A link to one document inside a data room (/view/<link>/d/<document>, papermarkRoomDocument) is
  *   never asked about: Papermark counts its views only for the data room's own link, so anyone who
  *   opened any document in the room would show under it. Its check says so (in_room) and keeps no
- *   totals and no one; it costs no call, so it doesn't take a place in a round.
+ *   totals and no one; it costs no call, so it doesn't take a place in a round, and a hidden one is
+ *   checked too, so a check kept on it before loses its people.
  * - Its totals (views, people, seconds over the link's whole life) are read for a document link; a
  *   data room link has none (kept as `dataroom`), nor has a link Papermark answers item_not_found for.
  * - With personal data on (isRoomViewsPeopleEnabled), who opened it, from the link's newest 500 views:
@@ -112,7 +113,8 @@ export function papermarkViewId(raw: string): string | null {
  * personal data says now is due at once (unless a try failed within the hour): off, one that still
  * keeps anything about people (keepsPeople), so the next round clears it; on, a check made without
  * asking who opened it. First, outside that count, each link to a document inside a data room whose
- * check doesn't say so yet: it costs no call, and once it says so it is never due again.
+ * check doesn't say so yet, hidden ones too, so an old check on one loses its people: it costs no
+ * call, and once it says so it is never due again.
  */
 export function staleViews(room: Pick<RoomState, "items"> | null, now: Date, max?: number, people = isRoomViewsPeopleEnabled()): string[] {
   if (!room) return [];
@@ -125,10 +127,10 @@ export function staleViews(room: Pick<RoomState, "items"> | null, now: Date, max
     return !!v && (people ? v.state === "ok" && v.withPeople !== true : keepsPeople(v));
   };
   const since = (s: RoomItemState) => (mismatched(s) ? triedAt(s) : Math.max(checkedAt(s), triedAt(s)));
-  const shown = Object.entries(room.items).filter((e): e is [string, RoomItemState & { link: string }] => !e[1].hidden && isPapermarkItem(e[1]));
-  const inRoom = shown.filter(([, s]) => papermarkRoomDocument(s.link) && current(s)?.state !== "in_room").map(([id]) => id);
-  const due = shown
-    .filter(([, s]) => !papermarkRoomDocument(s.link) && !(since(s) > cutoff))
+  const papermark = Object.entries(room.items).filter((e): e is [string, RoomItemState & { link: string }] => isPapermarkItem(e[1]));
+  const inRoom = papermark.filter(([, s]) => papermarkRoomDocument(s.link) && current(s)?.state !== "in_room").map(([id]) => id);
+  const due = papermark
+    .filter(([, s]) => !s.hidden && !papermarkRoomDocument(s.link) && !(since(s) > cutoff))
     .sort(([, a], [, b]) => since(a) - since(b))
     .slice(0, max ?? roomViewsBatch(people))
     .map(([id]) => id);

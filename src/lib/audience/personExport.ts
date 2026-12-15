@@ -262,7 +262,9 @@ export async function exportWholePerson(
     roomOpenedFor(ctx, contact.id, deps.db),
   ]);
   if (roomQuestions.length >= limit("roomQuestions")) full.push("roomQuestions");
-  const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
+  // A room that names them where no entry could be read: the section may miss some.
+  const unread = roomOpened.complete ? [] : ["roomOpened"];
+  const complete = productDocs.every((d) => d.complete === true) && full.length === 0 && unread.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
   return {
     found: true,
@@ -270,7 +272,14 @@ export async function exportWholePerson(
       format: WHOLE_PERSON_EXPORT_FORMAT,
       exportedAt: new Date(deps.nowMs ?? Date.now()).toISOString(),
       complete,
-      ...(full.length ? { truncated: Object.fromEntries(full.map((name) => [name, "this section reached its limit: there may be more"])) } : {}),
+      ...(full.length || unread.length
+        ? {
+            truncated: Object.fromEntries([
+              ...full.map((name) => [name, "this section reached its limit: there may be more"]),
+              ...unread.map((name) => [name, "part of what is kept couldn't be read: there may be more"]),
+            ]),
+          }
+        : {}),
       person,
       fields: fieldList ? labelledValues(fieldList.items, contact.fields) : [],
       lists: inLists.lists,
@@ -283,7 +292,7 @@ export async function exportWholePerson(
       // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
       ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
       // Each item by its name, with when they last opened its Papermark link and for how long.
-      ...(roomOpened.length ? { roomOpened } : {}),
+      ...(roomOpened.opened.length ? { roomOpened: roomOpened.opened } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

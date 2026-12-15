@@ -8,8 +8,7 @@ import {
   RoomViewsTriedSchema,
   carriedFrom,
   keepsPeople,
-  openedBy,
-  roomView,
+  starterItem,
   type RoomDoc,
   type RoomFile,
   type RoomOpened,
@@ -399,13 +398,51 @@ export async function readRoomForTab(ctx: TenantContext, db?: FirestoreLike): Pr
   return { room, keepsPeople: !!room && Object.values(rawItemsOf(raw) ?? {}).some((i) => keepsPeople(viewsOfRaw(i))) };
 }
 
+/** What a person's export holds from the room: the items that name them, and whether every place that names them was read. */
+export interface RoomOpenedExport {
+  opened: RoomOpened[];
+  /** False when the room names them somewhere no entry could be read from, so the export may miss some. */
+  complete: boolean;
+}
+
 /**
- * For a person's export: each item, hidden ones too, whose last Papermark check names them, by the
- * item's name, with when they last opened it and for how long, whatever any switch says. Empty when
- * there is no room or it doesn't read.
+ * For a person's export: each item whose last Papermark check as stored names them, whatever any
+ * switch says and however the room reads, as eraseRoomViews finds them: hidden items, an item on no
+ * list, a check that doesn't read or is about an old link, a link to one document inside a data room,
+ * and a room that doesn't read, all included. Each entry that names them, by the item's name when
+ * known (a starter item, or one the brand added), else its id, with that entry's own time and
+ * seconds only, newest first. Not complete when the room names them where no entry can be read: its
+ * items aren't a list of items, or a check names them without an entry that has a time.
  */
-export async function roomOpenedFor(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<RoomOpened[]> {
-  const room = await readRoom(ctx, db);
-  if (!room) return [];
-  return openedBy(roomView(room, undefined, { files: false, views: true, people: true }), personId);
+export async function roomOpenedFor(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<RoomOpenedExport> {
+  const raw = (await repoOf(ctx, db).getById(roomDocId(ctx.tenantId))) as unknown as Record<string, unknown> | null;
+  if (!raw) return { opened: [], complete: true };
+  const names = (v: unknown) => v !== undefined && JSON.stringify(v).includes(personId);
+  const rawItems = rawItemsOf(raw);
+  if (!rawItems) return { opened: [], complete: !names(raw.items) };
+  const custom = Array.isArray(raw.custom) ? (raw.custom as unknown[]) : [];
+  const nameOf = (id: string): string => {
+    const own = custom.find((c): c is { name: string } => !!c && typeof c === "object" && (c as { id?: unknown }).id === id && typeof (c as { name?: unknown }).name === "string");
+    return starterItem(id)?.name ?? (own?.name || id);
+  };
+  const opened: RoomOpened[] = [];
+  let complete = true;
+  for (const [id, item] of Object.entries(rawItems)) {
+    const views = viewsOfRaw(item);
+    if (!names(views)) continue;
+    const people = (views as { people?: unknown }).people;
+    let found = 0;
+    for (const e of Array.isArray(people) ? people : []) {
+      if (!e || typeof e !== "object" || (e as { person?: unknown }).person !== personId) continue;
+      const { at, seconds } = e as { at?: unknown; seconds?: unknown };
+      if (typeof at !== "string") {
+        complete = false;
+        continue;
+      }
+      opened.push({ item: nameOf(id), at, seconds: typeof seconds === "number" && Number.isFinite(seconds) ? seconds : null });
+      found++;
+    }
+    if (!found) complete = false;
+  }
+  return { opened: opened.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)), complete };
 }

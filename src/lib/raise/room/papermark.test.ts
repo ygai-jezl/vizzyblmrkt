@@ -687,6 +687,25 @@ describe("matching an item to a Papermark link", () => {
     expect(JSON.stringify((await stored()).items.s_forecast)).not.toContain(ada);
   });
 
+  it("checks a hidden link to a document inside a data room too, so a check kept on it before loses its people", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    const DOC_IN_ROOM = "https://papermark.com/view/lnk_room/d/doc_model";
+    await setItem("s_forecast", DOC_IN_ROOM);
+    expect((await roomAdminChange(ACME, { op: "hide", id: "s_forecast" }, deps())).status).toBe(200);
+    // A check kept before the link was one (the whole room's viewers), naming Ada.
+    await recordRoomViews(ACME, [{ itemId: "s_forecast", views: { at: NOW.toISOString(), link: DOC_IN_ROOM, state: "ok", views: 9, viewers: 4, seconds: 10, people: [{ person: ada, at: NOW.toISOString(), seconds: 30 }], others: 3, withPeople: true } }], db);
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const due = staleViews(await stored(), clock, undefined, true);
+    expect(due).toContain("s_forecast");
+    read.mockClear();
+    await checkRoomViews(ACME, due, deps());
+    expect(read.mock.calls.filter((c) => (c[2] as UseAsk).id === "lnk_room")).toEqual([]);
+    expect((await stored()).items.s_forecast!.views).toEqual({ at: clock.toISOString(), link: DOC_IN_ROOM, state: "in_room", views: null, viewers: null, seconds: null, people: [], others: 0 });
+    expect(JSON.stringify((await stored()).items.s_forecast)).not.toContain(ada);
+    // Once it says so, it is never due again, hidden or not.
+    expect(staleViews(await stored(), new Date(clock.getTime() + 2 * HOUR), undefined, true)).not.toContain("s_forecast");
+  });
+
   it("reads a data room link whatever the capitals Papermark gives its target in", async () => {
     answers.list = { reads: [readOf([{ keys: { link: "lnk_room", url: ROOM_LINK, target: "DataRoom", document: null, dataroom: "dr_1" }, m: {} }])], failed: [] };
     expect(await found(ROOM_LINK)).toEqual({ state: "ok", id: undefined });

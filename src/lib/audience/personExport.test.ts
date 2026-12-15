@@ -429,6 +429,81 @@ describe("the Raise kit's first send in an export", () => {
     const none = await exportWholePerson(ctx, other, { db, nowMs: T0 });
     expect(none.found && "roomOpened" in none.document).toBe(false);
   });
+
+  it("lists them from the room as it is kept: a room that doesn't read, a hidden link to a document in a data room, an item on no list, an old check", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const id = personIdOf(TENANT_ID, "jo@fund.example.test");
+    const at = new Date(T0).toISOString();
+    const later = new Date(T0 + 60_000).toISOString();
+    db.seed("contacts", id, { tenantId: TENANT_ID, email: "jo@fund.example.test", contactKey: "jo@fund.example.test", memberOf: ["all"], firstSeenAt: at, createdAt: at, updatedAt: at });
+    const views = (link: string, seconds: number | null, when = at) => ({ at: when, link, state: "ok", views: 3, viewers: 2, seconds: null, people: [{ person: id, at: when, seconds }], others: 0, withPeople: true });
+    const DOC_IN_ROOM = "https://papermark.com/view/lnk_room/d/doc_model";
+    db.seed("raise_docs", roomDocId(TENANT_ID), {
+      tenantId: TENANT_ID,
+      kind: "room",
+      // A room that doesn't read: readRoom gives nothing at all.
+      kit: "not a kit",
+      items: {
+        // A hidden link to one document inside a data room, with a check kept before it was one.
+        s_forecast: { link: DOC_IN_ROOM, where: "papermark", at, hidden: true, views: views(DOC_IN_ROOM, 30) },
+        // A check that doesn't read (a count that isn't whole), about a link the item no longer has.
+        s_cap_table: { link: "https://papermark.com/view/lnk_new", where: "papermark", at, views: { ...views("https://papermark.com/view/lnk_old", null, later), views: 1.5 } },
+        // The brand's own item, by its name, and one on no list at all, by its id.
+        ri_abcd2345: { link: "https://papermark.com/view/lnk_own", where: "papermark", at, views: views("https://papermark.com/view/lnk_own", 12) },
+        ri_zzzz9999: { link: "https://papermark.com/view/lnk_lost", where: "papermark", at, views: views("https://papermark.com/view/lnk_lost", null) },
+      },
+      custom: [{ id: "ri_abcd2345", name: "Customer references", group: "customers", at }],
+      updatedAt: at,
+    });
+    const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    expect(r.found).toBe(true);
+    if (!r.found) return;
+    const opened = r.document.roomOpened as Array<{ item: string; at: string; seconds: number | null }>;
+    expect(opened[0]).toEqual({ item: "Cap table", at: later, seconds: null });
+    expect(opened.slice(1).sort((a, b) => a.item.localeCompare(b.item))).toEqual([
+      { item: "Customer references", at, seconds: 12 },
+      { item: "Forecast or model", at, seconds: 30 },
+      { item: "ri_zzzz9999", at, seconds: null },
+    ]);
+    // Only each entry's own time and seconds: nothing else from the check.
+    for (const o of opened) expect(Object.keys(o).sort()).toEqual(["at", "item", "seconds"]);
+    expect("truncated" in r.document && (r.document.truncated as Record<string, unknown>).roomOpened).toBeFalsy();
+  });
+
+  it("says the export isn't complete when the room names them where no entry can be read", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const id = personIdOf(TENANT_ID, "jo@fund.example.test");
+    const other = personIdOf(TENANT_ID, "kim@fund.example.test");
+    const at = new Date(T0).toISOString();
+    for (const [pid, email] of [[id, "jo@fund.example.test"], [other, "kim@fund.example.test"]] as const) {
+      db.seed("contacts", pid, { tenantId: TENANT_ID, email, contactKey: email, memberOf: ["all"], firstSeenAt: at, createdAt: at, updatedAt: at });
+    }
+    const before = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    expect(before.found && before.document.complete).toBe(true);
+    // Its items aren't a list of items at all, and name Jo.
+    db.seed("raise_docs", roomDocId(TENANT_ID), { tenantId: TENANT_ID, kind: "room", kit: "investor", items: `a room naming ${id}`, custom: [], updatedAt: at });
+    const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    expect(r.found && r.document.complete).toBe(false);
+    expect(r.found && (r.document.truncated as Record<string, string>).roomOpened).toMatch(/couldn't be read/);
+    expect(r.found && "roomOpened" in r.document).toBe(false);
+    // Kim, whom it doesn't name, is complete.
+    const kim = await exportWholePerson(ctx, other, { db, nowMs: T0 });
+    expect(kim.found && kim.document.complete).toBe(true);
+    // A check that names Jo without an entry that has a time is not complete either.
+    const LINK = "https://papermark.com/view/lnk_deck";
+    db.seed("raise_docs", roomDocId(TENANT_ID), {
+      tenantId: TENANT_ID,
+      kind: "room",
+      kit: "investor",
+      items: { s_key_numbers: { link: LINK, where: "papermark", at, views: { at, link: LINK, state: "ok", views: 3, viewers: 2, seconds: null, people: { [id]: true }, others: 0 } } },
+      custom: [],
+      updatedAt: at,
+    });
+    const odd = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    expect(odd.found && odd.document.complete).toBe(false);
+  });
 });
 
 describe("the consent record in an export (piece F), with every switch off", () => {

@@ -55,7 +55,7 @@ const googleFiles = [GOOGLE_SIGN_IN.light, GOOGLE_SIGN_IN.dark];
 const named = [...connectorFiles, ...googleFiles];
 
 describe("the connector marks", () => {
-  it.each(manifests.filter((m) => m.icon).map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
+  it.each(manifests.map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
     for (const file of iconFiles(m.icon!)) {
       expect(file.startsWith(`/marks/connectors/${id}/`), file).toBe(true);
       expect(statSync(join(PUBLIC, file)).isFile(), file).toBe(true);

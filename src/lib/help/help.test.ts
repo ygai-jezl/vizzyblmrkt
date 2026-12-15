@@ -1214,7 +1214,7 @@ describe("Connected data", () => {
     const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
-      // A connector with no mark yet shows its name alone.
+      // Without a mark (a fallback only), the heading is the name alone.
       if (c.icon) expect(heading, c.id).toContain(`<img src="${c.icon.light}" alt=""`);
       else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);

@@ -30,7 +30,8 @@ import { isTimeZone } from "./period";
  *   collector enforces (rule 3 of the Connectors plan: vendor terms travel with the data).
  * - icon: the connector's own mark, as files on YouGrow's own site under
  *   public/marks/connectors/<id>/ (never a link to the vendor's host), with whoever owns it.
- *   Without one, the screens show the two letters.
+ *   Every connector ships with one (marks.test.ts checks); without one the screens fall back to
+ *   the two letters.
  * - home: the provider's own dashboard, where people see these numbers. The source line under a
  *   Vizzy answer that read the connector links to it.
  */

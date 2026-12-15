@@ -22,7 +22,7 @@ These marks are not covered by the GNU AGPL version 3, the YouGrow Enterprise Li
 - Cloudflare trademarks: https://www.cloudflare.com/trademark/
 - Stripe brand assets: https://stripe.com/newsroom/brand-assets
 
-Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one. If your copy can't show a connector's mark under its owner's terms, leave that connector's switch off rather than showing it without its mark.
+Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one. If your copy can't show a connector's mark under its owner's terms, leave that connector's switch off, so it isn't offered, rather than showing it without its mark. The public help page (`/help/connected-data`) still describes every connector this build knows, with its mark, whatever its switch says: to take a mark off that page too, take the connector's manifest out of your copy.
 
 ## How YouGrow shows them
 
@@ -48,8 +48,8 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 
-The Cloudflare icon is a crop. The press kit's Logos.zip holds only the full logo with the word Cloudflare (`CF-Logo 1.png` and `CF Logo 2.jpg`), with no cloud on its own, so the icon is that logo cut to its cloud, colours unchanged. Cloudflare's trademark guidelines say not to modify its marks, so the crop is a change to clear with Cloudflare along with the permission request. If Cloudflare doesn't clear it, replace it with a mark Cloudflare approves: every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on one without.
+The Cloudflare icon is a crop. The press kit's Logos.zip holds only the full logo with the word Cloudflare (`CF-Logo 1.png` and `CF Logo 2.jpg`), with no cloud on its own, so the icon is that logo cut to its cloud, colours unchanged. Cloudflare's trademark guidelines say not to modify its marks, so the crop is a change to clear with Cloudflare along with the permission request. Until then, a copy that can't show it leaves `CONNECTOR_CLOUDFLARE_ENABLED` off. If Cloudflare doesn't clear it, replace it with a mark Cloudflare approves: every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one.
 
-The Vizzybl icon is the file Vizzybl's own site names as its icon (`<link rel="icon">`), served from Vizzybl's public storage. It is only scaled down, keeping its shape and colours. Deleting the `icon` field from `src/lib/connectors/manifests/vizzybl.ts` shows VZ instead.
+The Vizzybl icon is the file Vizzybl's own site names as its icon (`<link rel="icon">`), served from Vizzybl's public storage. It is only scaled down, keeping its shape and colours.
 
 The Sign in with Google button is the PNG version from Google's zip. The zip's SVG versions draw the G's colours with an embedded HTML element (`foreignObject`), which YouGrow doesn't serve, and taking it out would change the G.

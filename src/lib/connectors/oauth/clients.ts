@@ -120,8 +120,10 @@ export async function resolveClient(input: { connectorId: string; oauth: McpOAut
   if (!r.ok || r.status < 200 || r.status >= 300) return { ok: false, why: "registration_refused" };
   const clientId = textField(r.body, "client_id");
   const method = textField(r.body, "token_endpoint_auth_method");
-  // A public client only: a server that answers with another way to prove the client isn't used.
-  if (!clientId || clientId.length > 1000 || (method !== null && method !== "none")) return { ok: false, why: "registration_refused" };
+  // A public client only: a server that hands back a secret, or another way to prove the client
+  // (even with "none" beside it, or no method at all), wants a confidential client, so it isn't used.
+  const secretSent = !!r.body && typeof r.body === "object" && "client_secret" in r.body;
+  if (!clientId || clientId.length > 1000 || secretSent || (method !== null && method !== "none")) return { ok: false, why: "registration_refused" };
   const saved = await keepConnectorOAuthClient({ connectorId: input.connectorId, issuer: input.server.issuer, redirectUri: input.redirectUri, clientId, registeredAt: now.toISOString() }, deps.controlDb);
   return { ok: true, client: { clientId: saved.clientId, kind: "dcr", auth: "none" } };
 }

@@ -150,11 +150,12 @@ describe("the client, in order: registered ahead, client metadata document, regi
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).oauth).toMatchObject({ client: "cimd" });
   });
 
-  it("connects nothing when the server refuses the registration, or wants a secret back", async () => {
-    for (const registration of ["refuse", "secret"] as const) {
+  it("connects nothing when the server refuses the registration, or hands back a secret with any method or none", async () => {
+    for (const registration of ["refuse", "secret", "secret_public", "secret_no_method"] as const) {
       const r = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(server({ registration })));
       expect(r).toMatchObject({ ok: false, status: 502, error: "registration_refused", message: SIGNIN_REASONS.registration_refused });
     }
+    expect(control.dump("connector_oauth_clients")).toEqual([]);
     expect(db.dump("data_connection_states")).toEqual([]);
   });
 

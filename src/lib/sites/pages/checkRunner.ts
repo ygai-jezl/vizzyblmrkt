@@ -1,0 +1,41 @@
+import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { shownWords } from "@/lib/consent/wordingStore";
+import { defaultPrivacyUrl } from "@/lib/email/footer";
+import { pageTokens } from "@/lib/looks/tokens";
+import { place } from "@/lib/nav/places";
+import { loadThemeInput } from "@/lib/raise/docs/theme";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
+import type { PageCheck } from "@/lib/types/sitePage";
+import type { Tenant } from "@/lib/types/tenant";
+import { blockPageCss } from "../blocks/layouts";
+import type { PageDraft } from "../blocks/schema";
+import { pageChecks } from "./checks";
+
+/** About what today's form parts, the footer's fixed links and the page's frame add, in bytes. */
+export const FIXED_PARTS_BYTES = 14_000;
+
+/** About how much a page weighs: its styles, its words and the fixed parts around them. */
+export function estimateWeight(draft: PageDraft, css: string): number {
+  return Buffer.byteLength(css, "utf8") + Buffer.byteLength(JSON.stringify(draft.blocks), "utf8") + FIXED_PARTS_BYTES;
+}
+
+/**
+ * The checks for a draft, with what they read from the brand and this copy: the look's tokens, the
+ * brand's own privacy policy link and the copy's default, and whether the copy shows consent words
+ * and the page's form would carry them (the same words today's sign-up page shows).
+ */
+export async function runPageChecks(ctx: TenantContext, draft: PageDraft, campaign: Campaign, tenant: Tenant | null): Promise<PageCheck[]> {
+  const theme = await loadThemeInput(ctx, { loadTenant: async () => tenant, logos: async () => [], fonts: async () => [] });
+  const tokens = pageTokens(theme, draft.look);
+  const copyShows = isConsentWordingEnabled();
+  const formHas = copyShows ? (await shownWords(ctx, campaign, tenant).catch(() => null)) !== null : false;
+  return pageChecks({
+    draft,
+    tokens,
+    privacy: { own: !!tenant?.emailSenderConfig?.privacyPolicyUrl?.trim(), fallback: !!defaultPrivacyUrl() },
+    consent: { copyShows, formHas },
+    weightBytes: tokens ? estimateWeight(draft, blockPageCss(tokens)) : 0,
+    privacyPlace: place("sending").label,
+  });
+}

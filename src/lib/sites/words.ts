@@ -208,3 +208,25 @@ export function editorKeyName(launchName: string): string {
   const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
 }
+
+/**
+ * What the checks on an idea's page say (src/lib/sites/pages/checks.ts). `{place}` is where the
+ * brand sets its privacy policy link (place("sending")), `{field}` the block and field a house
+ * word is in, `{what}` the text and ground that don't read. The help page quotes each.
+ */
+export const CHECK_WORDS = {
+  privacyMissing: "Add your privacy policy link in {place} first: every page we host links to it.",
+  privacyDefault: "This page links to YouGrow's default privacy policy. Add your own in {place}.",
+  consentMissing: "The form on this page shows no consent words, so it can't go live. Reload the page and try again.",
+  consentOff: "This copy of YouGrow shows no consent words under forms. Say on the page what people agree to when they join.",
+  contrast: "Some text doesn't read clearly on its background ({what}). Pick another look.",
+  heading: "Give the Hero a heading: it is the page's one main heading.",
+  houseWords: "{field} has a dash as punctuation or a phrase that reads as written by AI. Reword it.",
+  weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
+  link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
+} as const;
+
+/** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
+export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
+  return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+}

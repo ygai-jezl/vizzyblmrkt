@@ -78,8 +78,9 @@ describe("connector manifests", () => {
       const parsed = parseManifest(m);
       const stream = collectedStream(parsed);
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
+      // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
       // Google Drive and Slides gives files, so it has nothing to collect.
-      if (parsed.id === "stripe" || givesFiles(parsed)) {
+      if (parsed.id === "stripe" || parsed.id === "papermark" || givesFiles(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -180,6 +181,7 @@ describe("connector manifests", () => {
   });
 
   it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl or Stripe, and keeps the letters as the fallback", () => {
+    // Papermark has no mark yet: its two letters show.
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -187,6 +189,7 @@ describe("connector manifests", () => {
       ["cloudflare", "Cloudflare, Inc.", "/marks/connectors/cloudflare/icon.png"],
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
+      ["papermark", undefined, undefined],
       ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");

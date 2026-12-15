@@ -64,6 +64,16 @@ export function isConnectorPersonalDataEnabled(): boolean {
 }
 
 /**
+ * Papermark, read from Papermark's own MCP server with a Read Only API token (ADR-0019): its share
+ * links with their views, viewers and time spent, and, with CONNECTOR_PERSONAL_DATA_ENABLED, who in
+ * the brand opened each link. Needs CONNECTORS_ENABLED here, and CONNECTOR_MCP_ENABLED for its way
+ * to connect, so it is listed only with both.
+ */
+export function isPapermarkConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_PAPERMARK_ENABLED === "true";
+}
+
+/**
  * Month by month reads (Raise next, piece 3a): a live read grouped by whole months, up to 13 of
  * them, for a stream whose provider counts by month (Stripe's monthly recurring revenue, paying
  * subscribers and payments, for a lender's 12 months). Needs CONNECTORS_ENABLED. Off, no stream read

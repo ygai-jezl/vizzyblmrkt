@@ -127,7 +127,9 @@ export async function provisionWebRouting(
     return { ok: false, reason: "tag_held" };
   }
   // Found already there: another enable of this brand's added it, and may have taken it back again
-  // since, giving way to a tag proof. Then this one has nothing to grant either.
+  // since, giving way to a tag proof. Then this one has nothing to grant either. This narrows that
+  // race without closing it: two enables of one brand at once, with another brand's tag proof landing
+  // between them, can still leave routing marked on with no origin; turning it off and on mends it.
   if (!strong && !added && !(await getTenantById(input.tenantId, input.db))?.allowedOrigins?.includes(origin)) {
     return { ok: false, reason: "tag_held" };
   }

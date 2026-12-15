@@ -25,6 +25,7 @@ export const CONNECTOR_ERRORS = {
   body_too_large: "The answer was too big to read. Ask for fewer days.",
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
+  plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
   busy: "This connection was asked a lot in the last few minutes. Try again shortly.",
@@ -99,6 +100,14 @@ export function otherAccountKeyMessage(name: string): string {
 }
 
 /**
+ * A key whose plan with the provider has no API (an MCP tool refusing for the plan, toolErrors):
+ * which tool, and which of its plans include it, in the manifest's words (planNeeded).
+ */
+export function planRefusedMessage(name: string, planNeeded?: string | null): string {
+  return `This ${name} plan has no API. ${planNeeded ?? `Check which ${name} plan includes it, then connect again.`}`;
+}
+
+/**
  * A shared connection that had worked, whose Google address was taken off the property later
  * (Connectors 2: the daily collect notices it the next day), dated when the failures began.
  */
@@ -150,8 +159,9 @@ export const FILES_ERRORS = {
 
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {
+export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";

@@ -53,6 +53,17 @@ export function isStripeConnectorEnabled(): boolean {
 }
 
 /**
+ * Personal data from connectors: streams about people (who opened a shared link, matched to people
+ * already in the brand by email, the email then dropped), and the shares lines that say so. A
+ * deployment turns it on once its own privacy notice and data processing agreement name the data.
+ * Needs CONNECTORS_ENABLED. Off, a connector with a personal stream still connects and gives its
+ * other streams; only its personal streams and their lines are held back.
+ */
+export function isConnectorPersonalDataEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_PERSONAL_DATA_ENABLED === "true";
+}
+
+/**
  * Month by month reads (Raise next, piece 3a): a live read grouped by whole months, up to 13 of
  * them, for a stream whose provider counts by month (Stripe's monthly recurring revenue, paying
  * subscribers and payments, for a lender's 12 months). Needs CONNECTORS_ENABLED. Off, no stream read

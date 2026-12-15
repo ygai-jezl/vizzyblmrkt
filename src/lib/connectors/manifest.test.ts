@@ -380,7 +380,7 @@ describe("files connectors (Google Drive and Slides)", () => {
   });
 
   it("refuses a files stream with measures, live groupings, caps, an mcp block or people in it", () => {
-    expect(issues({ ...drive(), produces: [{ ...stream(), measures: ["clicks"] }] }).join()).toContain("only a numbers stream has measures");
+    expect(issues({ ...drive(), produces: [{ ...stream(), measures: ["clicks"] }] }).join()).toContain("only a numbers or events stream has measures");
     expect(issues({ ...drive(), produces: [{ ...stream(), liveBy: ["day"], joins: { file: "day" } }] }).join()).toContain("a files stream is never read live");
     expect(issues({ ...drive(), produces: [{ ...stream(), maxDays: 30 }] }).join()).toContain("no days or months to cap");
     // An MCP connector's stream reads its numbers through a tool: a files stream never does.
@@ -449,5 +449,137 @@ describe("files connectors (Google Drive and Slides)", () => {
       expect(dashesIn(s), s).toEqual([]);
       expect(aiTellsIn(s), s).toEqual([]);
     }
+  });
+});
+
+describe("records, events and reads for one id", () => {
+  /** A made-up MCP connector with a list of its links, a link's totals and who opened a link. */
+  const rooms = () => {
+    const m = clone(testMcpManifest) as unknown as Record<string, unknown> & { produces: Array<Record<string, unknown>>; shares: Array<Record<string, unknown>> };
+    m.produces = [
+      {
+        stream: "links",
+        description: "Each made-up link.",
+        shape: "records",
+        keys: ["link", "url"],
+        measures: [],
+        joins: { link: "link" },
+        lagDays: 0,
+        personal: false,
+        liveBy: ["link"],
+        mcp: { tool: "links", fill: { limit: "limit" }, cursor: { arg: "cursor", next: "next", maxPages: 3 }, rows: "data", keys: { link: "id", url: "url" }, measures: {} },
+      },
+      {
+        stream: "link_totals",
+        description: "A made-up link's totals.",
+        shape: "numbers",
+        keys: ["link"],
+        measures: ["cfVisits"],
+        joins: { link: "link" },
+        lagDays: 0,
+        personal: false,
+        liveBy: ["link"],
+        liveFilters: ["id"],
+        mcp: { tool: "totals", fill: { link_id: "id" }, oneRow: true, rows: "$", keys: { link: "link_id" }, measures: { cfVisits: "views" } },
+      },
+      {
+        stream: "views",
+        description: "Who opened a made-up link.",
+        shape: "events",
+        keys: ["view", "person", "at"],
+        measures: ["cfVisits"],
+        joins: { person: "person" },
+        at: "at",
+        lagDays: 0,
+        personal: true,
+        liveBy: ["person"],
+        liveFilters: ["id"],
+        mcp: {
+          tool: "views",
+          fill: { link_id: "id" },
+          rows: "data",
+          keys: { view: "id", person: "email", at: "viewed_at" },
+          measures: {},
+          detail: { tool: "view", arg: "view_id", from: "view", measures: { cfVisits: "seconds" }, latestPer: "person", max: 5 },
+        },
+      },
+    ];
+    m.shares = [...m.shares.slice(0, 1), { what: "Who opened each link", direction: "read", where: "Read live.", needs: [], personal: true }, ...m.shares.slice(1)];
+    m.hooks = { live: "mcp.live" };
+    return m;
+  };
+  const views = (m: ReturnType<typeof rooms>) => m.produces[2] as Record<string, unknown> & { mcp: Record<string, unknown> };
+
+  it("parses records, an events stream about people and a read for one id", () => {
+    expect(issues(rooms())).toEqual([]);
+  });
+
+  it("needs an events stream to name one person, its time key and to be personal, with its own shares line", () => {
+    const noTime = rooms();
+    delete views(noTime).at;
+    expect(issues(noTime).join()).toContain("an events stream names its time key (at)");
+    const notPersonal = rooms();
+    views(notPersonal).personal = false;
+    expect(issues(notPersonal).join()).toContain("a stream with a key that joins on person is personal");
+    const nobody = rooms();
+    views(nobody).joins = {};
+    views(nobody).liveBy = ["link"];
+    expect(issues(nobody).join()).toContain("an events stream has one key that joins on person");
+    const unsaid = rooms();
+    unsaid.shares = unsaid.shares.filter((s) => !s.personal);
+    expect(issues(unsaid).join()).toContain("a personal stream and a personal shares line come together");
+    const timeElsewhere = rooms();
+    (timeElsewhere.produces[1] as Record<string, unknown>).at = "link";
+    expect(issues(timeElsewhere).join()).toContain("only an events stream has a time key (at)");
+  });
+
+  it("keeps an id filter and the id fill together, and a records stream's numbers out", () => {
+    const noFill = rooms();
+    ((noFill.produces[1] as { mcp: { fill: Record<string, string> } }).mcp.fill) = {};
+    expect(issues(noFill).join()).toContain("liveFilters id and an mcp fill of id come together");
+    const noFilter = rooms();
+    delete (noFilter.produces[1] as Record<string, unknown>).liveFilters;
+    expect(issues(noFilter).join()).toContain("liveFilters id and an mcp fill of id come together");
+    const counted = rooms();
+    (counted.produces[0] as Record<string, unknown>).measures = ["cfVisits"];
+    expect(issues(counted).join()).toContain("only a numbers or events stream has measures");
+  });
+
+  it("refuses a cursor beside more or a fixed argument, one row with pages, and a detail about keys it lacks", () => {
+    const paged = rooms();
+    const list = (paged.produces[0] as { mcp: Record<string, unknown> }).mcp;
+    list.more = "has_more";
+    expect(issues(paged).join()).toContain("a list in pages says it has more by its cursor, not more");
+    const clash = rooms();
+    (clash.produces[0] as { mcp: Record<string, unknown> }).mcp.args = { cursor: "x" };
+    expect(issues(clash).join()).toContain("the cursor's argument is also fixed or filled");
+    const tooMany = rooms();
+    ((tooMany.produces[0] as { mcp: { cursor: { maxPages: number } } }).mcp.cursor.maxPages) = 11;
+    expect(issues(tooMany).length).toBeGreaterThan(0);
+    const oneRowPaged = rooms();
+    (oneRowPaged.produces[1] as { mcp: Record<string, unknown> }).mcp.more = "more";
+    expect(issues(oneRowPaged).join()).toContain("a stream read as one row has no pages");
+    const badFrom = rooms();
+    (views(badFrom).mcp.detail as Record<string, unknown>).from = "nowhere";
+    expect(issues(badFrom).join()).toContain("detail.from must be one of the stream's keys");
+    const twice = rooms();
+    views(twice).mcp.measures = { cfVisits: "seconds" };
+    expect(issues(twice).join()).toContain("cfVisits is read from both the list and the detail call");
+  });
+
+  it("needs plan words with a tool that refuses for the plan, and only then", () => {
+    const m = rooms() as unknown as Record<string, unknown> & { connect: Array<Record<string, unknown>> };
+    m.connect[0]!.toolErrors = { code: "error.code", plan: ["plan_restriction"] };
+    expect(issues(m).join()).toContain("says which plan includes the API (planNeeded)");
+    m.planNeeded = "The made-up Team plan includes it.";
+    expect(issues(m)).toEqual([]);
+    delete m.connect[0]!.toolErrors;
+    expect(issues(m).join()).toContain("planNeeded is for a connector whose tools refuse for the plan");
+  });
+
+  it("lets an MCP verify name no account, so the connector's id stands for it", () => {
+    const m = rooms() as unknown as Record<string, unknown> & { connect: Array<{ verify: Record<string, unknown> }> };
+    delete m.connect[0]!.verify.account;
+    expect(issues(m)).toEqual([]);
   });
 });

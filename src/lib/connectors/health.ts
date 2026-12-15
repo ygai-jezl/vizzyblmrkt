@@ -34,7 +34,7 @@ const MIN = 60_000;
 const RATE_PAUSE_MS = 15 * MIN;
 const FAILURE_PAUSE_MS = 60 * MIN;
 
-const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "share_not_visible", "share_access_lost"]);
+const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "share_not_visible", "share_access_lost", "plan_refused"]);
 const OURS: ReadonlySet<ConnectorErrorCode> = new Set([
   "busy",
   "paused",

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { EMPTY_CURSOR } from "../collect/schedule";
 import { checkLiveRequest, readLive } from "../live";
-import { collectedStream, parseManifest } from "../manifest";
+import { collectedStream, mcpMethod, parseManifest } from "../manifest";
 import { fakeMcpServer, MCP_TEST_URL as URL_, testMcpManifest, toolCalls } from "../testing/mcpServer";
-import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo } from "./client";
+import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, toolRefusal } from "./client";
 import { mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
-import { callArgs, dayOf, jsonIn, keyText, ownPage, streamRows, valueAt } from "./result";
+import { callArgs, dayOf, instantOf, jsonIn, keyText, ownPage, streamRows, valueAt } from "./result";
 
 /**
  * The one MCP engine (ADR-0019) against a made-up MCP server: nothing reaches the network, the
@@ -282,5 +282,38 @@ describe("reading a result as data", () => {
     expect(dayOf("20 Nov 2026")).toBeNull();
     expect(callArgs({ args: { x: 1 }, fill: { y: "page" } }, {})).toBeNull();
     expect(callArgs({ args: { x: 1 }, fill: { y: "from" } }, { from: "2026-11-01" })).toEqual({ x: 1, y: "2026-11-01" });
+  });
+});
+
+describe("one row reads, event times and a refusing tool's reason", () => {
+  it("reads the object at a one row path as its only row, and nothing when it isn't one", () => {
+    const block = { rows: "$", oneRow: true as const, keys: { link: "link_id" }, measures: { cfVisits: "views" } };
+    expect(streamRows({ link_id: "lnk_1", views: 4 }, block)).toEqual({ rows: [{ link: "lnk_1", cfVisits: 4 }], more: false });
+    expect(streamRows([{ link_id: "lnk_1" }], block)).toBeNull();
+    expect(streamRows(null, block)).toBeNull();
+  });
+
+  it("writes an event's time as a UTC instant, a time with no zone as UTC, and anything else as nothing", () => {
+    expect(instantOf("2026-12-01T09:30:00.000Z")).toBe("2026-12-01T09:30:00.000Z");
+    expect(instantOf("2026-12-01T10:30:00+01:00")).toBe("2026-12-01T09:30:00.000Z");
+    expect(instantOf("2026-12-01 09:30:00")).toBe("2026-12-01T09:30:00.000Z");
+    expect(instantOf("2026-12-01")).toBeNull();
+    expect(instantOf("yesterday")).toBeNull();
+    const rows = streamRows({ data: [{ when: "2026-12-01T09:30:00Z" }] }, { rows: "data", keys: { at: "when" }, measures: {} }, { atKey: "at" });
+    expect(rows?.rows).toEqual([{ at: "2026-12-01T09:30:00.000Z" }]);
+  });
+
+  it("names a refusing tool's plan, key or rate only where the manifest says, and never keeps its words", () => {
+    const withRules = { connect: [{ ...mcpMethod(manifest)!, toolErrors: { code: "error.code", plan: ["plan_restriction"], token: ["unauthorized", "forbidden"], rate: ["rate_limit_exceeded"] } }] };
+    const text = (code: string) => [{ type: "text", text: JSON.stringify({ error: { code, message: "Made-up words, maybe echoing ada@example.test" } }) }];
+    expect(toolRefusal(withRules, text("plan_restriction"))).toBe("plan_refused");
+    expect(toolRefusal(withRules, text("forbidden"))).toBe("token_refused");
+    expect(toolRefusal(withRules, text("unauthorized"))).toBe("token_refused");
+    expect(toolRefusal(withRules, text("rate_limit_exceeded"))).toBe("rate_limited");
+    expect(toolRefusal(withRules, text("not_found"))).toBe("query_refused");
+    expect(toolRefusal(withRules, [{ type: "text", text: "Not JSON at all" }])).toBe("query_refused");
+    // Without rules, any refusal is the provider refusing the question, as before.
+    expect(toolRefusal(manifest, text("plan_restriction"))).toBe("query_refused");
+    expect(toolRefusal({}, text("plan_restriction"))).toBe("query_refused");
   });
 });

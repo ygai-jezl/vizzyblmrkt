@@ -45,6 +45,7 @@ export const CATEGORY_GROUPS: ReadonlyArray<{ id: string; label: string; categor
   { id: "shop", label: "Shop", categories: ["shop"] },
   { id: "payments", label: "Payments and sales", categories: ["payments"] },
   { id: "files", label: "Files and documents", categories: ["files"] },
+  { id: "fundraising", label: "Fundraising", categories: ["fundraising"] },
 ];
 
 /** The display group a manifest's category falls in; one this build doesn't know shows as itself. */

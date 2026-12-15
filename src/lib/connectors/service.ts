@@ -15,11 +15,12 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, streamOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
@@ -77,6 +78,7 @@ function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, 
 
 const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
+  "plan_refused",
   "secret_unopenable",
   "disconnected",
   "signin_refused",
@@ -101,7 +103,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * it may 409; this copy missing a key, a Google
  * client or its identities project, or that project being full, 503; the rest 502.
  */
-export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean }): ServiceResult<never> {
+export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean; plan?: string | null }): ServiceResult<never> {
   const status = code === "busy" ? 429 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
@@ -115,13 +117,14 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
   if (r.ok) return r;
   if (code === "token_refused") return { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) };
   if (code === "query_refused" && mcpMethod(m)) return { ...r, message: keyCheckRefusedMessage(m.name) };
+  if (code === "plan_refused") return { ...r, message: planRefusedMessage(m.name, m.planNeeded) };
   return r;
 }
 
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
 const aboutOf = (connectorId: string) => {
   const known = knownConnector(connectorId);
-  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known) };
+  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known), plan: known?.planNeeded ?? null };
 };
 
 /**
@@ -996,6 +999,8 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
 /**
  * A live read, for an admin, a member with the read grant, or Vizzy with its grant. Records
  * failures on health; `record` also logs a successful read (Vizzy's reads are logged as "read").
+ * A stream about people comes back with each person's email matched to their contact in this
+ * brand and dropped, and anyone else counted, never shown (matchPeople): no email leaves here.
  */
 export async function readLiveFor(
   ctx: TenantContext,
@@ -1020,7 +1025,8 @@ export async function readLiveFor(
     : undefined;
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
   if (!r.ok) return connectionRefusal(u.conn, r.code);
-  return { ok: true, status: 200, value: r.answer };
+  const stream = streamOf(u.manifest, q.stream);
+  return { ok: true, status: 200, value: stream ? await matchPeople(ctx, stream, r.answer, deps.db) : r.answer };
 }
 
 // --- Picking what a signed in connection reads -------------------------------------------------

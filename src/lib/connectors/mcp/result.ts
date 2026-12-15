@@ -155,6 +155,8 @@ export interface RowRules {
   pageKeys?: ReadonlySet<string>;
   /** Keys that join on day: a date or a timestamp, written as the day in `timeZone`. */
   dayKeys?: ReadonlySet<string>;
+  /** An events stream's time key: a timestamp, written as a UTC instant (2026-12-01T09:30:00.000Z). */
+  atKey?: string;
   /** The connection's account, a bare host for an MCP connector: the brand's own site. */
   account?: string;
   timeZone?: string;
@@ -189,12 +191,29 @@ export function dayOf(value: string, timeZone = "UTC"): string | null {
 }
 
 /**
- * A stream's rows from a tool's data: each row's keys and numbers from their paths, a page key
- * kept only for the brand's own pages and a day key written as a day. Null when the rows aren't
- * where the manifest says (the provider changed its answer), so nothing is read as zero.
+ * A moment as a UTC instant, from a timestamp (one with no zone or offset is read as UTC, never in
+ * the server's own zone); null for anything else, a plain day included.
  */
-export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean } | null {
-  const list = valueAt(data, block.rows);
+export function instantOf(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value)) return null;
+  const iso = value.replace(" ", "T");
+  const ms = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/** A plain object (not a list or null). */
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A stream's rows from a tool's data: each row's keys and numbers from their paths, a page key
+ * kept only for the brand's own pages, a day key written as a day and a time key as an instant.
+ * A stream read as one row (oneRow) reads the object at its rows path as its only row. Null when
+ * the rows aren't where the manifest says (the provider changed its answer), so nothing is read as
+ * zero.
+ */
+export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean } | null {
+  const found = valueAt(data, block.rows);
+  const list = block.oneRow ? (isRecord(found) ? [found] : null) : found;
   if (!Array.isArray(list)) return null;
   const money = rules.money;
   const rows = list.map((item) => {
@@ -207,7 +226,8 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
         continue;
       }
       const text = keyText(valueAt(item, path));
-      row[key] = text === null ? null : rules.pageKeys?.has(key) ? ownPage(text, rules.account ?? "") : rules.dayKeys?.has(key) ? dayOf(text, rules.timeZone) : text;
+      row[key] =
+        text === null ? null : rules.pageKeys?.has(key) ? ownPage(text, rules.account ?? "") : rules.dayKeys?.has(key) ? dayOf(text, rules.timeZone) : key === rules.atKey ? instantOf(text) : text;
     }
     for (const [measure, path] of Object.entries(block.measures)) {
       const n = numberAt(valueAt(item, path), rules.numbersAsText);
@@ -228,7 +248,7 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
 export type FillValues = Partial<Record<McpFill, string | number>>;
 
 /** Puts a value at an argument's name, a dotted name inside the objects it names (params.name). */
-function placeArg(out: Record<string, unknown>, name: string, value: unknown): void {
+export function placeArg(out: Record<string, unknown>, name: string, value: unknown): void {
   const parts = name.split(".");
   // The schema refuses these names; placing never reaches a shared prototype even so.
   if (parts.some((p) => p === "__proto__" || p === "constructor" || p === "prototype")) return;
@@ -266,6 +286,9 @@ export function rowsLackCurrency(data: unknown, block: Pick<McpStream, "rows" | 
 
 /** True when a stream's call needs a page: it is read for one page only. */
 export const needsPage = (block: Pick<McpStream, "fill"> | undefined): boolean => Object.values(block?.fill ?? {}).some((f) => f === "page" || f === "pageUrl");
+
+/** True when a stream's call needs one of the provider's ids: it is read for one thing only (a link, a view). */
+export const needsId = (block: Pick<McpStream, "fill"> | undefined): boolean => Object.values(block?.fill ?? {}).includes("id");
 
 /** A page on the account's host, when the account is a bare host: https://example.com/pricing. */
 export function pageUrlOf(account: string, page: string | undefined): string | undefined {

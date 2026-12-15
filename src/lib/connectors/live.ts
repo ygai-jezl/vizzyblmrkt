@@ -3,7 +3,7 @@ import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meaning
 import { LIVE_BY, LIVE_LIMITS, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
 import { LIVE_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
-import { needsPage } from "./mcp/result";
+import { needsId, needsPage } from "./mcp/result";
 import type { HookFailure, HookInput, LiveQuery, LiveRow } from "./handlers/types";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { cleanPagePath } from "./paths";
@@ -19,7 +19,7 @@ import { addDays, daysIn, isDay, LIVE_PERIODS, monthEnd, monthsIn, monthStart, p
  *   that month's total for a flow (payments), where a level (recurring revenue) stood at its end;
  * - a 512 KB body at most (the manifest's cap, enforced in safe fetch);
  * - grouped only by a dimension from the fixed list the stream allows, and filtered only by one
- *   page path where the stream allows it;
+ *   page path, or one of the provider's own ids, where the stream allows it;
  * - page paths without query strings or fragments (cleanPagePath);
  * - every number comes back with its meaning, and a number with no meaning is dropped.
  *
@@ -38,6 +38,9 @@ export const PagePathSchema = z
   .max(512)
   .regex(/^\/[A-Za-z0-9\-._~%!$&'()*+,;=:@/]*$/, "a page path such as /pricing");
 
+/** One of a provider's own ids (a link's, a view's), sent to its tool as it is: letters, digits and a few marks. */
+export const ProviderIdSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/, "a provider's id, such as clx1a2b3c");
+
 export const LiveRequestSchema = z
   .object({
     stream: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
@@ -47,11 +50,12 @@ export const LiveRequestSchema = z
     by: z.enum(LIVE_BY).default("day"),
     limit: z.coerce.number().int().min(1).max(LIVE_LIMITS.maxRows).default(LIVE_LIMITS.maxRows),
     page: PagePathSchema.optional(),
+    id: ProviderIdSchema.optional(),
   })
   .strict();
 export type LiveRequest = z.input<typeof LiveRequestSchema>;
 
-export type LiveRequestError = "invalid_input" | "unknown_stream" | "bad_dates" | "too_many_days" | "too_many_months" | "by_not_allowed" | "page_not_allowed" | "page_needed";
+export type LiveRequestError = "invalid_input" | "unknown_stream" | "bad_dates" | "too_many_days" | "too_many_months" | "by_not_allowed" | "page_not_allowed" | "page_needed" | "id_not_allowed" | "id_needed";
 
 /** Check a request against the manifest and the hard caps. A period, or both from and to: never both. */
 export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now: Date): { ok: true; query: LiveQuery } | { ok: false; error: LiveRequestError } {
@@ -67,7 +71,10 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   if (q.page !== undefined && !(stream.liveFilters ?? []).includes("page")) return { ok: false, error: "page_not_allowed" };
   // An MCP stream whose call takes a page is read for one page only (ADR-0019).
   if (q.page === undefined && needsPage(stream.mcp)) return { ok: false, error: "page_needed" };
-  const base = { stream: q.stream, by: q.by, limit: q.limit, ...(q.page !== undefined ? { page: q.page } : {}) };
+  // An MCP stream whose call takes one of the provider's ids is read for that one thing only.
+  if (q.id !== undefined && !(stream.liveFilters ?? []).includes("id")) return { ok: false, error: "id_not_allowed" };
+  if (q.id === undefined && needsId(stream.mcp)) return { ok: false, error: "id_needed" };
+  const base = { stream: q.stream, by: q.by, limit: q.limit, ...(q.page !== undefined ? { page: q.page } : {}), ...(q.id !== undefined ? { id: q.id } : {}) };
   // A read by month is capped in whole months, a named period by the months its days touch today.
   const byMonth = q.by === "month";
   const maxMonths = Math.min(LIVE_LIMITS.maxMonths, stream.maxMonths ?? LIVE_LIMITS.maxMonths);
@@ -125,6 +132,11 @@ export interface LiveAnswer {
   /** Each said once. */
   notes: string[];
   asOf: string;
+  /**
+   * For a stream about people: how many people in the provider's rows aren't in this brand. Their
+   * rows are left out and their emails never kept or shown (service.ts, matchPeople).
+   */
+  unmatchedPeople?: number;
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);

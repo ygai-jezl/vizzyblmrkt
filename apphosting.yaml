@@ -1962,6 +1962,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Personal data from connectors: streams about people, such as who opened a shared link, matched
+  # by email to people already in the brand and the email then dropped. Turn it on only once your
+  # privacy notice and data processing agreement name the data. Off, connectors still connect and
+  # give everything else (needs CONNECTORS_ENABLED).
+  - variable: CONNECTOR_PERSONAL_DATA_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Google Drive and Slides, by signing in with Google: people pick their own files in Google's
   # Picker. It gives no numbers (needs
   # CONNECTORS_ENABLED, the Google client below, and CONNECTOR_GOOGLE_PICKER_KEY and

@@ -48,6 +48,8 @@ export interface LiveQuery {
    * of its own (query string variants of one host are added together with a `merged` count).
    */
   page?: string;
+  /** One of the provider's own ids (a link's, a view's), where the stream's tool is about one thing. */
+  id?: string;
   /**
    * Read only the provider's final numbers (Search Console's dataState final), ending where they
    * usually are final. For collecting days that won't change (Connectors 2); never from a request.

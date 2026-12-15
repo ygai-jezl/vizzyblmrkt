@@ -1,6 +1,8 @@
 import type { HookFailure } from "../handlers/types";
+import { mcpMethod, type ConnectorManifest } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { connectorFetch, type ConnectorCall, type ConnectorFetchDeps } from "../safeFetch";
+import { jsonIn, valueAt } from "./result";
 
 /**
  * A small client for a remote MCP server over Streamable HTTP (ADR-0019), written here so no
@@ -29,8 +31,11 @@ const SESSION = "mcp-session-id";
 /** tools/list is read at most this many pages. */
 const MAX_TOOL_PAGES = 3;
 
-/** Where a session calls: the manifest, the connection and the key, as every connector call needs. */
-export type McpTarget = Pick<ConnectorCall, "manifest" | "connection" | "token"> & { url: string };
+/**
+ * Where a session calls: the manifest, the connection and the key, as every connector call needs,
+ * and the manifest's sign in methods where the caller has them, for reading a refusing tool's reason.
+ */
+export type McpTarget = Pick<ConnectorCall, "connection" | "token"> & { manifest: ConnectorCall["manifest"] & Partial<Pick<ConnectorManifest, "connect">>; url: string };
 
 type Fail = HookFailure;
 const failed = (code: ConnectorErrorCode, retryAfterSec: number | null = null): Fail => ({ ok: false, code, retryAfterSec });
@@ -100,6 +105,24 @@ function mcpCode(code: ConnectorErrorCode, status: number | null): ConnectorErro
   return code;
 }
 
+/**
+ * Why a tool refused, in the platform's codes, from the reason its text names where the manifest
+ * says (toolErrors): a plan without the API, a key turned down or missing a permission, or a call
+ * too many. Anything else, or no reason found, is the provider refusing the question. Only the
+ * reason's code is read; the provider's words are never kept.
+ */
+export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[]): ConnectorErrorCode {
+  const rules = manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined;
+  if (!rules) return "query_refused";
+  const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
+  const reason = block ? valueAt(jsonIn(block.text), rules.code) : undefined;
+  if (typeof reason !== "string") return "query_refused";
+  if (rules.plan?.includes(reason)) return "plan_refused";
+  if (rules.token?.includes(reason)) return "token_refused";
+  if (rules.rate?.includes(reason)) return "rate_limited";
+  return "query_refused";
+}
+
 /** One MCP session: opened with `openMcpSession`, used for a few calls, then closed. */
 export class McpSession {
   private nextId = 2;
@@ -137,15 +160,16 @@ export class McpSession {
   }
 
   /**
-   * Call one tool. A tool that says it failed (`isError`) is the provider refusing the question;
-   * its words, which may echo what was asked, are never kept.
+   * Call one tool. A tool that says it failed (`isError`) is the provider refusing the question, or,
+   * where the manifest says how its text names the reason, its plan, key or rate (toolRefusal); its
+   * words, which may echo what was asked, are never kept.
    */
   async callTool(name: string, args: Record<string, unknown>): Promise<{ ok: true; result: McpToolResult } | Fail> {
     const r = await this.request("tools/call", { name, arguments: args });
     if (!r.ok) return r;
     const body = r.result as { content?: unknown; structuredContent?: unknown; isError?: unknown } | null;
     if (!body || typeof body !== "object") return failed("bad_response");
-    if (body.isError === true) return failed("query_refused");
+    if (body.isError === true) return failed(toolRefusal(this.target.manifest, Array.isArray(body.content) ? body.content : []));
     return { ok: true, result: { content: Array.isArray(body.content) ? body.content : [], ...(body.structuredContent !== undefined ? { structuredContent: body.structuredContent } : {}), isError: false } };
   }
 

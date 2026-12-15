@@ -263,11 +263,16 @@ export async function createSession(idToken: string): Promise<void> {
   });
 }
 
-export async function destroySession(): Promise<void> {
+/**
+ * Sign this browser out. The brand chosen resets too, so the next session starts at home, unless
+ * `keepBrand`: Sign in again (a fresh sign in to make a key) comes back to the brand it left. The
+ * kept cookie stays only a candidate: getAdminContext re-authorizes it against the memberships of
+ * whoever signs in next, and falls back to their home brand.
+ */
+export async function destroySession(o: { keepBrand?: boolean } = {}): Promise<void> {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
-  // Reset brand selection on sign-out so the next session starts at home.
-  jar.delete(ACTIVE_TENANT_COOKIE);
+  if (!o.keepBrand) jar.delete(ACTIVE_TENANT_COOKIE);
 }
 
 /**

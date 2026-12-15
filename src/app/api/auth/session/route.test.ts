@@ -79,7 +79,29 @@ describe("DELETE /api/auth/session", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(session.destroySession).toHaveBeenCalledTimes(1);
+    // A plain sign out resets the brand chosen: no keepBrand.
+    expect(session.destroySession).toHaveBeenCalledWith();
     expect(session.revokeAllSessions).not.toHaveBeenCalled();
+  });
+
+  it("keeps the brand chosen for Sign in again", async () => {
+    const res = await DELETE(del("?keep=brand"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(session.destroySession).toHaveBeenCalledTimes(1);
+    expect(session.destroySession).toHaveBeenCalledWith({ keepBrand: true });
+    expect(session.revokeAllSessions).not.toHaveBeenCalled();
+  });
+
+  it("400s any other keep, or keep with a scope, and signs nothing out", async () => {
+    for (const query of ["?keep=everything", "?keep=", "?keep=brand&scope=everywhere"]) {
+      const res = await DELETE(del(query, { origin: "http://localhost", "sec-fetch-site": "same-origin" }));
+      expect(res.status, query).toBe(400);
+      expect(await res.json(), query).toEqual({ error: "invalid_keep" });
+    }
+    expect(session.destroySession).not.toHaveBeenCalled();
+    expect(session.revokeAllSessions).not.toHaveBeenCalled();
+    expect(session.getHomeAdminContext).not.toHaveBeenCalled();
   });
 
   it("signs out everywhere: revokes the account's tokens, then clears the cookies", async () => {

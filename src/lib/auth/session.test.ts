@@ -36,7 +36,8 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 const flags = vi.hoisted(() => ({ isSelfServeSignupOpen: vi.fn(() => false) }));
 vi.mock("./flags", () => flags);
 
-import { ensureAdminAccess, revokeAllSessions } from "./session";
+import { cookies } from "next/headers";
+import { destroySession, ensureAdminAccess, revokeAllSessions } from "./session";
 
 const CREATED = Date.parse("2026-11-24T10:00:00Z");
 const NOW = CREATED + 60_000;
@@ -505,5 +506,25 @@ describe("revokeAllSessions", () => {
   it("revokes every refresh token the account holds", async () => {
     await revokeAllSessions("u1");
     expect(revokeRefreshTokens).toHaveBeenCalledWith("u1");
+  });
+});
+
+describe("destroySession", () => {
+  const jar = () => {
+    const deleted: string[] = [];
+    vi.mocked(cookies).mockResolvedValue({ delete: (name: string) => void deleted.push(name) } as never);
+    return deleted;
+  };
+
+  it("signs this browser out and resets the brand chosen, so the next session starts at home", async () => {
+    const deleted = jar();
+    await destroySession();
+    expect(deleted.sort()).toEqual(["__session", "active_tenant"]);
+  });
+
+  it("keeps the brand chosen for Sign in again, and still signs out", async () => {
+    const deleted = jar();
+    await destroySession({ keepBrand: true });
+    expect(deleted).toEqual(["__session"]);
   });
 });

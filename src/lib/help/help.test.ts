@@ -12,7 +12,7 @@ import { computeGrowth, type GrowthSignals } from "@/lib/nav/growth";
 import { launchChecklist } from "@/lib/nav/launchChecklist";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { STATE_LABELS } from "@/components/admin/connectors/words";
+import { BETA_HELP, STATE_LABELS } from "@/components/admin/connectors/words";
 import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
@@ -1137,10 +1137,11 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
-  it("says Papermark is in beta under its summary, and no other connector is", () => {
+  it("says what the Beta tag means, and that the Papermark connector is in beta under its summary, and no other is", () => {
     const text = md(true);
-    expect(text).toContain("Papermark is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy.");
-    expect(text.split("is in beta.").length).toBe(2);
+    expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(text.split("connector is in beta.").length).toBe(2);
+    expect(text).toContain(BETA_HELP);
   });
 
   it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {

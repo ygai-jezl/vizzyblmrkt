@@ -438,7 +438,7 @@ describe("connecting Papermark, and who reads what", () => {
 
   it("checks the token with a read first, then saves it sealed, named for Papermark, once a brand", async () => {
     const r = await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
-    expect(r).toMatchObject({ ok: true, status: 201, value: { id: ID, label: "Papermark", details: { account: "papermark" } } });
+    expect(r).toMatchObject({ ok: true, status: 201, value: { id: ID, label: "Papermark", connectorBeta: true, details: { account: "papermark" } } });
     expect(toolCalls(server.requests)).toEqual([{ name: "list_links", args: { limit: 1 } }]);
     const raw = db.raw("data_connections", ID)!;
     expect(raw.secrets).toMatchObject({ apiToken: { encKeyId: expect.stringMatching(/^[0-9a-f]{16}$/) } });

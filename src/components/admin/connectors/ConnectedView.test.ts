@@ -158,11 +158,14 @@ describe("Connected, for an admin", () => {
 });
 
 describe("Connected, a connector in beta", () => {
-  it("tags its row beside the name, and no other row", () => {
+  it("tags its row beside the name and its Manage panel's heading, and no other connection", () => {
     const pm = connectionView({ id: "dcn_pppppppppppppppppppp", connectorId: "papermark", connectorName: "Papermark", label: "Papermark", connectorBeta: true });
-    const text = textOf(render({ connections: [pm, CF] }));
+    const html = render({ connections: [pm, CF] });
+    const text = textOf(html);
     expect(text).toContain("Papermark Beta");
-    expect(text.split("Beta").length).toBe(2);
+    // The row, and the Manage panel open on it (the first connection is picked).
+    expect(text.split("Beta").length).toBe(3);
+    expect(textOf(html.slice(html.indexOf('id="manage-title"')))).toMatch(/^[^]*?Papermark[^]*?Beta/);
     expect(textOf(render())).not.toContain("Beta");
   });
 });

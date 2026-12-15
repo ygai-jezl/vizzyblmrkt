@@ -144,12 +144,15 @@ export const TAG = "inline-flex items-center rounded-full border px-2 py-0.5 tex
 export const BETA_TAG = "border-sky-300 text-sky-800 dark:border-sky-800 dark:text-sky-300";
 export const BETA_LABEL = "Beta";
 /** What a person does when a beta connector looks wrong. */
-export const BETA_ASK = "If something looks wrong, tell whoever runs your copy.";
+export const BETA_ASK = "If something looks wrong, tell whoever runs your copy of YouGrow.";
 
-/** A beta connector's line on its Listing and the help page: "Papermark is in beta. <why> <ask>". */
+/** A beta connector's line on its Listing and the help page: "The Papermark connector is in beta. <why> <ask>". */
 export function betaLine(name: string, reason: string): string {
-  return `${name} is in beta. ${reason} ${BETA_ASK}`;
+  return `The ${name} connector is in beta. ${reason} ${BETA_ASK}`;
 }
+
+/** The help page's one line on what the Beta tag means, wherever it shows. */
+export const BETA_HELP = "A Beta tag marks a connector built from its maker's documentation and not yet tried with a real account. Its section below says why.";
 export const BUTTON =
   "inline-flex items-center justify-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 export const BUTTON_PRIMARY =

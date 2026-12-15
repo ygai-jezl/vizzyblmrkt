@@ -521,6 +521,7 @@ function ManageCard({
           {c.connectorName}
           {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
         </span>
+        {c.connectorBeta ? <BetaTag /> : null}
       </h3>
       <p className="text-sm">
         <span className={`${TAG} ${TONE_CLASS[state.tone]}`}>{state.label}</span>

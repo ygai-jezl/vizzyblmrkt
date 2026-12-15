@@ -123,6 +123,9 @@ Ask before downloading it, and say the file, where it comes from and its size.
 - `src/lib/connectors/marks.test.ts` checks the file is there, safe, listed and unchanged, that it
   came from an https address, and that the owner is one it knows (add a new owner there).
 - No mark you can use yet? Leave `icon` out: the screens show two letters (`initials`).
+- Built from the vendor's docs and not yet tried with a real account (its API needs a paid plan, say)?
+  Add a `beta` line saying so, one sentence. Browse, its Listing, Connected and the help page show a
+  Beta tag with it. Take the line out once a real account has been tried.
 
 ## 9. The learning registry
 

@@ -583,6 +583,7 @@ describe("records, events and reads for one id", () => {
     expect(issues({ ...base(), beta: "Two\nlines" }).join()).toContain("one plain line");
     expect(issues({ ...base(), beta: "x".repeat(161) })).not.toEqual([]);
     expect(issues({ ...base(), beta: "  " })).not.toEqual([]);
+    expect(issues({ ...base(), beta: "Built from its docs" }).join()).toContain("ends with a full stop");
   });
 
   it("needs plan words with a tool that refuses for the plan, and only then", () => {

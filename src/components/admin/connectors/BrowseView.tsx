@@ -93,8 +93,8 @@ export function BrowseView({ connectors, connections, chat }: BrowseProps) {
                       </span>
                       <span className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{c.summary}</span>
                       <span className="mt-auto flex flex-wrap gap-1.5">
-                        {c.beta ? <BetaTag /> : null}
                         <span className={`${TAG} ${TONE_CLASS[status.tone]}`}>{status.label}</span>
+                        {c.beta ? <BetaTag /> : null}
                         {c.ready.map((m) => (
                           <span key={m} className={`${TAG} ${TONE_CLASS.plain}`}>
                             {METHOD_LABELS[m]}

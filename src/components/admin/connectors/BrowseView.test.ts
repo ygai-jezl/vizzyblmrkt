@@ -41,7 +41,7 @@ describe("Browse", () => {
   it("tags a connector in beta, and only that one", () => {
     const text = textOf(render({ connectors: [...ALL, listingFor("papermark", ["mcp"])] }));
     expect(text).toContain("Papermark Fundraising · Built by YouGrow");
-    expect(text).toContain(`${BETA_LABEL} Ready ${METHOD_LABELS.mcp}`);
+    expect(text).toContain(`Ready ${BETA_LABEL} ${METHOD_LABELS.mcp}`);
     expect(text.split(BETA_LABEL).length).toBe(2);
     expect(textOf(render())).not.toContain(BETA_LABEL);
   });

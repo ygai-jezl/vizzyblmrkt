@@ -76,9 +76,12 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
   return healthyAt(now);
 }
 
-/** True when a code is about the provider or the connection, not one of YouGrow's own refusals. */
+/** About one item asked for, not the connection: a deleted link leaves the connection's health alone. */
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["not_found"]);
+
+/** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {
-  return !OURS.has(code);
+  return !OURS.has(code) && !ABOUT_ONE_ITEM.has(code);
 }
 
 /**

@@ -254,7 +254,6 @@ export default function ConnectedDataHelp({
                 stood at the month&apos;s end.
               </li>
             ) : null}
-            {papermark ? <li>How often and how long each Papermark link you shared was opened</li> : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
             {files.length ? <li>{FILES_UNLOCKS}</li> : null}
           </>
@@ -553,6 +552,7 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
           ),
+          [help.messages.not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

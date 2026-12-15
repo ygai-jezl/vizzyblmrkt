@@ -1,6 +1,6 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpMethod, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
+import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
@@ -196,16 +196,25 @@ function rowsToDetail(rows: readonly LiveRow[], detail: NonNullable<McpStream["d
 
 /**
  * Detail calls in the session: each chosen row's numbers from its own call. Rows past the cap, and
- * every row after a call fails, keep no numbers, with a note saying which.
+ * every row after a call fails, keep no numbers, with a note saying which. Where the rows are
+ * picked per person, only the brand's own people are detailed (`people`; none without it): anyone
+ * else's rows are dropped after the read, so no call is spent on them.
  */
-async function addDetails(session: McpSession, rows: LiveRow[], stream: ProducedStream, provider: string): Promise<string[]> {
+async function addDetails(session: McpSession, rows: LiveRow[], stream: ProducedStream, provider: string, people?: PeopleIn): Promise<string[]> {
   const detail = stream.mcp?.detail;
   if (!detail) return [];
   for (const row of rows) for (const m of Object.keys(detail.measures)) row[m] = null;
-  const wanted = rowsToDetail(rows, detail, stream.at);
+  const per = detail.latestPer;
+  let eligible = rows.filter((row) => typeof row[detail.from] === "string" && (!per || typeof row[per] === "string"));
+  if (per && stream.joins[per] === "person") {
+    const named = [...new Set(eligible.map((row) => row[per] as string))];
+    const known = people && named.length ? await people(named) : new Set<string>();
+    eligible = eligible.filter((row) => known.has(row[per] as string));
+  }
+  const wanted = rowsToDetail(eligible, detail, stream.at);
   const chosen = wanted.slice(0, detail.max);
   const notes: string[] = [];
-  if (wanted.length > chosen.length || (detail.latestPer && wanted.length < rows.filter((row) => typeof row[detail.from] === "string").length)) notes.push(detailNote(provider, detail.max, detail.latestPer));
+  if (wanted.length < eligible.length || wanted.length > chosen.length) notes.push(detailNote(provider, detail.max, per));
   for (const row of chosen) {
     const args: Record<string, unknown> = {};
     placeArg(args, detail.arg, row[detail.from]);
@@ -256,7 +265,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
     return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false };
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
-  const limit = Math.min(query.limit, LIVE_LIMITS.maxRows);
+  const limit = Math.min(query.limit, rowsCapOf(stream));
   const args = callArgs(block, fillsFor(input.account, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
   if (!args) return failed("query_refused");
 
@@ -273,7 +282,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
     const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more) };
     // Newest first for events, before the details pick each person's latest.
     if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
-    const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name);
+    const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name, input.people);
     return { ok: true as const, mapped, details, stoppedEarly: called.stoppedEarly };
   });
   if (!r.ok) return r;

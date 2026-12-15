@@ -25,6 +25,7 @@ export const CONNECTOR_ERRORS = {
   body_too_large: "The answer was too big to read. Ask for fewer days.",
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
+  not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",

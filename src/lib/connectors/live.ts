@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meanings";
-import { LIVE_BY, LIVE_LIMITS, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
+import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
 import { LIVE_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
 import { needsId, needsPage } from "./mcp/result";
@@ -48,7 +48,8 @@ export const LiveRequestSchema = z
     from: z.string().regex(DATE).optional(),
     to: z.string().regex(DATE).optional(),
     by: z.enum(LIVE_BY).default("day"),
-    limit: z.coerce.number().int().min(1).max(LIVE_LIMITS.maxRows).default(LIVE_LIMITS.maxRows),
+    // Up to maxListRows for a list in pages; every other stream is cut to maxRows below.
+    limit: z.coerce.number().int().min(1).max(LIVE_LIMITS.maxListRows).default(LIVE_LIMITS.maxRows),
     page: PagePathSchema.optional(),
     id: ProviderIdSchema.optional(),
   })
@@ -74,7 +75,7 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   // An MCP stream whose call takes one of the provider's ids is read for that one thing only.
   if (q.id !== undefined && !(stream.liveFilters ?? []).includes("id")) return { ok: false, error: "id_not_allowed" };
   if (q.id === undefined && needsId(stream.mcp)) return { ok: false, error: "id_needed" };
-  const base = { stream: q.stream, by: q.by, limit: q.limit, ...(q.page !== undefined ? { page: q.page } : {}), ...(q.id !== undefined ? { id: q.id } : {}) };
+  const base = { stream: q.stream, by: q.by, limit: Math.min(q.limit, rowsCapOf(stream)), ...(q.page !== undefined ? { page: q.page } : {}), ...(q.id !== undefined ? { id: q.id } : {}) };
   // A read by month is capped in whole months, a named period by the months its days touch today.
   const byMonth = q.by === "month";
   const maxMonths = Math.min(LIVE_LIMITS.maxMonths, stream.maxMonths ?? LIVE_LIMITS.maxMonths);
@@ -169,7 +170,7 @@ export async function readLive(
   const counts = new Set<string>(READ_COUNTS);
   const keys = new Set<string>(stream.keys);
   const pageKeys = new Set(Object.entries(stream.joins).filter(([, shared]) => shared === "page").map(([k]) => k));
-  const limit = Math.min(query.limit, LIVE_LIMITS.maxRows);
+  const limit = Math.min(query.limit, rowsCapOf(stream));
   const cut = r.rows.length > limit;
   // By day or month the latest are kept; otherwise the hook's first (most important) rows.
   const kept = cut ? (query.by === "day" || query.by === "month" ? r.rows.slice(-limit) : r.rows.slice(0, limit)) : r.rows;

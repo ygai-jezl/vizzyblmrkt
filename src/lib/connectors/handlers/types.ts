@@ -19,7 +19,12 @@ export interface HookInput {
   account: string;
   /** The opened secret, used only for the call. */
   token: string;
+  /** Which people a personal stream names are the brand's own, so calls spent on a person go only to them (the service gives it). */
+  people?: PeopleIn;
 }
+
+/** Of the values a personal stream names (emails), those that are one of the brand's people. */
+export type PeopleIn = (values: readonly string[]) => Promise<ReadonlySet<string>>;
 
 export type HookFailure = { ok: false; code: ConnectorErrorCode; retryAfterSec: number | null };
 

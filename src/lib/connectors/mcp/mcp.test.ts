@@ -311,6 +311,9 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     expect(toolRefusal(withRules, text("unauthorized"))).toBe("token_refused");
     expect(toolRefusal(withRules, text("rate_limit_exceeded"))).toBe("rate_limited");
     expect(toolRefusal(withRules, text("not_found"))).toBe("query_refused");
+    // An item that isn't there only where the manifest lists its code.
+    const withMissing = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, missing: ["not_found"] } }] };
+    expect(toolRefusal(withMissing, text("not_found"))).toBe("not_found");
     expect(toolRefusal(withRules, [{ type: "text", text: "Not JSON at all" }])).toBe("query_refused");
     // Without rules, any refusal is the provider refusing the question, as before.
     expect(toolRefusal(manifest, text("plan_restriction"))).toBe("query_refused");

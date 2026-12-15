@@ -6,7 +6,7 @@ import { isConnectorsCollectEnabled } from "./flags";
 import { feedsPlanning, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
-import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
+import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
 import { getConnector } from "./registry";
@@ -55,7 +55,7 @@ export interface UseAsk {
    * read live: no kept doc holds them, so with `keptOnly` they read nothing.
    */
   period: LivePeriod | { from: string; to: string };
-  /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows. */
+  /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows (a list in pages up to its own cap, rowsCapOf). */
   limit?: number;
   /** Only these connections, when set: the ones a feature's coverage chose. The other rules still apply. */
   connectionIds?: readonly string[];
@@ -202,7 +202,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     if (kept) return { read: { ...base, ...kept } };
     if (deps.keptOnly) return null;
     const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
-    const query = { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows), ...(ask.id !== undefined ? { id: ask.id } : {}) };
+    const query = { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) };
     const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, query, deps).catch(
       (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
     );

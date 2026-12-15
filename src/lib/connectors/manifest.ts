@@ -126,7 +126,16 @@ const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includ
  * Hard caps on every live read, whatever a manifest says: 93 days, or, for a read by month, 13
  * whole months (a lender's 12 and the month they fall in), and 100 rows either way.
  */
-export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxBytes: 512 * 1024 } as const;
+export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 } as const;
+
+/**
+ * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
+ * hold at maxRows a page, up to maxListRows; any other stream maxRows.
+ */
+export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined): number {
+  const pages = stream?.mcp?.cursor?.maxPages;
+  return pages ? Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows) : LIVE_LIMITS.maxRows;
+}
 
 /** Plain words a person reads: one line, no markup. The house style test checks the words. */
 const Copy = (max = 300) =>
@@ -374,7 +383,8 @@ const McpMethodSchema = z
     /**
      * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
-     * permission (token_refused) or a call too many (rate_limited). Any other reason, or a text
+     * permission (token_refused), a call too many (rate_limited) or an item asked for that isn't
+     * there (not_found, which leaves the connection's health alone). Any other reason, or a text
      * that isn't JSON, is query_refused. The provider's words are never kept.
      */
     toolErrors: z
@@ -383,6 +393,7 @@ const McpMethodSchema = z
         plan: z.array(z.string().min(1).max(60)).max(5).optional(),
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
+        missing: z.array(z.string().min(1).max(60)).max(5).optional(),
       })
       .strict()
       .optional(),
@@ -626,6 +637,8 @@ export const ProduceSchema = z
     if (p.shape !== "numbers" && p.shape !== "events" && p.measures.length > 0) ctx.addIssue({ code: "custom", message: "only a numbers or events stream has measures" });
     const personKeys = Object.entries(p.joins).filter(([, shared]) => shared === "person");
     if (personKeys.length && !p.personal) ctx.addIssue({ code: "custom", message: "a stream with a key that joins on person is personal" });
+    // Its people are matched to the brand's own through that key; a personal stream without one would pass emails on.
+    if (p.personal && !personKeys.length) ctx.addIssue({ code: "custom", message: "a personal stream has a key that joins on person" });
     if (p.shape === "events") {
       // Each event names a person, matched to the brand's own people on the server, and says when.
       if (personKeys.length !== 1) ctx.addIssue({ code: "custom", message: "an events stream has one key that joins on person" });

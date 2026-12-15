@@ -6,6 +6,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { agentConnections, agentLiveRead } from "../agentApi";
 import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
+import type { PeopleIn } from "../handlers/types";
 import { checkLiveRequest } from "../live";
 import { mcpMethod, parseManifest, type ConnectorManifest, type ConnectorManifestInput } from "../manifest";
 import { planRefusedMessage } from "../messages";
@@ -118,8 +119,10 @@ const tools = (over: Record<string, (args: Args) => FakeToolAnswer> = {}): Recor
 const health = { state: "ok" as const, lastOkAt: null, lastCheckedAt: null, lastErrorCode: null, failures: 0, pausedUntil: null };
 const hookInput = { manifest, connection: { id: ID, tenantId: "ten_a", pausedAt: null, health }, account: "papermark", token: KEY };
 const engineDeps = (server: ReturnType<typeof fakeMcpServer>) => ({ transport: server.transport, limit: async () => false, log: () => {}, now: NOW });
-const live = (server: ReturnType<typeof fakeMcpServer>, query: Args) =>
-  mcpLive({ ...hookInput, query: { period: "last_28_days", limit: 100, ...query } as never, today: "2026-12-15" }, engineDeps(server));
+/** Everyone a read names is one of the brand's people, unless a test says who is. */
+const everyone: PeopleIn = async (values) => new Set(values);
+const live = (server: ReturnType<typeof fakeMcpServer>, query: Args, people: PeopleIn | null = everyone) =>
+  mcpLive({ ...hookInput, ...(people ? { people } : {}), query: { period: "last_28_days", limit: 100, ...query } as never, today: "2026-12-15" }, engineDeps(server));
 
 /** Every tool a manifest names: its check, each stream's and each stream's detail call. */
 function toolsOf(m: ConnectorManifest): string[] {
@@ -171,7 +174,7 @@ describe("the Papermark manifest", () => {
     expect(manifest.api.limits.connection.perMinute).toBeLessThan(60);
     expect(manifest.api.limits.brand.perMinute).toBeLessThan(60);
     expect(manifest.shares.map((s) => [s.what, s.personal ?? false])).toEqual([
-      ["Your Papermark documents, data rooms and links: their names and addresses", false],
+      ["Your Papermark links: their addresses, and which document or data room each one shares", false],
       ["How often each link was opened, by how many people and for how long", false],
       ["Who opened each link, when and for how long, matched to people already in this brand", true],
       ["Never creates, changes, shares or deletes anything in Papermark, and never emails your visitors", false],
@@ -223,6 +226,19 @@ describe("Papermark through the MCP engine", () => {
     expect(few).toMatchObject({ ok: true, more: true });
     if (few.ok) expect(few.notes).not.toContain(stoppedEarlyNote("Papermark", 5));
     expect(toolCalls(enough.requests)).toHaveLength(2);
+  });
+
+  it("lists past 100 links, 100 a page, up to 500 when asked for that many", async () => {
+    const lots = Array.from({ length: 250 }, (_, i) => link(i));
+    const server = fakeMcpServer({ tools: tools({ list_links: (args) => page(lots, args, 100) }) });
+    const r = await live(server, { stream: "links", by: "link", limit: 500 });
+    expect(r).toMatchObject({ ok: true, more: false });
+    if (r.ok) expect(r.rows).toHaveLength(250);
+    expect(toolCalls(server.requests).map((c) => c.args)).toEqual([{ limit: 100 }, { limit: 100, cursor: "c_100" }, { limit: 100, cursor: "c_200" }]);
+    // A list in pages may ask for up to 500 rows; any other stream is cut to 100, and 501 is refused.
+    expect(checkLiveRequest(manifest, { stream: "links", by: "link", period: "last_28_days", limit: 500 }, NOW)).toMatchObject({ ok: true, query: { limit: 500 } });
+    expect(checkLiveRequest(manifest, { stream: "link_totals", by: "link", period: "last_28_days", id: "lnk_1", limit: 500 }, NOW)).toMatchObject({ ok: true, query: { limit: 100 } });
+    expect(checkLiveRequest(manifest, { stream: "links", by: "link", period: "last_28_days", limit: 501 }, NOW)).toEqual({ ok: false, error: "invalid_input" });
   });
 
   it("reads one link's totals over its whole life, as they stand", async () => {
@@ -284,6 +300,29 @@ describe("Papermark through the MCP engine", () => {
     expect(r.notes).toContain(detailNote("Papermark", 10, "person"));
   });
 
+  it("times only the brand's own people, so no call is spent on anyone else, and none without knowing who they are", async () => {
+    const crowd = Array.from({ length: 12 }, (_, i) => view(`view_c${i}`, `person${i}@example.test`, `2026-12-${String(14 - i).padStart(2, "0")}T09:00:00.000Z`));
+    const answer = { tools: tools({ list_link_views: (args: Args) => page(crowd, args, 100), get_view_analytics: (args: Args) => ({ view_id: args.view_id, total_duration_seconds: 5 }) }) };
+    // Ten newer outsiders, then the brand's one person: only that person is timed.
+    const server = fakeMcpServer(answer);
+    const asked: string[][] = [];
+    const r = await live(server, { stream: "link_views", by: "person", id: "lnk_1" }, async (values) => {
+      asked.push([...values]);
+      return new Set(values.filter((v) => v === "person11@example.test"));
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(toolCalls(server.requests).filter((c) => c.name === "get_view_analytics").map((c) => c.args.view_id)).toEqual(["view_c11"]);
+    expect(r.rows.find((row) => row.view === "view_c11")?.pmViewSeconds).toBe(5);
+    expect(asked).toHaveLength(1);
+    // Every named person was timed (each has one view): no note says otherwise.
+    expect(r.notes).not.toContain(detailNote("Papermark", 10, "person"));
+    // Not told who is in the brand: nobody is timed.
+    const blind = fakeMcpServer(answer);
+    await live(blind, { stream: "link_views", by: "person", id: "lnk_1" }, null);
+    expect(toolCalls(blind.requests).some((c) => c.name === "get_view_analytics")).toBe(false);
+  });
+
   it("turns Papermark's error envelope into codes: a refused or narrow token, a plan without the API, and slow down", async () => {
     const refuse = (code: string) => tools({ list_links: () => envelope(code), get_link_analytics: () => envelope(code) });
     for (const [code, ours] of [
@@ -291,11 +330,14 @@ describe("Papermark through the MCP engine", () => {
       ["forbidden", "token_refused"],
       ["plan_restriction", "plan_refused"],
       ["rate_limit_exceeded", "rate_limited"],
-      ["not_found", "query_refused"],
+      ["not_found", "not_found"],
+      ["something_else", "query_refused"],
     ] as const) {
       expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: refuse(code) }))), code).toMatchObject({ ok: false, code: ours });
       expect(await live(fakeMcpServer({ tools: refuse(code) }), { stream: "link_totals", by: "link", id: "lnk_1" }), code).toMatchObject({ ok: false, code: ours });
     }
+    // Papermark's slow down names no wait in a field: calls wait a minute, not the 15 for a server with no Retry-After.
+    expect(await live(fakeMcpServer({ tools: refuse("rate_limit_exceeded") }), { stream: "link_totals", by: "link", id: "lnk_1" })).toEqual({ ok: false, code: "rate_limited", retryAfterSec: 60 });
     // The same codes when the server answers the whole request with a status.
     expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools(), status: 401 })))).toMatchObject({ ok: false, code: "token_refused" });
     expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools(), status: 403 })))).toMatchObject({ ok: false, code: "token_refused" });
@@ -393,6 +435,15 @@ describe("connecting Papermark, and who reads what", () => {
     expect(toolCalls(server.requests).some((c) => c.name === "list_link_views")).toBe(false);
   });
 
+  it("reads a link that isn't there, or a data room link's totals, as not found, and leaves the connection well", async () => {
+    await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
+    for (let i = 0; i < 6; i++) {
+      expect(await readLiveFor(A, admin, ID, { stream: "link_totals", by: "link", period: "last_28_days", id: "lnk_6" }, deps())).toMatchObject({ ok: false, status: 404, error: "not_found" });
+    }
+    expect(db.raw("data_connections", ID)!.health).toMatchObject({ state: "ok", failures: 0, pausedUntil: null });
+    expect(await readLiveFor(A, admin, ID, { stream: "links", by: "link", period: "last_28_days" }, deps())).toMatchObject({ ok: true });
+  });
+
   it("with personal data on, names only this brand's people, by contact id, and counts the rest", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
@@ -404,8 +455,9 @@ describe("connecting Papermark, and who reads what", () => {
       { view: "view_5", person: ada, viewedAt: "2026-12-14T09:00:00.000Z", pmViewSeconds: 240 },
       { view: "view_3", person: ada, viewedAt: "2026-12-10T08:15:00.000Z", pmViewSeconds: null },
     ]);
-    // Ben is nobody here, and Cy is brand B's: counted once each, never shown.
+    // Ben is nobody here, and Cy is brand B's: counted once each, never shown, and never timed.
     expect(r.value.unmatchedPeople).toBe(2);
+    expect(toolCalls(server.requests).filter((c) => c.name === "get_view_analytics").map((c) => c.args.view_id)).toEqual(["view_5"]);
     expect(r.value.notes).toEqual(expect.arrayContaining([unmatchedNote(2), unnamedNote, listedNowNote("Papermark")]));
     expect(JSON.stringify(r)).not.toMatch(/example\.test|Madeupton|Made-up Fund/);
     expect(r.value.meanings.pmViewSeconds?.name).toBe("Time viewing");

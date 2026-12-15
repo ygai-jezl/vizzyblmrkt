@@ -34,7 +34,9 @@ describe("checkLiveRequest", () => {
     expect(checkLiveRequest(manifest, { ...q, from: "2026-11-21", to: "2026-11-20" }, NOW)).toEqual({ ok: false, error: "bad_dates" });
     expect(checkLiveRequest(manifest, { ...q, to: "2026-11-22" }, NOW)).toEqual({ ok: false, error: "bad_dates" });
     expect(checkLiveRequest(manifest, { ...q, from: "2026-02-30" }, NOW)).toEqual({ ok: false, error: "bad_dates" });
-    expect(checkLiveRequest(manifest, { ...q, limit: "101" }, NOW)).toEqual({ ok: false, error: "invalid_input" });
+    expect(checkLiveRequest(manifest, { ...q, limit: "501" }, NOW)).toEqual({ ok: false, error: "invalid_input" });
+    // Past 100 is a list in pages' only: any other stream is cut to 100.
+    expect(checkLiveRequest(manifest, { ...q, limit: "101" }, NOW)).toMatchObject({ ok: true, query: { limit: 100 } });
     expect(checkLiveRequest(manifest, { ...q, token: "x" }, NOW)).toEqual({ ok: false, error: "invalid_input" });
     expect(checkLiveRequest(manifest, { ...q, limit: "10" }, NOW)).toMatchObject({ ok: true, query: { limit: 10 } });
   });

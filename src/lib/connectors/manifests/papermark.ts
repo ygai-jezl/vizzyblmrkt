@@ -33,7 +33,7 @@ import type { ConnectorManifestInput } from "../manifest";
  */
 const SERVER = "https://mcp.papermark.com/mcp";
 
-/** Papermark's lists: up to 5 pages of the rows asked for, through next_cursor. */
+/** Papermark's lists: up to 5 pages of 100, through next_cursor, so a read lists up to 500. */
 const PAGES = { arg: "cursor", next: "next_cursor", maxPages: 5 };
 
 // Typed rather than `satisfies`: its streams' keys differ, which a literal type can't hold in one list.
@@ -64,7 +64,8 @@ export const papermarkManifest: ConnectorManifestInput = {
         },
       },
       verify: { tool: "list_links", args: { limit: 1 } },
-      toolErrors: { code: "error.code", plan: ["plan_restriction"], token: ["unauthorized", "forbidden"], rate: ["rate_limit_exceeded"] },
+      // A link that isn't there (deleted, or a data room link, which has no totals) is not_found: the connection stays well.
+      toolErrors: { code: "error.code", plan: ["plan_restriction"], token: ["unauthorized", "forbidden"], rate: ["rate_limit_exceeded"], missing: ["not_found"] },
       permissions: ["Read Only"],
       steps: ["In Papermark, open Settings, then API Tokens. Make a token with the Read Only preset, then paste it here."],
     },
@@ -83,7 +84,7 @@ export const papermarkManifest: ConnectorManifestInput = {
   verify: { method: "POST", url: SERVER, hook: "mcp.verify" },
   shares: [
     {
-      what: "Your Papermark documents, data rooms and links: their names and addresses",
+      what: "Your Papermark links: their addresses, and which document or data room each one shares",
       direction: "read",
       where: "Read live when you ask. Nothing is kept.",
       needs: ["Read Only"],

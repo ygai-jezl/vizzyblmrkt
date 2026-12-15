@@ -60,8 +60,20 @@ produces: [{
 ```
 
 - Paths are names joined by dots, or `$` for the value itself. A number's path that names a list
-  counts its items. Fills: `from`, `to`, `limit`, `account`, `page` and `pageUrl`; a stream whose
-  call takes a page lists `page` in `liveFilters` and is read for one page only.
+  counts its items. Fills: `from`, `to`, `fromTime`, `toTime`, `limit`, `account`, `page`,
+  `pageUrl` and `id`; a stream whose call takes a page lists `page` in `liveFilters` and is read for
+  one page only, and one that takes an `id` lists `id` and is read for that one thing only.
+- A list in pages names its `cursor` (the argument it sends, the path to the next one, at most 10
+  pages); it then lists up to 500 rows a read. `oneRow` reads an object as one row. `detail` makes
+  one more call per row for numbers the list lacks, at most 20 a read, the newest per `latestPer`.
+- Besides numbers, a stream can be `records` (the tool's own things, no numbers) or `events` (rows
+  that name one person by email and say when, in `at`). A stream with a key that joins on `person`
+  is `personal`, with a `personal` shares line: it is offered only while
+  `CONNECTOR_PERSONAL_DATA_ENABLED` is on, and its emails are matched to the brand's own people on
+  the server (`src/lib/connectors/people.ts`), so no email leaves. Vizzy's generic reads take
+  numbers only.
+- `toolErrors` says where a refusing tool names its reason, and which reasons mean a plan without
+  the API (with `planNeeded`), a refused key, slow down, or an item that isn't there.
 - An MCP stream is collected by day only, one row of totals a day, and at most one stream is
   collected. A day the tool doesn't list is kept with no numbers, never as zero.
 - The schema refuses an MCP connector with hooks of its own, a server off its hosts, a stream with

@@ -38,6 +38,8 @@ const MAX_TOOL_PAGES = 3;
 export type McpTarget = Pick<ConnectorCall, "connection" | "token"> & { manifest: ConnectorCall["manifest"] & Partial<Pick<ConnectorManifest, "connect">>; url: string };
 
 type Fail = HookFailure;
+/** A tool's own slow down names no wait, and limits are counted by the minute: calls wait one minute. */
+const TOOL_RATE_WAIT_SEC = 60;
 const failed = (code: ConnectorErrorCode, retryAfterSec: number | null = null): Fail => ({ ok: false, code, retryAfterSec });
 
 /** A tool's result, as MCP gives it: its content blocks, its structured content, and whether it is an error. */
@@ -120,6 +122,7 @@ export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
+  if (rules.missing?.includes(reason)) return "not_found";
   return "query_refused";
 }
 
@@ -169,7 +172,10 @@ export class McpSession {
     if (!r.ok) return r;
     const body = r.result as { content?: unknown; structuredContent?: unknown; isError?: unknown } | null;
     if (!body || typeof body !== "object") return failed("bad_response");
-    if (body.isError === true) return failed(toolRefusal(this.target.manifest, Array.isArray(body.content) ? body.content : []));
+    if (body.isError === true) {
+      const code = toolRefusal(this.target.manifest, Array.isArray(body.content) ? body.content : []);
+      return failed(code, code === "rate_limited" ? TOOL_RATE_WAIT_SEC : null);
+    }
     return { ok: true, result: { content: Array.isArray(body.content) ? body.content : [], ...(body.structuredContent !== undefined ? { structuredContent: body.structuredContent } : {}), isError: false } };
   }
 

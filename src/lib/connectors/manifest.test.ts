@@ -336,7 +336,7 @@ describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
   };
 
   it("caps a read by month at 13 whole months, beside the 93 days and 100 rows every read keeps", () => {
-    expect(LIVE_LIMITS).toEqual({ maxDays: 93, maxMonths: 13, maxRows: 100, maxBytes: 512 * 1024 });
+    expect(LIVE_LIMITS).toEqual({ maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 });
     expect(LIVE_BY_JOINS.month).toBe("day");
     expect(issues(byMonth({ maxMonths: 13 }))).toEqual([]);
     expect(issues(byMonth({ maxMonths: 14 })).join(" ")).toMatch(/maxMonths/);
@@ -528,6 +528,10 @@ describe("records, events and reads for one id", () => {
     views(nobody).joins = {};
     views(nobody).liveBy = ["link"];
     expect(issues(nobody).join()).toContain("an events stream has one key that joins on person");
+    // A personal stream of any shape matches its people through a key that joins on person.
+    const unmatched = rooms();
+    unmatched.produces[0]!.personal = true;
+    expect(issues(unmatched).join()).toContain("a personal stream has a key that joins on person");
     const unsaid = rooms();
     unsaid.shares = unsaid.shares.filter((s) => !s.personal);
     expect(issues(unsaid).join()).toContain("a personal stream and a personal shares line come together");

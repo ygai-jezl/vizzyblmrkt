@@ -16,7 +16,7 @@ import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
 import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, streamOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
-import { matchPeople } from "./people";
+import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
@@ -104,7 +104,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * client or its identities project, or that project being full, 503; the rest 502.
  */
 export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean; plan?: string | null }): ServiceResult<never> {
-  const status = code === "busy" ? 429 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
+  const status = code === "busy" ? 429 : code === "not_found" ? 404 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
 
@@ -1016,7 +1016,9 @@ export async function readLiveFor(
   const checked = checkLiveRequest(u.manifest, rawQuery, now);
   if (!checked.ok) return refuse(400, checked.error);
   const q = checked.query;
-  const read0 = forMethod(u.conn, await readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token, query: q }, deps));
+  // One lookup of the brand's people for the read: calls spent on a person go only to them, and the answer is matched with it.
+  const people = brandPeople(ctx, deps.db);
+  const read0 = forMethod(u.conn, await readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token, query: q, people: people.inBrand }, deps));
   if (!read0.ok && read0.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const r = read0.ok ? read0 : { ...read0, code: await partFailure(u.conn, read0.code, byOf(actor), deps) };
@@ -1026,7 +1028,7 @@ export async function readLiveFor(
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
   if (!r.ok) return connectionRefusal(u.conn, r.code);
   const stream = streamOf(u.manifest, q.stream);
-  return { ok: true, status: 200, value: stream ? await matchPeople(ctx, stream, r.answer, deps.db) : r.answer };
+  return { ok: true, status: 200, value: stream ? await matchPeople(ctx, stream, r.answer, deps.db, people) : r.answer };
 }
 
 // --- Picking what a signed in connection reads -------------------------------------------------

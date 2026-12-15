@@ -13,22 +13,45 @@ export function loginPath(next?: string): string {
 }
 
 /**
- * Clears the server session and Firebase sign-in, then goes to /login. With `next`, a path on this
- * copy checked by safeNextPath, the fresh sign-in comes back there (afterSignInPath reads it).
+ * The server's sign out. `keepBrand` keeps the brand chosen, for Sign in again: a plain sign out
+ * starts the next session at the person's home brand.
  */
-export function useSignOut(next?: string): () => Promise<void> {
+export function signOutUrl(o: { keepBrand?: boolean } = {}): string {
+  return o.keepBrand ? "/api/auth/session?keep=brand" : "/api/auth/session";
+}
+
+function useSignOutTo(next: string | undefined, keepBrand: boolean): () => Promise<void> {
   const router = useRouter();
   const login = loginPath(next);
   return async function logout() {
-    await fetch("/api/auth/session", { method: "DELETE" });
+    await fetch(signOutUrl({ keepBrand }), { method: "DELETE" });
     try {
       await signOut(getClientAuth());
     } catch {
-      // ignore — the server session cookie is already cleared
+      // ignore: the server session cookie is already cleared
     }
     router.push(login);
     router.refresh();
   };
+}
+
+/**
+ * Clears the server session and Firebase sign-in, then goes to /login. With `next`, a path on this
+ * copy checked by safeNextPath, the fresh sign-in comes back there (afterSignInPath reads it).
+ * The next session starts at the person's home brand.
+ */
+export function useSignOut(next?: string): () => Promise<void> {
+  return useSignOutTo(next, false);
+}
+
+/**
+ * Sign in again, for a screen that needs a recent sign in (making a key): signs out, and the fresh
+ * sign in comes back to `next` in the brand it left, so a path that names one of the brand's
+ * ideas still opens. The server checks that brand against whoever signs in, as it does for every
+ * brand switch, and falls back to their home brand.
+ */
+export function useSignInAgain(next: string): () => Promise<void> {
+  return useSignOutTo(next, true);
 }
 
 export function LogoutButton({ variant = "link" }: { variant?: "link" | "icon" }) {

@@ -1019,7 +1019,6 @@ export function mcpOAuthOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & 
   return mcp && mcp.auth.kind === "oauth" ? (mcp as McpMethod & { auth: McpOAuth }) : null;
 }
 
-/** The mcp method of a manifest when it connects with a pasted key; else null. */
 /**
  * What one account a sign in to an MCP server picks is called (ADR-0046): the manifest's noun, else
  * "account". Null for a connector whose sign in picks none, and for every other connector.
@@ -1029,6 +1028,7 @@ export function mcpAccountNoun(m: Pick<ConnectorManifest, "connect">): string | 
   return accounts ? (accounts.noun ?? "account") : null;
 }
 
+/** The mcp method of a manifest when it connects with a pasted key; else null. */
 export function mcpKeyOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) | null {
   const mcp = mcpMethod(m);
   return mcp && mcp.auth.kind === "bearer" ? (mcp as McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) : null;

@@ -43,7 +43,8 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
  *   in a list Papermark cut short) keeps the last check and records the try with its time, so the
  *   next round goes by the later of the two and an item that keeps failing never holds up the rest.
  *   Our own limiter's busy is no fault of the item: the round stops and the item stays due, to go
- *   first next time. With room views off nothing is called or written.
+ *   first next time. Our own lookup of who is in the brand failing (people_unavailable) keeps no try
+ *   either, so the item stays due. With room views off nothing is called or written.
  *
  * The budget, in requests (a read is 4 with Papermark's session, one more for each further page and
  * each view timed): the list is 4, an item's totals 4, and who opened it 4 more plus up to 10 timed,
@@ -66,8 +67,11 @@ export const ROOM_VIEWS_LIMIT: RateLimitConfig = { prefix: "raise_room_views", b
 
 /** Answers that say to slow down (Papermark's limit, our own limiter's busy, or calls paused on the connection): a round stops at the first. */
 const SLOW_DOWN: ReadonlySet<string> = new Set(["rate_limited", "busy", "paused"]);
-/** Our own limiter: no fault of the item, so no try is kept and it stays due. */
-const OUR_LIMIT = "busy";
+/**
+ * Our own side failing, no fault of the item, so no try is kept and it stays due: our own limiter's
+ * busy, and our own lookup of who is in the brand failing (people_unavailable).
+ */
+const OURS: ReadonlySet<string> = new Set(["busy", "people_unavailable"]);
 
 export interface RoomViewsDeps {
   db?: FirestoreLike;
@@ -248,11 +252,12 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   const empty = (link: string, state: RoomViews["state"]): RoomViews => ({ at: at(), link, state, views: null, viewers: null, seconds: null, people: [], others: 0 });
   const writes: RoomViewsWrite[] = inRoom.map(([itemId, s]) => ({ itemId, views: empty(s.link, "in_room") }));
   /**
-   * A check that couldn't finish: kept as a try beside the last check, but never for our own limiter's
-   * busy, which leaves the item due to go first next time. An answer that says to slow down ends the round.
+   * A check that couldn't finish: kept as a try beside the last check, but never for our own side
+   * failing (our limiter's busy, or our lookup of who is in the brand), which leaves the item due to go
+   * first next time. An answer that says to slow down ends the round.
    */
   const tried = (itemId: string, link: string, state: RoomViewsTriedState, code: string | null) => {
-    if (code !== OUR_LIMIT) writes.push({ itemId, tried: { at: at(), link, state } });
+    if (!code || !OURS.has(code)) writes.push({ itemId, tried: { at: at(), link, state } });
     round.failures.push({ itemId, state, code });
     round.failed += 1;
     if (code && SLOW_DOWN.has(code)) round.stopped = "slow_down";

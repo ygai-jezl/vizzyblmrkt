@@ -333,8 +333,9 @@ describe("checking a Papermark item", () => {
     answers.totals = TOTALS;
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     clock = new Date(NOW.getTime() + 2 * HOUR);
-    answers.people = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "people_unavailable" }] };
-    expect(await checkRoomViews(ACME, ["s_key_numbers"], deps())).toMatchObject({ recorded: 1, failed: 1, failures: [{ state: "failed", code: "people_unavailable" }] });
+    // Papermark refusing who opened it (YouGrow's own lookup failing keeps no try: tested below).
+    answers.people = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "timeout" }] };
+    expect(await checkRoomViews(ACME, ["s_key_numbers"], deps())).toMatchObject({ recorded: 1, failed: 1, failures: [{ state: "failed", code: "timeout" }] });
     expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
     expect((await stored()).items.s_key_numbers!.viewsTried).toEqual({ at: clock.toISOString(), link: LINK, state: "failed" });
   });
@@ -815,6 +816,22 @@ describe("a check that can't finish", () => {
     expect(staleViews(after, new Date(NOW.getTime() + 60_000))).toEqual(["s_key_numbers", "s_cap_table", "s_forecast"]);
     // Check again says to try in a minute.
     expect(await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps())).toEqual({ status: 503, body: { error: "views_later" } });
+  });
+
+  it("keeps no try when YouGrow's own lookup of who is in the brand fails: the last check stays and the item stays due", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    const before = (await stored()).items.s_key_numbers;
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    answers.people = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "people_unavailable" }] };
+    const round = await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    expect(round).toMatchObject({ recorded: 0, failed: 1, failures: [{ itemId: "s_key_numbers", state: "failed", code: "people_unavailable" }] });
+    expect((await stored()).items.s_key_numbers).toEqual(before);
+    expect(staleViews(await stored(), new Date(clock.getTime() + 60_000), undefined, true)).toEqual(["s_key_numbers"]);
+    // Check again says so; its words claim nothing about what shows, since the last check does.
+    expect(await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps())).toMatchObject({ status: 503, body: { error: "views_people" } });
+    expect((await stored()).items.s_key_numbers!.viewsTried).toBeUndefined();
+    expect(ROOM_MESSAGES.views_people).not.toContain("shown");
   });
 
   it("Check again says what happened: too many requests, slow, paused, people, a list cut short, or another refusal", async () => {

@@ -1,4 +1,4 @@
-import { CONNECTOR_ERRORS, PEOPLE_UNAVAILABLE } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
 import type { RoomFileCheck, RoomFileView, RoomGroup, RoomKit, RoomStatus, RoomViewsTriedView, RoomViewsView, RoomWhere } from "./types";
 
 /**
@@ -98,7 +98,7 @@ export const ROOM_MESSAGES: Readonly<Record<string, string>> = {
   views_later: "Papermark can't be checked just now: too many requests. Try again in a minute.",
   views_slow: "Papermark was slow to answer, or couldn't be reached. Try again in a minute.",
   views_paused: "The Papermark connection is paused, so nothing was checked. See it on Settings › Connections › Connected.",
-  views_people: PEOPLE_UNAVAILABLE,
+  views_people: "YouGrow couldn't check who is in this brand just now, so this check didn't finish. Try again in a minute.",
   views_cut_short: "Papermark has more links than one check reads, and this one wasn't among them, so it couldn't be checked.",
   views_failed: "Papermark refused the check, or its answer couldn't be read. Check the Papermark connection on Settings › Connections › Connected, then try again.",
 };

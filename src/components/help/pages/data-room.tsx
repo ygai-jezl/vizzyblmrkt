@@ -192,8 +192,8 @@ export default function DataRoomHelp({
             </li>
             <li>
               A link to one document inside a data room (it has /d/ after the link&apos;s id) shows no totals and no one: Papermark counts
-              views for the data room&apos;s own link, whichever document someone opened. Add that link as an item to see who opened the
-              room.
+              views for the data room&apos;s own link, whichever document someone opened. When your YouGrow names people, add that link
+              as an item to see who opened the room.
             </li>
             <li>
               It checks when someone opens the Room tab, for up to 3 items not checked for an hour (1 when it names people, so an
@@ -223,7 +223,10 @@ export default function DataRoomHelp({
                 {VW.personOpened(VW.personItem("Pitch deck", "2 days ago", "4 min"))}&quot;.
               </li>
             ) : null}
-            <li>A data room link in Papermark has no totals, so the first line says so. The people who opened it are still named.</li>
+            <li>
+              A data room link in Papermark has no totals, so the first line says so. When your YouGrow names people, those who opened it
+              are still named, or a line says to turn on Require email.
+            </li>
             <li>
               Pasting another link on the item, choosing another place for where it lives or clearing it{roomDrive ? ", or picking a file from Drive," : ""} drops
               the last check.
@@ -232,9 +235,10 @@ export default function DataRoomHelp({
           <Messages
             rows={[
               [VW.needsEmail, "Papermark only knows who someone is from the email they type. Turn on Require email on that link in Papermark, and Verify email so Papermark checks it."],
-              [VW.noTotals, "Papermark counts views for a document link only. Who opened it is still shown when your YouGrow names people."],
+              [VW.noTotals, "Papermark gives totals only for a document link. Who opened it is still shown when your YouGrow names people."],
               [VW.noLinkTotals, "Papermark had no totals for that document link when YouGrow asked. The next check asks again."],
               [VW.inRoom, "Add the data room's own link, the one without /d/ and a document after it, as another item that lives in Papermark."],
+              [VW.inRoomNoNames, "A data room's own link shows no totals either, and shows who opened the room only when your YouGrow names people."],
               [VW.notListed, "Check the item has the link Papermark gives you for sharing, from the account you connected."],
               [VW.noConnection, `Connect Papermark from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
               [VW.peopleMore, "One check reads a link's newest 500 views, so people who only opened it before those aren't listed."],

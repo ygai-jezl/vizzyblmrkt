@@ -719,6 +719,11 @@ describe("matching an item to a Papermark link", () => {
     expect(openedBy(roomView(await stored(), undefined, { views: true, people: true }), ada).map((o) => o.item)).not.toContain(shown.name);
     const vizzy = (await roomAgentRead(ACME, deps())).body as RoomForVizzy;
     expect(vizzy.items.find((i) => i.id === "s_forecast")!.opened).toEqual([ROOM_VIEWS_WORDS.inRoom]);
+    // While no one is named, the data room's own link would show nothing either: no promise of names.
+    expect(viewsLines(shown.views!, NOW.getTime(), false)).toEqual([ROOM_VIEWS_WORDS.inRoomNoNames]);
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    expect(((await roomAgentRead(ACME, deps())).body as RoomForVizzy).items.find((i) => i.id === "s_forecast")!.opened).toEqual([ROOM_VIEWS_WORDS.inRoomNoNames]);
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     // The next check replaces it, alone in a round, with no call at all.
     clock = new Date(NOW.getTime() + 2 * HOUR);
     await checkRoomViews(ACME, ["s_forecast"], deps());
@@ -752,6 +757,13 @@ describe("matching an item to a Papermark link", () => {
     expect((await stored()).items.s_key_numbers!.views).toMatchObject({ views: null, viewers: null, dataroom: true });
     // It says a data room link keeps no totals.
     expect(viewsLines(itemOf(await tab(), "s_key_numbers").views!, NOW.getTime(), false)).toEqual([ROOM_VIEWS_WORDS.noTotals]);
+    // On a check that asked who opened it and named no one, it says how to have Papermark name them, as a document link does.
+    const W = ROOM_VIEWS_WORDS;
+    const dr = { state: "ok" as const, views: null, viewers: null, people: [], others: 0, dataroom: true, withPeople: true };
+    expect(viewsLines(dr, NOW.getTime(), true)).toEqual([W.noTotals, W.needsEmail]);
+    expect(viewsLines({ ...dr, withPeople: false }, NOW.getTime(), true)).toEqual([W.noTotals]);
+    expect(viewsLines({ ...dr, others: 2 }, NOW.getTime(), true)).toEqual([W.noTotals, W.outside(2)]);
+    expect(viewsLines(dr, NOW.getTime(), false)).toEqual([W.noTotals]);
   });
 });
 

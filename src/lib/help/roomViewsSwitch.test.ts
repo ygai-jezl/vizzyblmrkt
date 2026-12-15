@@ -47,7 +47,13 @@ describe("the data room's Papermark help switch", { timeout: 30_000 }, () => {
     expect(on).toContain("Papermark checks that the email is theirs only when Verify email is on for the link");
     expect(on).toContain("counted with everyone else");
     expect(on).toContain("One check reads a link's newest 500 views");
-    for (const line of [VW.needsEmail, VW.peopleMore, VW.untimed, VW.cutShort, VW.failed, VW.noTotals, VW.noLinkTotals, VW.inRoom, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    for (const line of [VW.needsEmail, VW.peopleMore, VW.untimed, VW.cutShort, VW.failed, VW.noTotals, VW.noLinkTotals, VW.inRoom, VW.inRoomNoNames, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    // A data room's own link names people only when this copy names them, and gives no totals.
+    expect(on).toContain("When your YouGrow names people, add that link as an item to see who opened the room.");
+    expect(on).toContain("Papermark gives totals only for a document link.");
+    expect(VW.inRoomNoNames).not.toContain("who opened");
+    expect(on).toContain("The same goes when YouGrow can't check who is in your People.");
+    expect(on).toContain("Nothing new was kept. The last check that finished still shows.");
     // A document inside a data room shows no one; a round is 1 item while it names people; our own limit doesn't make an item wait.
     expect(on).toContain("A link to one document inside a data room (it has /d/ after the link's id) shows no totals and no one");
     expect(on).toContain("(1 when it names people, so an admin's Check again still fits in Papermark's limit)");

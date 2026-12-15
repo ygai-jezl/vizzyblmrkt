@@ -7,6 +7,7 @@ import {
   type RegisterDomainResult,
 } from "@/lib/security/recaptcha";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { isLiveClaim, parsePageTagClaims } from "@/lib/types/pageTag";
 import type { DomainOwnership } from "@/lib/types/tenant";
 
 /**
@@ -42,11 +43,26 @@ export interface ProvisionWebRoutingResult {
 }
 
 /**
+ * Whether another brand holds `origin` as a page address proven by a tag, with a fresh proof
+ * (src/lib/types/pageTag.ts isLiveClaim). Only a weak proof (email_match, mandrill_dns) asks.
+ */
+async function liveTagHoldByOther(origin: string, tenantId: string, now: string, db?: FirestoreLike): Promise<boolean> {
+  const nowMs = Date.parse(now);
+  for (const other of await getTenantsByPageTagOrigin(origin, db)) {
+    if (other.id === tenantId) continue;
+    const claim = parsePageTagClaims(other.pageTagClaims).find((c) => c.origin === origin);
+    if (claim && isLiveClaim(claim, nowMs)) return true;
+  }
+  return false;
+}
+
+/**
  * Take `origin` off every other brand that proved it by a tag (src/lib/tenant/pageTags.ts), with a
- * revoke line each, whatever SITES_TAG_VERIFY_ENABLED says: proving an origin by DNS beats a tag on
- * its home page, so a tag never keeps an origin from its DNS owner. Pages there stop working for
- * those brands within a minute. A failure here never undoes the grant: the tag holder's next weekly
- * check finds the origin routed to another brand and drops it then.
+ * revoke line each, whatever SITES_TAG_VERIFY_ENABLED says. Only for `dns_txt`: a record carrying
+ * this brand's own token on the domain's DNS beats a tag on its home page, so a tag never keeps an
+ * origin from its DNS owner. Pages there stop working for those brands within a minute. A failure
+ * here never undoes the grant: the tag holder's next weekly check finds the origin routed to
+ * another brand and drops it then.
  */
 async function releaseTagHolds(origin: string, tenantId: string, now: string, db?: FirestoreLike): Promise<number> {
   let released = 0;
@@ -84,6 +100,13 @@ export async function provisionWebRouting(
   if (await globalOriginConflict(origin, input.tenantId, input.db)) {
     return { ok: false, reason: "origin_conflict" };
   }
+  // Only a DNS record with this brand's own token is strong enough to take an origin off a brand
+  // that proved it by a tag. An email address on the domain, or a sending domain verified on the
+  // shared email account, is not: while another brand's tag proof is fresh, those wait.
+  const strong = input.ownership.method === "dns_txt";
+  if (!strong && (await liveTagHoldByOther(origin, input.tenantId, input.now, input.db))) {
+    return { ok: false, reason: "origin_conflict" };
+  }
 
   const { added } = await addAllowedOrigin(input.tenantId, origin, input.db);
   const registrar = input.registrar ?? registerRecaptchaDomain;
@@ -102,7 +125,7 @@ export async function provisionWebRouting(
     input.db,
   );
 
-  const tagHoldsReleased = await releaseTagHolds(origin, input.tenantId, input.now, input.db);
+  const tagHoldsReleased = strong ? await releaseTagHolds(origin, input.tenantId, input.now, input.db) : 0;
 
   return { ok: true, origin, allowedOriginsAdded: added, recaptcha, ...(tagHoldsReleased ? { tagHoldsReleased } : {}) };
 }

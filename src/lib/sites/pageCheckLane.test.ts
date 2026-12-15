@@ -77,7 +77,7 @@ describe("runPageChecks", () => {
     await connectPage(A, "spring", "https://fernhill.base44.app/join", "live", { db, nowMs: NOW - 2 * DAY });
     const brand = tenant({
       pageTagOrigins: ["https://fernhill.base44.app"],
-      pageTagClaims: [{ origin: "https://fernhill.base44.app", token: "a".repeat(32), state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-12T00:00:00Z" }],
+      pageTagClaims: [{ origin: "https://fernhill.base44.app", token: "a".repeat(32), state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-12T00:00:00Z", lastFoundAt: "2026-12-12T00:00:00Z" }],
     } as Partial<Tenant>);
     const read = vi.fn(async () => `<div data-vizzybl-campaign="spring"></div>`);
     await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [brand], clock: () => NOW, read });

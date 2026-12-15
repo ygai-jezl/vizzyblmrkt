@@ -127,8 +127,17 @@ async function runCheck(
   const now = deps.now ?? new Date().toISOString();
   let result: TagResult = await checkTag(claim.origin, claim.token, deps.read);
   if (result === "found" && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs: Date.parse(now), mine: claim }))) result = "taken";
-  const kept = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
+  let kept = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
   if (!kept) return null;
+  // Newly proven (or proven again): ask once more who holds the origin, now that this proof is
+  // written. A DNS grant or another brand's proof that landed while the page was being read is seen
+  // here, or it sees this proof itself; either way one brand ends up with the origin.
+  if (kept.claim.state === "proven" && !kept.wasProven && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs: Date.parse(now), mine: kept.claim }))) {
+    result = "taken";
+    const dropped = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
+    if (!dropped) return null;
+    kept = { claim: dropped.claim, wasProven: false };
+  }
   const proven = kept.claim.state === "proven";
   if (proven !== kept.wasProven) {
     forgetBrandOrigins(tenantId);

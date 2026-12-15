@@ -23,9 +23,9 @@ export const MAX_TAG_CLAIMS_KEPT = 20;
 export const TAG_MISSES_TO_DROP = 2;
 
 /**
- * How long a proven address counts after its last check. The weekly check keeps it fresh, so this is
- * two checks and two days of slack: an address whose checks stopped (the switch off for a while, or
- * the lane behind) lapses by itself rather than taking sign-ups on an old proof.
+ * How long a proven address counts after a check last found its tag. The weekly check keeps it
+ * fresh, so this is two checks and two days of slack: an address whose checks stopped (the switch off
+ * for a while, or the lane behind) lapses by itself rather than taking sign-ups on an old proof.
  */
 export const TAG_FRESH_MS = 16 * 24 * 60 * 60_000;
 
@@ -53,6 +53,8 @@ export const PageTagClaimSchema = z.object({
   addedBy: z.string().max(128).optional(),
   provenAt: z.string().max(40).optional(),
   lastCheckAt: z.string().max(40).optional(),
+  /** When a check last found the tag: what keeps a proof fresh (TAG_FRESH_MS). A miss never moves it. */
+  lastFoundAt: z.string().max(40).optional(),
   lastResult: z.enum(TAG_RESULTS).optional(),
   /** Checks in a row that missed the tag since it was last seen. */
   misses: z.number().int().min(0).max(100).optional(),
@@ -80,9 +82,9 @@ export function provenTagOrigins(claims: readonly PageTagClaim[]): string[] {
   return claims.filter((c) => c.state === "proven").map((c) => c.origin);
 }
 
-/** When a claim was last seen with its tag: its last check, else when it was proven. */
+/** When a claim was last seen with its tag: the last check that found it, else when it was proven. */
 function lastSeenMs(claim: PageTagClaim): number {
-  const at = Date.parse(claim.lastCheckAt ?? claim.provenAt ?? "");
+  const at = Date.parse(claim.lastFoundAt ?? claim.provenAt ?? "");
   return Number.isFinite(at) ? at : Number.NEGATIVE_INFINITY;
 }
 

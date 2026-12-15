@@ -107,7 +107,7 @@ export async function setPageTagResult(
     let claim: PageTagClaim;
     if (input.result === "found") {
       const { droppedAt: _a, droppedWhy: _b, ...rest } = checked;
-      claim = { ...rest, state: "proven", provenAt: current.state === "proven" && current.provenAt ? current.provenAt : input.now, misses: 0 };
+      claim = { ...rest, state: "proven", provenAt: current.state === "proven" && current.provenAt ? current.provenAt : input.now, lastFoundAt: input.now, misses: 0 };
     } else if (input.result === "taken") {
       claim = { ...checked, state: "dropped", droppedAt: input.now, droppedWhy: "taken" };
     } else if (current.state === "proven") {

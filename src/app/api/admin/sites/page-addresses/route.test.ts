@@ -15,11 +15,11 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   getDb: () => store.db,
 }));
 const pages = vi.hoisted(() => ({ html: null as string | null, read: vi.fn() }));
-vi.mock("@/lib/sites/pageCheck", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/sites/pageCheck")>()),
-  readPage: (url: string, allowed: readonly string[]) => {
-    pages.read(url, allowed);
-    return Promise.resolve(pages.html);
+vi.mock("@/lib/security/ssrf", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/security/ssrf")>()),
+  safeFetch: (url: string, _init: unknown, opts: { allowedOrigins?: readonly string[] }) => {
+    pages.read(url, opts.allowedOrigins);
+    return Promise.resolve(pages.html === null ? new Response("gone", { status: 404 }) : new Response(pages.html, { headers: { "content-type": "text/html; charset=utf-8" } }));
   },
 }));
 

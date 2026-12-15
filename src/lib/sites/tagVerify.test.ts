@@ -99,6 +99,20 @@ describe("findTag", () => {
     expect(findTag(`<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <!-- a note -->\n    <link rel="icon" href="/x.png">\n    ${tagHtml(TOKEN)}\n  </head>`, TOKEN)).toBe("found");
   });
 
+  it("reads an end tag's quotes as a browser does, so a quoted > in one hides nothing", () => {
+    const bare = `<meta name=${TAG_NAME} content=${TOKEN}>`;
+    expect(findTag(page(`</p x="${bare}">`), TOKEN)).toBe("missing");
+    expect(findTag(page(`<script>x</script x="${bare}">`), TOKEN)).toBe("missing");
+    expect(findTag(page(`<title>x</title y='${bare}'>`), TOKEN)).toBe("missing");
+  });
+
+  it("folds only A to Z, so a Kelvin sign never makes a link, and refuses an ISO-2022 page", () => {
+    // U+212A KELVIN SIGN lower-cases to k: a browser sees an unknown element, which starts the body.
+    expect(findTag(`<head><lin\u212A rel="x">${tagHtml(TOKEN)}</head>`, TOKEN)).toBe("not_in_head");
+    expect(findTag(page(`<META NAME="${TAG_NAME.toUpperCase()}" CONTENT="${TOKEN}">`), TOKEN)).toBe("found");
+    expect(findTag(page(`\u001b$B${tagHtml(TOKEN)}`), TOKEN)).toBe("missing");
+  });
+
   it("reads a page that starts with a byte order mark", () => {
     expect(findTag(`\uFEFF${page(tagHtml(TOKEN))}`, TOKEN)).toBe("found");
   });
@@ -188,7 +202,7 @@ describe("checkTag", () => {
 
 describe("brandPageAddresses", () => {
   const NOW = Date.parse("2026-12-15T12:00:00Z");
-  const claim = (origin: string, over: Record<string, unknown> = {}) => ({ origin, token: TOKEN, state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-14T00:00:00Z", ...over });
+  const claim = (origin: string, over: Record<string, unknown> = {}) => ({ origin, token: TOKEN, state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:00:00Z", lastCheckAt: "2026-12-14T00:00:00Z", lastFoundAt: "2026-12-14T00:00:00Z", ...over });
   const tenant = {
     allowedOrigins: ["https://fernhill.example"],
     pageTagOrigins: ["https://fernhill.base44.app", "https://fernhill.example"],
@@ -209,10 +223,10 @@ describe("brandPageAddresses", () => {
     expect(brandPageAddresses({ allowedOrigins: [], pageTagOrigins: null }, NOW)).toEqual([]);
   });
 
-  it("leaves out a proven address whose last check is over 16 days old, so an old proof lapses by itself", () => {
+  it("leaves out a proven address whose tag was last found over 16 days ago, however recent a missed check", () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
     vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
-    const stale = { allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"], pageTagClaims: [claim("https://fernhill.base44.app", { lastCheckAt: "2026-11-28T11:00:00Z" })] };
+    const stale = { allowedOrigins: [], pageTagOrigins: ["https://fernhill.base44.app"], pageTagClaims: [claim("https://fernhill.base44.app", { lastFoundAt: "2026-11-28T11:00:00Z", lastCheckAt: "2026-12-10T00:00:00Z", misses: 1 })] };
     expect(brandPageAddresses(stale, NOW)).toEqual([]);
     expect(brandPageAddresses(stale, Date.parse("2026-12-14T11:00:00Z"))).toEqual(["https://fernhill.base44.app"]);
   });

@@ -3,7 +3,11 @@ import { isReservedHost } from "@/lib/domains/reservedHosts";
 import { isPlatformOrigin } from "@/lib/platform/origin";
 import { TAG_NAME, TAG_ORIGIN_RE, TAG_TOKEN_RE, liveTagOrigins, type TagResult } from "@/lib/types/pageTag";
 import { isSitesTagVerifyEnabled } from "./flags";
-import { readPage } from "./pageCheck";
+import { readTextCapped, safeFetch } from "@/lib/security/ssrf";
+import { PAGE_READ_MS } from "./pageCheck";
+
+const HOME_PAGE_BYTES = 1_000_000;
+const HOME_UA = "Mozilla/5.0 (compatible; YouGrow page check)";
 
 /**
  * Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED, Work task 34). A brand whose pages
@@ -115,8 +119,8 @@ function rawTextEnd(page: string, from: number, name: string): number {
   while (at >= 0) {
     const after = page.charAt(at + close.length);
     if (WS.test(after) || after === "/" || after === ">") {
-      const gt = page.indexOf(">", at + close.length);
-      return gt < 0 ? -1 : gt + 1;
+      const end = readStartTag(page, at + 1);
+      return end ? end.end : -1;
     }
     at = page.indexOf(close, at + 1);
   }
@@ -159,12 +163,15 @@ function carriesTag(page: string, token: string, headOnly: boolean): boolean {
       continue;
     }
     if (next === "/") {
-      let k = i + 2;
-      if (LETTER.test(page.charAt(k))) {
-        while (k < n && !WS.test(page[k]!) && page[k] !== "/" && page[k] !== ">") k += 1;
-        if (headOnly && ENDS_HEAD.has(page.slice(i + 2, k))) return false;
+      if (LETTER.test(page.charAt(i + 2))) {
+        // An end tag, read like a start tag (a browser reads its attributes too, quotes and all).
+        const endTag = readStartTag(page, i + 1);
+        if (!endTag) return false;
+        if (headOnly && ENDS_HEAD.has(endTag.name)) return false;
+        i = endTag.end;
+        continue;
       }
-      const end = page.indexOf(">", k);
+      const end = page.indexOf(">", i + 2);
       if (end < 0) return false;
       i = end + 1;
       continue;
@@ -198,7 +205,13 @@ function carriesTag(page: string, token: string, headOnly: boolean): boolean {
  */
 export function findTag(html: string, token: string): "found" | "not_in_head" | "missing" {
   if (!isTagToken(token)) return "missing";
-  const page = html.replace(/^\uFEFF/, "").toLowerCase();
+  // The page is read as UTF-8. A page in one of the ISO-2022 character sets (they switch with an
+  // escape byte) could carry what reads here as quotes and tags inside its visitors' text, so it is
+  // never read for a tag.
+  if (html.includes("\u001b")) return "missing";
+  // Only A to Z are folded, as a browser folds tag and attribute names: never a Unicode letter that
+  // lower-cases to one (the Kelvin sign to k).
+  const page = html.replace(/^\uFEFF/, "").replace(/[A-Z]+/g, (run) => run.toLowerCase());
   if (carriesTag(page, token, true)) return "found";
   return carriesTag(page, token, false) ? "not_in_head" : "missing";
 }
@@ -241,7 +254,23 @@ export function claimableOrigin(
 /** Reads an address's home page: its HTML, or null. Only that origin is ever requested. */
 export type HomePageReader = (origin: string) => Promise<string | null>;
 
-export const readHomePage: HomePageReader = (origin) => readPage(`${origin}/`, [origin]);
+export const readHomePage: HomePageReader = async (origin) => {
+  try {
+    const res = await safeFetch(
+      `${origin}/`,
+      { headers: { "User-Agent": HOME_UA, Accept: "text/html" }, signal: AbortSignal.timeout(PAGE_READ_MS) },
+      { maxRedirects: 3, allowedOrigins: [origin] },
+    );
+    // HTML only: an XHTML page is read by other rules (CDATA among them) than the ones findTag follows.
+    if (!res.ok || !/^\s*text\/html\b/i.test(res.headers.get("content-type") ?? "")) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    return await readTextCapped(res, HOME_PAGE_BYTES);
+  } catch {
+    return null;
+  }
+};
 
 /** Look for the tag on the address's home page. Never says `taken`: that is the data's answer. */
 export async function checkTag(origin: string, token: string, read: HomePageReader = readHomePage): Promise<Exclude<TagResult, "taken">> {

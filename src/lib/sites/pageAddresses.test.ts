@@ -141,7 +141,7 @@ describe("checkPageAddress", () => {
 
 describe("who holds an address", () => {
   const TOKEN_B = "b".repeat(32);
-  const heldBy = (provenAt: string, lastCheckAt: string) => ({ pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_B, state: "proven", addedAt: provenAt, provenAt, lastCheckAt }] });
+  const heldBy = (provenAt: string, lastFoundAt: string) => ({ pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_B, state: "proven", addedAt: provenAt, provenAt, lastCheckAt: lastFoundAt, lastFoundAt }] });
 
   it("lets a brand add an address another brand's old proof no longer covers", async () => {
     const db = world();
@@ -172,6 +172,20 @@ describe("who holds an address", () => {
     const both = withTag(`${r.address.tag}<meta name="yougrow-site-verification" content="${TOKEN_B}">`);
     expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T3, read: both })).toMatchObject({ result: "found", address: { state: "proven" } });
     expect(await checkPageAddress(ctxB, ORIGIN, { db, now: T3, read: both })).toMatchObject({ result: "taken", address: { state: "dropped" } });
+  });
+});
+
+describe("a proof racing a DNS grant", () => {
+  it("drops a proof written just after another brand verified the origin by DNS", async () => {
+    const db = world();
+    const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    if (!r.ok) throw new Error("not added");
+    // Brand B's DNS grant lands after A's first ask of who holds the origin, before A's proof is written.
+    db.onBeforeCommit = () => db.seed("tenants", "ten_b", tenant("Other", { allowedOrigins: [ORIGIN] }));
+    const out = await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: withTag(r.address.tag) });
+    expect(out).toMatchObject({ result: "taken", address: { state: "dropped", droppedWhy: "taken" } });
+    expect(db.raw("tenants", "ten_a")?.pageTagOrigins).toEqual([]);
+    expect(grants(db)).toEqual([]);
   });
 });
 

@@ -24,6 +24,7 @@ vi.mock("../registry", async (importOriginal) => {
 
 const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import("./signIn");
 const { discover } = await import("./discovery");
+const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
 const { clientMetadataDocument } = await import("./clients");
@@ -344,6 +345,39 @@ describe("keeping it fresh", () => {
     await signIn(B, adminB, s);
     const theirs = await load(B, "dcn_aaaaaaaaaaaaaaaaaaaa");
     expect(await freshMcpAccessToken(A, theirs, null, "usr_admin", deps(s))).toMatchObject({ ok: false, code: "secret_unopenable" });
+  });
+});
+
+describe("the token endpoint's refusals", () => {
+  it("takes the client as refused only for invalid_client or unauthorized_client, never a bare 401", () => {
+    expect(tokenFailureCode(401, { error: "invalid_client" })).toEqual({ code: "signin_again", clientRefused: true });
+    expect(tokenFailureCode(400, { error: "unauthorized_client" }, "refresh")).toEqual({ code: "signin_again", clientRefused: true });
+    expect(tokenFailureCode(401, null)).toEqual({ code: "provider_error" });
+    expect(tokenFailureCode(401, {}, "refresh")).toEqual({ code: "provider_error" });
+  });
+
+  it("ends a sign in on a refresh's invalid_grant, invalid_scope or invalid_target, and keeps invalid_request soft", () => {
+    for (const error of ["invalid_grant", "invalid_scope", "invalid_target"]) expect(tokenFailureCode(400, { error }, "refresh")).toEqual({ code: "signin_again" });
+    expect(tokenFailureCode(400, { error: "invalid_scope" }, "exchange")).toEqual({ code: "provider_error" });
+    expect(tokenFailureCode(400, { error: "invalid_request" }, "refresh")).toEqual({ code: "provider_error" });
+    expect(tokenFailureCode(429, null, "refresh")).toEqual({ code: "rate_limited" });
+  });
+
+  it("logs a soft refusal by its error name, never a token or the server's description", async () => {
+    const lines: string[] = [];
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, refreshAnswer: { status: 400, body: { error: "invalid_request", error_description: "made-up-refresh-9 was wrong" } } });
+    const grant = { tokenEndpoint: `${OAUTH_ISSUER}/token`, clientId: "dcr-client-1", auth: "none" as const, resource: "https://mcp.example.test/v1/mcp" };
+    const r = await refreshTokens(grant, null, "made-up-refresh-9", { transport: s.transport, log: (l: string) => lines.push(l) });
+    expect(r).toMatchObject({ ok: false, code: "provider_error" });
+    expect(lines).toEqual(["[connectors] oauth auth.example.test refresh provider_error 400 invalid_request"]);
+  });
+
+  it("keeps a refresh answered with a bare 401 soft: the connection isn't marked Sign in again", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 120, refreshAnswer: { status: 401, body: {} } });
+    await signIn(A, adminA, s);
+    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: true });
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health.lastErrorCode ?? null).not.toBe("signin_again");
+    expect(control.dump("connector_oauth_clients")).toHaveLength(1);
   });
 });
 

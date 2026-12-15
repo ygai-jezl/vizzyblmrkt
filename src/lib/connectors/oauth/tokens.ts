@@ -38,14 +38,32 @@ function proof(client: Client, secret: string | null): { form: Record<string, st
   return { form: { client_id: client.clientId }, headers: {} };
 }
 
-/** The code for a refused token request: the sign in ended or the client is unknown is "sign in again"; else soft. */
-export function tokenFailureCode(status: number, body: unknown): { code: ConnectorErrorCode; clientRefused?: true } {
+/** The errors (RFC 6749 section 5.2, RFC 8707) that end a sign in when a refresh gets them. */
+const REFRESH_ENDED: ReadonlySet<string> = new Set(["invalid_grant", "invalid_scope", "invalid_target"]);
+/** The errors that mean the server doesn't know, or won't take, the client. */
+const CLIENT_REFUSED: ReadonlySet<string> = new Set(["invalid_client", "unauthorized_client"]);
+
+/**
+ * The code for a refused token request, by the server's own `error`:
+ *
+ * - invalid_client or unauthorized_client: the client is refused, "sign in again", and a client
+ *   registered on the spot is forgotten. A bare 401 with no `error` is not taken as that: it is soft.
+ * - invalid_grant: the code or refresh token is no good, "sign in again". On a refresh, so are
+ *   invalid_scope and invalid_target (the sign in can't give what it was for any more).
+ * - Anything else (invalid_request, a 429, a 5xx) is soft: tried again later.
+ */
+export function tokenFailureCode(status: number, body: unknown, phase: "exchange" | "refresh" = "exchange"): { code: ConnectorErrorCode; clientRefused?: true } {
   const error = textField(body, "error") ?? "";
-  if (error === "invalid_grant") return { code: "signin_again" };
-  if (error === "invalid_client" || error === "unauthorized_client" || status === 401) return { code: "signin_again", clientRefused: true };
+  if (CLIENT_REFUSED.has(error)) return { code: "signin_again", clientRefused: true };
+  if (error === "invalid_grant" || (phase === "refresh" && REFRESH_ENDED.has(error))) return { code: "signin_again" };
   if (status === 429) return { code: "rate_limited" };
-  if (status >= 500) return { code: "provider_error" };
   return { code: "provider_error" };
+}
+
+/** The server's `error`, for a log line: only when it is a plain code (a few lower case words), never its description. */
+function errorName(body: unknown): string | null {
+  const error = textField(body, "error");
+  return error && /^[a-z_]{1,40}$/.test(error) ? error : null;
 }
 
 function tokensFrom(body: unknown, now: Date): OAuthTokens | null {
@@ -64,13 +82,15 @@ function tokensFrom(body: unknown, now: Date): OAuthTokens | null {
   };
 }
 
-async function tokenCall(endpoint: string, client: Client, secret: string | null, form: Record<string, string>, deps: OAuthDeps): Promise<TokenResult> {
+async function tokenCall(endpoint: string, client: Client, secret: string | null, form: Record<string, string>, phase: "exchange" | "refresh", deps: OAuthDeps): Promise<TokenResult> {
   const p = proof(client, secret);
   const r = await oauthRequest(endpoint, { method: "POST", form: { ...form, ...p.form }, headers: p.headers }, deps);
   if (!r.ok) return { ok: false, code: r.code, retryAfterSec: null };
   if (r.status < 200 || r.status >= 300) {
-    const failed = tokenFailureCode(r.status, r.body);
-    (deps.log ?? ((line: string) => console.warn(line)))(`[connectors] oauth ${new URL(endpoint).hostname} ${failed.code} ${r.status}`);
+    const failed = tokenFailureCode(r.status, r.body, phase);
+    // The host, the code, the status and the server's error name: never a token, a code or the rest of its answer.
+    const name = errorName(r.body);
+    (deps.log ?? ((line: string) => console.warn(line)))(`[connectors] oauth ${new URL(endpoint).hostname} ${phase} ${failed.code} ${r.status}${name ? ` ${name}` : ""}`);
     return { ok: false, code: failed.code, retryAfterSec: r.retryAfterSec, ...(failed.clientRefused ? { clientRefused: true as const } : {}) };
   }
   const tokens = tokensFrom(r.body, deps.now ?? new Date());
@@ -87,13 +107,14 @@ export function exchangeCode(
     input.grant,
     input.secret,
     { grant_type: "authorization_code", code: input.code, redirect_uri: input.redirectUri, code_verifier: input.codeVerifier, resource: input.grant.resource },
+    "exchange",
     deps,
   );
 }
 
 /** A new access token from a refresh token, at the connection's own token endpoint. */
 export function refreshTokens(grant: Pick<McpOAuthGrant, "tokenEndpoint" | "clientId" | "auth" | "resource">, secret: string | null, refreshToken: string, deps: OAuthDeps = {}): Promise<TokenResult> {
-  return tokenCall(grant.tokenEndpoint, grant, secret, { grant_type: "refresh_token", refresh_token: refreshToken, resource: grant.resource }, deps);
+  return tokenCall(grant.tokenEndpoint, grant, secret, { grant_type: "refresh_token", refresh_token: refreshToken, resource: grant.resource }, "refresh", deps);
 }
 
 /**

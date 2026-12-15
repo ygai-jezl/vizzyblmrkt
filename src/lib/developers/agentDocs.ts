@@ -11,6 +11,7 @@ import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import ListsDocs from "@/app/developers/lists/page";
+import Base44Docs from "@/app/developers/base44/page";
 import { hasMarkdown, markdownPath, shownDocPages } from "./docs";
 import { isHelpPagesEnabled } from "@/lib/help/flags";
 import { docsOrigin, isDevelopersDocsEnabled } from "./flags";
@@ -28,6 +29,7 @@ const RENDER: Record<string, () => ReactNode> = {
   "": DevelopersHome,
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
+  base44: Base44Docs,
   "site-signups": SiteSignupsDocs,
   "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,

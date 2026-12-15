@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Base44Docs from "@/app/developers/base44/page";
+import { GET as base44Markdown } from "@/app/developers/base44.md/route";
+import { base44BackfillCode, base44FunctionCode } from "@/lib/connect/base44Code";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { llmsTxt, pageMarkdown } from "./agentDocs";
+import { DOC_PAGES, isDocPageShown } from "./docs";
+import { docsOrigin } from "./flags";
+
+// Apps built with Base44 (BASE44_CONNECT_ENABLED): the guide Base44's AI reads.
+const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+
+beforeEach(() => {
+  for (const k of ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "DEVELOPERS_DOCS_ENABLED"]) vi.stubEnv(k, "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("Apps built with Base44", () => {
+  it("is listed and served only while the switch is on", async () => {
+    const page = DOC_PAGES.find((p) => p.slug === "base44")!;
+    expect(page).toMatchObject({ path: "/developers/base44", onlyWhen: "base44" });
+    expect(isDocPageShown(page)).toBe(true);
+    expect(llmsTxt("https://app.example.com")).toContain("(https://app.example.com/developers/base44.md)");
+    expect((await base44Markdown()).status).toBe(200);
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "false");
+    expect(isDocPageShown(page)).toBe(false);
+    expect(llmsTxt("https://app.example.com")).not.toContain("/developers/base44");
+    expect((await base44Markdown()).status).toBe(404);
+    expect(() => Base44Docs()).toThrow("NEXT_NOT_FOUND");
+    // Off with API v2 off too: the guide is for a connection that sends to API v2.
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "true");
+    vi.stubEnv("API_V2_ENABLED", "false");
+    expect(isDocPageShown(page)).toBe(false);
+  });
+
+  it("shows the same code as the prompt, with a placeholder key id", () => {
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    const code = { origin: docsOrigin(), keyId: "ygk_..." };
+    for (const block of [base44FunctionCode(code), base44BackfillCode(code)]) {
+      for (const line of block.split("\n").filter((l) => l.trim())) expect(md, line).toContain(line);
+    }
+    expect(md).toContain("## The secret");
+    expect(md).toContain("**Set secrets**");
+    expect(read("src/app/developers/base44.md/route.ts")).toContain('pageMarkdown("base44")');
+  });
+
+  it("keeps to the house style outside the code", () => {
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    const prose = md.replace(/```[\s\S]*?```/g, "");
+    for (const line of prose.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});

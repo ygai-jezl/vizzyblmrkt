@@ -15,6 +15,7 @@ import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import ListsDocs from "@/app/developers/lists/page";
+import Base44Docs from "@/app/developers/base44/page";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { EventRequestSchema, UserPatchSchema } from "@/lib/connect/v2/contract";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -38,6 +39,9 @@ vi.hoisted(() => {
   // Tools for your editor (website builder slice 4) needs Work keys too.
   process.env.SITES_MCP_ENABLED = "true";
   // Lists over API v2 (piece E) needs lists, and so fields and the one People list, on too.
+  // Apps built with Base44 needs API v2 on too.
+  process.env.API_V2_ENABLED = "true";
+  process.env.BASE44_CONNECT_ENABLED = "true";
   for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "LISTS_ENABLED", "LISTS_API_ENABLED"]) process.env[k] = "true";
 });
 
@@ -46,6 +50,7 @@ const PAGES: Record<string, () => ReactNode> = {
   "": DevelopersHome,
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
+  base44: Base44Docs,
   "site-signups": SiteSignupsDocs,
   "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,

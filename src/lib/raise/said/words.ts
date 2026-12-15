@@ -52,11 +52,25 @@ export const INTRO_WORDS = {
   draftReplaced: "This draft was changed or sent somewhere else. Reload the page to see it.",
   draftNotKept: "This draft couldn't be kept, so it is only in this tab. Copy it before you leave.",
   sentList: "Sent",
-  sentOn: (day: string, channel: "email" | "linkedin") => `${day}, ${channel === "email" ? "by email" : "on LinkedIn"}`,
+  sentOn: (day: string, channel: "email" | "linkedin" | null) => (channel ? `${day}, ${channel === "email" ? "by email" : "on LinkedIn"}` : day),
   sentEdited: "You changed Vizzy's draft",
   sentAsDrafted: "As Vizzy drafted it",
   /** The person's timeline (AUDIENCE_TIMELINE_ENABLED): an intro I sent it kept. */
   sentTimeline: (channel: "email" | "linkedin") => (channel === "email" ? "Intro sent by email" : "Intro sent on LinkedIn"),
+  /** Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): their first message and the follow-ups after it. */
+  firstMessage: "First message",
+  followUp: "Follow-up",
+  noWords: "Only that it went was kept: there was no draft on this panel.",
+  summary: (day: string, channel: "email" | "linkedin" | null, followUps: number) =>
+    `First message ${day}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}${followUps ? `, then ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}` : ""}.`,
+  /** Their record shows a touch before the first message kept, so none is called the first. */
+  summaryPartial: (day: string, count: number) =>
+    `${count} ${count === 1 ? "message" : "messages"} kept since ${day}. Earlier contact may not be kept here, so none is marked as the first.`,
+  /** I sent it with no draft: the channel it records, which Send by sets. */
+  recordedAs: (channel: "email" | "linkedin") => `I sent it records this as sent ${channel === "email" ? "by email" : "on LinkedIn"}. Change Send by if it went the other way.`,
+  /** The timeline: a message I sent it kept, as the first, a follow-up, or one of a history that starts later. */
+  messageTimeline: (kind: "first" | "followUp" | "sent", channel: "email" | "linkedin" | null) =>
+    `${kind === "first" ? "First message sent" : kind === "followUp" ? "Follow-up sent" : "Message sent"}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}`,
   warm: (who: string) => `Route in names ${who}, so this draft asks them for the intro.`,
   never: "YouGrow never sends this. You send it yourself, so replies come to you.",
   deckSentNow: "Deck sent",

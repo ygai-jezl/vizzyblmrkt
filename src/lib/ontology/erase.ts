@@ -62,8 +62,13 @@ export async function forgetGonePersonHistory(
   const personId = person.personId;
   let erased = { events: 0, agentActions: 0 };
   await everyStep([
-    // Their list entries (piece E) go with them too, whatever any switch says.
+    // Their list entries (piece E) go with them too, whatever any switch says, and so do the messages
+    // the team recorded to them (person_messages).
     () => eraseListEntries(ctx, { personId }, { db: opts.db }),
+    async () => {
+      const { eraseMessages } = await import("@/lib/raise/said/messages");
+      await eraseMessages(ctx, personId, { db: opts.db });
+    },
     async () => {
       const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
       await forgetInPastedLists(ctx, personId, { db: opts.db });

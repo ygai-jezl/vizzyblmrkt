@@ -527,6 +527,20 @@ describe("a record holding the team's field values", () => {
     expect((await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW + 60_000, dryRun: true, erase: true })).outcome).toBe("deleted");
   });
 
+  it("is kept, out of Everyone, when the team recorded messages to them, and goes on an erase", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    seedUser(db, "dee");
+    await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW });
+    const dee = personIdOf(TENANT_ID, "dee@customer.test");
+    db.seed("person_messages", "pm_dee0000000000000001", { tenantId: TENANT_ID, personId: dee, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: new Date(NOW).toISOString(), by: "u_admin" });
+    db.seed("product_connections", CONNECTION_ID, { ...db.raw("product_connections", CONNECTION_ID), status: "revoked" });
+    const res = await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW + 60_000 });
+    expect(res.outcome).not.toBe("deleted");
+    expect(person(db, "dee@customer.test")).toMatchObject({ status: "deleted", memberOf: [] });
+    expect((await syncPerson(ctx, "dee@customer.test", { db, nowMs: NOW + 60_000, dryRun: true, erase: true })).outcome).toBe("deleted");
+  });
+
   it("goes with its values when its last product user is erased", async () => {
     const db = new FakeFirestore();
     seedWorld(db);

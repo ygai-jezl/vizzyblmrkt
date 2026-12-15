@@ -338,14 +338,14 @@ export async function syncPerson(ctx: TenantContext, rawKey: string, deps: SyncD
     if (!existing) return { personId, outcome: "none", added: [], removed: [], changedAt: null };
     // A record that only ever came from products goes with its last product user. One with
     // sign-up history stays, marked deleted, as contacts always have (erase is the way to remove it),
-    // and so does one holding the team's field values or in a list (piece E), except on a product
-    // user's erase, which takes its entries too (forgetGonePersonHistory).
+    // and so does one holding the team's field values, in a list (piece E) or with messages the team
+    // recorded to them, except on a product user's erase, which takes those too (forgetGonePersonHistory).
     // Someone added by hand is live, so never reaches here; addedBy spares them all the same.
     if (
       existing.consentStatus === "none" &&
       !(existing.campaigns ?? []).length &&
       !existing.addedBy &&
-      (deps.erase || (!holdsFieldValues(existing) && !(await inAList(repo, personId))))
+      (deps.erase || (!holdsFieldValues(existing) && !(await inAList(repo, personId)) && !(await holdsMessages(repo, personId))))
     ) {
       if (!deps.dryRun) await repo.contacts.delete(personId);
       return { personId, outcome: "deleted", added: [], removed: existing.memberOf ?? [], changedAt: deps.dryRun ? null : nowIso };
@@ -424,6 +424,14 @@ function holdsFieldValues(record: Pick<Contact, "fields">): boolean {
  */
 async function inAList(repo: ReturnType<typeof forTenant>, personId: string): Promise<boolean> {
   return (await repo.listEntries.count([["personId", "==", personId]]).catch(() => 1)) > 0;
+}
+
+/**
+ * Whether the team recorded messages to a person (person_messages): a sync keeps their record, out
+ * of Everyone, so their messages never name a person with no record. A count that fails keeps it.
+ */
+async function holdsMessages(repo: ReturnType<typeof forTenant>, personId: string): Promise<boolean> {
+  return (await repo.personMessages.count([["personId", "==", personId]]).catch(() => 1)) > 0;
 }
 
 /** The fields of a person who so far only uses a product: no consent from a sign-up, no company. */

@@ -84,6 +84,7 @@ import type { BusinessFact, OnboardingConversation } from "@/lib/types/onboardin
 import type { NextActionRecord } from "@/lib/types/nextAction";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import type { RoomCounter, RoomQuestion } from "@/lib/raise/room/chat/types";
+import type { PersonMessage } from "@/lib/types/personMessage";
 import type { Translation } from "@/lib/types/translation";
 
 /** The reserved partition field present on every tenant-scoped document. */
@@ -651,6 +652,8 @@ export interface TenantRepositories {
   roomQuestions: TenantCollection<RoomQuestion>;
   /** Ask the room's counters: each link's questions in a day and the brand's in a month, off the room doc (src/lib/raise/room/chat/store.ts). */
   roomCounters: TenantCollection<RoomCounter>;
+  /** Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): each one the team recorded with I sent it, with its words and the words offered (src/lib/raise/said/messages.ts). */
+  personMessages: TenantCollection<PersonMessage>;
   /** The authors a brand's articles are written under (role, bio, profile page), one per name. */
   brandAuthors: TenantCollection<BrandAuthor>;
   /** What we've seen: the brand's own first-hand notes (src/lib/brandNotes/store.ts). */
@@ -914,6 +917,8 @@ export function forTenant(
     roomQuestions: new TenantCollection<RoomQuestion>(regionalDb, "room_questions", t),
     // Counts only (a link's id and a period), kept beside the questions they cap → regional DB.
     roomCounters: new TenantCollection<RoomCounter>(regionalDb, "room_counters", t),
+    // A message to a person names them (a person id) and holds the team's words to them → regional DB, with them.
+    personMessages: new TenantCollection<PersonMessage>(regionalDb, "person_messages", t),
     // An article's author (a person's name, role and bio) sits with the articles → regional DB.
     brandAuthors: new TenantCollection<BrandAuthor>(regionalDb, "brand_authors", t),
     // The brand's first-hand notes may name its customers → regional DB, with the content they inform.

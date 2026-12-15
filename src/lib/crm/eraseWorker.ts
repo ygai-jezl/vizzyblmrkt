@@ -13,6 +13,7 @@ import { forgetInPastedLists } from "@/lib/crm/paste/review";
 import { eraseRoomLinks } from "@/lib/raise/room/links";
 import { eraseRoomChatPerson } from "@/lib/raise/room/chat/store";
 import { RoomNamesErasedPerson, eraseRoomViews } from "@/lib/raise/room/store";
+import { eraseMessages } from "@/lib/raise/said/messages";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -31,7 +32,8 @@ import { RoomNamesErasedPerson, eraseRoomViews } from "@/lib/raise/room/store";
  * field values (AUDIENCE_FIELDS_ENABLED) sit on the contact and go with it, and a company's go with
  * the company; each value's record.field_changed rows go with that history. Their list entries
  * (piece E) go before the contact, whatever any switch says, and a company's entries go with it. Their
- * data room link goes too, whatever any switch says.
+ * data room link goes too, whatever any switch says, and so do the messages the team recorded with I
+ * sent it (RAISE_MESSAGE_HISTORY_ENABLED), before the contact and again after it.
  *
  * NOTE: a self-service DSR entry-point must wrap this job to fully satisfy Art.17,
  * and the audit should be promoted to the WORM store used by launch deletion.
@@ -54,6 +56,8 @@ export async function processContactEraseJob(
   await repo.personMoves.deleteWhere([["fromPersonId", "==", contactId]]);
   // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
   let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
+  // The messages the team recorded to them (person_messages), whatever any switch says.
+  let personMessages = await eraseMessages(ctx, contactId, { db });
   // And their id off each Papermark item's last check (RAISE_ROOM_VIEWS_ENABLED): a check that read
   // them before the contact went can write them after it, and a retry clears that. A room that
   // doesn't read and can't be written without them doesn't stop the rest of the erase here: step 4b
@@ -163,8 +167,9 @@ export async function processContactEraseJob(
   //    a fresh contact with new consent). A person who only used products may
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
-  // Once more by their id, for rows written while the job ran: history here, and at step 6b a
-  // Papermark check that read the contact before it went and wrote after step 4b.
+  // Once more by their id, for rows written while the job ran: messages and history here, and at
+  // step 6b a Papermark check that read the contact before it went and wrote after step 4b.
+  personMessages += await eraseMessages(ctx, contactId, { db });
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;
   history.agentActions += late.agentActions;
@@ -194,7 +199,7 @@ export async function processContactEraseJob(
 
   // 7. PII-free audit (counts only).
   console.info(
-    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} listEntriesDeleted=${listEntries} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
+    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} listEntriesDeleted=${listEntries} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} personMessagesDeleted=${personMessages} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
   );
   return "done";
 }

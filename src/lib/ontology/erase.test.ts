@@ -123,6 +123,21 @@ describe("forgetGonePersonHistory", () => {
     expect(held(db, "ten_other", gone)).toBe(3);
   });
 
+  it("takes the messages the team recorded to a person whose record is gone, and leaves another's and another brand's", async () => {
+    const db = new FakeFirestore();
+    const gone = person("gone@customer.test");
+    const kept = person("kept@customer.test");
+    db.seed("contacts", kept, { tenantId: TENANT_ID, email: "kept@customer.test" });
+    const message = (tenantId: string, personId: string) => ({ tenantId, personId, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "usr_1" });
+    db.seed("person_messages", "pm_gone1", message(TENANT_ID, gone));
+    db.seed("person_messages", "pm_kept1", message(TENANT_ID, kept));
+    db.seed("person_messages", "pm_other1", message("ten_other", gone));
+
+    await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
+    await forgetGonePersonHistory(ctx, "kept@customer.test", { db });
+    expect(db.dump("person_messages").map((m) => `${m.tenantId}:${m.personId === gone ? "gone" : "kept"}`).sort()).toEqual([`${TENANT_ID}:kept`, "ten_other:gone"]);
+  });
+
   it("takes the gone person's id off each data room item's Papermark check, whatever any switch says, and keeps one still there", async () => {
     const db = new FakeFirestore();
     const gone = person("gone@customer.test");

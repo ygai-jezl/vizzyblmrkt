@@ -20,7 +20,12 @@ export const DATA_CONNECTION_ID_RE = /^dcn_[a-z2-7]{20}$/;
  */
 export const ORGANISATION_CONNECTION_ID_RE = /^ocn_[a-z2-7]{20}$/;
 
-export const DATA_CONNECTION_METHODS = ["token_fields", "oauth_pkce", "share_access"] as const;
+/**
+ * How a connection signed in: a pasted token or MCP key (token_fields), Sign in with Google
+ * (oauth_pkce), shared access (share_access), or a sign in to a vendor's MCP server with OAuth
+ * (mcp_oauth, ADR-0046), which keeps its server and client in `oauth`.
+ */
+export const DATA_CONNECTION_METHODS = ["token_fields", "oauth_pkce", "share_access", "mcp_oauth"] as const;
 export type DataConnectionMethod = (typeof DATA_CONNECTION_METHODS)[number];
 
 /**

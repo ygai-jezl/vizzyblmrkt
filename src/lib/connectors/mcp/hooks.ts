@@ -1,6 +1,6 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
+import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
@@ -16,7 +16,10 @@ import type { McpSession } from "./client";
  * - mcp.verify lists the server's tools (every tool the manifest calls must be there), calls the
  *   verify tool and reads the account the key belongs to from its result. On a saved connection
  *   the key must still read that same account. A provider whose answers name no account gives the
- *   connector's id as the account (verify.account left out).
+ *   connector's id as the account (verify.account left out). A sign in that can read several
+ *   accounts (ADR-0046, auth.accounts) lists them instead: a saved connection's account must be
+ *   one of them, and a new one takes the only one listed, or none until an admin picks.
+ * - mcp.accounts lists those accounts for the picker, each by its exact id and its name.
  * - mcp.live reads one stream: the window worked out as the other connectors do (a named period
  *   ends on the stream's last complete day, its lag after today in its zone; explicit days are
  *   capped there with a note), the arguments filled from it, and the rows mapped to the stream's
@@ -74,20 +77,59 @@ function targetOf(input: { manifest: ConnectorManifest; connection: McpTarget["c
 /** An account as a connection stores it: one line, lower case. */
 const accountOf = (v: unknown) => keyText(v)?.toLowerCase().slice(0, 200) ?? null;
 
+/** The most accounts one sign in lists for the picker. */
+const MAX_ACCOUNTS = 200;
+
+/** The accounts a sign in can read, from its accounts tool: each by its exact id (one line) and its name. */
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; more: boolean } | HookFailure> {
+  const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
+  if (!r.ok) return r;
+  const rows = valueAt(resultData(r.result), spec.rows);
+  if (!Array.isArray(rows)) return failed("bad_response");
+  const accounts: ConnectorAccount[] = [];
+  for (const row of rows) {
+    const id = keyText(valueAt(row, spec.id));
+    if (!id || id.length > 200 || accounts.some((a) => a.id === id)) continue;
+    const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
+    accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
+  }
+  return { ok: true, accounts: accounts.slice(0, MAX_ACCOUNTS), more: accounts.length > MAX_ACCOUNTS };
+}
+
+export const mcpAccounts: AccountsHook = async (input, deps) => {
+  const method = mcpMethod(input.manifest);
+  const target = targetOf(input);
+  const spec = method?.auth.kind === "oauth" ? method.auth.accounts : undefined;
+  if (!spec || !target) return failed("query_refused");
+  return withMcpSession(target, deps, (session) => accountsIn(session, spec));
+};
+
 export const mcpVerify: VerifyHook = async (input, deps) => {
   const method = mcpMethod(input.manifest);
   const target = targetOf(input);
   if (!method || !target) return failed("query_refused");
+  const pick = method.auth.kind === "oauth" ? method.auth.accounts : undefined;
   return withMcpSession(target, deps, async (session) => {
     const listed = await session.listTools();
     if (!listed.ok) return listed;
-    const wanted = [method.verify.tool, ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
+    const wanted = [method.verify.tool, ...(pick ? [pick.tool] : []), ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
     if (wanted.some((t) => !listed.tools.includes(t))) return failed("tool_missing");
     const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
     // No path: the provider names no account, so the connector's own id stands for it, once the tool answered with something.
     if (!method.verify.account && (data === null || typeof data !== "object")) return failed("bad_response");
+    if (pick) {
+      // A sign in that reads several accounts: a saved connection's must be listed; a new one takes the only one, or waits for a pick.
+      const accounts = await accountsIn(session, pick);
+      if (!accounts.ok) return accounts;
+      if (input.account) {
+        const found = accounts.accounts.find((a) => a.id === input.account);
+        return found ? { ok: true as const, account: found.id, label: found.label } : failed("account_refused");
+      }
+      const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
+      return only ? { ok: true as const, account: only.id, label: only.label } : { ok: true as const, account: "" };
+    }
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
     // Check now on a saved connection: the key must still read the account it was connected for.

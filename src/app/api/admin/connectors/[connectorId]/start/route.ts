@@ -4,14 +4,16 @@ import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { humanActor } from "@/lib/connectors/grants";
 import { connectorsOff, jsonBody, respond } from "@/lib/connectors/http";
 import { startSignIn } from "@/lib/connectors/signIn";
+import { isMcpSignInConnector, startMcpSignIn } from "@/lib/connectors/oauth/signIn";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Start a sign in with Google for a connector (Search Console). Admins only, same origin. Answers
- * Google's address for the browser to go to, and sets this attempt's own httpOnly cookie (the
- * nonce and the PKCE verifier), SameSite=Lax and path scoped to the callback, for 10 minutes.
+ * Start a sign in with Google for a connector (Search Console), or a sign in to a connector's MCP
+ * server with OAuth (ADR-0046). Admins only, same origin. Answers the provider's address for the
+ * browser to go to, and sets this attempt's own httpOnly cookie (the nonce and the PKCE verifier),
+ * SameSite=Lax and path scoped to that sign in's callback, for 10 minutes.
  * Body: { connectionId? } to sign in again for an existing connection.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ connectorId: string }> }) {
@@ -19,7 +21,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ connect
   const gate = await integrationsAdmin(req, { adminOnly: true });
   if (!gate.ok) return gate.response;
   const { connectorId } = await params;
-  const started = await startSignIn(gate.ctx, humanActor(gate.ctx), connectorId, await jsonBody(req), req.headers);
+  const body = await jsonBody(req);
+  const started = isMcpSignInConnector(connectorId)
+    ? await startMcpSignIn(gate.ctx, humanActor(gate.ctx), connectorId, body, req.headers)
+    : await startSignIn(gate.ctx, humanActor(gate.ctx), connectorId, body, req.headers);
   if (!started.ok) return respond(started);
   const { url, cookie } = started.value;
   const res = NextResponse.json({ url }, { status: 200, headers: { "cache-control": "no-store" } });

@@ -34,6 +34,7 @@ import { getConnector, knownConnector, methodSwitchOn } from "./registry";
 import { filesConnectionId, newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
 import { storesOf } from "./sources";
 import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
+import type { MCP_CALLBACK_PATH } from "./oauth/paths";
 import { isVaultConfigured, sealConnectorSecret, signConnectorState, verifyConnectorState } from "./vault";
 
 /**
@@ -72,9 +73,9 @@ import { isVaultConfigured, sealConnectorSecret, signConnectorState, verifyConne
 
 export const CALLBACK_PATH = "/api/admin/connectors/callback";
 export const STATE_COOKIE_PREFIX = "yg_dcs_";
-const COOKIE_MAX_AGE_SEC = STATE_VALID_MS / 1000;
+export const COOKIE_MAX_AGE_SEC = STATE_VALID_MS / 1000;
 /** A state signed this far in the future is refused too (clock skew allowed). */
-const FUTURE_SKEW_MS = 60_000;
+export const FUTURE_SKEW_MS = 60_000;
 const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export type SignInDeps = ServiceDeps;
@@ -116,7 +117,8 @@ export const StartBodySchema = z.object({ connectionId: z.string().regex(DATA_CO
 export interface StateCookie {
   name: string;
   value: string;
-  path: typeof CALLBACK_PATH;
+  /** Sign in with Google's callback, or an MCP server's (ADR-0046). */
+  path: typeof CALLBACK_PATH | typeof MCP_CALLBACK_PATH;
   maxAge: number;
   secure: boolean;
   httpOnly: true;
@@ -259,7 +261,7 @@ export type FinishedSignIn =
   | { ok: true; connectorId: string; connectionId: string; reconnected: boolean; cookieName: string; organisation?: true; unreadable?: number }
   | { ok: false; reason: SignInReason; connectorId: string | null; cookieName: string | null; organisation?: true };
 
-interface SignedState {
+export interface SignedState {
   t: string;
   c: string;
   n: string;
@@ -269,7 +271,7 @@ interface SignedState {
   o?: string;
 }
 
-function readState(raw: string | null): SignedState | null {
+export function readState(raw: string | null): SignedState | null {
   if (!raw || raw.length > 2048) return null;
   const s = verifyConnectorState(raw);
   if (!s) return null;
@@ -280,7 +282,7 @@ function readState(raw: string | null): SignedState | null {
 }
 
 /** A cookie's value from the Cookie header, by exact name. */
-function cookieValue(header: string | null, name: string): string | null {
+export function cookieValue(header: string | null, name: string): string | null {
   for (const part of (header ?? "").split(";")) {
     const eq = part.indexOf("=");
     if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
@@ -288,7 +290,7 @@ function cookieValue(header: string | null, name: string): string | null {
   return null;
 }
 
-function sameText(a: string, b: string): boolean {
+export function sameText(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);

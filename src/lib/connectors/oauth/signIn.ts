@@ -1,0 +1,256 @@
+import { randomBytes } from "node:crypto";
+import { changeDataConnection, consumeConnectionState, createConnectionState, createDataConnection, forTenant, STATE_VALID_MS, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { generatePkce } from "@/lib/social/x/oauth";
+import type { McpOAuthGrant } from "@/lib/types/dataConnection";
+import { isMcpOAuthEnabled } from "../flags";
+import { can, type ConnectorActor } from "../grants";
+import { VERIFY_HOOKS } from "../handlers";
+import { healthyAt } from "../health";
+import { mcpOAuthOf } from "../manifest";
+import { connectorMessage, SIGNIN_REASONS, type SignInReason } from "../messages";
+import { getConnector, knownConnector } from "../registry";
+import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
+import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
+import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
+import { isVaultConfigured, sealConnectorSecret, signConnectorState } from "../vault";
+import { forgetRegisteredOnTheSpot, registeredClient, resolveClient } from "./clients";
+import { discover } from "./discovery";
+import { type OAuthDeps } from "./http";
+import { MCP_CALLBACK_PATH } from "./paths";
+import { exchangeCode } from "./tokens";
+
+/**
+ * Signing in to a vendor's MCP server with OAuth (ADR-0046). It binds a sign in exactly as Sign in
+ * with Google does (src/lib/connectors/signIn.ts, ADR-0011), with the same pieces:
+ *
+ * 1. A state signed with the vault's state key, naming the brand, the connector, the admin and a
+ *    nonce, valid for 10 minutes.
+ * 2. The browser: an httpOnly cookie holding the nonce and the PKCE verifier, one per attempt,
+ *    SameSite=Lax, path scoped to this callback (MCP_CALLBACK_PATH).
+ * 3. A single use server record in data_connection_states, claimed in a transaction and deleted.
+ *    For an MCP sign in it also holds what discovery found at the start (the issuer, the token
+ *    and revocation endpoints, the client and the resource), so the callback swaps the code only
+ *    at the token endpoint of the server the sign in started with.
+ * 4. PKCE S256, which discovery requires the server to list.
+ *
+ * When the callback names an issuer (RFC 9207 `iss`), it must equal the one the sign in started
+ * with, exactly. After the swap every scope asked for must be granted (when the server says what it
+ * granted), and a refresh token must come back. The connector's verify tool must pass before
+ * anything is saved: a sign in that reads several accounts takes the only one, or waits for an admin
+ * to pick (the picker), and the account is pinned to the connection and filled into every call.
+ * The tokens are sealed with the brand, the connection and the slot bound in. An MCP connector is
+ * never shared across an organisation's brands, so there is no organisation sign in here.
+ */
+
+export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
+  /** The control database, where clients registered on the spot are kept. */
+  controlDb?: FirestoreLike;
+}
+
+const refused = (status: 400 | 403 | 404 | 409 | 502 | 503, error: string, message?: string): ServiceResult<never> => ({ ok: false, status, error, ...(message ? { message } : {}) });
+
+/** Whether a connector signs in to its MCP server with OAuth, on this copy now. */
+export function isMcpSignInConnector(connectorId: string): boolean {
+  const m = knownConnector(connectorId);
+  return !!m && mcpOAuthOf(m) !== null;
+}
+
+/** Start a sign in to a connector's MCP server, or for one of its connections to sign in again. Admins only. */
+export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, connectorId: string, body: unknown, headers: Headers, deps: McpSignInDeps = {}): Promise<ServiceResult<StartedSignIn>> {
+  const m = getConnector(connectorId);
+  if (!m) return refused(404, "not_found");
+  if (actor.kind !== "human" || !actor.uid || !can(actor, "connect")) return refused(403, "forbidden");
+  const method = mcpOAuthOf(m);
+  if (!method || !isMcpOAuthEnabled()) return refused(400, "method_not_supported");
+  const parsed = StartBodySchema.safeParse(body ?? {});
+  if (!parsed.success) return refused(400, "invalid_input");
+  if (!isVaultConfigured()) return refused(503, "vault_unconfigured", connectorMessage("vault_unconfigured"));
+  const origin = connectorsOrigin(headers);
+  if (!origin) return refused(503, "signin_unconfigured", "This copy of YouGrow has no sign in address set (CONNECTORS_OAUTH_ORIGIN). Ask whoever runs it to set one.");
+
+  const connectionId = parsed.data.connectionId ?? null;
+  if (connectionId) {
+    const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
+    if (!conn || conn.connectorId !== m.id || conn.status !== "connected") return refused(404, "not_found");
+    if (conn.source) return refused(409, "managed_by_organisation", connectorMessage("managed_by_organisation"));
+    if (conn.method !== "mcp_oauth" || !conn.oauth) return refused(400, "method_not_supported");
+  }
+
+  const found = await discover(method.url, deps);
+  if (!found.ok) return refused(502, "discovery_failed", SIGNIN_REASONS.discovery_failed);
+  const redirectUri = `${origin}${MCP_CALLBACK_PATH}`;
+  const client = await resolveClient({ connectorId: m.id, oauth: method.auth, server: found.value.server, redirectUri }, deps);
+  if (!client.ok) return refused(502, "registration_refused", SIGNIN_REASONS.registration_refused);
+  const grant: McpOAuthGrant = {
+    issuer: found.value.server.issuer,
+    tokenEndpoint: found.value.server.tokenEndpoint,
+    revocationEndpoint: found.value.server.revocationEndpoint,
+    clientId: client.client.clientId,
+    client: client.client.kind,
+    auth: client.client.auth,
+    resource: found.value.resource,
+  };
+
+  const now = deps.now ?? new Date();
+  const nonce = randomBytes(32).toString("base64url");
+  const { verifier, challenge } = generatePkce();
+  await createConnectionState(ctx, { id: stateIdOf(nonce), connectorId: m.id, uid: actor.uid, connectionId, oauth: grant, createdAt: now.toISOString() }, deps.db);
+  const state = signConnectorState({ t: ctx.tenantId, c: m.id, n: nonce, u: actor.uid, ts: now.getTime() });
+  const url = new URL(found.value.server.authorizationEndpoint);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", grant.clientId);
+  url.searchParams.set("redirect_uri", redirectUri);
+  if (method.auth.scopes.length) url.searchParams.set("scope", method.auth.scopes.join(" "));
+  url.searchParams.set("state", state);
+  url.searchParams.set("code_challenge", challenge);
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("resource", grant.resource);
+  return {
+    ok: true,
+    status: 200,
+    value: {
+      url: url.toString(),
+      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}`, path: MCP_CALLBACK_PATH, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
+    },
+  };
+}
+
+export type FinishedMcpSignIn =
+  | { ok: true; connectorId: string; connectionId: string; reconnected: boolean; cookieName: string }
+  | { ok: false; reason: SignInReason; connectorId: string | null; cookieName: string | null };
+
+/**
+ * Finish a sign in where the vendor sent the browser back. Checks, in order: the signed state, its
+ * brand, its admin, its age, the browser's cookie, the server's own answer, the connector, then
+ * claims the server record once, then the issuer named in the callback; only then swaps the code,
+ * checks the scopes and the refresh token, runs the verify tool and saves. Never throws for a
+ * refusal; each comes back as a reason.
+ */
+export async function finishMcpSignIn(
+  ctx: TenantContext,
+  actor: ConnectorActor,
+  input: { query: URLSearchParams; cookieHeader: string | null; headers: Headers },
+  deps: McpSignInDeps = {},
+): Promise<FinishedMcpSignIn> {
+  const now = deps.now ?? new Date();
+  const state = readState(input.query.get("state"));
+  if (!state) return { ok: false, reason: "bad_state", connectorId: null, cookieName: null };
+  const cookieName = stateCookieName(state.n);
+  const connectorId = knownConnector(state.c) ? state.c : null;
+  const fail = (reason: SignInReason): FinishedMcpSignIn => ({ ok: false, reason, connectorId, cookieName });
+
+  // An MCP connector is never signed in to for an organisation.
+  if (state.t !== ctx.tenantId || state.o) return fail("bad_state");
+  const uid = actor.kind === "human" ? actor.uid : "";
+  if (!uid || !can(actor, "connect")) return fail("forbidden");
+  if (!sameText(state.u, uid)) return fail("wrong_admin");
+  if (now.getTime() - state.ts > STATE_VALID_MS || state.ts - now.getTime() > FUTURE_SKEW_MS) return fail("state_expired");
+
+  const cookie = cookieValue(input.cookieHeader, cookieName) ?? "";
+  const dot = cookie.indexOf(".");
+  const cookieNonce = dot > 0 ? cookie.slice(0, dot) : "";
+  const verifier = dot > 0 ? cookie.slice(dot + 1) : "";
+  if (!verifier || !sameText(cookieNonce, state.n)) return fail("wrong_browser");
+
+  const stateId = stateIdOf(state.n);
+  const providerError = input.query.get("error");
+  if (providerError) {
+    await consumeConnectionState(ctx, stateId, { connectorId: state.c, uid, organisationId: null }, now, deps.db).catch(() => null);
+    return fail(providerError === "access_denied" ? "provider_denied" : "provider_stopped");
+  }
+  const m = getConnector(state.c);
+  const method = m ? mcpOAuthOf(m) : null;
+  if (!m || !method || !isMcpOAuthEnabled()) return fail("connector_off");
+  const code = input.query.get("code");
+  if (!code || code.length > 4096) return fail("provider_no_code");
+
+  const claimed = await consumeConnectionState(ctx, stateId, { connectorId: m.id, uid, organisationId: null }, now, deps.db);
+  if (!claimed.ok) return fail(claimed.why === "expired" ? "state_expired" : claimed.why === "mismatch" ? "bad_state" : "state_used");
+  const grant = claimed.state.oauth;
+  if (!grant) return fail("bad_state");
+  // RFC 9207: the issuer the server names on its way back is the one the sign in started with.
+  const iss = input.query.get("iss");
+  if (iss !== null && iss !== grant.issuer) return fail("wrong_issuer");
+
+  const origin = connectorsOrigin(input.headers);
+  if (!origin) return fail("signin_unconfigured");
+  if (!isVaultConfigured()) return fail("vault_unconfigured");
+  const redirectUri = `${origin}${MCP_CALLBACK_PATH}`;
+  const registered = grant.client === "registered" ? registeredClient(method.auth) : null;
+  if (grant.client === "registered" && (!registered || registered.clientId !== grant.clientId || (grant.auth !== "none" && !registered.secret))) return fail("signin_unconfigured");
+
+  const swapped = await exchangeCode({ grant, secret: registered?.secret ?? null, code, redirectUri, codeVerifier: verifier }, deps);
+  if (!swapped.ok) {
+    if (swapped.clientRefused) await forgetRegisteredOnTheSpot(m.id, grant, redirectUri, deps);
+    return fail("provider_exchange_failed");
+  }
+  const tokens = swapped.tokens;
+  if (tokens.scopes && !method.auth.scopes.every((s) => tokens.scopes!.includes(s))) return fail("provider_scope_not_granted");
+  if (!tokens.refreshToken) return fail("provider_no_refresh");
+  const refreshToken = tokens.refreshToken;
+
+  const prior = claimed.state.connectionId ? await forTenant(ctx, deps.db).dataConnections.getById(claimed.state.connectionId) : null;
+  if (prior?.source) return fail("bad_state");
+  const again = prior && prior.connectorId === m.id && prior.method === "mcp_oauth" && prior.oauth && prior.status === "connected" ? prior : null;
+  const id = again ? again.id : (deps.newId ?? newDataConnectionId)();
+
+  const verify = VERIFY_HOOKS[m.verify.hook];
+  if (!verify) return fail("connector_off");
+  const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account: again?.account ?? "", token: tokens.accessToken }, deps);
+  if (!checked.ok) return fail(checked.code === "account_refused" && again?.account ? "site_not_visible" : "check_failed");
+  const at = now.toISOString();
+  const signedIn = {
+    secrets: {
+      [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, id, ACCESS_SLOT, tokens.accessToken, now),
+      [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, id, REFRESH_SLOT, refreshToken, now),
+    },
+    oauth: grant,
+    tokenExpiresAt: tokens.expiresAt,
+    refresh: { leaseId: null, leaseUntil: null },
+    health: healthyAt(now),
+  };
+
+  if (again) {
+    const r = await changeDataConnection(ctx, id, (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null), deps.db);
+    return r.ok ? { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName } : fail("check_failed");
+  }
+  // One connection per account a brand reads: another already reading it keeps it.
+  if (checked.account) {
+    const existing = await forTenant(ctx, deps.db).dataConnections.find({
+      where: [
+        ["connectorId", "==", m.id],
+        ["account", "==", checked.account],
+        ["status", "==", "connected"],
+      ],
+      limit: 1,
+    });
+    if (existing.length) return fail("already_connected");
+  }
+  try {
+    await createDataConnection(
+      ctx,
+      {
+        id,
+        connectorId: m.id,
+        method: "mcp_oauth",
+        label: checked.label ?? m.name,
+        account: checked.account,
+        ownerUid: uid,
+        grants: [],
+        ...signedIn,
+        pausedAt: null,
+        pausedBy: null,
+        status: "connected",
+        createdAt: at,
+        updatedAt: at,
+        disconnectedAt: null,
+      },
+      [{ kind: "connected", by: uid, at }],
+      deps.db,
+    );
+  } catch {
+    return fail("save_failed");
+  }
+  return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
+}

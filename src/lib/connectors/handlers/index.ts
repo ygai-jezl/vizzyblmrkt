@@ -2,7 +2,7 @@ import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from ".
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
 import { aboutCheck } from "./googleDrive";
 import { collectDays as searchConsoleCollect, searchAnalytics, siteCheck, sites } from "./searchConsole";
-import { mcpCollect, mcpLive, mcpVerify } from "../mcp/hooks";
+import { mcpAccounts, mcpCollect, mcpLive, mcpVerify } from "../mcp/hooks";
 import { MCP_HOOKS } from "../manifest";
 import type { AccountsHook, CollectHook, LiveHook, VerifyHook } from "./types";
 
@@ -31,6 +31,7 @@ export const ACCOUNT_HOOKS: Readonly<Record<string, AccountsHook>> = {
   "cloudflare.zones": zones,
   "searchConsole.sites": sites,
   "googleAnalytics.properties": properties,
+  [MCP_HOOKS.accounts]: mcpAccounts,
 };
 
 /** Each connector's daily collect (Connectors 2, ADR-0012): the days it keeps, read as a system job. */

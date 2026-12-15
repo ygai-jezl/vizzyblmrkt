@@ -5,7 +5,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { REGION_CONFIGS } from "@/lib/tenant/region";
 import type { Region } from "@/lib/types/tenant";
 import { meaningsOf } from "@/lib/metrics/meanings";
-import { ConnectionGrantSchema, DATA_CONNECTION_ID_RE, freshCollect, type ActivityKind, type ConnectionGrant, type ConnectionServiceAccount, type DataConnection } from "@/lib/types/dataConnection";
+import { ConnectionGrantSchema, DATA_CONNECTION_ID_RE, freshCollect, type ActivityKind, type ConnectionGrant, type ConnectionServiceAccount, type DataConnection, type McpOAuthGrant } from "@/lib/types/dataConnection";
 import { eraseConnectionData, pendingWith, type SearchIndexOf } from "./erase";
 import { can, feedsPlanning, grantsCode, normaliseGrants, type ConnectorActor } from "./grants";
 import { searchConsoleManifest } from "./manifests/searchConsole";
@@ -15,7 +15,7 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
@@ -23,11 +23,13 @@ import { oldestAlive } from "./snapshots";
 import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
-import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
+import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
 import { revokeGoogleToken } from "./google";
 import { createShareAccount, deleteShareAccount, forgetShareTokens, identitiesProject, projectOfShareAccount, shareAccessToken, type ShareDeps, type ShareResult } from "./shareAccess";
 import { organisationSignInMayShareAccount, PartCache, partFactsOf, partFailure, sourceToken, storesOf, type PartFacts, type PartReads, type SourceDeps } from "./sources";
-import { freshAccessToken, REFRESH_SLOT } from "./tokenKeeper";
+import { ACCESS_SLOT, freshAccessToken, freshMcpAccessToken, REFRESH_SLOT } from "./tokenKeeper";
+import { registeredClient } from "./oauth/clients";
+import { revokeAtSource } from "./oauth/tokens";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, VaultOpenError, type SealedSecret } from "./vault";
 
 /**
@@ -82,6 +84,7 @@ const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "secret_unopenable",
   "disconnected",
   "signin_refused",
+  "signin_again",
   "account_needed",
   "share_not_visible",
   "share_access_lost",
@@ -95,7 +98,7 @@ const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "source_paused",
   "sharing_off",
 ]);
-const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigured", "signin_unconfigured", "share_unconfigured", "share_quota"]);
+const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigured", "signin_unconfigured", "share_unconfigured", "share_quota", "oauth_off", "oauth_unconfigured"]);
 
 /**
  * A provider or vault failure: busy is 429; a pause, a dead token or sign in, no site picked yet,
@@ -824,6 +827,13 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
     const kept = await freshAccessToken(ctx, conn, by, deps);
     return kept.ok ? { ok: true, token: kept.token } : { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec, recorded: Boolean(kept.recorded) };
   }
+  // A sign in to an MCP server (ADR-0046): kept fresh at its own token endpoint, only while its switch is on.
+  if (conn.method === "mcp_oauth" && conn.oauth) {
+    const method = mcpOAuthOf(manifest);
+    if (!isMcpOAuthEnabled() || !method) return { ok: false, code: "oauth_off", retryAfterSec: null, recorded: false };
+    const kept = await freshMcpAccessToken(ctx, conn, clientSecretFor(method.auth, conn.oauth), by, deps);
+    return kept.ok ? { ok: true, token: kept.token } : { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec, recorded: Boolean(kept.recorded) };
+  }
   // A pasted token, or an MCP server's key: the secret field that goes out as the bearer token.
   const bearer = pastedFieldsOf(manifest)?.bearer;
   const sealed = bearer ? conn.secrets[bearer] : undefined;
@@ -834,6 +844,13 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
     if (!(err instanceof VaultOpenError)) throw err;
     return { ok: false, code: "secret_unopenable", retryAfterSec: null, recorded: false };
   }
+}
+
+/** A registered client's secret, for a connection that signed in as that client and proves itself with one; else null. */
+function clientSecretFor(auth: Parameters<typeof registeredClient>[0], grant: McpOAuthGrant): string | null {
+  if (grant.client !== "registered" || grant.auth === "none") return null;
+  const registered = registeredClient(auth);
+  return registered && registered.clientId === grant.clientId ? registered.secret : null;
 }
 
 /** A token for a shared connection's address, with the connector's one read scope. */
@@ -1544,6 +1561,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   const part = await load(ctx, id, deps);
   if (part?.source) return stopUsing(ctx, actor, part, deps);
   let signIn: SealedSecret | null = null;
+  let mcpSignIn: { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null } | null = null;
   let address: ConnectionServiceAccount | null = null;
   let changed = false;
   let ownerUid: string | null = null;
@@ -1555,6 +1573,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
     "disconnect",
     (cur, at) => {
       signIn = null;
+      mcpSignIn = null;
       address = null;
       changed = false;
       ownerUid = cur.ownerUid;
@@ -1562,6 +1581,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       changed = true;
       fedAnswers = feedsPlanning(cur.grants) && givesAiAnswers(cur.connectorId);
       signIn = cur.method === "oauth_pkce" ? (cur.secrets[REFRESH_SLOT] ?? null) : null;
+      mcpSignIn = cur.method === "mcp_oauth" && cur.oauth ? { grant: cur.oauth, refresh: cur.secrets[REFRESH_SLOT] ?? null, access: cur.secrets[ACCESS_SLOT] ?? null } : null;
       address = cur.method === "share_access" && cur.serviceAccount && !cur.serviceAccount.deletedAt ? cur.serviceAccount : null;
       // What it collected is marked for erasing in the same change, so a failed erase is retried.
       const collect = { ...(cur.collect ?? freshCollect()), erasePending: "all" as const, nextAt: null, leaseId: null, leaseUntil: null };
@@ -1595,6 +1615,8 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       }
     }
   }
+  const signedInMcp = mcpSignIn as { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null } | null;
+  if (signedInMcp) return { ok: true, status: 200, value: await endMcpSignIn(ctx, id, r.value, signedInMcp, deps) };
   const sa = address as ConnectionServiceAccount | null;
   if (sa) {
     const deleted = await deleteConnectionAddress(ctx, id, sa, byOf(actor), deps);
@@ -1606,6 +1628,41 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   const known = knownConnector(r.value.connectorId);
   const m = known ? withOfferedUses(known) : null;
   return { ok: true, status: 200, value: { connection: r.value, revoked, addressDeleted: null, message: revoked ? REVOKED_MESSAGE : keptAtGoogle ? KEPT_AT_GOOGLE_MESSAGE : (m?.disconnect ?? "Disconnected.") } };
+}
+
+/** Disconnect's words when an MCP server's sign in was ended there too. */
+export const mcpRevokedMessage = (name: string) => `Disconnected, and YouGrow's access was ended at ${name} too.`;
+
+/**
+ * After Disconnect on a sign in to an MCP server (ADR-0046): revoke it at the server's revocation
+ * endpoint when it lists one (the refresh token, which ends the grant), with the tokens this
+ * connection kept, opened with its own brand and connection bound in. Otherwise, or when revoking
+ * didn't go through, the words say how to remove YouGrow's access there (the manifest's `remove`).
+ */
+async function endMcpSignIn(
+  ctx: TenantContext,
+  id: string,
+  connection: ConnectionView,
+  signedIn: { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null },
+  deps: ServiceDeps,
+): Promise<DisconnectOutcome> {
+  const known = knownConnector(connection.connectorId);
+  const method = known ? mcpOAuthOf(known) : null;
+  const open = (slot: string, sealed: SealedSecret | null) => {
+    if (!sealed) return null;
+    try {
+      return openConnectorSecret(ctx.tenantId, id, slot, sealed);
+    } catch (err) {
+      if (err instanceof VaultOpenError) return null;
+      throw err;
+    }
+  };
+  let revoked = false;
+  if (method && isMcpOAuthEnabled() && signedIn.grant.revocationEndpoint) {
+    revoked = await revokeAtSource(signedIn.grant, clientSecretFor(method.auth, signedIn.grant), { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps);
+  }
+  const name = known?.name ?? connection.connectorId;
+  return { connection, revoked, addressDeleted: null, message: revoked ? mcpRevokedMessage(name) : `Disconnected. ${method?.auth.remove ?? known?.disconnect ?? ""}`.trim() };
 }
 
 /**

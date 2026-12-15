@@ -34,20 +34,36 @@ export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
   mcp_other: "Another MCP app",
   script: "A script",
   antigravity: "Antigravity",
+  base44: "Base44",
 };
 
 /**
  * What a key opens (website builder slice 4): Work (tasks, plans, logs and coding sessions, through
  * Work's MCP server and REST reads) and Sites (YouGrow's tools for building a page in a person's own
  * AI editor, at /api/mcp/sites). A key made before permissions holds none and opens Work only.
+ * Products (Work task 34, BASE44_MCP_ENABLED) adds the Sites server's tools that read the brand's
+ * product connections and propose their catalog; only a Base44 key opens it.
  */
-export const WORK_KEY_PERMISSIONS = ["work", "sites"] as const;
+export const WORK_KEY_PERMISSIONS = ["work", "sites", "products"] as const;
 export type WorkKeyPermission = (typeof WORK_KEY_PERMISSIONS)[number];
 
 export const WORK_KEY_PERMISSION_LABEL: Record<WorkKeyPermission, string> = {
   work: "Work",
   sites: "Sites",
+  products: "Products",
 };
+
+/**
+ * What each app's key may open, and opens until the person changes it. A Base44 key is for the AI
+ * inside a Base44 app, so it opens the Sites server and never Work; Products only on a Base44 key.
+ */
+export function permissionsAllowed(app: WorkKeyApp): readonly WorkKeyPermission[] {
+  return app === "base44" ? ["sites", "products"] : ["work", "sites"];
+}
+export function defaultPermissions(app: WorkKeyApp): WorkKeyPermission[] {
+  if (app === "base44") return ["sites", "products"];
+  return app === "antigravity" ? ["sites"] : ["work"];
+}
 
 /** Read only, or Read and write back (the write tools). */
 export const WORK_KEY_ACCESS = ["read", "read_write"] as const;
@@ -211,7 +227,7 @@ export function keyPermissions(key: Pick<WorkKey, "permissions">): readonly Work
   return key.permissions?.length ? [...new Set(key.permissions)] : ["work"];
 }
 
-/** Whether a key opens Work or Sites. */
+/** Whether a key opens Work, Sites or Products. */
 export function keyOpens(key: Pick<WorkKey, "permissions">, permission: WorkKeyPermission): boolean {
   return keyPermissions(key).includes(permission);
 }

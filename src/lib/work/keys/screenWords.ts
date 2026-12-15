@@ -36,6 +36,7 @@ export const KEYS_PAGE_COPY = {
   opens: "What the key opens",
   opensWork: "Work: tasks, plans, the Log and coding sessions",
   opensSites: "Sites: this brand's ideas, look and waitlist, connecting pages and their results, for building a page in your own AI editor",
+  opensProducts: "Products: this brand's product connections, their checks and catalog proposals, for Base44's AI",
   opensNone: "Tick at least one.",
   makeIt: "Make the key",
   making: "Making…",
@@ -250,6 +251,13 @@ export function pluginInstallLine(source: string): string {
 export const ANTIGRAVITY_NOTE =
   "The agy mcp add lines keep the key in Antigravity's own settings on this computer, and Antigravity sends it only to your YouGrow. Run them again with a new key and the YouGrow tools use it; the recording hook changes only when the new key records too. They need a macOS or Linux terminal, or Git Bash on Windows. Never paste the key into a chat or a file in a project.";
 
+/**
+ * What Base44's settings say about the key (Work task 34): where Base44 keeps it, what Read only
+ * stops, and never the chat.
+ */
+export const BASE44_KEY_NOTE =
+  "Base44 keeps the key in your workspace's settings and sends it only to your YouGrow. With Read only, Base44's AI can read but can't make a page key or propose your catalog. Never paste the key into the AI chat or into your app's code.";
+
 /** What the Antigravity lines say to do once they have run. */
 export const ANTIGRAVITY_READY = "Then open Antigravity, or restart it if it's open: the YouGrow tools are there, with nothing to fill in.";
 
@@ -389,6 +397,20 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
         file: null,
         note: "A script reads only. Keep the key in your computer's keychain or an environment variable, never in a file inside a repo.",
       };
+    // Base44's AI reaches the Sites server from Base44's own servers (Work task 34): the fields of a
+    // custom MCP server in the workspace's settings, with the key in its header, never a terminal.
+    case "base44": {
+      const sites = `${antigravityOrigin(urls.mcp.replace(/\/api\/mcp\/work$/, ""))}/api/mcp/sites`;
+      return {
+        app,
+        label,
+        intro: `In Base44, add a custom MCP server to your workspace with these settings, and paste the key in place of ${KEY_PLACEHOLDER}.`,
+        lines: ["Name: YouGrow", `Address: ${sites}`, "Sign in: Not required", `Header: Authorization: Bearer ${KEY_PLACEHOLDER}`, "Access: Read & write"],
+        hookLine: null,
+        file: null,
+        note: BASE44_KEY_NOTE,
+      };
+    }
     // One block, one paste (website builder 4): the plugin (skills, rules and the hooks, no servers
     // of its own, so it installs switched on), then both servers with the key, as Claude Code's lines
     // do, then the hook for a key that records. Nothing to fill in inside Antigravity.

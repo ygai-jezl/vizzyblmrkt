@@ -194,12 +194,43 @@ describe("what a key opens (slice 4)", () => {
   });
 
   it("works out what to make before anything is read", () => {
-    expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(["sites"]);
-    expect(permissionsToMake({ app: "claude_code" }, true)).toEqual(["work"]);
-    expect(permissionsToMake({ app: "claude_code", permissions: ["sites", "work", "sites"] }, true)).toEqual(["work", "sites"]);
-    expect(permissionsToMake({ app: "claude_code" }, false)).toEqual(["work"]);
-    expect(permissionsToMake({ app: "antigravity", permissions: ["work"] }, false)).toBeNull();
-    expect(permissionsToMake({ app: "cursor", permissions: ["sites"] }, false)).toBeNull();
+    const opens = (permissions: string[]) => ({ ok: true, permissions });
+    expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(opens(["sites"]));
+    expect(permissionsToMake({ app: "claude_code" }, true)).toEqual(opens(["work"]));
+    expect(permissionsToMake({ app: "claude_code", permissions: ["sites", "work", "sites"] }, true)).toEqual(opens(["work", "sites"]));
+    expect(permissionsToMake({ app: "claude_code" }, false)).toEqual(opens(["work"]));
+    expect(permissionsToMake({ app: "antigravity", permissions: ["work"] }, false)).toEqual({ ok: false, why: "sites_off" });
+    expect(permissionsToMake({ app: "cursor", permissions: ["sites"] }, false)).toEqual({ ok: false, why: "sites_off" });
+    // Base44 (Work task 34): Sites and Products, never Work, always Sites; Products on no other key.
+    expect(permissionsToMake({ app: "base44" }, true, true)).toEqual(opens(["sites", "products"]));
+    expect(permissionsToMake({ app: "base44", permissions: ["work", "products"] }, true, true)).toEqual(opens(["sites", "products"]));
+    expect(permissionsToMake({ app: "base44", permissions: ["sites"] }, true, true)).toEqual(opens(["sites"]));
+    expect(permissionsToMake({ app: "claude_code", permissions: ["work", "products"] }, true, true)).toEqual(opens(["work"]));
+    expect(permissionsToMake({ app: "base44" }, true, false)).toEqual({ ok: false, why: "base44_off" });
+    expect(permissionsToMake({ app: "base44" }, false, true)).toEqual({ ok: false, why: "sites_off" });
+  });
+});
+
+describe("a Base44 key (Work task 34)", () => {
+  const allOn = () => {
+    for (const v of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "BASE44_MCP_ENABLED"]) vi.stubEnv(v, "true");
+  };
+
+  it("is refused while YouGrow inside Base44's AI is off, and stores nothing", async () => {
+    for (const v of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(v, "true");
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await makeWorkKey(nina, body({ name: "Base44", app: "base44" }), deps)).toEqual({ ok: false, status: 400, error: "base44_off", message: WORK_KEY_MESSAGES.base44_off });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
+    expect(value(await listWorkKeys(nina, deps)).base44).toBe(false);
+  });
+
+  it("opens Sites and Products, never Work, and records no coding sessions", async () => {
+    allOn();
+    const nina = await w.scope(PEOPLE.nina);
+    const made = value(await makeWorkKey(nina, body({ name: "Base44", app: "base44", permissions: ["work", "sites", "products"], sessions: true, transcripts: true }), deps));
+    expect(made.record).toMatchObject({ app: "base44", appLabel: "Base44", opens: ["sites", "products"], opensLabel: "Sites and Products", records: false });
+    expect(w.control.raw(WORK_KEYS, made.record.id)).toMatchObject({ permissions: ["sites", "products"], sessions: false, transcripts: false });
+    expect(value(await listWorkKeys(nina, deps)).base44).toBe(true);
   });
 });
 

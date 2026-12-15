@@ -2463,8 +2463,9 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    // Antigravity's lines are on Build your page in Antigravity: Work keys links there (slice 4).
-    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity")) {
+    // Antigravity's lines are on Build your page in Antigravity, and Base44's settings on Grow your
+    // Base44 app: Work keys links to each (slice 4, Work task 34).
+    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity" && a !== "base44")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);
       expect(text, app).toContain(l.lines.join("\n"));

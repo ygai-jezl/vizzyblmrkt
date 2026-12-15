@@ -16,6 +16,7 @@ export const WORK_KEY_MESSAGES = {
   keys_full_organisation: "This organisation has 50 live Work keys, the most Work allows. Revoke keys nobody uses first.",
   key_missing: "There's no Work key with that id that you can see.",
   sites_off: "Sites isn't switched on in this copy of YouGrow, so keys open Work only and can't be made for Antigravity.",
+  base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so keys can't be made for Base44.",
   // A key's own calls (the Work MCP server and REST reads).
   key_invalid: "That Work key isn't one Work knows. Make a new one on Work keys, then connect it again in your own terminal.",
   key_expired: "This Work key has expired. Make a new one on Work keys.",
@@ -142,10 +143,11 @@ export function keyNote(delivery: boolean): string {
   return delivery ? KEY_NOTE_DELIVERY : KEY_NOTE;
 }
 
-/** What whoami says a key opens (slice 4): Work's server, the Sites server, or both. */
-export function keyOpensLine(opens: readonly ("work" | "sites")[]): string {
+/** What whoami says a key opens (slice 4): Work's server, the Sites server, or both; and Products (Work task 34). */
+export function keyOpensLine(opens: readonly ("work" | "sites" | "products")[]): string {
   const work = opens.includes("work");
   const sites = opens.includes("sites");
+  if (sites && opens.includes("products")) return "This key opens Sites and Products: the Sites tools and the tools for this brand's product connections, on YouGrow's Sites server, not Work.";
   if (work && sites) return "This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.";
   if (sites) return "This key opens Sites only: the Sites tools on YouGrow's Sites server, not Work.";
   return "This key opens Work only. A key with Sites ticked also opens the Sites tools.";

@@ -46,9 +46,9 @@ Each font file is under the SIL Open Font Licence 1.1, with its notice in the sa
 
 ### Third-party marks
 
-The logos and buttons of the services YouGrow connects to (Google Analytics, Google Search
-Console and the Sign in with Google button from Google LLC, the Cloudflare cloud from Cloudflare,
-Inc., and the GitHub, GitLab, LinkedIn and X marks on the Accounts tab), and the Mailchimp, Gemini,
+The logos and buttons of the services YouGrow connects to (each connector's mark and the Sign in
+with Google button, listed with their owners in `public/marks/NOTICE.md`, and the GitHub, GitLab,
+LinkedIn and X marks on the Accounts tab), and the Mailchimp, Gemini,
 Instagram and Node.js marks on the site's "The stack" section, belong to their owners.
 YouGrow shows them only to name those services, which doesn't mean any owner endorses YouGrow.
 They are not covered by the AGPL-3.0, the YouGrow Enterprise Licence or the MIT licence, and this

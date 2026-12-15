@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import { BLOCK_LIMITS, blockOf } from "@/lib/sites/blocks/schema";
+import { addQuestion, addQuote, draftProblems, fieldValue, removeQuestion, removeQuote, setField, setHidden, setLook } from "./draftEdits";
+
+// The editor's changes: each a new draft, the one before left as it was, only real text fields set.
+
+const idea = { waitlistName: "Plants that tell you when they're thirsty", productName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {} };
+const start = () => firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "clean" } }, "en");
+
+describe("setField", () => {
+  it("sets one field's words as typed and leaves the draft before it alone", () => {
+    const before = start();
+    const after = setField(before, "hero", "heading", "Know when to water ");
+    expect(blockOf(after, "hero").heading).toBe("Know when to water ");
+    expect(blockOf(before, "hero").heading).toBe("Plants that tell you when they're thirsty");
+    expect(after.blocks[1]).toBe(before.blocks[1]);
+  });
+
+  it("sets a quote's or a question's field by its place", () => {
+    const d = setField(setField(addQuestion(addQuote(start())), "proof", "quotes.0.name", "Ana"), "faq", "items.0.answer", "Yes.");
+    expect(blockOf(d, "proof").quotes[0]).toEqual({ quote: "", name: "Ana", from: "" });
+    expect(blockOf(d, "faq").items[0]).toEqual({ question: "", answer: "Yes." });
+    expect(fieldValue(d, "proof", "quotes.0.name")).toBe("Ana");
+  });
+
+  it("changes nothing for a path that isn't a text field: the id, the kind, hidden, a missing quote, an unknown block", () => {
+    const d = start();
+    expect(setField(d, "hero", "id", "x")).toBe(d);
+    expect(setField(d, "hero", "kind", "faq")).toBe(d);
+    expect(blockOf(setField(d, "count", "hidden", "yes"), "count").hidden).toBe(false);
+    expect(blockOf(setField(d, "proof", "quotes.4.quote", "x"), "proof").quotes).toEqual([]);
+    expect(setField(d, "nowhere", "heading", "x")).toBe(d);
+    expect(blockOf(setField(d, "hero", "__proto__", "x"), "hero")).toEqual(blockOf(d, "hero"));
+    expect(fieldValue(d, "hero", "constructor")).toBe("");
+  });
+});
+
+describe("show, hide and the look", () => {
+  it("hides and shows Count, Proof and FAQ", () => {
+    const hidden = setHidden(setHidden(start(), "proof", true), "count", true);
+    expect(blockOf(hidden, "proof").hidden).toBe(true);
+    expect(blockOf(hidden, "count").hidden).toBe(true);
+    expect(blockOf(setHidden(hidden, "proof", false), "proof").hidden).toBe(false);
+  });
+
+  it("changes the look, and keeps the same draft when it is already that look", () => {
+    const d = start();
+    expect(setLook(d, "paper").look).toBe("paper");
+    expect(setLook(d, "clean")).toBe(d);
+  });
+});
+
+describe("quotes and questions", () => {
+  it("adds up to the limits and no more", () => {
+    let d = start();
+    for (let i = 0; i < BLOCK_LIMITS.quotes + 2; i++) d = addQuote(d);
+    for (let i = 0; i < BLOCK_LIMITS.questions + 2; i++) d = addQuestion(d);
+    expect(blockOf(d, "proof").quotes).toHaveLength(BLOCK_LIMITS.quotes);
+    expect(blockOf(d, "faq").items).toHaveLength(BLOCK_LIMITS.questions);
+  });
+
+  it("removes the one asked for", () => {
+    let d = addQuote(addQuote(start()));
+    d = setField(setField(d, "proof", "quotes.0.quote", "First"), "proof", "quotes.1.quote", "Second");
+    expect(blockOf(removeQuote(d, 0), "proof").quotes.map((q) => q.quote)).toEqual(["Second"]);
+    let f = addQuestion(addQuestion(start()));
+    f = setField(f, "faq", "items.1.question", "Two?");
+    expect(blockOf(removeQuestion(f, 0), "faq").items).toEqual([{ question: "Two?", answer: "" }]);
+  });
+});
+
+describe("draftProblems", () => {
+  it("finds nothing in a draft that saves, spaces and all", () => {
+    expect(draftProblems(setField(start(), "hero", "heading", "  Typing  "))).toEqual([]);
+  });
+
+  it("names the field and what is wrong, as the server would", () => {
+    let d = setField(start(), "footer", "contact", "http://fernhill.example");
+    d = setField(d, "count", "line", "Join the others");
+    expect(draftProblems(d)).toEqual([
+      { blockId: "count", path: "line", problem: "count_missing" },
+      { blockId: "footer", path: "contact", problem: "link_not_safe" },
+    ]);
+  });
+});

@@ -9,6 +9,10 @@ import type { PageTokens } from "@/lib/looks/tokens";
  * between blocks; Showcase splits the hero from the form side by side on wide screens; Friendly puts each
  * block on its own rounded card.
  *
+ * The page is its own size container: Showcase's split and the heading's size follow the page's
+ * width, not the window's, so the editor's phone size draws as a phone does. A browser without
+ * container queries sizes the heading by the window and draws Showcase in one column.
+ *
  * Every colour comes from the look's tokens through the `--yg-*` variables, and each text colour
  * sits only on a ground the tokens made it readable on (textPairs lists them, and the blocks test
  * and the contrast check read that list). The form's own parts (src/components/waitlist) carry
@@ -36,7 +40,7 @@ export function textPairs(t: PageTokens): Array<{ what: string; ink: string; gro
 }
 
 const BASE = `
-.ygp{background:var(--yg-ground);color:var(--yg-ink);font-family:var(--yg-body-font);min-height:100vh;line-height:1.55;font-size:17px}
+.ygp{background:var(--yg-ground);color:var(--yg-ink);font-family:var(--yg-body-font);min-height:100vh;line-height:1.55;font-size:17px;container-type:inline-size}
 .ygp *{box-sizing:border-box}
 .ygp a{color:var(--yg-link)}
 .ygp-main{max-width:680px;margin:0 auto;padding:48px 24px 24px;display:flex;flex-direction:column;gap:40px}
@@ -45,7 +49,7 @@ const BASE = `
 .ygp-logo{max-height:48px;max-width:180px;width:auto;height:auto}
 .ygp-eyebrow{margin:0;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--yg-muted);font-weight:600}
 .ygp-h1,.ygp-h2{font-family:var(--yg-heading-font);font-weight:var(--yg-heading-weight);text-transform:var(--yg-heading-case);margin:0;line-height:1.15;color:inherit}
-.ygp-h1{font-size:clamp(32px,6vw,52px)}
+.ygp-h1{font-size:clamp(32px,6vw,52px);font-size:clamp(32px,6cqi,52px)}
 .ygp-h2{font-size:24px}
 .ygp-lede{margin:0;color:var(--yg-muted);font-size:19px;white-space:pre-line;max-width:560px}
 .ygp-button{display:inline-block;background:var(--yg-accent);color:var(--yg-accent-text)!important;border-radius:var(--yg-button-radius);padding:12px 22px;font-weight:600;text-decoration:none}
@@ -93,11 +97,11 @@ const LOOKS: Record<PageLookKey, string> = {
 `,
   showcase: `
 .ygp-main{max-width:1080px}
-@media (min-width:860px){
+@container (min-width:860px){
 .ygp-top{display:grid;grid-template-columns:1.2fr 1fr;gap:48px;align-items:center}
 .ygp-top .ygp-hero{text-align:left;align-items:flex-start}
 }
-.ygp-h1{font-size:clamp(34px,5vw,60px)}
+.ygp-h1{font-size:clamp(34px,5vw,60px);font-size:clamp(34px,5cqi,60px)}
 `,
   friendly: `
 .ygp-main{gap:24px}

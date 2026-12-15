@@ -1,10 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BlockPage } from "@/components/sites/blocks/BlockPage";
+import type { BlockEdit } from "@/components/sites/blocks/edit";
+import { INERT } from "@/components/sites/blocks/inert";
+import type { DraftPageParts } from "@/components/sites/blocks/types";
+import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
+import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
+import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
+import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
+import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
+import { LookPicker } from "@/components/sites/editor/LookPicker";
+import { canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
+import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
+import type { PageLookKey } from "@/lib/looks/keys";
+import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { Badge, Banner, Button, Section } from "../connect/ui";
 import { sitePageError } from "./SitePageCard";
 
@@ -25,38 +39,139 @@ export function versionDay(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 }
 
+/** The quiet line beside the editor's buttons for where saving stands, or null when a banner says it. */
+export function saveLine(status: SaveStatus): string | null {
+  if (status === "saved") return SITE_EDITOR_WORDS.saved;
+  if (status === "saving") return SITE_EDITOR_WORDS.saving;
+  if (status === "waiting") return SITE_EDITOR_WORDS.waiting;
+  return null;
+}
+
 /**
- * An idea's page (SITES_EDITOR_ENABLED): the draft drawn in its look (by the server, passed in as
- * `drawn`), the checks, Publish with what it changes, Preview, and Versions with Restore. Admins
- * publish and restore; members look. A 409 says someone published since, and nothing is overwritten.
+ * An idea's page (SITES_EDITOR_ENABLED): the draft drawn in its look, the checks, Publish with what
+ * it changes, Preview, and Versions with Restore. Admins edit, publish and restore; members look.
+ *
+ * Edit page draws the same blocks with every field editable in place and a panel beside them with
+ * every field as an input, show and hide, the look and the size. Changes save as the person types
+ * and Undo takes them back; a draft someone else changed since stops saving with a line to reload,
+ * and Publish waits until every change is saved, so it publishes what the person sees.
  */
 export function SitePageView({
   initial,
-  drawn,
+  parts,
   one,
   canEdit,
   address,
   previewUrl,
+  startEditing = false,
 }: {
   initial: View;
-  drawn: ReactNode;
+  /** What the draft is drawn with, worked out on the server. */
+  parts: DraftPageParts;
   one: string;
   canEdit: boolean;
   address: string;
   previewUrl: string;
+  /** Open in the editor (Edit page on the page card). */
+  startEditing?: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
+  const [history, setHistory] = useState<History<PageDraft>>(() => startHistory(initial.draft));
+  const [editing, setEditing] = useState(canEdit && startEditing);
+  const [device, setDevice] = useState<Device>("desktop");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
+  const autosave = useDraftAutosave({
+    api,
+    updatedAt: initial.updatedAt,
+    onSaved: (saved) => setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt })),
+  });
+  const draft = history.present;
+  const conflict = autosave.state.status === "conflict";
+  // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
+  // when the draft comes back from the server.
+  const canChange = editing && !conflict && !busy;
   const stops = view.checks.some((c) => c.stops);
+  const allSaved = isAllSaved(autosave.state);
   const locked = busy || view.takenDown;
   const next = (view.liveVersion ?? 0) + 1;
 
-  async function send(path: string, body: unknown, done: (n: number) => string) {
+  /** A change to the draft: kept for Undo and saved once typing stops. Typing in one field joins one step. */
+  function change(nextDraft: PageDraft, joinKey: string | null = null) {
+    if (!canChange || nextDraft === draft) return;
+    setHistory((h) => recordChange(h, nextDraft, Date.now(), joinKey));
+    autosave.edited(nextDraft);
+  }
+
+  function step(kind: "undo" | "redo") {
+    if (!canChange) return;
+    const moved = kind === "undo" ? undo(history) : redo(history);
+    if (moved === history) return;
+    setHistory(moved);
+    autosave.edited(moved.present);
+  }
+
+  // Ctrl or Cmd Z is the editor's own Undo, before a field's own undo sees it: anywhere in the
+  // editor, or with nothing focused. A field elsewhere on the screen keeps its own.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    if (!canChange) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const kind = undoKey(e);
+      if (!kind) return;
+      const target = e.target instanceof Node ? e.target : null;
+      const here = target === null || target === document.body || target === document.documentElement || !!rootRef.current?.contains(target);
+      if (!here) return;
+      e.preventDefault();
+      stepRef.current(kind);
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [canChange]);
+
+  // The canvas column's width, so a desktop page is laid out wide and zoomed to fit.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [column, setColumn] = useState(0);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver((entries) => setColumn(Math.floor(entries[0]?.contentRect.width ?? 0)));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [editing]);
+
+  const on: PanelActions = {
+    field: (blockId, path, text) => change(setField(draft, blockId, path, text), `${blockId}.${path}`),
+    hidden: (kind, hidden) => change(setHidden(draft, kind, hidden)),
+    addQuote: () => change(addQuote(draft)),
+    removeQuote: (i) => change(removeQuote(draft, i)),
+    addQuestion: () => change(addQuestion(draft)),
+    removeQuestion: (i) => change(removeQuestion(draft, i)),
+  };
+
+  const edit: BlockEdit = (f) => (
+    <EditableText
+      value={f.value}
+      label={f.label}
+      max={f.max}
+      multiline={f.multiline}
+      invalid={autosave.problems.some((p) => p.blockId === f.blockId && p.path === f.path)}
+      onChange={(text) => on.field(f.blockId, f.path, text)}
+    />
+  );
+
+  function done() {
+    autosave.flush();
+    setEditing(false);
+  }
+
+  async function send(path: string, body: unknown, after: (n: number) => string) {
     setBusy(true);
     setProblem(null);
     setNotice(null);
@@ -66,31 +181,67 @@ export function SitePageView({
     setDialog(null);
     if (res?.ok && out?.page && out.version) {
       setView(out.page);
-      setNotice(done(out.version));
+      // A restore brings back an earlier draft; a publish keeps this one. Either way the draft
+      // changed on the server, so saving starts again from it.
+      if (path === "restore") setHistory(startHistory(out.page.draft));
+      autosave.reset(out.page.updatedAt, path === "restore" ? out.page.draft : draft);
+      // A save from another tab landed mid publish: the version holds these words, and theirs
+      // stay the draft, so this tab stops saving over them.
+      if (path === "publish" && out.page.draftChanged) autosave.conflict();
+      setNotice(after(out.version));
       router.refresh();
+      return;
+    }
+    // Someone saved, published or restored since this draft was read: say so as a save would,
+    // so nobody publishes words they haven't seen.
+    if (out?.error === "draft_changed") {
+      autosave.conflict();
       return;
     }
     if (out?.error === "checks_failed" && out.checks) setView((v) => ({ ...v, checks: out.checks! }));
     setProblem(sitePageError(out?.error, one));
   }
 
+  const status = autosave.state.status;
+  const frame = frameFor(device, column);
+  const page = (
+    <BlockPage
+      draft={draft}
+      tokens={parts.tokens[draft.look]}
+      locale={parts.locale}
+      dir={parts.dir}
+      brandName={parts.brandName}
+      t={(key) => parts.words[key] ?? key}
+      count={parts.count}
+      notes={parts.notes}
+      form={parts.form}
+      footer={parts.footer}
+      edit={canChange ? edit : undefined}
+    />
+  );
+
   return (
-    <div className="space-y-6">
+    <div ref={rootRef} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-sm font-semibold">{SITE_PAGE_WORDS.viewTitle}</h2>
-          <p className="text-sm text-neutral-500">{sitePageLine(SITE_PAGE_WORDS.viewIntro, { one })}</p>
+          <p className="text-sm text-neutral-500">{editing ? SITE_EDITOR_WORDS.intro : sitePageLine(SITE_PAGE_WORDS.viewIntro, { one })}</p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Badge tone={view.liveVersion ? "green" : "neutral"}>{view.liveVersion ? sitePageLine(SITE_PAGE_WORDS.live, { n: view.liveVersion }) : SITE_PAGE_WORDS.notLive}</Badge>
             {view.liveVersion && view.draftChanged ? <Badge tone="amber">{SITE_PAGE_WORDS.draftChanged}</Badge> : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit && !editing ? (
+            <Button onClick={() => setEditing(true)} disabled={conflict}>
+              {SITE_PAGE_WORDS.edit}
+            </Button>
+          ) : null}
           <a href={previewUrl} target="_blank" rel="noopener" className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
             {SITE_PAGE_WORDS.preview}
           </a>
           {canEdit ? (
-            <Button tone="primary" disabled={locked || stops} onClick={() => setDialog({ kind: "publish" })}>
+            <Button tone="primary" disabled={locked || stops || !allSaved} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => setDialog({ kind: "publish" })}>
               {SITE_PAGE_WORDS.publish}
             </Button>
           ) : null}
@@ -99,6 +250,14 @@ export function SitePageView({
 
       {!canEdit ? <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.memberNote}</p> : null}
       {view.takenDown ? <Banner tone="err">{SITE_PAGE_WORDS.takenDown}</Banner> : null}
+      {conflict ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Banner tone="err">{SITE_EDITOR_WORDS.conflict}</Banner>
+          <Button onClick={() => window.location.reload()}>{SITE_EDITOR_WORDS.reload}</Button>
+        </div>
+      ) : null}
+      {editing && status === "failed" ? <Banner tone="err">{SITE_EDITOR_WORDS.failed}</Banner> : null}
+      {editing && status === "invalid" ? <Banner tone="err">{SITE_EDITOR_WORDS.invalid}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       {problem ? <Banner tone="err">{problem}</Banner> : null}
 
@@ -111,7 +270,7 @@ export function SitePageView({
           {!view.liveVersion ? <p className="text-sm">{SITE_PAGE_WORDS.publishFirst}</p> : null}
           {view.exploring ? <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishTesting, { one })}</p> : null}
           <div className="flex gap-2 pt-1">
-            <Button tone="primary" disabled={busy} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0 }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
+            <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
               {busy ? SITE_PAGE_WORDS.publishing : SITE_PAGE_WORDS.publish}
             </Button>
             <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
@@ -131,9 +290,45 @@ export function SitePageView({
         )}
       </Section>
 
-      <div {...({ inert: "" } as Record<string, string>)} aria-hidden="true" className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
-        {drawn}
-      </div>
+      {editing ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button tone="primary" onClick={done}>
+              {SITE_EDITOR_WORDS.done}
+            </Button>
+            <Button onClick={() => step("undo")} disabled={!canChange || !canUndo(history)}>
+              {SITE_EDITOR_WORDS.undo}
+            </Button>
+            <Button onClick={() => step("redo")} disabled={!canChange || !canRedo(history)}>
+              {SITE_EDITOR_WORDS.redo}
+            </Button>
+            <span className="text-sm text-neutral-500" aria-live="polite">
+              {saveLine(status)}
+            </span>
+            <span className="ml-auto">
+              <DeviceToggle value={device} onChange={setDevice} />
+            </span>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div ref={canvasRef} className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+              <style>{EDITOR_CSS}</style>
+              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
+                {page}
+              </div>
+            </div>
+            <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
+              <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
+              <fieldset disabled={!canChange} className="min-w-0">
+                <BlockPanel draft={draft} problems={autosave.problems} on={on} />
+              </fieldset>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div {...INERT} aria-hidden="true" className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+          {page}
+        </div>
+      )}
 
       <Section title={SITE_PAGE_WORDS.versions}>
         {view.versions.length === 0 ? (
@@ -149,7 +344,7 @@ export function SitePageView({
                 {v.number === view.liveVersion ? (
                   <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>
                 ) : canEdit ? (
-                  <Button disabled={locked} onClick={() => setDialog({ kind: "restore", version: v.number })}>
+                  <Button disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: v.number })}>
                     {SITE_PAGE_WORDS.restore}
                   </Button>
                 ) : null}
@@ -164,7 +359,7 @@ export function SitePageView({
             </h3>
             <p className="text-sm">{SITE_PAGE_WORDS.restoreLine}</p>
             <div className="flex gap-2 pt-1">
-              <Button tone="primary" disabled={busy} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0 }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
+              <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
                 {SITE_PAGE_WORDS.restore}
               </Button>
               <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>

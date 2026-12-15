@@ -3,8 +3,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { blockOf } from "../blocks/schema";
-import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, VERSIONS_LISTED } from "./service";
+import { BLOCK_LIMITS, blockOf, type PageDraft } from "../blocks/schema";
+import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, sameDraft, saveSitePageDraft, VERSIONS_LISTED } from "./service";
 
 // An idea's page: made from the idea's words, published as numbered versions that never change,
 // restored as a new version, and never reachable from another brand.
@@ -29,7 +29,7 @@ function world(extra: Record<string, unknown> = {}): FakeFirestore {
   return db;
 }
 
-const deps = (db: FakeFirestore, more: Record<string, unknown> = {}) => ({ db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
+const deps = <M extends Record<string, unknown> = Record<string, never>>(db: FakeFirestore, more: M = {} as M) => ({ db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
 
 describe("makeSitePage", () => {
   it("makes the page from the idea's words in the brand's look, with no live version", async () => {
@@ -91,6 +91,37 @@ describe("publishSitePage", () => {
     await publishSitePage(A, "sensor", deps(db, { expectVersion: 0 }));
     expect(await publishSitePage(A, "sensor", deps(db, { expectVersion: 0 }))).toMatchObject({ ok: false, status: 409, error: "publish_conflict" });
     expect(db.raw("site_page_versions", "sensor_v2")).toBeUndefined();
+  });
+
+  it("answers 409 when the draft changed since the person saw it, and keeps no version", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    const seen = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    const other = { ...seen.draft, blocks: seen.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, heading: "From another tab" } : b)) } as PageDraft;
+    await saveSitePageDraft(A, "sensor", other, deps(db, { nowMs: NOW + 1_000, expectUpdatedAt: seen.updatedAt }));
+    const r = await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 2_000, expectVersion: 0, expectUpdatedAt: seen.updatedAt }));
+    expect(r).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(db.raw("site_page_versions", "sensor_v1")).toBeUndefined();
+    const fresh = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    expect(await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 3_000, expectVersion: 0, expectUpdatedAt: fresh.updatedAt }))).toMatchObject({ ok: true });
+  });
+
+  it("keeps a draft saved while the publish was on its way, and says it differs from live", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    const seen = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    const other = { ...seen.draft, blocks: seen.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, heading: "Saved mid publish" } : b)) } as PageDraft;
+    // The checks run between the publish's read and its write: a save from another tab lands there.
+    const check = async () => {
+      await saveSitePageDraft(A, "sensor", other, deps(db, { nowMs: NOW + 1_000, expectUpdatedAt: seen.updatedAt }));
+      return [] as PageCheck[];
+    };
+    const r = await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 2_000, expectVersion: 0, expectUpdatedAt: seen.updatedAt, check }));
+    expect(r.ok && blockOf(r.value.version.draft, "hero").heading).toBe("Plants that tell you when they're thirsty");
+    const page = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    expect(blockOf(page.draft, "hero").heading).toBe("Saved mid publish");
+    expect(page).toMatchObject({ liveVersion: 1, draftChanged: true, updatedAt: "2026-12-15T10:00:02.000Z" });
+    expect(r.ok && r.value.page).toMatchObject({ liveVersion: 1, draftChanged: true });
   });
 
   it("answers 409 when two publishes race for the same number", async () => {
@@ -169,6 +200,14 @@ describe("restoreSitePage", () => {
     expect(await restoreSitePage(A, "sensor", 1, deps(db, { expectVersion: 1 }))).toMatchObject({ ok: false, status: 409, error: "publish_conflict" });
   });
 
+  it("refuses when the draft changed since the person saw it", async () => {
+    const db = world();
+    await twoVersions(db);
+    const r = await restoreSitePage(A, "sensor", 1, deps(db, { expectVersion: 2, expectUpdatedAt: "2026-12-15T09:00:00.000Z" }));
+    expect(r).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(db.raw("site_page_versions", "sensor_v3")).toBeUndefined();
+  });
+
   it("runs the checks again before it goes live", async () => {
     const db = world();
     await twoVersions(db);
@@ -199,5 +238,139 @@ describe("listSitePageVersions", () => {
     const list = await listSitePageVersions(A, "sensor", { db: db as unknown as FirestoreLike });
     expect(list).toHaveLength(VERSIONS_LISTED);
     expect(list[0]).toEqual({ number: VERSIONS_LISTED + 2, publishedAt: "2026-12-15T10:00:00Z", publishedBy: "usr_ana", restoredFrom: null });
+  });
+});
+
+describe("saveSitePageDraft", () => {
+  const fdb = (db: FakeFirestore) => db as unknown as FirestoreLike;
+  async function made(db: FakeFirestore): Promise<{ draft: PageDraft; updatedAt: string }> {
+    await makeSitePage(A, "sensor", deps(db));
+    const page = (await getSitePage(A, "sensor", { db: fdb(db) }))!;
+    return { draft: page.draft, updatedAt: page.updatedAt };
+  }
+  /** The draft with one block's fields changed. */
+  const change = (draft: PageDraft, kind: string, fields: Record<string, unknown>): PageDraft => ({
+    ...draft,
+    blocks: draft.blocks.map((b) => (b.kind === kind ? ({ ...b, ...fields } as typeof b) : b)),
+  });
+  const later = (ms: number) => ({ nowMs: NOW + ms });
+
+  it("saves the words, which blocks show and the look, and says when", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const next = change(change({ ...draft, look: "friendly" }, "hero", { heading: "Know when to water" }), "count", { hidden: true });
+    const r = await saveSitePageDraft(A, "sensor", next, deps(db, { ...later(5_000), expectUpdatedAt: updatedAt }));
+    expect(r).toEqual({ ok: true, value: { updatedAt: "2026-12-15T10:00:05.000Z", draftChecks: [], draftChanged: true } });
+    const page = await getSitePage(A, "sensor", { db: fdb(db) });
+    expect(page?.draft.look).toBe("friendly");
+    expect(blockOf(page!.draft, "hero").heading).toBe("Know when to water");
+    expect(blockOf(page!.draft, "count").hidden).toBe(true);
+    expect(page).toMatchObject({ updatedAt: "2026-12-15T10:00:05.000Z", updatedBy: "usr_ana" });
+  });
+
+  it("shows a hidden block again", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const hidden = await saveSitePageDraft(A, "sensor", change(draft, "proof", { hidden: true }), deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+    const shown = await saveSitePageDraft(A, "sensor", change(draft, "proof", { hidden: false }), deps(db, { ...later(2_000), expectUpdatedAt: hidden.ok ? hidden.value.updatedAt : "" }));
+    expect(shown.ok).toBe(true);
+    expect(blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "proof").hidden).toBe(false);
+  });
+
+  it("answers 409 when the draft changed since the person saw it, and writes nothing", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    await saveSitePageDraft(A, "sensor", change(draft, "hero", { heading: "From the first tab" }), deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+    const second = await saveSitePageDraft(A, "sensor", change(draft, "hero", { heading: "From the second tab" }), deps(db, { ...later(2_000), expectUpdatedAt: updatedAt }));
+    expect(second).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "hero").heading).toBe("From the first tab");
+  });
+
+  it("answers 409 after a publish since, so a save never lands on a page the person hasn't seen", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    await publishSitePage(A, "sensor", deps(db, later(1_000)));
+    expect(await saveSitePageDraft(A, "sensor", draft, deps(db, { ...later(2_000), expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+  });
+
+  it("keeps every word as plain text: markup stays text, controls go, one line fields stay one line", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const next = change(draft, "hero", { heading: "<script>alert(1)</script>\nSoil\u0007 sensor  ", lede: "First line\n\n\n\nSecond line" });
+    expect((await saveSitePageDraft(A, "sensor", next, deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }))).ok).toBe(true);
+    const hero = blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "hero");
+    expect(hero.heading).toBe("<script>alert(1)</script> Soil sensor");
+    expect(hero.lede).toBe("First line\n\nSecond line");
+  });
+
+  it("checks the contact link: an https address or an email address, nothing else", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    for (const contact of ["javascript:alert(1)", "http://fernhill.example", "https://user:pw@fernhill.example", "data:text/html,hi"]) {
+      const r = await saveSitePageDraft(A, "sensor", change(draft, "footer", { contact }), deps(db, { expectUpdatedAt: updatedAt }));
+      expect(r, contact).toMatchObject({ ok: false, status: 400, error: "invalid_draft", detail: [{ path: "blocks.5.contact", problem: "link_not_safe" }] });
+    }
+    const good = await saveSitePageDraft(A, "sensor", change(draft, "footer", { contact: "hello@fernhill.example" }), deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+    expect(good.ok).toBe(true);
+  });
+
+  it("holds every field to its limit, and the Count line to its number", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const long = await saveSitePageDraft(A, "sensor", change(draft, "hero", { heading: "x".repeat(BLOCK_LIMITS.heading + 1) }), deps(db, { expectUpdatedAt: updatedAt }));
+    expect(long).toMatchObject({ ok: false, status: 400, detail: [{ path: "blocks.0.heading", problem: "too_big" }] });
+    const quotes = Array.from({ length: BLOCK_LIMITS.quotes + 1 }, () => ({ quote: "Good", name: "", from: "" }));
+    expect(await saveSitePageDraft(A, "sensor", change(draft, "proof", { quotes }), deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400 });
+    const noCount = await saveSitePageDraft(A, "sensor", change(draft, "count", { line: "Join the others" }), deps(db, { expectUpdatedAt: updatedAt }));
+    expect(noCount).toMatchObject({ ok: false, status: 400, detail: [{ path: "blocks.2.line", problem: "count_missing" }] });
+    expect(blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "hero").heading).toBe("Plants that tell you when they're thirsty");
+  });
+
+  it("keeps the blocks' ids and order", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const renamed = { ...draft, blocks: draft.blocks.map((b, i) => (i === 0 ? { ...b, id: "other" } : b)) };
+    expect(await saveSitePageDraft(A, "sensor", renamed, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400, detail: [{ path: "blocks", problem: "block_ids_changed" }] });
+    const swapped = { ...draft, blocks: [draft.blocks[1], draft.blocks[0], ...draft.blocks.slice(2)] };
+    expect(await saveSitePageDraft(A, "sensor", swapped, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("runs the checks on each save and keeps them with the draft", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    const advice: PageCheck = { code: "house_words", blockId: "hero", stops: false, message: "Leave out dashes." };
+    const r = await saveSitePageDraft(A, "sensor", draft, deps(db, { ...later(1_000), expectUpdatedAt: updatedAt, check: async () => [advice] }));
+    expect(r.ok && r.value.draftChecks).toEqual([advice]);
+    expect((await getSitePage(A, "sensor", { db: fdb(db) }))?.draftChecks).toEqual([advice]);
+  });
+
+  it("says the draft matches live again when it does, however the live version was stored", async () => {
+    const db = world();
+    const { draft } = await made(db);
+    const pub = await publishSitePage(A, "sensor", deps(db, later(1_000)));
+    const afterPublish = (await getSitePage(A, "sensor", { db: fdb(db) }))!.updatedAt;
+    const edited = await saveSitePageDraft(A, "sensor", change(draft, "hero", { eyebrow: "New" }), deps(db, { ...later(2_000), expectUpdatedAt: afterPublish }));
+    expect(edited.ok && edited.value.draftChanged).toBe(true);
+    const back = await saveSitePageDraft(A, "sensor", draft, deps(db, { ...later(3_000), expectUpdatedAt: edited.ok ? edited.value.updatedAt : "" }));
+    expect(back.ok && back.value.draftChanged).toBe(false);
+    expect(pub.ok).toBe(true);
+    const reordered = JSON.parse(JSON.stringify(draft, Object.keys(draft).reverse())) as PageDraft;
+    expect(sameDraft(draft, { look: draft.look, blocks: draft.blocks.map((b) => Object.fromEntries(Object.entries(b).reverse()) as typeof b) })).toBe(true);
+    expect(sameDraft(draft, { ...reordered, look: "bold" })).toBe(false);
+  });
+
+  it("can't be saved by another brand", async () => {
+    const db = world();
+    const { draft, updatedAt } = await made(db);
+    expect(await saveSitePageDraft(B, "sensor", draft, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 404, error: "not_found" });
+    expect(db.raw("site_pages", "sensor")?.updatedAt).toBe(updatedAt);
+  });
+
+  it("answers no_page before Make a page, and link_only for a link only list", async () => {
+    const db = world();
+    const { draft } = await made(db);
+    expect(await saveSitePageDraft(A, "updates", draft, deps(db, { expectUpdatedAt: "x" }))).toMatchObject({ ok: false, status: 409, error: "link_only" });
+    db.seed("campaigns", "fresh", { tenantId: "ten_fern", waitlistName: "Fresh", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z" });
+    expect(await saveSitePageDraft(A, "fresh", draft, deps(db, { expectUpdatedAt: "x" }))).toMatchObject({ ok: false, status: 404, error: "no_page" });
   });
 });

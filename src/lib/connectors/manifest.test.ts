@@ -581,7 +581,8 @@ describe("records, events and reads for one id", () => {
   it("takes a beta line as one plain line of at most 160 characters", () => {
     expect(issues({ ...base(), beta: "It was built from the made-up vendor's docs and not yet tried with a real account." })).toEqual([]);
     expect(issues({ ...base(), beta: "Two\nlines" }).join()).toContain("one plain line");
-    expect(issues({ ...base(), beta: "x".repeat(161) })).not.toEqual([]);
+    expect(issues({ ...base(), beta: `${"x".repeat(159)}.` })).toEqual([]);
+    expect(issues({ ...base(), beta: `${"x".repeat(160)}.` }).join()).toContain("160");
     expect(issues({ ...base(), beta: "  " })).not.toEqual([]);
     expect(issues({ ...base(), beta: "Built from its docs" }).join()).toContain("ends with a full stop");
   });

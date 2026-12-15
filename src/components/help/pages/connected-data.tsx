@@ -340,7 +340,7 @@ export default function ConnectedDataHelp({
           ["Turned off here", CONNECTED_COPY.turnedOff],
         ]}
       />
-      <P>{BETA_HELP}</P>
+      {help.connectors.some((c) => c.beta) ? <P>{BETA_HELP}</P> : null}
       <P>
         <strong>{CONNECTED_COPY.pause}</strong> stops every read until an admin presses <strong>{CONNECTED_COPY.resume}</strong>.{" "}
         <strong>{CONNECTED_COPY.disconnect}</strong> deletes what YouGrow stored for it; each tool&apos;s section above says

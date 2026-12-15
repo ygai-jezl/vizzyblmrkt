@@ -1141,7 +1141,9 @@ describe("Connected data", () => {
     const text = md(true);
     expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy of YouGrow.");
     expect(text.split("connector is in beta.").length).toBe(2);
-    expect(text).toContain(BETA_HELP);
+    // Under the Status table, after the connector sections it points up to.
+    expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("The Papermark connector is in beta."));
+    expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));
   });
 
   it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {

@@ -735,8 +735,8 @@ export const ConnectorManifestSchema = z
     planNeeded: Copy(160).optional(),
     /**
      * Set while the connector is in beta, in one plain line saying why (built from the provider's
-     * docs and not yet tried with a real account, say). Browse, its Listing, Connected and the help
-     * page show a Beta tag and this line. Take the line out to end the beta.
+     * docs and not yet tried with a real account, say). Browse and Connected show a Beta tag, its
+     * Listing the tag and this line, and the help page this line. Take the line out to end the beta.
      */
     beta: Copy(160).refine((s) => /[.!?]$/.test(s), "ends with a full stop, as a sentence").optional(),
     category: z.enum(CONNECTOR_CATEGORIES),

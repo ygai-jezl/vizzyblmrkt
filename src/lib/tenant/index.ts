@@ -20,6 +20,7 @@ export type { VerifiedClaims } from "./context";
 export {
   getTenantById,
   getTenantByOrigin,
+  getTenantByPageTagOrigin,
   getTenantsByMailchimpAudience,
   getTenantsForUser,
   getTenantMembership,
@@ -101,6 +102,8 @@ export {
   ACTIVE_BRAND_DAYS,
 } from "./control";
 export type { DomainGrantAudit, SocialSubscription } from "./control";
+export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim } from "./pageTags";
+export type { AddPageTagClaimResult } from "./pageTags";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,

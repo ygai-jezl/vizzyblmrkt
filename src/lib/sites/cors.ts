@@ -102,6 +102,14 @@ export async function brandPageOrigins(tenantId: string, opts: { exclude?: reado
   return brand?.active ? pageOrigins(brand.allowedOrigins, opts.exclude ?? []) : [];
 }
 
+/**
+ * Forget a brand's cached origins on this instance, after its page addresses change, so a removed
+ * or dropped address stops working here at once. Other instances follow within TENANT_CACHE_MS.
+ */
+export function forgetBrandOrigins(tenantId: string): void {
+  tenantCache.delete(tenantId);
+}
+
 /** Test helper. */
 export function __resetPageOriginCache(): void {
   tenantCache.clear();

@@ -49,6 +49,25 @@ export async function getTenantByOrigin(
 }
 
 /**
+ * The brand holding `origin` as a page address proven by a tag (src/lib/tenant/pageTags.ts), or
+ * null. Like getTenantByOrigin, for the one-brand-per-address rule only: never an authorization
+ * grant. A single field array-contains query, so it needs no composite index.
+ */
+export async function getTenantByPageTagOrigin(
+  origin: string,
+  db: FirestoreLike = defaultDb(),
+): Promise<Tenant | null> {
+  const snap = await db
+    .collection("tenants")
+    .where("pageTagOrigins", "array-contains", origin)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0]!;
+  return TenantSchema.parse({ id: doc.id, ...doc.data() });
+}
+
+/**
  * List EVERY tenant in the registry. Used only by trusted system jobs (e.g. the
  * scheduled email-delivery worker) that must fan out across all tenants/regions
  * — there is no single tenant context for a cron. Reads the control-plane

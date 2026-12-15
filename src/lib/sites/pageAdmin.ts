@@ -9,6 +9,7 @@ import type { LaunchPage } from "@/lib/types/launchPage";
 import { isSitesPagesEnabled } from "./flags";
 import { connectPage, getLaunchPage, listPages, pageStatus, removePage, saveCheck } from "./launchPages";
 import { checkPage, readPage, type PageReader } from "./pageCheck";
+import { brandPageAddresses } from "./tagVerify";
 
 /**
  * The admin APIs behind Your pages on a launch's Page & widget tab (SITES_PAGES_ENABLED): the list,
@@ -64,7 +65,7 @@ export interface ConnectPageDeps extends PageAdminDeps {
 
 async function runCheck(ctx: TenantContext, campaignId: string, url: string, deps: ConnectPageDeps) {
   const [allowedOrigins, key] = await Promise.all([
-    deps.allowedOrigins ?? getTenantById(ctx.tenantId, deps.db).then((t) => t?.allowedOrigins ?? [], () => []),
+    deps.allowedOrigins ?? getTenantById(ctx.tenantId, deps.db).then(brandPageAddresses, () => []),
     forTenant(ctx, deps.db).pageKeys.getById(campaignId).catch(() => null),
   ]);
   return checkPage({ url, campaignId, pageKeyId: key?.keyId ?? null, allowedOrigins }, deps.read ?? readPage);

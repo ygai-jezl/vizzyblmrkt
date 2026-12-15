@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant";
-import { __resetPageOriginCache, checkPageRequest, pageKeyFromUrl, pageOrigin, pagePreflight, pageRefusal, withPageCors } from "./cors";
+import { __resetPageOriginCache, brandPageOrigins, checkPageRequest, forgetBrandOrigins, pageKeyFromUrl, pageOrigin, pagePreflight, pageRefusal, withPageCors } from "./cors";
 import { __resetPageKeyCaches, invalidatePageKeyCaches, makePageKey, replacePageKey } from "./pageKeys";
 import { PAGE_REFUSALS } from "./words";
 
 const ctxA: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const NOW = Date.parse("2026-12-12T10:00:00Z");
 
-function tenant(status = "active") {
+function tenant(status = "active", over: Record<string, unknown> = {}) {
   return {
     tenantName: "Fernhill Plants",
     rootDomain: "fernhill.test",
@@ -19,12 +19,13 @@ function tenant(status = "active") {
     ownerId: "usr_1",
     createdAt: "2026-10-01T00:00:00Z",
     updatedAt: "2026-10-01T00:00:00Z",
+    ...over,
   };
 }
 
-async function world(status = "active") {
+async function world(status = "active", over: Record<string, unknown> = {}) {
   const db = new FakeFirestore();
-  db.seed("tenants", "ten_A", tenant(status));
+  db.seed("tenants", "ten_A", tenant(status, over));
   db.seed("campaigns", "spring", { tenantId: "ten_A", waitlistName: "Spring list" });
   const made = await makePageKey(ctxA, "spring", { db, nowMs: NOW });
   if ("error" in made) throw new Error("expected a key");
@@ -136,6 +137,73 @@ describe("checkPageRequest", () => {
   it("refuses a suspended brand", async () => {
     const w = await world("suspended");
     expect(await checkPageRequest(pageReq(w.keyId, "https://fernhill.test"), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "unknown_tenant" });
+  });
+});
+
+describe("page addresses proven by a tag", () => {
+  const TAGGED = "https://fernhill.base44.app";
+  const PENDING = "https://shop.base44.app";
+  const tagged = () =>
+    world("active", {
+      pageTagOrigins: [TAGGED],
+      pageTagClaims: [
+        { origin: TAGGED, token: "a".repeat(32), state: "proven", addedAt: "2026-12-01T00:00:00Z", provenAt: "2026-12-01T00:05:00Z" },
+        { origin: PENDING, token: "b".repeat(32), state: "pending", addedAt: "2026-12-01T00:00:00Z" },
+      ],
+    });
+
+  it("answers a page on a proven address only with the switch on, read on each request", async () => {
+    const w = await tagged();
+    const req = () => pageReq(w.keyId, TAGGED);
+    expect(await checkPageRequest(req(), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const r = await checkPageRequest(req(), { campaignId: "spring", db: w.db, nowMs: NOW });
+    expect(r).toMatchObject({ ok: true, origin: TAGGED, test: false, ctx: { tenantId: "ten_A" } });
+    if (r.ok) expect(r.allowedOrigins).toEqual(["https://shop.fernhill.test", "https://fernhill.test", TAGGED]);
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "");
+    expect(await checkPageRequest(req(), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
+  });
+
+  it("refuses an address that is only added, not proven, and a lookalike of a proven one", async () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const w = await tagged();
+    for (const origin of [PENDING, "http://fernhill.base44.app", "https://fernhill.base44.app.evil.test", "https://www.fernhill.base44.app", "https://base44.app"]) {
+      expect(await checkPageRequest(pageReq(w.keyId, origin), { campaignId: "spring", db: w.db, nowMs: NOW }), origin).toEqual({ ok: false, error: "origin_not_verified" });
+    }
+  });
+
+  it("never answers another brand's key from a brand's proven address", async () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const w = await tagged();
+    w.db.seed("tenants", "ten_B", tenant("active", { tenantName: "Other", allowedOrigins: ["https://other.test"] }));
+    w.db.seed("campaigns", "other_launch", { tenantId: "ten_B", waitlistName: "Other list" });
+    const ctxB: TenantContext = { tenantId: "ten_B", region: "us", source: "idtoken", userId: "usr_b", role: "admin" };
+    const made = await makePageKey(ctxB, "other_launch", { db: w.db, nowMs: NOW });
+    if ("error" in made) throw new Error("expected a key");
+    expect(await checkPageRequest(pageReq(made.key.keyId, TAGGED), { campaignId: "other_launch", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
+  });
+
+  it("stops answering at once on this instance when the brand's addresses change", async () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const w = await tagged();
+    expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toMatchObject({ ok: true });
+    await w.db.collection("tenants").doc("ten_A").update({ pageTagOrigins: [] });
+    expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toMatchObject({ ok: true });
+    forgetBrandOrigins("ten_A");
+    expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
+  });
+
+  it("lists a proven address among the places an embed's page may join Your pages, with the switch on", async () => {
+    const w = await tagged();
+    expect(await brandPageOrigins("ten_A", { db: w.db, nowMs: NOW })).not.toContain(TAGGED);
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    expect(await brandPageOrigins("ten_A", { db: w.db, nowMs: NOW })).toEqual(["https://fernhill.base44.app", "https://fernhill.test", "https://shop.fernhill.test"]);
+  });
+
+  it("reads a damaged list of proven addresses as none", async () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const w = await world("active", { pageTagOrigins: [TAGGED, "javascript:alert(1)"] });
+    expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });
   });
 });
 

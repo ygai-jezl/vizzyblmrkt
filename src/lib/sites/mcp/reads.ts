@@ -24,6 +24,7 @@ import { currentPageKey } from "../pageKeys";
 import { pageResults } from "../pageResults";
 import { sitesDone, sitesRefuse, sitesTool, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
 import { SITES_READ_WORDS as W } from "./words";
+import { brandPageAddresses } from "../tagVerify";
 
 /**
  * The Sites read tools (slice 4): the brand, its look, its ideas, an idea's waitlist and its
@@ -262,7 +263,7 @@ const getWaitlist = sitesTool({
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
     const key = await currentPageKey(call.ctx, c.id, { db: dbOf(call) }).catch(() => null);
-    const origins = pageOrigins(call.brand.allowedOrigins ?? [], [platformOrigin(), call.origin]);
+    const origins = pageOrigins(brandPageAddresses(call.brand), [platformOrigin(), call.origin]);
     return sitesDone({
       idea: c.id,
       name: c.waitlistName,

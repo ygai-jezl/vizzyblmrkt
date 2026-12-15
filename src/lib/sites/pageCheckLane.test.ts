@@ -72,6 +72,21 @@ describe("runPageChecks", () => {
     expect(suspended.brands).toBe(0);
   });
 
+  it("checks a page on a proven tag address with that switch on, and calls it not verified with it off", async () => {
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    await connectPage(A, "spring", "https://fernhill.base44.app/join", "live", { db, nowMs: NOW - 2 * DAY });
+    const brand = tenant({ pageTagOrigins: ["https://fernhill.base44.app"] } as Partial<Tenant>);
+    const read = vi.fn(async () => `<div data-vizzybl-campaign="spring"></div>`);
+    await runPageChecks({ deadlineMs: NOW + 60_000 }, { db, listTenants: async () => [brand], clock: () => NOW, read });
+    expect(read).not.toHaveBeenCalled();
+    expect((await pagesOf(db))[0]?.lastCheck?.result).toBe("not_verified");
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    await runPageChecks({ deadlineMs: NOW + 2 * DAY + 60_000 }, { db, listTenants: async () => [brand], clock: () => NOW + 2 * DAY, read });
+    expect(read).toHaveBeenCalledWith("https://fernhill.base44.app/join", ["https://fernhill.example", "https://fernhill.base44.app"]);
+    expect((await pagesOf(db))[0]?.lastCheck?.result).toBe("live");
+  });
+
   it("calls a page no longer on a verified domain not verified, without reading it", async () => {
     const db = new FakeFirestore() as unknown as FirestoreLike;
     await connectPage(A, "spring", "https://fernhill.example/x", "live", { db, nowMs: NOW - 2 * DAY });

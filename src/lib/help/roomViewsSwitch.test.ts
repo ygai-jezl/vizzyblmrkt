@@ -46,7 +46,14 @@ describe("the data room's Papermark help switch", () => {
     expect(on).toContain("Papermark checks that the email is theirs only when Verify email is on for the link");
     expect(on).toContain("counted with everyone else");
     expect(on).toContain("One check reads a link's newest 500 views");
-    for (const line of [VW.needsEmail, VW.peopleMore, VW.untimed, VW.cutShort, VW.failed, VW.noTotals, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    for (const line of [VW.needsEmail, VW.peopleMore, VW.untimed, VW.cutShort, VW.failed, VW.noTotals, VW.noLinkTotals, VW.inRoom, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    // A document inside a data room shows no one; a round is 1 item while it names people; our own limit doesn't make an item wait.
+    expect(on).toContain("A link to one document inside a data room (it has /d/ after the link's id) shows no totals and no one");
+    expect(on).toContain("(1 when it names people, so an admin's Check again still fits in Papermark's limit)");
+    expect(on).toContain("When YouGrow's own limit on Papermark calls stops a check, the item doesn't wait: it goes first next time.");
+    expect(on).toContain("when it was YouGrow's own limit, nothing is noted and the item goes first next time");
+    expect(on).toContain("The last check that finished still shows, with this try under it.");
+    expect(VW.failed).toBe("The last try couldn't read Papermark.");
     expect(VW.noConnection).not.toContain("Not checked");
     for (const m of ["no_papermark_link", "views_later", "views_slow", "views_paused", "views_people", "views_cut_short", "views_failed"]) expect(on).toContain(M[m]!);
     expect(VW.needsEmail).toContain("Verify email");

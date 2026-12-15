@@ -191,10 +191,17 @@ export default function DataRoomHelp({
               link with /view/ and its id is found by that id too.
             </li>
             <li>
-              It checks when someone opens the Room tab, for up to 3 items not checked for an hour (2 when it names people), and when an
-              admin presses <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that
-              couldn&apos;t finish keeps the last one and waits an hour too, so the other items get their turn. When your YouGrow starts
-              naming people, items checked before are checked again.
+              A link to one document inside a data room (it has /d/ after the link&apos;s id) shows no totals and no one: Papermark counts
+              views for the data room&apos;s own link, whichever document someone opened. Add that link as an item to see who opened the
+              room.
+            </li>
+            <li>
+              It checks when someone opens the Room tab, for up to 3 items not checked for an hour (1 when it names people, so an
+              admin&apos;s <strong>{VW.checkAgain}</strong> still fits in Papermark&apos;s limit), and when an admin presses{" "}
+              <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that couldn&apos;t
+              finish keeps the last one and waits an hour too, so the other items get their turn. When YouGrow&apos;s own limit on
+              Papermark calls stops a check, the item doesn&apos;t wait: it goes first next time. When your YouGrow starts naming people,
+              items checked before are checked again.
             </li>
             <li>
               Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;,
@@ -226,6 +233,8 @@ export default function DataRoomHelp({
             rows={[
               [VW.needsEmail, "Papermark only knows who someone is from the email they type. Turn on Require email on that link in Papermark, and Verify email so Papermark checks it."],
               [VW.noTotals, "Papermark counts views for a document link only. Who opened it is still shown when your YouGrow names people."],
+              [VW.noLinkTotals, "Papermark had no totals for that document link when YouGrow asked. The next check asks again."],
+              [VW.inRoom, "Add the data room's own link, the one without /d/ and a document after it, as another item that lives in Papermark."],
               [VW.notListed, "Check the item has the link Papermark gives you for sharing, from the account you connected."],
               [VW.noConnection, `Connect Papermark from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
               [VW.peopleMore, "One check reads a link's newest 500 views, so people who only opened it before those aren't listed."],
@@ -319,8 +328,11 @@ export default function DataRoomHelp({
           ...(roomViews
             ? ([
                 [ROOM_MESSAGES.no_papermark_link!, "Someone changed the item's link, or where it lives, since the page loaded."],
-                [ROOM_MESSAGES.views_later!, "Papermark allows only so many calls a minute, and YouGrow has its own limit too. Nothing was changed."],
-                [ROOM_MESSAGES.views_slow!, "Nothing was changed. The last check that finished still shows."],
+                [
+                  ROOM_MESSAGES.views_later!,
+                  "Papermark allows only so many calls a minute, and YouGrow has its own limit too. The last check that finished still shows. When Papermark said to slow down, the try shows under it and the item waits an hour; when it was YouGrow's own limit, nothing is noted and the item goes first next time.",
+                ],
+                [ROOM_MESSAGES.views_slow!, "The last check that finished still shows, with this try under it. The item is checked again in an hour."],
                 [ROOM_MESSAGES.views_paused!, "An admin paused it, or YouGrow paused it for a while after Papermark asked it to slow down. An admin can resume it there."],
                 [ROOM_MESSAGES.views_people!, "Nothing about anyone was shown or kept."],
                 [ROOM_MESSAGES.views_failed!, "The connection's row says if Papermark turned the token down or your plan has no API."],

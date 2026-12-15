@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { docToMarkdown } from "./markdown";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { pageMarkdown } from "./agentDocs";
-import { SITES_GATE_ERRORS, SITES_TOOL_ERRORS } from "./editorToolsDocs";
+import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS } from "./editorToolsDocs";
 
 // Tools for your editor (website builder slice 4): what /developers/editor-tools says has to be
 // what the Sites server and its tools do.
@@ -87,6 +87,36 @@ describe("Tools for your editor", () => {
     }
     // connect_page answers the address errors as the admin route does.
     expect(kit).toContain('out.error === "too_many_checks" ? 429 : out.error === "too_many_pages" ? 409 : 400');
+  });
+
+  it("shows Products, its tools and its errors only with BASE44_MCP_ENABLED on (Work task 34)", () => {
+    const off = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(off).not.toContain("## Products");
+    expect(off).not.toContain("base44_off");
+    expect(off).not.toContain("get_connect_kit");
+    for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED"]) vi.stubEnv(k, "true");
+    const text = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(text).toContain("## Products");
+    for (const t of PRODUCTS_TOOLS) {
+      expect(text, t.name).toContain(`### ${t.name}`);
+      expect(text, t.name).toContain(t.description);
+      for (const p of Object.keys(((inputSchemaOf(t) as { properties?: object }).properties ?? {}) as object)) expect(text, `${t.name}.${p}`).toContain(p);
+    }
+    for (const e of PRODUCTS_TOOL_ERRORS) expect(text, e.code).toContain(e.code);
+    expect(text).toContain("html, react, next, astro, base44");
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("gives each Products error the status its tool answers with", () => {
+    const connect = read("src/lib/sites/mcp/connect.ts");
+    for (const e of PRODUCTS_TOOL_ERRORS) {
+      if (e.code === "no_products") expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: "no_products"`);
+      else if (["nothing_proposed", "duplicate_id", "analysis_daily_cap"].includes(e.code)) expect(connect, e.code).toMatch(new RegExp(`${e.code}: \\{ status: ${e.status},`));
+      else expect(connect, e.code).toContain(`sitesRefuse(${e.status}, "${e.code}"`);
+    }
   });
 
   it("has a Markdown twin for agents", () => {

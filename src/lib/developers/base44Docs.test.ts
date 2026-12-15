@@ -59,8 +59,25 @@ describe("Apps built with Base44", () => {
     const md = pageMarkdown("base44", "https://app.example.com")!;
     expect(md).toContain("## A waitlist on your pages");
     expect(md).toContain(`<script src="${docsOrigin()}/sites.js" defer></script>`);
-    expect(md).toContain("`<Base44Scripts />`");
+    // React keeps key for itself: the part takes page-key, as get_page_kit gives it for a Base44 app.
+    expect(md).toContain('<yg-waitlist page-key="ygp_..."></yg-waitlist>');
+    expect(md).not.toContain('<yg-waitlist key="');
     expect(md).toContain("You can't add DNS records to a `base44.app` address");
+  });
+
+  it("offers route 2, a key for Base44's AI, only with BASE44_MCP_ENABLED on", () => {
+    expect(pageMarkdown("base44", "https://app.example.com")).not.toContain("## Or let Base44's AI call YouGrow");
+    for (const k of ["BASE44_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    expect(md).toContain("## Or let Base44's AI call YouGrow");
+    expect(md).toContain("Name: YouGrow");
+    expect(md).toContain("/api/mcp/sites");
+    for (const t of ["get_connect_kit", "check_connection", "propose_catalog"]) expect(md, t).toContain(`\`${t}\``);
+    const prose = md.replace(/```[\s\S]*?```/g, "");
+    for (const line of prose.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 
   it("names the key check", () => {

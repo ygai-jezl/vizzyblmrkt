@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { C, Code, H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
@@ -7,18 +8,23 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
 /**
  * Grow your Base44 app (Work task 34, BASE44_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
  * app built? in Connect a product, the prompt for Base44's AI and the secret through its Set secrets
  * request, Base44's plans, the people an app already has, the waitlist and a sending domain on
- * base44.app, and Home's card. Every label is quoted from src/lib/connect/base44Words.ts. It renders
- * in the browser too (the How to drawer), so it imports only words and plain data.
+ * base44.app, and Home's card. With BASE44_MCP_ENABLED, route 2 too: a key for Base44's AI. Every
+ * label is quoted from src/lib/connect/base44Words.ts. It renders in the browser too (the How to
+ * drawer), so it imports only words and plain data.
  */
 
-const SNIPPET = `<script src="https://your-yougrow-address/sites.js" defer></script>
-<yg-waitlist key="ygp_..."></yg-waitlist>`;
+/** The waitlist as get_page_kit gives it for a Base44 app (stack base44): grow-your-base44-app.test.ts checks they match. */
+export const BASE44_SCRIPT = `<script src="https://your-yougrow-address/sites.js" defer></script>`;
+export const BASE44_PART = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
 export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
@@ -26,6 +32,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
   const waitlist = isSitesPanelEnabled();
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
   const tagAddresses = waitlist && isSitesTagVerifyEnabled();
+  // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED); read on the server only.
+  const ai = isBase44McpEnabled();
   return (
     <article>
       <H1>Grow your Base44 app</H1>
@@ -97,6 +105,41 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         need it again. What the AI reads is in <Open href="/developers/base44">Apps built with Base44</Open>.
       </P>
 
+      {ai ? (
+        <>
+          <H2 id="base44-ai">Or let Base44&apos;s AI call YouGrow</H2>
+          <P>
+            In place of the prompt, Base44&apos;s AI can call YouGrow itself, with a key of its own. It gets the function to write and
+            the secret&apos;s name, checks your first sign up arrives, and can propose your app&apos;s steps for you to review.
+          </P>
+          <Steps>
+            <li>
+              In <strong>{W.stepsTitle}</strong>, choose <strong>{W.ai.tabAi}</strong>. It&apos;s on your product&apos;s{" "}
+              <strong>Integration guide</strong> too, as <strong>{W.ai.title}</strong>.
+            </li>
+            <li>
+              Under <strong>{W.ai.keyTitle}</strong>, press <strong>{W.ai.makeKey}</strong>. If YouGrow asks you to sign in again,
+              press <strong>{W.ai.signIn}</strong>. {W.ai.signInNote}
+            </li>
+            <li>Copy the key. {W.ai.shownOnce}</li>
+            <li>
+              Under <strong>{W.ai.addTitle}</strong>, YouGrow shows the settings. In Base44, add a custom MCP server to your workspace
+              with them, and paste the key where they say.
+            </li>
+            <li>
+              Under <strong>{W.ai.askTitle}</strong>, copy the line and send it in Base44&apos;s AI chat: &quot;{W.ai.prompt}&quot;{" "}
+              {W.ai.askText}
+            </li>
+          </Steps>
+          <P>
+            The key opens Sites and Products for this brand, and nothing in Work: it&apos;s on{" "}
+            <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other keys, where you can stop it. If Base44&apos;s AI
+            proposes your app&apos;s steps, they wait on your product&apos;s <strong>Learn from repo</strong> tab, marked{" "}
+            <strong>{W.learn.from}</strong>. Tick what&apos;s right, then add it to the catalog: nothing changes until you do.
+          </P>
+        </>
+      ) : null}
+
       <H2 id="when">When your app sends</H2>
       <P>
         Your app calls the function right after someone signs up, and each time they sign in, on every Base44 plan. It only ever
@@ -114,10 +157,15 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         <>
           <H2 id="waitlist">Put your waitlist in your app</H2>
           <P>
-            On the {w.own} <strong>Page &amp; widget</strong> tab, make a page key. Then ask Base44&apos;s AI to put these two lines in
-            the page&apos;s body, next to Base44&apos;s own scripts, with your key and your YouGrow&apos;s address:
+            On the {w.own} <strong>Page &amp; widget</strong> tab, make a page key. Then ask Base44&apos;s AI to put the script once in
+            index.html, next to Base44&apos;s own scripts, with your YouGrow&apos;s address:
           </P>
-          <Code title="HTML">{SNIPPET}</Code>
+          <Code title="index.html">{BASE44_SCRIPT}</Code>
+          <P>
+            and the waitlist part, with your page key, in any page or component. A Base44 app is React, which keeps <C>key</C> for
+            itself, so the part takes <C>page-key</C>:
+          </P>
+          <Code title="A page or component">{BASE44_PART}</Code>
           {tagAddresses ? (
             <>
               <P>
@@ -179,6 +227,13 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="messages">If you see a message</H2>
       <Messages
         rows={[
+          ...(ai
+            ? ([
+                [WORK_KEY_MESSAGES.base44_off, <>Keys for Base44&apos;s AI are off in your copy of YouGrow. Use the prompt instead.</>],
+                [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one in the Base44 step, as above.</>],
+                [PRODUCTS_WORDS.noApp, <>Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.</>],
+              ] as Array<[string, ReactNode]>)
+            : []),
           [
             "This product has no Base44 prompt.",
             <>

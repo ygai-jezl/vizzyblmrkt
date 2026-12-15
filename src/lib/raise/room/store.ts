@@ -168,18 +168,33 @@ export type RoomViewsWrite = { itemId: string; views: RoomViews; tried?: never }
 
 const msOf = (at: string | undefined) => (at ? Date.parse(at) || 0 : 0);
 
+/** Each write as the schema keeps it: a check that doesn't read becomes a failed try (the item's schema would drop it on read), and a try that doesn't read is left out. */
+function asKept(writes: readonly RoomViewsWrite[]): RoomViewsWrite[] {
+  const out: RoomViewsWrite[] = [];
+  for (const w of writes) {
+    const v = w.views ? RoomViewsSchema.safeParse(w.views) : null;
+    if (v?.success) {
+      out.push({ itemId: w.itemId, views: v.data });
+      continue;
+    }
+    const t = RoomViewsTriedSchema.safeParse(w.views ? { at: w.views.at, link: w.views.link, state: "failed" } : w.tried);
+    if (t.success) out.push({ itemId: w.itemId, tried: t.data });
+  }
+  return out;
+}
+
 /**
  * Papermark checks, written in one transaction without changing who edited each item or when, as
- * recordRoomChecks does for Drive. A check is left out when it doesn't read as the schema keeps it,
- * when its item went, when the item is no longer a Papermark item or its link changed since, or when
- * it is older than the check kept. A check that finished drops a try that came before it; a try that
+ * recordRoomChecks does for Drive. Each is written as the schema keeps it: a check that doesn't read
+ * is kept as a failed try instead, so the item still goes behind the rest. A check is left out when
+ * its item went, when the item is no longer a Papermark item or its link changed since, or when it is
+ * older than the check kept. A check that finished drops a try that came before it; a try that
  * couldn't finish is kept beside the last check, never in its place, and is left out when a check of
  * the same link came after it. Writes nothing when there is no room, when nothing changed, or when
  * the result wouldn't read back. Gives how many items it wrote.
  */
 export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<number> {
-  // A check that doesn't read as kept is refused here: the item's schema would drop it on read.
-  const ok = writes.filter((w) => (w.views ? RoomViewsSchema.safeParse(w.views).success : RoomViewsTriedSchema.safeParse(w.tried).success));
+  const ok = asKept(writes);
   if (!ok.length) return 0;
   let wrote = 0;
   try {
@@ -227,14 +242,26 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
   return wrote;
 }
 
+/** A room that doesn't read still names the person being erased: the erase stops before they are deleted. */
+export class RoomNamesErasedPerson extends Error {
+  constructor() {
+    super("raise room: a room that doesn't read names the person being erased");
+  }
+}
+
 /**
  * A person's erase: their id comes off every item's last Papermark check, whatever any switch says.
  * The link's totals stay (they never named anyone). Never changes an item's `at` or `by`, or the
  * room's `updatedAt`. Returns how many items changed; a write that fails throws, as
  * eraseRoomChatPerson's does, so the erase job fails before the person is deleted and runs again.
+ *
+ * What is kept is read as it is too: a room that doesn't read but names them throws
+ * (RoomNamesErasedPerson), and an item whose check doesn't read but names them is written as the
+ * room reads, which drops that check.
  */
 export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<number> {
   let wrote = 0;
+  const names = (v: unknown) => v !== undefined && JSON.stringify(v).includes(personId);
   try {
     await repoOf(ctx, db).upsert(
       roomDocId(ctx.tenantId),
@@ -243,13 +270,19 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
       },
       (current) => {
         wrote = 0;
+        const raw = (current as unknown as { items?: unknown }).items;
         const p = RoomDocSchema.safeParse(current);
-        if (!p.success) return null;
+        if (!p.success) {
+          if (names(raw)) throw new RoomNamesErasedPerson();
+          return null;
+        }
+        const rawItems = (raw && typeof raw === "object" ? raw : {}) as Record<string, { views?: unknown } | undefined>;
         const items = { ...p.data.items };
         for (const [id, was] of Object.entries(items)) {
-          if (!was?.views?.people.some((v) => v.person === personId)) continue;
-          items[id] = { ...was, views: { ...was.views, people: was.views.people.filter((v) => v.person !== personId) } };
-          wrote++;
+          const kept = !!was.views?.people.some((v) => v.person === personId);
+          if (kept && was.views) items[id] = { ...was, views: { ...was.views, people: was.views.people.filter((v) => v.person !== personId) } };
+          // A check that didn't read (left out as the room was read) may still name them: writing the item as read drops it.
+          if (kept || names(rawItems[id]?.views)) wrote++;
         }
         return wrote ? ({ items } as unknown as Partial<RaiseDoc>) : null;
       },
@@ -260,4 +293,52 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
     throw e;
   }
   return wrote;
+}
+
+/**
+ * With names from connected tools off (isRoomViewsPeopleEnabled false), as the Room tab is read: every
+ * item's last Papermark check that still names people, hidden items too, drops them with the count of
+ * anyone else, whether the list went on and whether times were read, and no longer counts as a check
+ * that asked who opened it. A check that doesn't read but names people is dropped, as the room reads.
+ * Papermark isn't called, and who edited each item, and when, stay. Gives the room as kept after, or
+ * null when nothing named anyone (or the room doesn't read).
+ */
+export async function clearRoomViewsPeople(ctx: TenantContext, db?: FirestoreLike): Promise<RoomState | null> {
+  let out: RoomState | null = null;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        throw new Stop("refused");
+      },
+      (current) => {
+        out = null;
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) return null;
+        const raw = (current as unknown as { items?: unknown }).items;
+        const rawItems = (raw && typeof raw === "object" ? raw : {}) as Record<string, { views?: { people?: unknown } } | undefined>;
+        const items = { ...p.data.items };
+        let changed = 0;
+        for (const [id, was] of Object.entries(items)) {
+          const v = was.views;
+          // A check left out as the room was read that still names people: writing the item as read drops it.
+          if (!v) {
+            const people = rawItems[id]?.views?.people;
+            if (Array.isArray(people) && people.length) changed++;
+            continue;
+          }
+          if (!v.people.length) continue;
+          items[id] = { ...was, views: { at: v.at, link: v.link, state: v.state, views: v.views, viewers: v.viewers, seconds: v.seconds, people: [], others: 0 } };
+          changed++;
+        }
+        if (!changed || !RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
+        out = { kit: p.data.kit, items, custom: p.data.custom, updatedAt: p.data.updatedAt };
+        return { items } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (e) {
+    if (e instanceof Stop) return null;
+    throw e;
+  }
+  return out;
 }

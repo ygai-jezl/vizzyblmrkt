@@ -22,7 +22,7 @@ import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
  * An item whose link is one of the brand's Papermark links (RAISE_ROOM_VIEWS_ENABLED) keeps what
  * Papermark last said about it (src/lib/raise/room/papermark.ts): the link it was about, its totals
  * (views, people, seconds), and, while this copy reads personal data from connectors, the brand's own
- * people who opened it by person id, with their last time, views and seconds. Never an email, a
+ * people who opened it by person id, with their last time and seconds. Never an email, a
  * place or a device; anyone not in the brand is only counted. Names are read when shown, so a person
  * deleted from the brand is never named. Beside it, the last check that couldn't finish: when, and
  * whether a read failed or the link wasn't in a list Papermark cut short.
@@ -231,7 +231,6 @@ const RoomViewerSchema = z.object({
   person: z.string().regex(ROOM_PERSON_ID),
   /** When they last opened it. */
   at: z.string().max(40),
-  views: z.number().int().min(0),
   /** Seconds on their latest view, when Papermark timed it. */
   seconds: z.number().min(0).nullable(),
 });
@@ -252,6 +251,13 @@ export const RoomViewsSchema = z.object({
   others: z.number().int().min(0),
   /** Papermark has more views of the link than one check reads, so the people may go on. Absent in checks kept before it was. */
   more: z.boolean().optional(),
+  /**
+   * The check asked Papermark who opened it (personal data was on). A check made without it is due
+   * again once personal data is on, and never says to turn on Require email. Absent: it didn't.
+   */
+  withPeople: z.boolean().optional(),
+  /** Papermark didn't give every time this check (a timing call failed), so some people show none. */
+  untimed: z.boolean().optional(),
 });
 export type RoomViews = z.infer<typeof RoomViewsSchema>;
 
@@ -350,6 +356,10 @@ export interface RoomViewsView {
   others: number;
   /** Papermark has more views than one check reads, so the people may go on: only with people shown. */
   more: boolean;
+  /** The check asked who opened it: only with people shown. */
+  withPeople: boolean;
+  /** Some times weren't read this check: only with people shown. */
+  untimed: boolean;
 }
 
 /** A Papermark check that couldn't finish, as the tab sees it. */
@@ -426,7 +436,18 @@ const fileView = (f: RoomFile): RoomFileView => ({ name: f.name, mimeType: f.mim
 export function viewsView(s: RoomItemState | undefined, people: boolean): RoomViewsView | null {
   const v = s?.views;
   if (!v || s?.where !== "papermark" || !s.link || v.link !== s.link) return null;
-  return { at: v.at, state: v.state, views: v.views, viewers: v.viewers, seconds: v.seconds, people: people ? v.people.map((p) => ({ ...p })) : [], others: people ? v.others : 0, more: people && v.more === true };
+  return {
+    at: v.at,
+    state: v.state,
+    views: v.views,
+    viewers: v.viewers,
+    seconds: v.seconds,
+    people: people ? v.people.map((p) => ({ ...p })) : [],
+    others: people ? v.others : 0,
+    more: people && v.more === true,
+    withPeople: people && v.withPeople === true,
+    untimed: people && v.untimed === true,
+  };
 }
 
 /** The last check that couldn't finish, as shown: only for a Papermark item whose link is still the one tried, and only when it came after the last check of that link. */

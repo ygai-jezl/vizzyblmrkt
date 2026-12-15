@@ -11,7 +11,7 @@ import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { checkRoomFiles, checkStaleInBackground, roomFileOf, type RoomDriveDeps } from "./drive";
 import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
 import { checkRoomViews, checkViewsInBackground, isPapermarkItem, withViewerNames, type RoomViewsDeps, type RoomViewsFailure } from "./papermark";
-import { changeRoom, readRoom, readRoomChecked, type RoomState } from "./store";
+import { changeRoom, clearRoomViewsPeople, readRoom, readRoomChecked, type RoomState } from "./store";
 import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
 import { forgetRoomReview } from "./vizzy";
 import {
@@ -142,13 +142,20 @@ async function tabView(ctx: TenantContext, room: RoomState | null, deps: RoomDep
   return { ...v, items: items.items, hidden: hidden.items };
 }
 
+/** True when an item's last Papermark check still names someone. */
+const namesPeople = (room: RoomState | null) => !!room && Object.values(room.items).some((i) => !!i.views?.people.length);
+
 /**
  * The room as the tab shows it, whether the brand's plan includes the Raise kit, and Vizzy's
  * suggestions waiting. `checkFiles`: the Room tab is opening, so picked files not checked for 6 hours
- * are checked after the response (with the grant and Drive on).
+ * are checked after the response (with the grant and Drive on). With names from connected tools off,
+ * any person a Papermark check still names comes off every item first, hidden ones too, without
+ * calling Papermark (clearRoomViewsPeople).
  */
 export async function roomRead(ctx: TenantContext, deps: RoomDeps & { checkFiles?: boolean } = {}): Promise<ApiResult> {
-  const [room, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
+  const [read, granted] = await Promise.all([readRoom(ctx, deps.db), hasKit(ctx, deps)]);
+  let room = read;
+  if (!isRoomViewsPeopleEnabled() && namesPeople(room)) room = (await clearRoomViewsPeople(ctx, deps.db).catch(() => null)) ?? room;
   if (deps.checkFiles && granted) {
     checkStaleInBackground(ctx, room, deps);
     checkViewsInBackground(ctx, room, viewsDeps(deps));

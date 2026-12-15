@@ -5,12 +5,14 @@ import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
-import { LIVE_LIMITS } from "@/lib/connectors/manifest";
+import { LIVE_LIMITS, rowsCapOf } from "@/lib/connectors/manifest";
+import { papermarkManifest } from "@/lib/connectors/manifests/papermark";
+import { detailFailedNote } from "@/lib/connectors/mcp/hooks";
 import { driveFile, driveTransport, seedDriveConnection, stubDriveEnv } from "@/lib/connectors/testing/drive";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { roomAdminChange, roomRead, viewsRefusal, type RoomRead } from "./api";
-import { ROOM_VIEWS_BATCH, ROOM_VIEWS_LIMIT, UNNAMED_PERSON, checkRoomViews, checkViewsInBackground, papermarkLinkKey, papermarkViewId, staleViews, viewersOf, withViewerNames } from "./papermark";
-import { eraseRoomViews, readRoom, recordRoomViews, roomDocId } from "./store";
+import { ROOM_VIEWS_BATCH, ROOM_VIEWS_BATCH_PEOPLE, ROOM_VIEWS_LIMIT, UNNAMED_PERSON, checkRoomViews, checkViewsInBackground, papermarkLinkKey, papermarkViewId, staleViews, viewersOf, withViewerNames } from "./papermark";
+import { RoomNamesErasedPerson, clearRoomViewsPeople, eraseRoomViews, readRoom, recordRoomViews, roomDocId } from "./store";
 import { roomView, type RoomItemView, type RoomViews } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
 import { ROOM_MESSAGES, ROOM_VIEWS_WORDS, durationWords, viewsItemLines, viewsLines } from "./words";
@@ -117,16 +119,19 @@ describe("checking a Papermark item", () => {
     expect(item.views).toMatchObject({ state: "ok", views: 7, viewers: 3, people: [], others: 0 });
   });
 
-  it("with personal data on, keeps each of the brand's people by id with their last time, views and latest seconds, and counts the rest", async () => {
+  it("with personal data on, keeps each of the brand's people by id with their last time and latest seconds, and counts the rest", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
     expect(asks.find((a) => a.shape === "events")).toMatchObject({ personal: true, id: "lnk_deck", by: "person" });
     const kept = (await stored()).items.s_key_numbers!.views!;
     expect(kept.people).toEqual([
-      { person: ada, at: "2026-11-24T09:00:00.000Z", views: 2, seconds: 240 },
-      { person: ben, at: "2026-11-19T09:00:00.000Z", views: 1, seconds: 60 },
+      { person: ada, at: "2026-11-24T09:00:00.000Z", seconds: 240 },
+      { person: ben, at: "2026-11-19T09:00:00.000Z", seconds: 60 },
     ]);
     expect(kept.others).toBe(1);
+    // It says the check asked who opened it; how many times each person opened it is never kept.
+    expect(kept.withPeople).toBe(true);
+    expect(kept.untimed).toBeUndefined();
     expect(JSON.stringify(await forTenant(ACME, db).raiseDocs.getById(roomDocId("ten_acme")))).not.toContain("example.test");
     // The tab names them from the brand's own people, read now.
     const item = itemOf(await tab(), "s_key_numbers");
@@ -158,14 +163,49 @@ describe("checking a Papermark item", () => {
     db.getFails = undefined;
   });
 
-  it("hides people kept before once personal data is off, and a later check clears them", async () => {
+  it("once personal data is off, the next read of the Room tab clears people from every item, hidden ones too, without calling Papermark", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
-    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    await setItem("s_cap_table", LINK);
+    await checkRoomViews(ACME, ["s_key_numbers", "s_cap_table"], deps());
+    expect((await roomAdminChange(ACME, { op: "hide", id: "s_cap_table" }, deps())).status).toBe(200);
+    const before = await stored();
+    expect(before.items.s_cap_table!.views!.people).toHaveLength(2);
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    read.mockClear();
     expect(itemOf(await tab(), "s_key_numbers").views).toMatchObject({ people: [], others: 0 });
+    expect(read).not.toHaveBeenCalled();
+    const after = await stored();
+    for (const id of ["s_key_numbers", "s_cap_table"]) {
+      expect(after.items[id]!.views, id).toEqual({ at: NOW.toISOString(), link: LINK, state: "ok", views: 7, viewers: 3, seconds: 438.5, people: [], others: 0 });
+      // Who edited it, and when, stay.
+      expect(after.items[id]!.at).toBe(before.items[id]!.at);
+    }
+    expect(after.items.s_cap_table!.hidden).toBe(true);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(JSON.stringify(after)).not.toContain(ada);
+    // Nothing left to clear: the next read writes nothing.
+    expect(await clearRoomViewsPeople(ACME, db)).toBeNull();
+    // A later check keeps no one either.
     clock = new Date(NOW.getTime() + 2 * HOUR);
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
     expect((await stored()).items.s_key_numbers!.views).toMatchObject({ people: [], others: 0 });
+  });
+
+  it("as it clears them, drops a check that doesn't read but names people, as the room reads, and leaves another brand alone", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await setItem("s_cap_table", LINK);
+    await checkRoomViews(ACME, ["s_key_numbers", "s_cap_table"], deps());
+    await setItem("s_key_numbers", LINK, "papermark", FERNHILL);
+    await recordRoomViews(FERNHILL, [{ itemId: "s_key_numbers", views: { at: NOW.toISOString(), link: LINK, state: "ok", views: 1, viewers: 1, seconds: null, people: [{ person: ada, at: NOW.toISOString(), seconds: null }], others: 0 } }], db);
+    const raw = db.raw("raise_docs", roomDocId("ten_acme")) as { items: Record<string, { views: Record<string, unknown> }> };
+    db.seed("raise_docs", roomDocId("ten_acme"), { ...raw, items: { ...raw.items, s_key_numbers: { ...raw.items.s_key_numbers!, views: { ...raw.items.s_key_numbers!.views, views: 1.5 } } } });
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    await tab();
+    const after = db.raw("raise_docs", roomDocId("ten_acme")) as { items: Record<string, { views?: { people: unknown[] } }> };
+    expect(JSON.stringify(after)).not.toContain(ada);
+    expect(after.items.s_key_numbers!.views).toBeUndefined();
+    expect(after.items.s_cap_table!.views!.people).toEqual([]);
+    expect(JSON.stringify(await stored(FERNHILL))).toContain(ada);
   });
 
   it("reads no totals for a data room link, which has none", async () => {
@@ -272,6 +312,9 @@ describe("which Papermark items a round checks", () => {
     for (const id of ["s_cap_table", "s_forecast", "s_founder_bios"]) await setItem(id, LINK);
     const room = await stored();
     expect(staleViews(room, NOW)).toHaveLength(ROOM_VIEWS_BATCH);
+    // While it asks who opened each, 2 a round, so a round stays inside Papermark's 50 calls a minute.
+    expect(staleViews(room, NOW, undefined, true)).toHaveLength(ROOM_VIEWS_BATCH_PEOPLE);
+    expect(ROOM_VIEWS_BATCH_PEOPLE).toBe(2);
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
     const after = await stored();
     expect(staleViews(after, NOW)).not.toContain("s_key_numbers");
@@ -291,14 +334,14 @@ describe("which Papermark items a round checks", () => {
 });
 
 describe("viewersOf", () => {
-  it("counts each person's views, keeps their latest time and its seconds, and leaves out rows that name no person id", () => {
+  it("keeps each person's latest time and its seconds, never how many times, and leaves out rows that name no person id", () => {
     const rows = [
       { keys: { person: ben, viewedAt: "2026-11-19T09:00:00.000Z" }, m: {} },
       { keys: { person: ben, viewedAt: "2026-11-20T09:00:00.000Z" }, m: { pmViewSeconds: 30 } },
       { keys: { person: "ada@example.test", viewedAt: "2026-11-20T09:00:00.000Z" }, m: {} },
       { keys: { person: gone, viewedAt: "not a date" }, m: {} },
     ];
-    expect(viewersOf(rows)).toEqual([{ person: ben, at: "2026-11-20T09:00:00.000Z", views: 2, seconds: 30 }]);
+    expect(viewersOf(rows)).toEqual([{ person: ben, at: "2026-11-20T09:00:00.000Z", seconds: 30 }]);
   });
 
   it("keeps the newest 20 of the brand's people and counts the rest with everyone else", async () => {
@@ -380,7 +423,7 @@ describe("Check again, and a person's erase", () => {
     await checkRoomViews(ACME, ["s_key_numbers", "s_forecast"], deps());
     // A check kept in Fernhill's room that names the same id (as no check could: it isn't a Fernhill person).
     await setItem("s_key_numbers", LINK, "papermark", FERNHILL);
-    const fern: RoomViews = { at: NOW.toISOString(), link: LINK, state: "ok", views: 1, viewers: 1, seconds: null, people: [{ person: ada, at: NOW.toISOString(), views: 1, seconds: null }], others: 0 };
+    const fern: RoomViews = { at: NOW.toISOString(), link: LINK, state: "ok", views: 1, viewers: 1, seconds: null, people: [{ person: ada, at: NOW.toISOString(), seconds: null }], others: 0 };
     expect(await recordRoomViews(FERNHILL, [{ itemId: "s_key_numbers", views: fern }], db)).toBe(1);
     const before = await stored();
     expect(await eraseRoomViews(ACME, ada, db)).toBe(2);
@@ -452,10 +495,32 @@ describe("Check again, and a person's erase", () => {
     expect(await eraseRoomViews(FERNHILL, ada, db)).toBe(0);
   });
 
-  it("is called by the erase job, before the person is deleted", async () => {
+  it("is called by the erase job before the contact is read, before the person is deleted, and once more after", async () => {
     const worker = await readFile("src/lib/crm/eraseWorker.ts", "utf8");
-    expect(worker).toContain("await eraseRoomViews(ctx, contactId, db);");
-    expect(worker.indexOf("await eraseRoomViews(ctx, contactId, db);")).toBeLessThan(worker.indexOf("5. Hard-delete the contact record"));
+    const call = "await eraseRoomViews(ctx, contactId, db);";
+    expect(worker.split(call)).toHaveLength(4);
+    expect(worker.indexOf(call)).toBeLessThan(worker.indexOf('if (!contact) return "done"'));
+    expect(worker.indexOf(call, worker.indexOf('if (!contact) return "done"'))).toBeLessThan(worker.indexOf("5. Hard-delete the contact record"));
+    expect(worker.lastIndexOf(call)).toBeGreaterThan(worker.indexOf("await repo.contacts.delete(contactId)"));
+  });
+
+  it("a room that doesn't read but names the person stops the erase; a check that doesn't read but names them is dropped", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    const id = roomDocId("ten_acme");
+    const raw = db.raw("raise_docs", id) as { items: Record<string, { views: Record<string, unknown> }> };
+    // One item's check doesn't read (a count that isn't whole): writing the room as read drops it.
+    db.seed("raise_docs", id, { ...raw, items: { ...raw.items, s_key_numbers: { ...raw.items.s_key_numbers!, views: { ...raw.items.s_key_numbers!.views, views: 1.5 } } } });
+    expect(await eraseRoomViews(ACME, ada, db)).toBe(1);
+    const after = db.raw("raise_docs", id) as { items: Record<string, { views?: unknown }> };
+    expect(JSON.stringify(after)).not.toContain(ada);
+    expect(after.items.s_key_numbers!.views).toBeUndefined();
+    // The room itself doesn't read, and names them: the erase throws, so the job stops before the person goes.
+    db.seed("raise_docs", id, { ...raw, kit: "not a kit" });
+    await expect(eraseRoomViews(ACME, ada, db)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+    expect(JSON.stringify(db.raw("raise_docs", id))).toContain(ada);
+    // One that doesn't read and doesn't name them is nothing to erase.
+    expect(await eraseRoomViews(ACME, gone, db)).toBe(0);
   });
 });
 
@@ -466,6 +531,8 @@ describe("matching an item to a Papermark link", () => {
     expect(papermarkLinkKey("https://docs.acme.example.test/Seed-Deck/")).toBe("docs.acme.example.test/Seed-Deck");
     expect(papermarkLinkKey("not a link")).toBeNull();
     expect(papermarkViewId("https://www.papermark.io/view/lnk_deck/")).toBe("lnk_deck");
+    expect(papermarkViewId("https://papermark.com/view/lnk_deck/d/doc_1")).toBe("lnk_deck");
+    expect(papermarkViewId("https://papermark.com/views/lnk_deck")).toBeNull();
     expect(papermarkViewId("https://docs.acme.example.test/seed-deck")).toBeNull();
   });
 
@@ -499,6 +566,14 @@ describe("matching an item to a Papermark link", () => {
     expect(await found("https://papermark.io/view/lnk_deck")).toEqual({ state: "ok", id: "lnk_deck" });
     expect(await found("https://docs.acme.example.test/view/lnk_deck")).toEqual({ state: "ok", id: "lnk_deck" });
     expect(await found("https://papermark.io/view/lnk_gone")).toEqual({ state: "not_listed", id: undefined });
+    // A link to one document in a data room: /view/<link>/d/<document>.
+    expect(await found("https://papermark.com/view/lnk_deck/d/doc_1")).toEqual({ state: "ok", id: "lnk_deck" });
+  });
+
+  it("reads a data room link whatever the capitals Papermark gives its target in", async () => {
+    answers.list = { reads: [readOf([{ keys: { link: "lnk_room", url: ROOM_LINK, target: "DataRoom", document: null, dataroom: "dr_1" }, m: {} }])], failed: [] };
+    expect(await found(ROOM_LINK)).toEqual({ state: "ok", id: undefined });
+    expect((await stored()).items.s_key_numbers!.views).toMatchObject({ views: null, viewers: null });
   });
 });
 
@@ -557,6 +632,19 @@ describe("a check that can't finish", () => {
     expect(ROOM_VIEWS_LIMIT.burstLimit).toBe(1);
   });
 
+  it("keeps no try when our own limiter says busy: the round stops and the item stays due, to go first next time", async () => {
+    for (const id of ["s_cap_table", "s_forecast"]) await setItem(id, LINK);
+    answers.totals = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "busy" }] };
+    const round = await checkRoomViews(ACME, ["s_key_numbers", "s_cap_table", "s_forecast"], deps());
+    expect(round).toEqual({ recorded: 0, failed: 1, stopped: "slow_down", failures: [{ itemId: "s_key_numbers", state: "failed", code: "busy" }] });
+    expect(read).toHaveBeenCalledTimes(2);
+    const after = await stored();
+    for (const id of ["s_key_numbers", "s_cap_table", "s_forecast"]) expect(after.items[id]!.viewsTried, id).toBeUndefined();
+    expect(staleViews(after, new Date(NOW.getTime() + 60_000))).toEqual(["s_key_numbers", "s_cap_table", "s_forecast"]);
+    // Check again says to try in a minute.
+    expect(await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps())).toEqual({ status: 503, body: { error: "views_later" } });
+  });
+
   it("Check again says what happened: too many requests, slow, paused, people, a list cut short, or another refusal", async () => {
     const again = () => roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps());
     answers.list = { reads: [readOf([], { more: true })], failed: [] };
@@ -581,7 +669,11 @@ describe("what a check keeps", () => {
     answers.people = { reads: [{ ...PEOPLE.reads[0]!, more: true }], failed: [] };
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
     expect(asks.find((a) => a.shape === "events")).toMatchObject({ limit: LIVE_LIMITS.maxListRows });
-    expect(LIVE_LIMITS.maxListRows).toBe(500);
+    // The help says a check reads a link's newest 500 views: what the manifest's pages for who opened a link hold.
+    const linkViews = papermarkManifest.produces.find((p) => p.stream === "link_views")!;
+    expect(linkViews.mcp?.cursor?.maxPages).toBe(5);
+    expect(rowsCapOf(linkViews)).toBe(500);
+    expect(LIVE_LIMITS.maxListRows).toBe(rowsCapOf(linkViews));
     expect((await stored()).items.s_key_numbers!.views!.more).toBe(true);
     const lines = viewsLines(itemOf(await tab(), "s_key_numbers").views!, NOW.getTime(), true);
     expect(lines.at(-1)).toBe(ROOM_VIEWS_WORDS.peopleMore);
@@ -604,10 +696,28 @@ describe("what a check keeps", () => {
     expect(JSON.stringify(kept)).not.toContain(ben);
   });
 
-  it("refuses a check that doesn't read as kept", async () => {
+  it("takes off a person deleted after the read before the write, and before it commits", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    // Inside the write itself, after its read of the room: Ada's erase deletes her contact.
+    db.onBeforeCommit = async () => {
+      await forTenant(ACME, db).contacts.delete(ada);
+    };
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    expect(db.onBeforeCommit).toBeUndefined();
+    const kept = (await stored()).items.s_key_numbers!.views!;
+    // Read again after the write, she is gone: her id comes off at once. Ben stays.
+    expect(kept.people.map((p) => p.person)).toEqual([ben]);
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_acme")))).not.toContain(ada);
+  });
+
+  it("keeps a failed try, not the check, when a check doesn't read as kept", async () => {
     const bad = { at: NOW.toISOString(), link: LINK, state: "ok", views: 1.5, viewers: 1, seconds: null, people: [], others: 0 } as unknown as RoomViews;
-    expect(await recordRoomViews(ACME, [{ itemId: "s_key_numbers", views: bad }], db)).toBe(0);
+    expect(await recordRoomViews(ACME, [{ itemId: "s_key_numbers", views: bad }], db)).toBe(1);
     expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
+    expect((await stored()).items.s_key_numbers!.viewsTried).toEqual({ at: NOW.toISOString(), link: LINK, state: "failed" });
+    // So it waits its hour, behind the rest, and the tab says the last check couldn't read Papermark.
+    expect(staleViews(await stored(), NOW)).not.toContain("s_key_numbers");
+    expect(viewsItemLines(itemOf(await tab(), "s_key_numbers"), NOW.getTime(), false).lines).toEqual([ROOM_VIEWS_WORDS.failed]);
     const wrong = { at: NOW.toISOString(), link: LINK, state: "lost" } as never;
     expect(await recordRoomViews(ACME, [{ itemId: "s_key_numbers", tried: wrong }], db)).toBe(0);
   });
@@ -621,6 +731,45 @@ describe("what a check keeps", () => {
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
     expect((await stored()).items.s_key_numbers!.views!.people).toEqual([]);
     expect(staleViews(await stored(), NOW)).not.toContain("s_key_numbers");
+  });
+
+  it("a check made with personal data off is due once it is on, and never says to turn on Require email", async () => {
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    expect((await stored()).items.s_key_numbers!.views!.withPeople).toBeUndefined();
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    // It didn't ask who opened it, so no one named means nothing yet.
+    const shown = itemOf(await tab(), "s_key_numbers");
+    expect(shown.views).toMatchObject({ withPeople: false, people: [] });
+    expect(viewsLines(shown.views!, NOW.getTime(), true)).toEqual([ROOM_VIEWS_WORDS.opened(7, 3)]);
+    expect(staleViews(await stored(), NOW)).toEqual(["s_key_numbers"]);
+    // The next check asks, and it isn't due again for an hour.
+    answers.people = { reads: [readOf([], { stream: "link_views", unmatchedPeople: 3 })], failed: [] };
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    expect((await stored()).items.s_key_numbers!.views!.withPeople).toBe(true);
+    expect(staleViews(await stored(), NOW)).toEqual([]);
+    // A try that failed within the hour still holds it back.
+    answers.totals = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "provider_error" }] };
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    answers.totals = TOTALS;
+    await recordRoomViews(ACME, [{ itemId: "s_key_numbers", views: { at: clock.toISOString(), link: LINK, state: "ok", views: 7, viewers: 3, seconds: null, people: [], others: 0 } }], db);
+    await recordRoomViews(ACME, [{ itemId: "s_key_numbers", tried: { at: new Date(clock.getTime() + 60_000).toISOString(), link: LINK, state: "failed" } }], db);
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    expect(staleViews(await stored(), new Date(clock.getTime() + 2 * 60_000))).toEqual([]);
+    expect(staleViews(await stored(), new Date(clock.getTime() + 2 * HOUR))).toEqual(["s_key_numbers"]);
+  });
+
+  it("says when some times couldn't be read, as when a timing call met a limit", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    answers.people = { reads: [{ ...PEOPLE.reads[0]!, notes: [detailFailedNote("Papermark")] }], failed: [] };
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    expect((await stored()).items.s_key_numbers!.views!.untimed).toBe(true);
+    const lines = viewsLines(itemOf(await tab(), "s_key_numbers").views!, NOW.getTime(), true);
+    expect(lines).toContain(ROOM_VIEWS_WORDS.untimed);
+    // Not said with personal data off, when no one is shown.
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "false");
+    expect(itemOf(roomView(await stored(), undefined, { views: true }), "s_key_numbers").views!.untimed).toBe(false);
   });
 
   it("shows no time for a view Papermark didn't time", () => {

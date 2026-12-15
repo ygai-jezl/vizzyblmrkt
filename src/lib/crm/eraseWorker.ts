@@ -54,6 +54,9 @@ export async function processContactEraseJob(
   await repo.personMoves.deleteWhere([["fromPersonId", "==", contactId]]);
   // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
   let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
+  // And their id off each Papermark item's last check (RAISE_ROOM_VIEWS_ENABLED): a check that read
+  // them before the contact went can write them after it, and a retry clears that.
+  await eraseRoomViews(ctx, contactId, db);
   const contact = await repo.contacts.getById(contactId);
   if (!contact) return "done"; // already erased — idempotent
 
@@ -147,10 +150,12 @@ export async function processContactEraseJob(
   //    a fresh contact with new consent). A person who only used products may
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
-  // Once more by their id, for rows written while the job ran.
+  // Once more by their id, for rows written while the job ran: history, and a Papermark check that
+  // read the contact before it went and wrote after step 4b.
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;
   history.agentActions += late.agentActions;
+  await eraseRoomViews(ctx, contactId, db);
 
   // 6. Maintain the company rollup; drop the company when it has no contacts left.
   if (companyId) {

@@ -277,7 +277,7 @@ describe("the investor's room page with a file picked from Drive", () => {
     const bios = "https://papermark.com/view/lnk_bios";
     expect((await change({ op: "item", id: "s_cap_table", where: "papermark", link: deck })).status).toBe(200);
     expect((await change({ op: "item", id: "s_founder_bios", where: "papermark", link: bios })).status).toBe(200);
-    const kept = (link: string, at: string, seconds: number | null) => ({ at: NOW.toISOString(), link, state: "ok" as const, views: 2, viewers: 2, seconds: null, people: [{ person: jo, at, views: 1, seconds }], others: 1 });
+    const kept = (link: string, at: string, seconds: number | null) => ({ at: NOW.toISOString(), link, state: "ok" as const, views: 2, viewers: 2, seconds: null, people: [{ person: jo, at, seconds }], others: 1 });
     await recordRoomViews(ACME, [{ itemId: "s_cap_table", views: kept(deck, "2026-11-20T09:00:00.000Z", 240) }, { itemId: "s_founder_bios", views: kept(bios, "2026-11-24T09:00:00.000Z", null) }], db);
     expect((await roomSendContext(ACME, jo, sendDeps()))!.opened).toEqual([]);
     for (const k of ["CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_PAPERMARK_ENABLED", "RAISE_ROOM_VIEWS_ENABLED"]) vi.stubEnv(k, "true");

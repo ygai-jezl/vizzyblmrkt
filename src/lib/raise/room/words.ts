@@ -376,12 +376,14 @@ export const ROOM_VIEWS_WORDS = {
   /** When no one is named: everyone who opened it is outside the brand's People. */
   outside: (n: number) => (n === 1 ? "1 person not in your People" : `${n} people not in your People`),
   person: (name: string, ago: string, time: string) => [name, ago, time].filter(Boolean).join(", "),
-  /** Opened, but by no one this brand knows. */
+  /** Opened, but by no one this brand knows, on a check that asked who opened it. */
   needsEmail: "Papermark names only visitors who type their email. Turn on Require email on this link to see who opened it, and Verify email so Papermark checks the email is theirs.",
   /** Papermark has more views than one check reads. */
   peopleMore: "Papermark has more views of this link than one check reads, so the list may go on.",
+  /** A timing call failed during the check, so some people have no time spent. */
+  untimed: "Not every time spent could be read this check, so some people show none.",
   notListed: "This link isn't in the connected Papermark account.",
-  noConnection: "Not checked: no Papermark connection here that members and Vizzy may both read. Connect Papermark, then tick both on Connected.",
+  noConnection: "No Papermark connection here that members and Vizzy may both read. Connect Papermark, then tick both on Connected.",
   /** The last try that couldn't finish: the link wasn't in a list Papermark cut short, or a read failed. */
   cutShort: ROOM_MESSAGES.views_cut_short!,
   failed: "The last check couldn't read Papermark.",
@@ -402,9 +404,13 @@ export function viewerWords(p: { name?: string; at: string; seconds: number | nu
 
 /**
  * The lines under a Papermark item: what it found, then who opened it (names, then how many more),
- * or why no one is named. The same lines Vizzy reads.
+ * or why no one is named (only on a check that asked who opened it). The same lines Vizzy reads.
  */
-export function viewsLines(v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean }, nowMs: number, people: boolean): string[] {
+export function viewsLines(
+  v: Pick<RoomViewsView, "state" | "views" | "viewers" | "people" | "others"> & { more?: boolean; withPeople?: boolean; untimed?: boolean },
+  nowMs: number,
+  people: boolean,
+): string[] {
   if (v.state === "not_listed") return [ROOM_VIEWS_WORDS.notListed];
   if (v.state === "no_connection") return [ROOM_VIEWS_WORDS.noConnection];
   const lines = [v.views === null ? ROOM_VIEWS_WORDS.noTotals : ROOM_VIEWS_WORDS.opened(v.views, v.viewers)];
@@ -412,7 +418,8 @@ export function viewsLines(v: Pick<RoomViewsView, "state" | "views" | "viewers" 
   const named = v.people.filter((p) => p.name).map((p) => viewerWords(p, nowMs));
   const who = [...named, ...(v.others ? [named.length ? ROOM_VIEWS_WORDS.more(v.others) : ROOM_VIEWS_WORDS.outside(v.others)] : [])];
   if (who.length) lines.push(who.join(" · "));
-  else if (v.views) lines.push(ROOM_VIEWS_WORDS.needsEmail);
+  else if (v.views && v.withPeople) lines.push(ROOM_VIEWS_WORDS.needsEmail);
+  if (v.untimed && named.length) lines.push(ROOM_VIEWS_WORDS.untimed);
   if (v.more) lines.push(ROOM_VIEWS_WORDS.peopleMore);
   return lines;
 }
@@ -422,7 +429,11 @@ export function viewsLines(v: Pick<RoomViewsView, "state" | "views" | "viewers" 
  * the last try that couldn't finish found; and when, as "Checked 2 hours ago" or "Not checked yet",
  * then "Last tried 5 minutes ago".
  */
-export function viewsItemLines(item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more"> | null; viewsTried: RoomViewsTriedView | null }, nowMs: number, people: boolean): { lines: string[]; when: string[] } {
+export function viewsItemLines(
+  item: { views: Pick<RoomViewsView, "at" | "state" | "views" | "viewers" | "people" | "others" | "more" | "withPeople" | "untimed"> | null; viewsTried: RoomViewsTriedView | null },
+  nowMs: number,
+  people: boolean,
+): { lines: string[]; when: string[] } {
   const W = ROOM_VIEWS_WORDS;
   const t = item.viewsTried;
   const lines = [...(item.views ? viewsLines(item.views, nowMs, people) : []), ...(t ? [t.state === "cut_short" ? W.cutShort : W.failed] : [])];

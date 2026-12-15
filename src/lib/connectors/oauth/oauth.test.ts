@@ -30,6 +30,7 @@ const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/cl
 const { clientMetadataDocument } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
+const { collectConnection } = await import("../collect/run");
 
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const B: TenantContext = { tenantId: "ten_b", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
@@ -339,6 +340,42 @@ describe("keeping it fresh", () => {
     expect(control.dump("connector_oauth_clients")).toEqual([]);
     await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
     expect(s.registered).toHaveLength(2);
+  });
+
+  it("refreshes at once and tries again when the MCP server refuses a token that hasn't run out", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    s.dropAccess();
+    const r = await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s));
+    expect(r).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    expect(s.seen.filter((x) => x.form.grant_type === "refresh_token")).toHaveLength(1);
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "ok" });
+  });
+
+  it("does the same in the daily collect", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    await pickAccount(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { account: "Cmp_2" }, deps(s));
+    s.dropAccess();
+    const r = await collectConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", { deadlineMs: NOW.getTime() + 25_000, force: true }, deps(s));
+    expect(r.status).not.toBe("failed");
+    expect(s.seen.filter((x) => x.form.grant_type === "refresh_token")).toHaveLength(1);
+    const calls = s.mcpRequests.filter((x) => x.method === "tools/call" && x.params.name === "history");
+    expect((calls.at(-1)!.params.arguments as Record<string, unknown>).company).toBe("Cmp_2");
+  });
+
+  it("marks Sign in again when that forced refresh is refused too", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", refreshRefused: true });
+    await signIn(A, adminA, s);
+    s.dropAccess();
+    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "signin_again" } } });
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again" });
+  });
+
+  it("takes a token whose lifetime the server left out as lasting 15 minutes", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: null });
+    await signIn(A, adminA, s);
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).tokenExpiresAt).toBe(new Date(NOW.getTime() + 900_000).toISOString());
   });
 
   it("never opens another brand's sign in", async () => {

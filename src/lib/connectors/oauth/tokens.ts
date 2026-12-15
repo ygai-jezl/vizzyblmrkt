@@ -11,8 +11,8 @@ import { oauthRequest, textField, type OAuthDeps } from "./http";
  * rest of the body.
  */
 
-/** Used when the server leaves out expires_in. */
-const DEFAULT_EXPIRES_SEC = 3600;
+/** Used when the server leaves out expires_in: short, so a token that ran out sooner is refreshed soon. */
+export const DEFAULT_EXPIRES_SEC = 900;
 
 export interface OAuthTokens {
   accessToken: string;

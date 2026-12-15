@@ -27,7 +27,7 @@ import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnab
 import { revokeGoogleToken } from "./google";
 import { createShareAccount, deleteShareAccount, forgetShareTokens, identitiesProject, projectOfShareAccount, shareAccessToken, type ShareDeps, type ShareResult } from "./shareAccess";
 import { organisationSignInMayShareAccount, PartCache, partFactsOf, partFailure, sourceToken, storesOf, type PartFacts, type PartReads, type SourceDeps } from "./sources";
-import { ACCESS_SLOT, freshAccessToken, freshMcpAccessToken, REFRESH_SLOT } from "./tokenKeeper";
+import { ACCESS_SLOT, freshAccessToken, freshMcpAccessToken, REFRESH_SLOT, type KeeperResult } from "./tokenKeeper";
 import { registeredClient } from "./oauth/clients";
 import { revokeAtSource } from "./oauth/tokens";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, VaultOpenError, type SealedSecret } from "./vault";
@@ -846,6 +846,36 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
   }
 }
 
+/**
+ * A call with a connection's token, made once more when an MCP server's sign in (mcp_oauth) answers
+ * that the token was refused (a 401, token_refused): the token keeper refreshes it at once, even
+ * before it would run out, and the call is made again with the new token, before any failure is
+ * recorded. Only one retry; any other answer, or a connection signed in another way, comes back as
+ * it is. A refresh that fails answers with its own code (signin_again when the server ended it).
+ */
+export async function retryRefusedToken<R extends { ok: boolean }>(
+  ctx: TenantContext,
+  u: { conn: DataConnection; manifest: ConnectorManifest; token: string },
+  by: string,
+  deps: ServiceDeps,
+  call: (token: string) => Promise<R>,
+): Promise<R> {
+  const first = await call(u.token);
+  if (first.ok || (first as unknown as { code?: string }).code !== "token_refused") return first;
+  const fresh = await forcedMcpToken(ctx, u.conn, u.manifest, by, deps);
+  if (!fresh) return first;
+  if (!fresh.ok) return { ...first, code: fresh.code, retryAfterSec: fresh.retryAfterSec };
+  return call(fresh.token);
+}
+
+/** A new access token for an MCP server's sign in whose token was just refused; null for any other connection. */
+export async function forcedMcpToken(ctx: TenantContext, conn: DataConnection, manifest: ConnectorManifest, by: string, deps: ServiceDeps = {}): Promise<KeeperResult | null> {
+  if (conn.source || conn.method !== "mcp_oauth" || !conn.oauth || !isMcpOAuthEnabled()) return null;
+  const method = mcpOAuthOf(manifest);
+  if (!method) return null;
+  return freshMcpAccessToken(ctx, conn, clientSecretFor(method.auth, conn.oauth), by, deps, { force: true });
+}
+
 /** A registered client's secret, for a connection that signed in as that client and proves itself with one; else null. */
 function clientSecretFor(auth: Parameters<typeof registeredClient>[0], grant: McpOAuthGrant): string | null {
   if (grant.client !== "registered" || grant.auth === "none") return null;
@@ -987,7 +1017,7 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
   const now = nowOf(deps);
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  const verified = forMethod(u.conn, await verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token }, deps));
+  const verified = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps)));
   if (!verified.ok && verified.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const outcome = verified.ok ? verified : { ...verified, code: await partFailure(u.conn, verified.code, byOf(actor), deps) };
@@ -1047,7 +1077,7 @@ export async function readLiveFor(
   const q = checked.query;
   // One lookup of the brand's people for the read: calls spent on a person go only to them, and the answer is matched with it.
   const people = brandPeople(ctx, deps.db);
-  const read0 = forMethod(u.conn, await readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token, query: q, people: people.inBrand }, deps));
+  const read0 = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, query: q, people: people.inBrand }, deps)));
   if (!read0.ok && read0.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const r = read0.ok ? read0 : { ...read0, code: await partFailure(u.conn, read0.code, byOf(actor), deps) };
@@ -1087,7 +1117,7 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
   // A token connection picks its account before it is saved (checkToken) and never changes it here.
   if (!hook || u.conn.method === "token_fields") return refuse(400, "method_not_supported");
   const now = nowOf(deps);
-  const r = forMethod(u.conn, await hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token }, deps));
+  const r = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps)));
   if (!r.ok) {
     if (r.code !== "busy") await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r, actor, now, null), deps.db);
     return connectionRefusal(u.conn, r.code);
@@ -1117,7 +1147,7 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   const account = parsed.data.account;
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  const checked = await verify({ manifest: u.manifest, connection: u.conn, account, token: u.token }, deps);
+  const checked = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account, token }, deps));
   if (!checked.ok) {
     if (checked.code === "account_refused") return refuse(400, "account_refused", "That site or property isn't one this connection can read. Pick one from the list.");
     return connectionRefusal(u.conn, codeFor(u.conn, checked.code));

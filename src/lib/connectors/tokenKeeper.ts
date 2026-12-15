@@ -247,16 +247,17 @@ export async function freshAccessToken(ctx: TenantContext, conn: Conn, by: strin
  * The same over any record port: a brand's connection, or an organisation's (Connectors 3), whose
  * lease, compare-and-set and "Google ended the sign in" are all written on that record.
  */
-export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: KeeperDeps = {}, refresher: Refresher = googleRefresher): Promise<KeeperResult> {
+export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: KeeperDeps = {}, refresher: Refresher = googleRefresher, opts: { force?: boolean } = {}): Promise<KeeperResult> {
   const now = deps.now ?? new Date();
   const nowMs = now.getTime();
   if (conn.status !== "connected") return fail("disconnected");
   const access = opened(port, conn, ACCESS_SLOT);
   if (access === null) return fail("secret_unopenable");
-  if (expiresMs(conn) - nowMs > REFRESH_EARLY_MS) return ok(access);
+  // Forced: the server just refused this token, so it is refreshed now and never handed out again.
+  if (!opts.force && expiresMs(conn) - nowMs > REFRESH_EARLY_MS) return ok(access);
 
   const startCt = accessCt(conn)!;
-  const stillValid = expiresMs(conn) - nowMs > STILL_VALID_MS;
+  const stillValid = !opts.force && expiresMs(conn) - nowMs > STILL_VALID_MS;
   const leaseId = (deps.newLeaseId ?? (() => randomBytes(12).toString("hex")))();
   const claim = await port.change((cur) => {
     if (cur.status !== "connected" || accessCt(cur) !== startCt) return null;
@@ -345,8 +346,9 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
 
 /**
  * A usable access token for a connection signed in to an MCP server (ADR-0046), refreshed at its
- * own token endpoint when it runs out within 5 minutes. `secret` is a registered client's secret,
- * when it signed in as one that has a secret; null otherwise.
+ * own token endpoint when it runs out within 5 minutes, or at once with `force` (the MCP server
+ * just refused the token). `secret` is a registered client's secret, when it signed in as one that
+ * has a secret; null otherwise.
  */
 export async function freshMcpAccessToken(
   ctx: TenantContext,
@@ -354,7 +356,8 @@ export async function freshMcpAccessToken(
   secret: string | null,
   by: string,
   deps: KeeperDeps = {},
+  opts: { force?: boolean } = {},
 ): Promise<KeeperResult> {
   if (!conn.oauth) return fail("secret_unopenable");
-  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, secret));
+  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, secret), opts);
 }

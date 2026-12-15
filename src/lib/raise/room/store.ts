@@ -209,11 +209,14 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
   return (await recordRoomViewsOn(ctx, writes, db)).length;
 }
 
-/** As recordRoomViews, giving the ids of the items it wrote. */
-export async function recordRoomViewsOn(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<string[]> {
+/**
+ * As recordRoomViews, giving the writes it applied, one per item, as kept: a check that didn't read is
+ * there as the failed try it was kept as, so only a check really written names anyone.
+ */
+export async function recordRoomViewsOn(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<RoomViewsWrite[]> {
   const ok = asKept(writes);
   if (!ok.length) return [];
-  let wrote: string[] = [];
+  let wrote: RoomViewsWrite[] = [];
   try {
     await repoOf(ctx, db).upsert(
       roomDocId(ctx.tenantId),
@@ -225,7 +228,7 @@ export async function recordRoomViewsOn(ctx: TenantContext, writes: readonly Roo
         const p = RoomDocSchema.safeParse(current);
         if (!p.success) return null;
         const items = { ...p.data.items };
-        const changed = new Set<string>();
+        const changed = new Map<string, RoomViewsWrite>();
         for (const w of ok) {
           const was = items[w.itemId];
           const link = w.views ? w.views.link : w.tried.link;
@@ -244,11 +247,11 @@ export async function recordRoomViewsOn(ctx: TenantContext, writes: readonly Roo
           if (same(next.views, was.views) && same(next.viewsTried, was.viewsTried)) continue;
           if (next.viewsTried === undefined) delete next.viewsTried;
           items[w.itemId] = next;
-          changed.add(w.itemId);
+          changed.set(w.itemId, w);
         }
         if (!changed.size) return null;
         if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
-        wrote = [...changed];
+        wrote = [...changed.values()];
         return { items } as unknown as Partial<RaiseDoc>;
       },
     );

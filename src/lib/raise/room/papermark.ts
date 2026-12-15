@@ -278,19 +278,20 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   };
   const record = async () => {
     const kept = await withoutGone(ctx, writes, deps.db);
-    const wrote = await recordRoomViewsOn(ctx, kept, deps.db);
-    round.recorded = wrote.length;
+    const applied = await recordRoomViewsOn(ctx, kept, deps.db);
+    round.recorded = applied.length;
     // Once more after the write: anyone erased between the read above and the commit comes off every
-    // item in the room. Anyone whose read fails twice comes off only the items this round wrote, as
-    // nothing says they went: what an earlier check confirmed stays. An erase that fails is tried
-    // once more, then the round fails with it.
-    const named = namedIn(kept.filter((w) => wrote.includes(w.itemId)));
+    // item in the room. Anyone whose read fails twice comes off only the checks this round wrote, as
+    // nothing says they went: what an earlier check confirmed stays, a check kept as a try included.
+    // An erase that fails is tried once more, then the round fails with it.
+    const written = applied.filter((w) => w.views);
+    const named = namedIn(written);
     if (named.length) {
       const seen = await presenceOf(ctx, named, deps.db);
       for (const id of named) {
         const p = seen.get(id);
         if (p === "here") continue;
-        const only = p === "gone" ? undefined : kept.filter((w) => wrote.includes(w.itemId) && w.views?.people.some((v) => v.person === id)).map((w) => w.itemId);
+        const only = p === "gone" ? undefined : written.filter((w) => w.views?.people.some((v) => v.person === id)).map((w) => w.itemId);
         await eraseRoomViews(ctx, id, deps.db, only).catch(() => eraseRoomViews(ctx, id, deps.db, only));
       }
     }

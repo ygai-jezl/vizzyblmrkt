@@ -1018,6 +1018,25 @@ describe("what a check keeps", () => {
     expect((await stored()).items.s_key_numbers!.views!.people.map((p) => p.person)).toEqual([ada, ben]);
   });
 
+  it("after the write, leaves someone it can't read on an item whose new check was kept as a try: the earlier check still names her", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    const before = (await stored()).items.s_key_numbers!.views!;
+    expect(before.people.map((p) => p.person)).toEqual([ada, ben]);
+    // Totals that aren't whole: the new check doesn't read, so it is kept as a failed try.
+    answers.totals = { reads: [readOf([{ keys: { link: "lnk_deck" }, m: { pmLinkViews: 7.5, pmLinkViewers: 3, pmViewSeconds: 1 } }], { stream: "link_totals" })], failed: [] };
+    db.onBeforeCommit = () => {
+      db.getFails = (col, id) => col === "contacts" && id === ada;
+    };
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const round = await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    db.getFails = undefined;
+    expect(round.recorded).toBe(1);
+    const after = (await stored()).items.s_key_numbers!;
+    expect(after.viewsTried).toEqual({ at: clock.toISOString(), link: LINK, state: "failed" });
+    expect(after.views).toEqual(before);
+  });
+
   it("keeps a failed try, not the check, when a check doesn't read as kept", async () => {
     const bad = { at: NOW.toISOString(), link: LINK, state: "ok", views: 1.5, viewers: 1, seconds: null, people: [], others: 0 } as unknown as RoomViews;
     expect(await recordRoomViews(ACME, [{ itemId: "s_key_numbers", views: bad }], db)).toBe(1);

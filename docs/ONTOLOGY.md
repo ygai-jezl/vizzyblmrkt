@@ -144,7 +144,7 @@ What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLI
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `page_reports`, control plane Firestore, in `src/lib/tenant/pageReports.ts`. One document per report, with a random id; read by id, by equality on state for the lists, and by equality on brand and idea, sorted in code; residency gap: every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
+  - `page_reports`, control plane Firestore, in `src/lib/tenant/pageReports.ts`. One document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state; residency gap: every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
 - Links: `idea` through page_reports.tenantId and campaignId
 - States: `open`, `dismissed`, `taken_down`, `restored`
 - Erase:

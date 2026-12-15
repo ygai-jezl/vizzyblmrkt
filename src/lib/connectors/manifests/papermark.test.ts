@@ -334,6 +334,11 @@ describe("Papermark through the MCP engine", () => {
     const blind = fakeMcpServer(answer);
     await live(blind, { stream: "link_views", by: "person", id: "lnk_1" }, null);
     expect(toolCalls(blind.requests).some((c) => c.name === "get_view_analytics")).toBe(false);
+    // The lookup failing times nobody, with a note saying some rows have no numbers.
+    const failing = fakeMcpServer(answer);
+    const r2 = await live(failing, { stream: "link_views", by: "person", id: "lnk_1" }, () => Promise.reject(new Error("UNAVAILABLE")));
+    expect(toolCalls(failing.requests).some((c) => c.name === "get_view_analytics")).toBe(false);
+    expect(r2.ok && r2.notes.some((n) => n.includes("didn't give the details for every row"))).toBe(true);
   });
 
   it("turns Papermark's error envelope into codes: a refused or narrow token, a plan without the API, and slow down", async () => {

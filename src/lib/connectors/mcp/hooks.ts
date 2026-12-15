@@ -214,15 +214,16 @@ async function addDetails(session: McpSession, rows: LiveRow[], stream: Produced
   for (const row of rows) for (const m of Object.keys(detail.measures)) row[m] = null;
   const per = detail.latestPer;
   let eligible = rows.filter((row) => typeof row[detail.from] === "string" && (!per || typeof row[per] === "string"));
+  const notes: string[] = [];
   if (per && stream.joins[per] === "person") {
     const named = [...new Set(eligible.map((row) => row[per] as string))];
-    // Not knowing who is in the brand (a lookup failed) times nobody.
-    const known = people && named.length ? await people(named).catch(() => new Set<string>()) : new Set<string>();
-    eligible = eligible.filter((row) => known.has(row[per] as string));
+    // Not knowing who is in the brand (a lookup failed) times nobody, and says so.
+    const known = people && named.length ? await people(named).catch(() => null) : new Set<string>();
+    if (!known) notes.push(detailFailedNote(provider));
+    eligible = eligible.filter((row) => !!known && known.has(row[per] as string));
   }
   const wanted = rowsToDetail(eligible, detail, stream.at);
   const chosen = wanted.slice(0, detail.max);
-  const notes: string[] = [];
   if (wanted.length < eligible.length || wanted.length > chosen.length) notes.push(detailNote(provider, detail.max, per));
   for (const row of chosen) {
     const args: Record<string, unknown> = {};

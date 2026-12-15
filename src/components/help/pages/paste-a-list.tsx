@@ -114,6 +114,11 @@ export default function PasteAListHelp({
         Up to 50 rows at a time. Rows copied from Google Sheets, Excel or Numbers, a CSV file and a Markdown table all work, as
         long as the first row names the columns.
       </P>
+      <P>
+        Keep your pipeline in an investor tool such as Metal? Export it as a spreadsheet, open the file, then copy its rows and
+        paste them here, 50 at a time. The export holds your own investors, their stages and the columns you added. Metal keeps
+        its own investor profiles out of it, and its terms keep them in Metal.
+      </P>
 
       <H2 id="rows">What each row becomes</H2>
       {pasteKeepAll ? (

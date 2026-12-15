@@ -2767,6 +2767,9 @@ describe("Paste a list (RAISE_PASTE_ENABLED)", () => {
     // The kit's rows have no email or phone, so only the firm columns are kept from them.
     expect(text).toContain("From The AI Fundraising Kit: Company Name and Website are kept. First Name and Last Name are kept only on a row where you added an email or a phone yourself");
     expect(text).toContain("A short link, or a page on a site many firms share");
+    // A pipeline kept in Metal comes in through its own export, never its investor profiles (Metal's terms).
+    expect(text).toContain("Keep your pipeline in an investor tool such as Metal? Export it as a spreadsheet");
+    expect(text).toContain("Metal keeps its own investor profiles out of it, and its terms keep them in Metal.");
   });
 
   it("lists every message the sheet shows, word for word", () => {

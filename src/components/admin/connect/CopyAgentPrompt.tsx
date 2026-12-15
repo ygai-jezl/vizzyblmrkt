@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { api, errorText } from "./api";
 import { Button } from "./ui";
 
@@ -10,7 +11,16 @@ import { Button } from "./ui";
  * Cursor, …): copies a prompt built from this product's catalog and what we
  * found in its code — what to build, where, in priority order. No secrets.
  */
-export function CopyAgentPrompt({ connectionId, prompt: given }: { connectionId: string; prompt?: string }) {
+export function CopyAgentPrompt({
+  connectionId,
+  prompt: given,
+  which = "agent",
+}: {
+  connectionId: string;
+  prompt?: string;
+  /** base44: the prompt for Base44's AI chat, for a product built with Base44 (BASE44_CONNECT_ENABLED). */
+  which?: "agent" | "base44";
+}) {
   const [prompt, setPrompt] = useState<string | null>(given ?? null);
   const [state, setState] = useState<"idle" | "copied" | "error">("idle");
   const [err, setErr] = useState<string | null>(null);
@@ -18,13 +28,18 @@ export function CopyAgentPrompt({ connectionId, prompt: given }: { connectionId:
 
   const load = async (): Promise<string | null> => {
     if (prompt) return prompt;
-    const r = await api<{ guide: { agentPrompt: string } }>(`/api/admin/connections/${connectionId}/guide`);
+    const r = await api<{ guide: { agentPrompt: string; base44Prompt?: string | null } }>(`/api/admin/connections/${connectionId}/guide`);
     if (!r.ok) {
       setErr(errorText(r.data));
       return null;
     }
-    setPrompt(r.data.guide.agentPrompt);
-    return r.data.guide.agentPrompt;
+    const loaded = which === "base44" ? (r.data.guide.base44Prompt ?? null) : r.data.guide.agentPrompt;
+    if (!loaded) {
+      setErr("This product has no Base44 prompt.");
+      return null;
+    }
+    setPrompt(loaded);
+    return loaded;
   };
 
   const copy = async () => {
@@ -46,10 +61,11 @@ export function CopyAgentPrompt({ connectionId, prompt: given }: { connectionId:
         <div className="flex items-start gap-2 text-sm">
           <Bot size={16} className="mt-0.5 shrink-0 text-violet-600" />
           <div>
-            <div className="font-medium">Hand this to your coding agent</div>
+            <div className="font-medium">{which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}</div>
             <div className="text-xs text-neutral-600 dark:text-neutral-400">
-              A ready-made prompt for Claude Code, Cursor or similar: every task below, where it goes in your code, and how
-              to check it works. It contains no secrets.
+              {which === "base44"
+                ? BASE44_WORDS.copyBody
+                : "A ready-made prompt for Claude Code, Cursor or similar: every task below, where it goes in your code, and how to check it works. It contains no secrets."}
             </div>
           </div>
         </div>

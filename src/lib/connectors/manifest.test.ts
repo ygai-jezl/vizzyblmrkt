@@ -578,6 +578,13 @@ describe("records, events and reads for one id", () => {
     expect(issues(twice).join()).toContain("cfVisits is read from both the list and the detail call");
   });
 
+  it("takes a beta line as one plain line of at most 160 characters", () => {
+    expect(issues({ ...base(), beta: "It was built from the made-up vendor's docs and not yet tried with a real account." })).toEqual([]);
+    expect(issues({ ...base(), beta: "Two\nlines" }).join()).toContain("one plain line");
+    expect(issues({ ...base(), beta: "x".repeat(161) })).not.toEqual([]);
+    expect(issues({ ...base(), beta: "  " })).not.toEqual([]);
+  });
+
   it("needs plan words with a tool that refuses for the plan, and only then", () => {
     const m = rooms() as unknown as Record<string, unknown> & { connect: Array<Record<string, unknown>> };
     m.connect[0]!.toolErrors = { code: "error.code", plan: ["plan_restriction"] };

@@ -1,7 +1,7 @@
 import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
-import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
+import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, betaLine, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
@@ -38,6 +38,7 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, knowledgeDrive 
         )}
       </H2>
       <P>{c.summary}</P>
+      {c.beta ? <P>{betaLine(c.name, c.beta)}</P> : null}
       {c.signIn ? (
         <>
           <H3>Sign in with Google</H3>

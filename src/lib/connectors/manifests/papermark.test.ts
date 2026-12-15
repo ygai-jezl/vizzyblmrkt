@@ -13,7 +13,8 @@ import { PEOPLE_UNAVAILABLE, planRefusedMessage } from "../messages";
 import { detailNote, listedNowNote, asTheyStandNote, mcpLive, mcpVerify, stoppedEarlyNote } from "../mcp/hooks";
 import { unmatchedNote, unnamedNote } from "../people";
 import { getConnector, readyMethods } from "../registry";
-import { check, connect, readLiveFor, setGrants } from "../service";
+import { connectorHelp } from "../helpText";
+import { check, connect, listingOf, readLiveFor, setGrants } from "../service";
 import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "../testing/mcpServer";
 import { PLANNING } from "../testing/signals";
 import { papermarkManifest } from "./papermark";
@@ -133,6 +134,12 @@ function toolsOf(m: ConnectorManifest): string[] {
 const writes = (names: readonly string[]) => names.filter((t) => /^(?:create|update|delete|upload|reply)_/.test(t));
 
 describe("the Papermark manifest", () => {
+  it("is in beta until a real Papermark account has been tried, and its listing and help say so", () => {
+    expect(manifest.beta).toBe("It was built from Papermark's own documentation and not yet tried with a real Papermark account.");
+    expect(listingOf(manifest).beta).toBe(manifest.beta);
+    expect(connectorHelp(manifest).beta).toBe(manifest.beta);
+  });
+
   it("parses, and its server's host is one of its api hosts", () => {
     expect(manifest.id).toBe("papermark");
     const method = mcpMethod(manifest)!;

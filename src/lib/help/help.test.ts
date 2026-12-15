@@ -1137,6 +1137,12 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
+  it("says Papermark is in beta under its summary, and no other connector is", () => {
+    const text = md(true);
+    expect(text).toContain("Papermark is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy.");
+    expect(text.split("is in beta.").length).toBe(2);
+  });
+
   it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
     const text = md(true);
     expect(text).not.toContain("read live when you or Vizzy ask");

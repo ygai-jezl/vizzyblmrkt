@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { ConnectionView, ConnectorListing } from "@/lib/connectors/service";
-import { ConnectorTile } from "./ConnectorTile";
+import { BetaTag, ConnectorTile } from "./ConnectorTile";
 import {
   CARD,
   HINT,
@@ -93,6 +93,7 @@ export function BrowseView({ connectors, connections, chat }: BrowseProps) {
                       </span>
                       <span className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">{c.summary}</span>
                       <span className="mt-auto flex flex-wrap gap-1.5">
+                        {c.beta ? <BetaTag /> : null}
                         <span className={`${TAG} ${TONE_CLASS[status.tone]}`}>{status.label}</span>
                         {c.ready.map((m) => (
                           <span key={m} className={`${TAG} ${TONE_CLASS.plain}`}>

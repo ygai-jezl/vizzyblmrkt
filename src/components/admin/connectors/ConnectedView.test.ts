@@ -157,6 +157,16 @@ describe("Connected, for an admin", () => {
   });
 });
 
+describe("Connected, a connector in beta", () => {
+  it("tags its row beside the name, and no other row", () => {
+    const pm = connectionView({ id: "dcn_pppppppppppppppppppp", connectorId: "papermark", connectorName: "Papermark", label: "Papermark", connectorBeta: true });
+    const text = textOf(render({ connections: [pm, CF] }));
+    expect(text).toContain("Papermark Beta");
+    expect(text.split("Beta").length).toBe(2);
+    expect(textOf(render())).not.toContain("Beta");
+  });
+});
+
 describe("Connected's panel stays on the connection acted on", () => {
   type Answer = { ok: true; data: unknown } | { ok: false; status: number; error: string; message: string };
   const ok = (data: unknown): Answer => ({ ok: true, data });

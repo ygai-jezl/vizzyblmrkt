@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({
 }));
 const { ConnectFor, ListingView, OrgTokenCard, ShareCard, TypedWhy } = await import("./ListingView");
 const { listingBanner } = await import("./listingBanner");
-const { CONNECT_FOR_COPY, LISTING_COPY, chosenAtFirst, limitsOf, moreListedWords, readsOf, replaceableOf, signInReasonWords, tokenCheckedWords, typedWhyWords, waitingShareOf, youNeedOf } = await import("./words");
+const { BETA_LABEL, CONNECT_FOR_COPY, LISTING_COPY, betaLine, chosenAtFirst, limitsOf, moreListedWords, readsOf, replaceableOf, signInReasonWords, tokenCheckedWords, typedWhyWords, waitingShareOf, youNeedOf } = await import("./words");
 const { checkPastedToken, secretsOf } = await import("./tokenConnect");
 
 type Props = Parameters<typeof ListingView>[0];
@@ -127,6 +127,21 @@ describe("the Cloudflare Listing", () => {
     expect(all).toContain('id="field-zoneId"');
     expect(all).toContain('value="0123456789abcdef0123456789abcdef"');
     expect(textOf(all)).toContain(LISTING_COPY.tokenCheck);
+  });
+});
+
+describe("a Listing in beta", () => {
+  it("tags it in its header and says why under its summary, and a connector out of beta says nothing", () => {
+    const pm = listingFor("papermark", ["mcp"]);
+    const text = textOf(html({ listing: pm }));
+    expect(text).toContain(`Built by YouGrow · Fundraising · Ready · ${BETA_LABEL}`);
+    expect(text).toContain(`${pm.summary} ${betaLine("Papermark", pm.beta!)}`);
+    expect(betaLine("Papermark", pm.beta!)).toBe("Papermark is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy.");
+    expect(dashesIn(betaLine("Papermark", pm.beta!))).toEqual([]);
+    expect(aiTellsIn(betaLine("Papermark", pm.beta!))).toEqual([]);
+    const cf = textOf(html({ listing: CF }));
+    expect(cf).not.toContain(BETA_LABEL);
+    expect(cf).not.toContain("is in beta");
   });
 });
 

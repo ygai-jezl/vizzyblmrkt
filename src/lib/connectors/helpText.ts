@@ -47,6 +47,8 @@ export interface ConnectorHelp {
   disconnect: string;
   /** Which of the tool's plans include its API, for the message when a key's plan has none; null when it never says. */
   planNeeded: string | null;
+  /** Why it is in beta, when it is (its manifest's beta line); null when it isn't. */
+  beta: string | null;
   /** True when Vizzy reads its numbers once an admin allows it (its manifest uses vizzy.read). */
   vizzy: boolean;
   /** What is collected each day and kept, from its stream's collect block (shown while collected numbers are on). */
@@ -126,6 +128,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
       : null,
     disconnect: m.disconnect,
     planNeeded: m.planNeeded ?? null,
+    beta: m.beta ?? null,
     vizzy: (m.uses as readonly string[]).includes("vizzy.read"),
     collect: (() => {
       const stream = collectedStream(m);

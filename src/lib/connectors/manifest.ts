@@ -733,6 +733,12 @@ export const ConnectorManifestSchema = z
      * has none (plan_refused): "This <name> plan has no API." and then this.
      */
     planNeeded: Copy(160).optional(),
+    /**
+     * Set while the connector is in beta, in one plain line saying why (built from the provider's
+     * docs and not yet tried with a real account, say). Browse, its Listing, Connected and the help
+     * page show a Beta tag and this line. Take the line out to end the beta.
+     */
+    beta: Copy(160).optional(),
     category: z.enum(CONNECTOR_CATEGORIES),
     publisher: z.literal("yougrow"),
     /** The switch that lists it (src/lib/connectors/flags.ts reads it); never a platform switch. */

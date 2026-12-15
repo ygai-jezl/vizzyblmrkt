@@ -17,7 +17,7 @@ export interface PickerProps {
   connectorIcon?: ConnectorIcon;
   connectorInitials?: string;
   connectionId: string;
-  method: "oauth_pkce" | "share_access";
+  method: "oauth_pkce" | "share_access" | "mcp_oauth";
   /** A shared connection's Google address, to say who sees the list. */
   sharedWith: string | null;
   /** What it reads now, or "" for a new connection. */
@@ -140,12 +140,12 @@ export function PickerForm({
         <ConnectorTile id={connectorId} name={connectorName} initials={connectorInitials} icon={connectorIcon} size="sm" />
         {connectorName}
       </p>
-      <p className="text-sm text-green-700 dark:text-green-400">{method === "share_access" && sharedWith ? `Shared with ${sharedWith}` : PICKER_COPY.signedIn}</p>
+      <p className="text-sm text-green-700 dark:text-green-400">{method === "share_access" && sharedWith ? `Shared with ${sharedWith}` : method === "mcp_oauth" ? PICKER_COPY.signedInTo(connectorName) : PICKER_COPY.signedIn}</p>
       <h2 id="pick-title" className="text-lg font-semibold">
-        {PICKER_COPY.title}
+        {method === "mcp_oauth" ? PICKER_COPY.accountTitle : PICKER_COPY.title}
       </h2>
       <p className={HINT}>
-        {`These are the ${connectorName} properties ${method === "share_access" ? "the address" : "this Google account"} can see.`}
+        {method === "mcp_oauth" ? `These are the ${connectorName} accounts this sign in can see.` : `These are the ${connectorName} properties ${method === "share_access" ? "the address" : "this Google account"} can see.`}
         {listedNote ? ` ${listedNote}` : ""}
       </p>
       {loadError ? (
@@ -155,7 +155,7 @@ export function PickerForm({
       ) : loaded === null ? (
         <p className={HINT}>{PICKER_COPY.loading}</p>
       ) : empty ? (
-        <p className={NOTE_WARN}>{method === "share_access" ? CONNECTOR_ERRORS.share_not_visible : PICKER_COPY.noneSignedIn}</p>
+        <p className={NOTE_WARN}>{method === "share_access" ? CONNECTOR_ERRORS.share_not_visible : method === "mcp_oauth" ? PICKER_COPY.noneAccounts : PICKER_COPY.noneSignedIn}</p>
       ) : (
         <fieldset className="space-y-2">
           <legend className="sr-only">Property</legend>

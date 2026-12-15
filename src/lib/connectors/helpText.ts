@@ -42,6 +42,8 @@ export interface ConnectorHelp {
   } | null;
   /** How to connect by signing in with Google, when it can: the steps and what it reads. */
   signIn: { steps: string[]; reads: string[] } | null;
+  /** How to connect by signing in to the tool's own MCP server (ADR-0046): the steps, what it reads, and how to remove access there. */
+  mcpSignIn: { steps: string[]; reads: string[]; remove: string } | null;
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
   share: { role: string; steps: string[]; reads: string[] } | null;
   disconnect: string;
@@ -123,11 +125,14 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
         : key
           ? { kind: "key", permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
           : null,
-    signIn: signIn
-      ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) }
-      : mcpSignIn
-        ? { steps: mcpSignIn.steps, reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => mcpSignIn.permissions.includes(n) || mcpSignIn.auth.scopes.includes(n))).map((s) => s.what) }
-        : null,
+    signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
+    mcpSignIn: mcpSignIn
+      ? {
+          steps: mcpSignIn.steps,
+          reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => mcpSignIn.permissions.includes(n) || mcpSignIn.auth.scopes.includes(n))).map((s) => s.what),
+          remove: mcpSignIn.auth.remove,
+        }
+      : null,
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }
       : null,
@@ -191,6 +196,14 @@ export function filesSignInLine(names: readonly string[]): string {
  * revoking ends every grant of that account; people remove access at
  * myaccount.google.com/permissions.
  */
+/** Signing in to a tool's own MCP server (ADR-0046), for the help page. */
+export const MCP_SIGN_IN_HELP = {
+  what: "Some tools let you sign in on their own screen instead of pasting a key. YouGrow asks only for what that tool's section lists, and keeps the sign in sealed for this brand and this connection.",
+  pick: "When your sign in can see more than one account in the tool, choose the one this brand uses. Every number is read from that account only.",
+  refresh: "YouGrow keeps the sign in working by itself. When the tool ends it, the connection says Sign in again: press Reconnect on Connected.",
+  disconnect: "Disconnect ends YouGrow's access at the tool too when the tool allows it. When it doesn't, the message says where to remove YouGrow in the tool.",
+} as const;
+
 export const SIGN_IN_HELP = {
   account:
     "Sign in with a Google account that can already see the data, such as an owner, full user or restricted user of the site in Search Console. Sites that account hasn't verified aren't listed.",
@@ -338,6 +351,8 @@ export interface ConnectedDataHelp {
   /** What the troubleshooting page quotes. */
   troubleshooting: typeof TROUBLESHOOTING_QUOTES;
   signInReasons: typeof SIGNIN_REASONS;
+  /** Signing in to a tool's own MCP server (ADR-0046). */
+  mcpSignIn: typeof MCP_SIGN_IN_HELP;
   health: typeof HEALTH_HELP;
   healthOrder: ReadonlyArray<HealthState | "disconnected">;
   grants: readonly string[];
@@ -355,6 +370,7 @@ export function connectedDataHelp(manifests: readonly ConnectorManifest[] = allC
   return {
     connectors: manifests.map(connectorHelp),
     signIn: SIGN_IN_HELP,
+    mcpSignIn: MCP_SIGN_IN_HELP,
     share: SHARE_ACCESS_HELP,
     vizzy: VIZZY_HELP,
     troubleshooting: TROUBLESHOOTING_QUOTES,

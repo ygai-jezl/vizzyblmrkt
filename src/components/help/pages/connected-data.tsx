@@ -49,6 +49,17 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
           </Steps>
         </>
       ) : null}
+      {c.mcpSignIn ? (
+        <>
+          <H3>Sign in to {c.name}</H3>
+          <Steps>
+            {c.mcpSignIn.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </Steps>
+          <P>To remove YouGrow there later: {c.mcpSignIn.remove}</P>
+        </>
+      ) : null}
       {c.share ? (
         <>
           <H3>Share access</H3>
@@ -228,6 +239,7 @@ export default function ConnectedDataHelp({
   // Vizzy reads the numbers of a connector that says so (vizzy.read); the rest feed features only.
   const forVizzy = numbers.filter((c) => c.vizzy);
   const files = help.connectors.filter((c) => c.gives === "files");
+  const mcpSignIns = help.connectors.filter((c) => c.mcpSignIn);
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
@@ -331,6 +343,16 @@ export default function ConnectedDataHelp({
           <P>{help.share.hidden}</P>
           <P>{help.share.disconnect}</P>
           <P>{help.share.workspace}</P>
+        </>
+      ) : null}
+
+      {mcpSignIns.length ? (
+        <>
+          <H2 id="mcp-sign-in">Signing in on a tool&apos;s own screen</H2>
+          <P>{help.mcpSignIn.what}</P>
+          <P>{help.mcpSignIn.pick}</P>
+          <P>{help.mcpSignIn.refresh}</P>
+          <P>{help.mcpSignIn.disconnect}</P>
         </>
       ) : null}
 
@@ -591,6 +613,16 @@ export default function ConnectedDataHelp({
           [help.messages.paused, "An admin presses Resume on Connected."],
           [PICKER_COPY.noneSignedIn, "The Google account you signed in with can't see the site or property. Sign in again with one that can."],
           [help.signInReasons.denied, "Start again and allow access on Google's screen."],
+          ...(mcpSignIns.length
+            ? ([
+                [help.messages.signin_again, "Press Reconnect on Connected and sign in to the tool again."],
+                [help.signInReasons.provider_denied, "Start again and allow access on the tool's screen."],
+                [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
+                [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
+                [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
+                [help.signInReasons.already_connected, "Use the connection already there, or disconnect it first."],
+              ] as Array<[string, string]>)
+            : []),
           [help.signInReasons.scope_not_granted, "Start again and tick the permission to read on Google's screen."],
           [help.signInReasons.wrong_browser, "Start again in the browser you'll finish in."],
           [help.signInReasons.wrong_admin, "Each admin finishes the sign in they started. Start your own."],

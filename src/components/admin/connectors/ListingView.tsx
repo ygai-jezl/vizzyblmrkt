@@ -84,7 +84,9 @@ export function ListingView({ listing, connections, isAdmin, chat, banner, repla
   const signIn = listing.ready.includes("oauth_pkce");
   const share = listing.ready.includes("share_access") && shareMethodOf(listing) !== null;
   const token = tokenReady(listing);
-  const ways = [signIn, share, token].filter(Boolean).length;
+  // A sign in to the vendor's own MCP server (ADR-0046).
+  const mcpSignIn = listing.ready.includes("mcp") && listing.connect.some((c) => c.method === "mcp" && c.auth.kind === "oauth");
+  const ways = [signIn, share, token, mcpSignIn].filter(Boolean).length;
   const heading: CardHeading = ways > 1 ? "h4" : "h3";
   const status = connectorStatus(listing.id, connections);
   const live = connections.filter((c) => c.status === "connected");
@@ -138,6 +140,7 @@ export function ListingView({ listing, connections, isAdmin, chat, banner, repla
           {canShare && organisation ? <ConnectFor brand={organisation.brandName} org={organisation} forOrg={forOrg} onChange={setForOrg} /> : null}
           {ways > 1 ? <h3 className={H3}>{LISTING_COPY.chooseHow}</h3> : null}
           {signIn ? <SignInCard listing={listing} isAdmin={isAdmin} alone={ways === 1} heading={heading} waiting={org ? null : waitingSignInOf(connections, listing.id)} org={org} /> : null}
+          {mcpSignIn ? <McpSignInCard listing={listing} isAdmin={isAdmin} heading={heading} /> : null}
           {share ? (
             <ShareCard key={org ? "org" : "brand"} listing={listing} isAdmin={isAdmin} afterSignIn={signIn} heading={heading} waiting={org ? null : waitingShareOf(connections, listing.id)} org={org} />
           ) : null}
@@ -171,6 +174,59 @@ export function ConnectFor({ brand, org, forOrg, onChange }: { brand: string; or
         </span>
       </label>
     </fieldset>
+  );
+}
+
+/** Sign in to the vendor's own MCP server (ADR-0046): the browser goes to the vendor's screen next. */
+function McpSignInCard({ listing, isAdmin, heading: Title }: { listing: ConnectorListing; isAdmin: boolean; heading: CardHeading }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const method = listing.connect.find((c) => c.method === "mcp");
+  const steps = method?.method === "mcp" ? method.steps : [];
+
+  async function go() {
+    setBusy(true);
+    setError(null);
+    const r = await startSignIn(listing.id);
+    if (r.ok) {
+      window.location.assign(r.data.url);
+      return;
+    }
+    setError(r.message);
+    setBusy(false);
+  }
+
+  return (
+    <section aria-labelledby="connect-mcp-sign-in" className={`${CARD} space-y-3`}>
+      <Title id="connect-mcp-sign-in" className={H3}>
+        {LISTING_COPY.mcpSignInTitle(listing.name)}
+      </Title>
+      <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+        {steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      {isAdmin ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" className={BUTTON_PRIMARY} onClick={go} disabled={busy}>
+            {LISTING_COPY.mcpSignInTitle(listing.name)}
+          </button>
+          {busy ? (
+            <span role="status" className={HINT}>
+              {LISTING_COPY.openingProvider(listing.name)}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <p className={HINT}>{LISTING_COPY.adminsOnly}</p>
+      )}
+      {error ? (
+        <p role="alert" className={NOTE_ERR}>
+          {error}
+        </p>
+      ) : null}
+      <p className={HINT}>{listing.disconnect}</p>
+    </section>
   );
 }
 

@@ -397,10 +397,10 @@ function ReconnectAction({ c, busy, onReconnect, onCheckAccess }: { c: Connectio
     );
   }
   const method = c.details?.method;
-  if (method === "oauth_pkce") {
+  if (method === "oauth_pkce" || method === "mcp_oauth") {
     return (
       <button type="button" className={BUTTON_PRIMARY} disabled={busy !== null} onClick={() => onReconnect(c)}>
-        {busy === `reconnect:${c.id}` ? "Opening Google…" : CONNECTED_COPY.reconnect}
+        {busy === `reconnect:${c.id}` ? (method === "mcp_oauth" ? "Opening…" : "Opening Google…") : CONNECTED_COPY.reconnect}
       </button>
     );
   }
@@ -507,7 +507,7 @@ function ManageCard({
   // A files connection names its Google account at sign in: no property to pick, no readers to
   // choose, and Google's Picker to try instead.
   const files = c.gives === "files";
-  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
+  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access" || c.details?.method === "mcp_oauth");
   const any = busy !== null;
   const lines = collect && acts ? collectedLines(c, { planning, chat }) : [];
   const region = part ? partRegionWords(c) : null;

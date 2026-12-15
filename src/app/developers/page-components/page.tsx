@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
 import { docsOrigin } from "@/lib/developers/flags";
-import { isSitesLooksEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesLooksEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { PAGE_REFUSALS } from "@/lib/sites/words";
 
 /** Served (and listed) only while SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED are on. */
@@ -23,6 +23,8 @@ document.addEventListener("yg:error", (e) => {
 }
 yg-waitlist::part(button) { text-transform: uppercase; }`;
   const looks = isSitesLooksEnabled();
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = isSitesTagVerifyEnabled();
   const lookLink = `<link rel="stylesheet" href="${origin}/looks/{brand id}/look.css">`;
   const lookUse = `body { background: var(--yg-ground); color: var(--yg-ink); font-family: var(--yg-body-font); }
 h1, h2 { font-family: var(--yg-heading-font); font-weight: var(--yg-heading-weight); text-transform: var(--yg-heading-case); }
@@ -36,8 +38,8 @@ a { color: var(--yg-link); }
         route as the hosted page, with the same questions, consent words, confirmation email, referral link and journey.
       </Lead>
       <Note>
-        The page key (<C>ygp_…</C>) is public. A page is answered only when it is on one of the brand&apos;s verified domains, or as a
-        test on localhost. The steps for brands are in <Link href="/help/waitlist-on-any-page">Put your waitlist on any page</Link>.
+        The page key (<C>ygp_…</C>) is public. A page is answered only when it is on one of the brand&apos;s verified domains
+        {tagAddresses ? ", or an address it proved with a tag on that address's home page," : null} or as a test on localhost. The steps for brands are in <Link href="/help/waitlist-on-any-page">Put your waitlist on any page</Link>.
       </Note>
 
       <H2 id="snippet">The snippet</H2>

@@ -109,3 +109,15 @@ export function isSitesPublishEnabled(): boolean {
 export function isSitesEditorEnabled(): boolean {
   return process.env.SITES_EDITOR_ENABLED === "true" && isSitesPublishEnabled();
 }
+
+/**
+ * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
+ * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
+ * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a
+ * verified domain, and a weekly check drops the address once its tag has gone (needs
+ * SITES_PAGE_KEYS_ENABLED, since those pages still name their launch with a page key). Off: no
+ * Add a page address, and a proven address is refused like any address the brand hasn't verified.
+ */
+export function isSitesTagVerifyEnabled(): boolean {
+  return process.env.SITES_TAG_VERIFY_ENABLED === "true" && isSitesPageKeysEnabled();
+}

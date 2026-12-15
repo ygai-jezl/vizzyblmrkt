@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import GrowYourBase44AppHelp from "./grow-your-base44-app";
@@ -40,6 +41,20 @@ describe("Grow your Base44 app", () => {
     expect(md(() => GrowYourBase44AppHelp())).toContain("## Put your waitlist in your app");
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "false");
     expect(md(() => GrowYourBase44AppHelp())).not.toContain("## Put your waitlist in your app");
+  });
+
+  it("gives the tag step for a base44.app address only while page addresses are on, and the domain route otherwise", () => {
+    const off = md(() => GrowYourBase44AppHelp());
+    expect(off).toContain("connect your own domain to the app in Base44 first");
+    expect(off).not.toContain(PAGE_ADDRESS_WORDS.copyTag);
+    expect(md(() => WaitlistOnAnyPageHelp())).not.toContain("## Pages on an address you can't add DNS records to");
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    const on = md(() => GrowYourBase44AppHelp());
+    for (const label of [PAGE_ADDRESS_WORDS.title, PAGE_ADDRESS_WORDS.add, PAGE_ADDRESS_WORDS.copyTag, PAGE_ADDRESS_WORDS.check, PAGE_ADDRESS_WORDS.states.proven]) expect(on, label).toContain(label);
+    expect(on).toContain("/help/waitlist-on-any-page.md");
+    const any = md(() => WaitlistOnAnyPageHelp());
+    expect(any).toContain("## Pages on an address you can't add DNS records to");
+    expect(any).toContain(PAGE_ADDRESS_WORDS.results.not_in_head);
   });
 
   it("is linked from Connect your product and Put your waitlist on any page only while the switch is on", () => {

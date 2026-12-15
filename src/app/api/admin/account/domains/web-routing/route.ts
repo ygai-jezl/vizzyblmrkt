@@ -11,7 +11,7 @@ import {
   dnsChallengeRecord,
   verifyDnsTxt,
 } from "@/lib/domains/ownership";
-import { provisionWebRouting, revokeWebRouting } from "@/lib/domains/provision";
+import { provisionWebRouting, revokeWebRouting, type ProvisionWebRoutingResult } from "@/lib/domains/provision";
 import type {
   DomainOwnership,
   EmailSenderConfig,
@@ -80,15 +80,25 @@ export async function POST(req: Request) {
 
   const now = new Date().toISOString();
 
-  // 1) Prove ownership — fast path, then Mandrill-verified, then DNS-TXT.
-  let ownership: DomainOwnership | null = null;
+  // 1) Prove ownership (fast path, then Mandrill-verified, then DNS-TXT) and 2) provision
+  //    allowedOrigins + reCAPTCHA (defence-in-depth re-checks inside). An email match or a domain
+  //    verified for sending can't take an address off another brand that proved it by a tag
+  //    (provision says "tag_held"): then the DNS-TXT record is asked for, as it is when neither
+  //    applies, and that proof does take it.
   const fast = tryEmailFastPath(host, ctx);
-  if (fast.ok) {
-    ownership = { method: "email_match", verifiedAt: now, verifiedBy: ctx.userId!, evidence: fast.evidence };
-  } else if (entry.status === "verified") {
-    // Publishing Mandrill's DKIM/ownership records already proved DNS control.
-    ownership = { method: "mandrill_dns", verifiedAt: now, verifiedBy: ctx.userId!, evidence: "mandrill" };
-  } else {
+  const weak: DomainOwnership | null = fast.ok
+    ? { method: "email_match", verifiedAt: now, verifiedBy: ctx.userId!, evidence: fast.evidence }
+    : entry.status === "verified"
+      ? // Publishing Mandrill's DKIM/ownership records already proved DNS control.
+        { method: "mandrill_dns", verifiedAt: now, verifiedBy: ctx.userId!, evidence: "mandrill" }
+      : null;
+
+  let proved: { ownership: DomainOwnership; result: ProvisionWebRoutingResult } | null = null;
+  if (weak) {
+    const result = await provisionWebRouting({ tenantId: ctx.tenantId, host, ownership: weak, now });
+    if (result.ok || result.reason !== "tag_held") proved = { ownership: weak, result };
+  }
+  if (!proved) {
     // DNS-TXT challenge: issue on first ask, verify on the follow-up.
     const token = entry.dnsTxtToken ?? issueDnsTxtToken();
     if (!entry.dnsTxtToken) {
@@ -96,7 +106,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: false,
         needsDns: true,
-        reason: fast.reason,
+        reason: weak ? "tag_held" : fast.reason,
         record: dnsChallengeRecord(host, token),
       });
     }
@@ -109,11 +119,11 @@ export async function POST(req: Request) {
         record: dnsChallengeRecord(host, token),
       });
     }
-    ownership = { method: "dns_txt", verifiedAt: now, verifiedBy: ctx.userId!, evidence: dnsChallengeRecord(host, token).host };
+    const ownership: DomainOwnership = { method: "dns_txt", verifiedAt: now, verifiedBy: ctx.userId!, evidence: dnsChallengeRecord(host, token).host };
+    proved = { ownership, result: await provisionWebRouting({ tenantId: ctx.tenantId, host, ownership, now }) };
   }
 
-  // 2) Provision allowedOrigins + reCAPTCHA (defence-in-depth re-checks inside).
-  const result = await provisionWebRouting({ tenantId: ctx.tenantId, host, ownership, now });
+  const { ownership, result } = proved;
   if (!result.ok) {
     return NextResponse.json({ error: "provision_failed", reason: result.reason }, { status: 400 });
   }

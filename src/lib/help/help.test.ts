@@ -113,6 +113,8 @@ vi.hoisted(() => {
   process.env.SITES_BLOCKS_ENABLED = "true";
   process.env.SITES_PUBLISH_ENABLED = "true";
   process.env.SITES_EDITOR_ENABLED = "true";
+  // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
+  process.env.SITES_TAG_VERIFY_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";

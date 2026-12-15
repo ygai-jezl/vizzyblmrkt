@@ -15,6 +15,7 @@ import { previewLanding } from "@/lib/sites/pages/preview";
 import { landingUrl, pageLanding, testLanding } from "@/lib/sites/pageLinks";
 import { confirmTestSignup, isTestToken } from "@/lib/sites/testSignups";
 import type { Signup } from "@/lib/types/signup";
+import { brandPageAddresses } from "@/lib/sites/tagVerify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ export async function GET(
   // A sign-up from a part on a brand's own page lands back on that page, while it is still on one of
   // the brand's verified domains (SITES_PAGE_KEYS_ENABLED). 303 with an absolute address on the brand's
   // own site, read from the record, never from the link.
-  const allowedOrigins = async () => (await getTenantById(ctx.tenantId).catch(() => null))?.allowedOrigins ?? [];
+  const allowedOrigins = async () => brandPageAddresses(await getTenantById(ctx.tenantId).catch(() => null));
   const toPage = async (pageUrl: string | null | undefined, referralToken: string | null) => {
     if (!pageUrl) return null;
     const page = pageLanding(pageUrl, await allowedOrigins());

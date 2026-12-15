@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { addressError, addressLine } from "./PageAddresses";
+import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import type { PageAddressView } from "@/lib/sites/pageAddresses";
+
+// Page addresses on Page & widget: the line under each address and what a refused change says.
+
+const base: PageAddressView = {
+  origin: "https://fernhill.base44.app",
+  state: "pending",
+  tag: '<meta name="yougrow-site-verification" content="0123456789abcdef0123456789abcdef">',
+  lastResult: null,
+  lastCheckAt: null,
+  provenAt: null,
+  droppedWhy: null,
+};
+
+describe("addressLine", () => {
+  it("gives the step to take before the first check", () => {
+    expect(addressLine(base)).toBe("Put this tag in the head of the home page at https://fernhill.base44.app, publish, then check.");
+  });
+
+  it("says what the last check found while it waits", () => {
+    expect(addressLine({ ...base, lastResult: "not_in_head" })).toBe(PAGE_ADDRESS_WORDS.results.not_in_head);
+    expect(addressLine({ ...base, lastResult: "unreachable" })).toBe(PAGE_ADDRESS_WORDS.results.unreachable);
+  });
+
+  it("says a proven address takes sign-ups, and to leave the tag in place", () => {
+    expect(addressLine({ ...base, state: "proven", lastResult: "missing" })).toBe(`${PAGE_ADDRESS_WORDS.results.found} ${PAGE_ADDRESS_WORDS.weekly}`);
+  });
+
+  it("says why a dropped address stopped", () => {
+    expect(addressLine({ ...base, state: "dropped", droppedWhy: "tag_gone", lastResult: "missing" })).toBe(PAGE_ADDRESS_WORDS.dropped.tag_gone);
+    expect(addressLine({ ...base, state: "dropped", droppedWhy: "taken", lastResult: "taken" })).toBe(PAGE_ADDRESS_WORDS.dropped.taken);
+  });
+});
+
+describe("addressError", () => {
+  it("says each reason the API gives, and a plain failure otherwise", () => {
+    for (const code of ["invalid_address", "not_https", "has_port", "reserved", "already_verified", "taken", "too_many", "too_many_calls", "not_found"] as const) {
+      expect(addressError(code)).toBe(PAGE_ADDRESS_ERRORS[code]);
+    }
+    expect(addressError("sites_tag_verify_disabled")).toBe(PAGE_ADDRESS_ERRORS.failed);
+    expect(addressError(undefined)).toBe(PAGE_ADDRESS_ERRORS.failed);
+    expect(addressError("toString")).toBe(PAGE_ADDRESS_ERRORS.failed);
+  });
+});

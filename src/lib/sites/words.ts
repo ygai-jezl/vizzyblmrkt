@@ -70,6 +70,61 @@ export const PANEL_WORDS = {
   failed: "That didn't work. Try again.",
 } as const;
 
+/**
+ * Page addresses on a launch's Page & widget tab (SITES_TAG_VERIFY_ENABLED): an address a brand
+ * can't add DNS records to, proven by a tag on its home page. `{address}` is the address.
+ */
+export const PAGE_ADDRESS_WORDS = {
+  title: "Page addresses",
+  help: "For pages on an address you can't add DNS records to, such as an app on base44.app. Prove the address with a tag on its home page, and pages there can take sign-ups.",
+  none: "No page addresses yet.",
+  label: "Address",
+  placeholder: "yourapp.base44.app",
+  add: "Add a page address",
+  memberNote: "An admin can add page addresses.",
+  tagStep: "Put this tag in the head of the home page at {address}, publish, then check.",
+  copyTag: "Copy tag",
+  copied: "Copied",
+  check: "Check",
+  checking: "Checking",
+  remove: "Remove",
+  removeAsk: "Remove {address}? Pages there stop taking sign-ups.",
+  removeConfirm: "Remove address",
+  cancel: "Cancel",
+  weekly: "We look for the tag once a week, so leave it in place.",
+  states: {
+    pending: "Waiting for the tag",
+    proven: "Takes sign-ups",
+    dropped: "Stopped",
+  },
+  results: {
+    found: "Tag found. Pages here can take sign-ups.",
+    not_in_head: "The tag is on the page but not in its head. Move it into the head, publish, then check again.",
+    missing: "No tag on the home page yet. Publish after adding it, then check again.",
+    unreachable: "The home page couldn't be read. Make sure the address opens in a browser and is published.",
+    taken: "Another brand already uses this address.",
+  },
+  dropped: {
+    tag_gone: "The tag was missing two weeks running, so pages here stopped taking sign-ups. Put it back, then check again.",
+    unreachable: "The home page couldn't be read two weeks running, so pages here stopped taking sign-ups. Check again once it opens.",
+    taken: "Another brand proved this address, by its tag first or by verifying the domain, so pages here stopped taking sign-ups.",
+  },
+} as const;
+
+/** Why adding, checking or removing a page address didn't work. */
+export const PAGE_ADDRESS_ERRORS = {
+  invalid_address: "That isn't a web address. Type it like yourapp.base44.app.",
+  not_https: "Only https addresses can be added.",
+  has_port: "Use the address without a port number.",
+  reserved: "That address can't be added.",
+  already_verified: "That address is already one of your verified domains, so it works as it is.",
+  taken: "Another brand already uses this address.",
+  too_many: "You have 10 page addresses already. Remove one to add another.",
+  too_many_calls: "Too many tries in a minute. Wait a moment and try again.",
+  not_found: "That address is no longer on the list. Reload the page to see the list as it is.",
+  failed: "That didn't work. Try again.",
+} as const;
+
 /** The page a test's confirm link opens when its test page is on a person's own computer. */
 export const TEST_CONFIRMED_WORDS = {
   title: "Test confirmed",

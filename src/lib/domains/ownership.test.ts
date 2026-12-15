@@ -102,4 +102,10 @@ describe("globalOriginConflict", () => {
     const db = new FakeFirestore();
     expect(await globalOriginConflict("https://acme.com", "ten_me", db)).toBe(false);
   });
+
+  it("never lets another brand's page address proven by a tag block a DNS proof", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_other", tenant({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.example"], pageTagClaims: [{ origin: "https://fernhill.example", token: "a".repeat(32), state: "proven", addedAt: "2026-12-15T10:00:00Z", provenAt: "2026-12-15T10:00:00Z" }] }));
+    expect(await globalOriginConflict("https://fernhill.example", "ten_me", db)).toBe(false);
+  });
 });

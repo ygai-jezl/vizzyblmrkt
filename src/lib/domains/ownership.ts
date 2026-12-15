@@ -90,7 +90,9 @@ export async function verifyDnsTxt(
 /**
  * Global uniqueness guard: an origin may belong to at most one tenant. Returns
  * true when `origin` already routes to a DIFFERENT tenant (so claiming it would
- * hijack their traffic). Reuses the host→tenant registry query.
+ * hijack their traffic). Reuses the host→tenant registry query. A page address
+ * another brand proved by a tag never blocks this stronger, DNS based proof:
+ * provisionWebRouting takes such an address off that brand instead.
  */
 export async function globalOriginConflict(
   origin: string,

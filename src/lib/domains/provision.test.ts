@@ -1,7 +1,26 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { provisionWebRouting, revokeWebRouting } from "./provision";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { DomainOwnership } from "@/lib/types/tenant";
+
+// One-shot hooks that run just before and just after the origin is written, to land another write there.
+const hooks = vi.hoisted(() => ({ beforeAdd: null as null | (() => void), afterAdd: null as null | (() => void) }));
+vi.mock("@/lib/tenant", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/tenant")>();
+  return {
+    ...real,
+    addAllowedOrigin: async (...args: Parameters<typeof real.addAllowedOrigin>) => {
+      const before = hooks.beforeAdd;
+      hooks.beforeAdd = null;
+      before?.();
+      const out = await real.addAllowedOrigin(...args);
+      const after = hooks.afterAdd;
+      hooks.afterAdd = null;
+      after?.();
+      return out;
+    },
+  };
+});
 
 const NOW = "2026-06-18T20:00:00.000Z";
 const ownership: DomainOwnership = {
@@ -29,6 +48,74 @@ function tenant(over: Record<string, unknown> = {}): Record<string, unknown> {
 const okRegistrar = async () => ({ ok: true as const });
 
 describe("provisionWebRouting", () => {
+  it("never takes an origin off a brand with a fresh tag proof on an email match or a shared sending domain", async () => {
+    const claim = (lastFoundAt: string) => ({ origin: "https://acme.com", token: "a".repeat(32), state: "proven", addedAt: NOW, provenAt: NOW, lastFoundAt });
+    for (const method of ["email_match", "mandrill_dns"] as const) {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_me", tenant());
+      db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim(NOW)] }));
+      const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method }, now: NOW, db, registrar: okRegistrar });
+      expect(res, method).toEqual({ ok: false, reason: "tag_held" });
+      expect(db.raw("tenants", "ten_me")?.allowedOrigins, method).toEqual([]);
+      expect(db.raw("tenants", "ten_tagged")?.pageTagOrigins, method).toEqual(["https://acme.com"]);
+    }
+    // A tag proof that lands while a weak proof is being made: the weak proof gives way, unlogged.
+    for (const method of ["email_match", "mandrill_dns"] as const) {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_me", tenant());
+      db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged" }));
+      hooks.beforeAdd = () => db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim(NOW)] }));
+      let registered = false;
+      const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method }, now: NOW, db, registrar: async () => ((registered = true), { ok: true as const }) });
+      expect(res, method).toEqual({ ok: false, reason: "tag_held" });
+      expect(db.raw("tenants", "ten_me")?.allowedOrigins, method).toEqual([]);
+      expect(registered, method).toBe(false);
+      expect(db.dump("domain_grants"), method).toEqual([]);
+    }
+    // Found already there, then taken back by another enable that gave way to a tag proof: nothing
+    // to grant, so routing is never left on with no origin.
+    {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_me", tenant({ allowedOrigins: ["https://acme.com"] }));
+      hooks.afterAdd = () => db.seed("tenants", "ten_me", tenant({ allowedOrigins: [] }));
+      expect(await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership, now: NOW, db, registrar: okRegistrar })).toEqual({ ok: false, reason: "tag_held" });
+      expect(db.dump("domain_grants")).toEqual([]);
+    }
+    // Once the tag proof is stale, a weak proof goes ahead, and leaves the stale claim be.
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_me", tenant());
+    db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("2026-05-01T00:00:00.000Z")] }));
+    expect(await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership, now: NOW, db, registrar: okRegistrar })).toMatchObject({ ok: true });
+    expect(db.raw("tenants", "ten_tagged")?.pageTagOrigins).toEqual(["https://acme.com"]);
+  });
+
+  it("takes the origin off every other brand that proved it by a tag on a DNS record, keeping the granting brand's own", async () => {
+    const db = new FakeFirestore();
+    const claim = (state: string) => ({ origin: "https://acme.com", token: "a".repeat(32), state, addedAt: NOW, ...(state === "proven" ? { provenAt: NOW } : {}) });
+    db.seed("tenants", "ten_me", tenant({ pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("proven")] }));
+    db.seed("tenants", "ten_squat", tenant({ tenantName: "Squat", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("proven")] }));
+    db.seed("tenants", "ten_unrelated", tenant({ tenantName: "Other", pageTagOrigins: ["https://other.example"], pageTagClaims: [{ ...claim("proven"), origin: "https://other.example" }] }));
+
+    const LATER = "2026-06-18T20:00:04.000Z";
+    const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method: "dns_txt" }, now: NOW, db, registrar: okRegistrar, clock: () => Date.parse(LATER) });
+
+    expect(res).toMatchObject({ ok: true, tagHoldsReleased: 1 });
+    // The drop and its revoke line carry the time of the drop, not of the request.
+    expect((db.raw("tenants", "ten_squat")?.pageTagClaims as Array<Record<string, unknown>>)[0]).toMatchObject({ droppedAt: LATER });
+    expect(db.dump("domain_grants").find((g) => g.tenantId === "ten_squat")).toMatchObject({ createdAt: LATER });
+    expect(db.raw("tenants", "ten_squat")?.pageTagOrigins).toEqual([]);
+    expect((db.raw("tenants", "ten_squat")?.pageTagClaims as Array<Record<string, unknown>>)[0]).toMatchObject({ state: "dropped", droppedWhy: "taken" });
+    expect(db.raw("tenants", "ten_me")?.pageTagOrigins).toEqual(["https://acme.com"]);
+    expect(db.raw("tenants", "ten_unrelated")?.pageTagOrigins).toEqual(["https://other.example"]);
+    expect(db.dump("domain_grants").map((g) => [g.tenantId, g.action, g.method])).toEqual(
+      expect.arrayContaining([
+        ["ten_me", "grant", "dns_txt"],
+        ["ten_squat", "revoke", "page_tag"],
+      ]),
+    );
+    expect(db.dump("domain_grants")).toHaveLength(2);
+  });
+
   it("adds the origin to allowedOrigins, registers reCAPTCHA, and audits", async () => {
     const db = new FakeFirestore();
     db.seed("tenants", "ten_me", tenant());

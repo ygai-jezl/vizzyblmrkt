@@ -165,9 +165,6 @@ export const NOTE_PLAIN = "rounded-md border border-dashed border-neutral-300 px
 export const LISTING_COPY = {
   chooseHow: "Choose how to connect",
   signInTitle: "Sign in with Google",
-  /** A sign in to a vendor's own MCP server (ADR-0046). */
-  mcpSignInTitle: (name: string) => `Sign in to ${name}`,
-  openingProvider: (name: string) => `Opening ${name}…`,
   quickest: "Quickest",
   shareTitle: "Share access",
   shareTitleOr: "Or share access",
@@ -396,11 +393,16 @@ export function replaceableOf(connections: readonly ConnectionView[], connectorI
 
 // --- The property picker ---------------------------------------------------------------------
 
+/** A sign in to a vendor's own MCP server (ADR-0046): its button and card title, and while the browser leaves. */
+export const mcpSignInTitle = (name: string) => `Sign in to ${name}`;
+export const openingProvider = (name: string) => `Opening ${name}…`;
+/** The picker's line for an MCP sign in. */
+export const signedInTo = (name: string) => `Signed in to ${name}`;
+
 export const PICKER_COPY = {
   title: "Which property is this brand's?",
   /** A sign in to a vendor's MCP server that can read several accounts (ADR-0046). */
   accountTitle: "Which account is this brand's?",
-  signedInTo: (name: string) => `Signed in to ${name}`,
   noneAccounts: "This sign in can't see any accounts here. Sign in again with the one that can.",
   signedIn: "Signed in with Google",
   connect: "Connect this property",

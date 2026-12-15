@@ -215,7 +215,7 @@ export const SIGNIN_REASONS = {
   wrong_issuer: "The sign in came back from somewhere other than where it started, so nothing was saved. Start again.",
   provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
-  already_connected: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
+  account_taken: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

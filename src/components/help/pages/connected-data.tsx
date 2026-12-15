@@ -620,7 +620,7 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
                 [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
-                [help.signInReasons.already_connected, "Use the connection already there, or disconnect it first."],
+                [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first."],
               ] as Array<[string, string]>)
             : []),
           [help.signInReasons.scope_not_granted, "Start again and tick the permission to read on Google's screen."],

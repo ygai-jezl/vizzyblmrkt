@@ -225,7 +225,7 @@ export async function finishMcpSignIn(
       ],
       limit: 1,
     });
-    if (existing.length) return fail("already_connected");
+    if (existing.length) return fail("account_taken");
   }
   try {
     await createDataConnection(

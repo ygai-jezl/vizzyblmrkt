@@ -8,7 +8,7 @@ import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
 import type { ConnectorIcon } from "@/lib/connectors/manifest";
 import { callApi, ROUTES } from "./api";
 import { ConnectorTile } from "./ConnectorTile";
-import { BUTTON, BUTTON_PRIMARY, CARD, CONNECTED_PATH, HINT, NOTE_ERR, NOTE_WARN, PICKER_COPY, domainNote, listingPath, preselected } from "./words";
+import { BUTTON, BUTTON_PRIMARY, CARD, CONNECTED_PATH, HINT, NOTE_ERR, NOTE_WARN, PICKER_COPY, domainNote, listingPath, preselected, signedInTo } from "./words";
 
 export interface PickerProps {
   connectorId: string;
@@ -140,7 +140,7 @@ export function PickerForm({
         <ConnectorTile id={connectorId} name={connectorName} initials={connectorInitials} icon={connectorIcon} size="sm" />
         {connectorName}
       </p>
-      <p className="text-sm text-green-700 dark:text-green-400">{method === "share_access" && sharedWith ? `Shared with ${sharedWith}` : method === "mcp_oauth" ? PICKER_COPY.signedInTo(connectorName) : PICKER_COPY.signedIn}</p>
+      <p className="text-sm text-green-700 dark:text-green-400">{method === "share_access" && sharedWith ? `Shared with ${sharedWith}` : method === "mcp_oauth" ? signedInTo(connectorName) : PICKER_COPY.signedIn}</p>
       <h2 id="pick-title" className="text-lg font-semibold">
         {method === "mcp_oauth" ? PICKER_COPY.accountTitle : PICKER_COPY.title}
       </h2>

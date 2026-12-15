@@ -30,6 +30,8 @@ import {
   chosenAtFirst,
   connectorStatus,
   limitsOf,
+  mcpSignInTitle,
+  openingProvider,
   listingGivesFiles,
   moreListedWords,
   numbersOf,
@@ -199,7 +201,7 @@ function McpSignInCard({ listing, isAdmin, heading: Title }: { listing: Connecto
   return (
     <section aria-labelledby="connect-mcp-sign-in" className={`${CARD} space-y-3`}>
       <Title id="connect-mcp-sign-in" className={H3}>
-        {LISTING_COPY.mcpSignInTitle(listing.name)}
+        {mcpSignInTitle(listing.name)}
       </Title>
       <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
         {steps.map((step) => (
@@ -209,11 +211,11 @@ function McpSignInCard({ listing, isAdmin, heading: Title }: { listing: Connecto
       {isAdmin ? (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={BUTTON_PRIMARY} onClick={go} disabled={busy}>
-            {LISTING_COPY.mcpSignInTitle(listing.name)}
+            {mcpSignInTitle(listing.name)}
           </button>
           {busy ? (
             <span role="status" className={HINT}>
-              {LISTING_COPY.openingProvider(listing.name)}
+              {openingProvider(listing.name)}
             </span>
           ) : null}
         </div>

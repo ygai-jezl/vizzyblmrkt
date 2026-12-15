@@ -838,20 +838,43 @@ describe("a check that can't finish", () => {
     expect(itemOf((busy.body as RoomRead).room, "s_key_numbers").viewsTried).toBeNull();
   });
 
-  it("keeps no try when YouGrow's own lookup of who is in the brand fails: the last check stays and the item stays due", async () => {
+  it("keeps a try that waits 10 minutes, not an hour, when YouGrow's own lookup of who is in the brand fails, so another item is checked meanwhile", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await setItem("s_cap_table", LINK);
     await checkRoomViews(ACME, ["s_key_numbers"], deps());
-    const before = (await stored()).items.s_key_numbers;
-    clock = new Date(NOW.getTime() + 2 * HOUR);
+    clock = new Date(NOW.getTime() + HOUR / 2);
+    await checkRoomViews(ACME, ["s_cap_table"], deps());
+    const before = (await stored()).items.s_key_numbers!;
+    // Both are due later; the one checked first goes first, alone while people are named.
+    const t = NOW.getTime() + 2 * HOUR;
+    clock = new Date(t);
+    expect(staleViews(await stored(), clock, undefined, true)).toEqual(["s_key_numbers"]);
     answers.people = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "people_unavailable" }] };
-    const round = await checkRoomViews(ACME, ["s_key_numbers"], deps());
-    expect(round).toMatchObject({ recorded: 0, failed: 1, failures: [{ itemId: "s_key_numbers", state: "failed", code: "people_unavailable" }] });
-    expect((await stored()).items.s_key_numbers).toEqual(before);
-    expect(staleViews(await stored(), new Date(clock.getTime() + 60_000), undefined, true)).toEqual(["s_key_numbers"]);
-    // Check again says so; its words claim nothing about what shows, since the last check does.
-    expect(await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps())).toMatchObject({ status: 503, body: { error: "views_people" } });
-    expect((await stored()).items.s_key_numbers!.viewsTried).toBeUndefined();
+    const round = await checkRoomViews(ACME, staleViews(await stored(), clock, undefined, true), deps());
+    expect(round).toMatchObject({ recorded: 1, failed: 1, failures: [{ itemId: "s_key_numbers", state: "people_unavailable", code: "people_unavailable" }] });
+    const after = await stored();
+    // The last check stays; the try beside it says what happened.
+    expect(after.items.s_key_numbers!.views).toEqual(before.views);
+    expect(after.items.s_key_numbers!.viewsTried).toEqual({ at: clock.toISOString(), link: LINK, state: "people_unavailable" });
+    expect(viewsItemLines(itemOf(await tab(), "s_key_numbers"), t, true).lines.at(-1)).toBe(ROOM_VIEWS_WORDS.peopleTried);
+    // The next round checks the other item.
+    answers.people = PEOPLE;
+    clock = new Date(t + 60_000);
+    expect(staleViews(await stored(), clock, undefined, true)).toEqual(["s_cap_table"]);
+    await checkRoomViews(ACME, ["s_cap_table"], deps());
+    expect((await stored()).items.s_cap_table!.views!.at).toBe(clock.toISOString());
+    // It comes back after 10 minutes, not an hour.
+    expect(staleViews(await stored(), new Date(t + 9 * 60_000), undefined, true)).toEqual([]);
+    expect(staleViews(await stored(), new Date(t + 10 * 60_000 + 1), undefined, true)).toEqual(["s_key_numbers"]);
+    // Check again says so, with the try under the item; its words name YouGrow's own check, not Papermark.
+    answers.people = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "people_unavailable" }] };
+    clock = new Date(t + 20 * 60_000);
+    const again = await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps());
+    expect(again).toMatchObject({ status: 503, body: { error: "views_people" } });
+    expect(itemOf((again.body as RoomRead).room, "s_key_numbers").viewsTried).toEqual({ at: clock.toISOString(), state: "people_unavailable" });
     expect(ROOM_MESSAGES.views_people).not.toContain("shown");
+    expect(ROOM_MESSAGES.views_people).not.toContain("Papermark");
+    expect(ROOM_VIEWS_WORDS.peopleTried).not.toContain("Papermark");
   });
 
   it("Check again says what happened: too many requests, slow, paused, people, a list cut short, or another refusal", async () => {

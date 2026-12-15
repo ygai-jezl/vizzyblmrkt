@@ -390,9 +390,11 @@ export const ROOM_VIEWS_WORDS = {
   untimed: "Not every time spent could be read this check, so some people show none.",
   notListed: "This link isn't in the connected Papermark account.",
   noConnection: "No Papermark connection here that members and Vizzy may both read. Connect Papermark, then tick both on Connected.",
-  /** The last try that couldn't finish: the link wasn't in a list Papermark cut short, or a read failed. */
+  /** The last try that couldn't finish: the link wasn't in a list Papermark cut short, a read failed, or YouGrow couldn't check who is in People. */
   cutShort: ROOM_MESSAGES.views_cut_short!,
   failed: "The last try couldn't read Papermark.",
+  /** The last try couldn't check who is in the brand's People: YouGrow's own lookup, not Papermark. */
+  peopleTried: "The last try couldn't check who is in your People.",
   checked: (ago: string) => `Checked ${ago}`,
   tried: (ago: string) => `Last tried ${ago}`,
   /** A Papermark item with no check for its link yet. */
@@ -446,7 +448,8 @@ export function viewsItemLines(
 ): { lines: string[]; when: string[] } {
   const W = ROOM_VIEWS_WORDS;
   const t = item.viewsTried;
-  const lines = [...(item.views ? viewsLines(item.views, nowMs, people) : []), ...(t ? [t.state === "cut_short" ? W.cutShort : W.failed] : [])];
+  const triedLine = (state: RoomViewsTriedView["state"]) => (state === "cut_short" ? W.cutShort : state === "people_unavailable" ? W.peopleTried : W.failed);
+  const lines = [...(item.views ? viewsLines(item.views, nowMs, people) : []), ...(t ? [triedLine(t.state)] : [])];
   const when = [item.views ? W.checked(agoWords(item.views.at, nowMs)) : W.notChecked, ...(t ? [W.tried(agoWords(t.at, nowMs))] : [])];
   return { lines, when };
 }

@@ -43,8 +43,10 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
  *   in a list Papermark cut short) keeps the last check and records the try with its time, so the
  *   next round goes by the later of the two and an item that keeps failing never holds up the rest.
  *   Our own limiter's busy is no fault of the item: the round stops and the item stays due, to go
- *   first next time. Our own lookup of who is in the brand failing (people_unavailable) keeps no try
- *   either, so the item stays due. With room views off nothing is called or written.
+ *   first next time. Our own lookup of who is in the brand failing (people_unavailable) comes after the
+ *   Papermark reads were spent, so it keeps a try of its own that waits 10 minutes, not an hour: the
+ *   item steps aside for a round, and the others get theirs. With room views off nothing is called or
+ *   written.
  *
  * The budget, in requests (a read is 4 with Papermark's session, one more for each further page and
  * each view timed): the list is 4, an item's totals 4, and who opened it 4 more plus up to 10 timed,
@@ -58,6 +60,8 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
 
 /** A check older than this is checked again when the Room tab opens. */
 export const ROOM_VIEWS_STALE_MS = 3_600_000;
+/** How long a try that couldn't check who is in the brand waits, in place of the hour. */
+export const ROOM_VIEWS_PEOPLE_WAIT_MS = 600_000;
 /** The most items one round checks: 3, or 1 while it asks who opened each (personal data on), so a Check again still fits in the minute. */
 export const ROOM_VIEWS_BATCH = 3;
 export const ROOM_VIEWS_BATCH_PEOPLE = 1;
@@ -67,11 +71,14 @@ export const ROOM_VIEWS_LIMIT: RateLimitConfig = { prefix: "raise_room_views", b
 
 /** Answers that say to slow down (Papermark's limit, our own limiter's busy, or calls paused on the connection): a round stops at the first. */
 const SLOW_DOWN: ReadonlySet<string> = new Set(["rate_limited", "busy", "paused"]);
+/** Our own limiter: no fault of the item, so no try is kept and it stays due. */
+const OUR_LIMIT = "busy";
 /**
- * Our own side failing, no fault of the item, so no try is kept and it stays due: our own limiter's
- * busy, and our own lookup of who is in the brand failing (people_unavailable).
+ * Our own lookup of who is in the brand failing: it comes after the round spent its Papermark reads,
+ * so a try is kept, but it waits 10 minutes, not an hour (ROOM_VIEWS_PEOPLE_WAIT_MS): the item steps
+ * aside for the next round and comes back soon.
  */
-const OURS: ReadonlySet<string> = new Set(["busy", "people_unavailable"]);
+const PEOPLE_UNAVAILABLE = "people_unavailable";
 
 export interface RoomViewsDeps {
   db?: FirestoreLike;
@@ -113,7 +120,8 @@ export function papermarkViewId(raw: string): string | null {
 
 /**
  * The shown Papermark items not checked or tried for an hour (by the later of the two, for the link
- * the item has now), oldest first, up to 3 (1 with personal data on). A check that doesn't match what
+ * the item has now; 10 minutes for a try that couldn't check who is in the brand), oldest first, up
+ * to 3 (1 with personal data on). A check that doesn't match what
  * personal data says now is due at once (unless a try failed within the hour): off, one that still
  * keeps anything about people (keepsPeople), so the next round clears it; on, a check made without
  * asking who opened it. First, outside that count, each link to a document inside a data room whose
@@ -125,7 +133,12 @@ export function staleViews(room: Pick<RoomState, "items"> | null, now: Date, max
   const cutoff = now.getTime() - ROOM_VIEWS_STALE_MS;
   const current = (s: RoomItemState) => (s.views && s.views.link === s.link ? s.views : null);
   const checkedAt = (s: RoomItemState) => Date.parse(current(s)?.at ?? "") || 0;
-  const triedAt = (s: RoomItemState) => (s.viewsTried && s.viewsTried.link === s.link ? Date.parse(s.viewsTried.at) || 0 : 0);
+  // A try that couldn't check who is in the brand counts as made earlier, so it waits 10 minutes, not the hour.
+  const triedAt = (s: RoomItemState) => {
+    if (!s.viewsTried || s.viewsTried.link !== s.link) return 0;
+    const at = Date.parse(s.viewsTried.at) || 0;
+    return at && s.viewsTried.state === "people_unavailable" ? at - (ROOM_VIEWS_STALE_MS - ROOM_VIEWS_PEOPLE_WAIT_MS) : at;
+  };
   const mismatched = (s: RoomItemState) => {
     const v = current(s);
     return !!v && (people ? v.state === "ok" && v.withPeople !== true : keepsPeople(v));
@@ -252,12 +265,13 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   const empty = (link: string, state: RoomViews["state"]): RoomViews => ({ at: at(), link, state, views: null, viewers: null, seconds: null, people: [], others: 0 });
   const writes: RoomViewsWrite[] = inRoom.map(([itemId, s]) => ({ itemId, views: empty(s.link, "in_room") }));
   /**
-   * A check that couldn't finish: kept as a try beside the last check, but never for our own side
-   * failing (our limiter's busy, or our lookup of who is in the brand), which leaves the item due to go
-   * first next time. An answer that says to slow down ends the round.
+   * A check that couldn't finish: kept as a try beside the last check, but never for our own limiter's
+   * busy, which leaves the item due to go first next time. Our lookup of who is in the brand failing
+   * is kept as its own try, which waits 10 minutes. An answer that says to slow down ends the round.
    */
-  const tried = (itemId: string, link: string, state: RoomViewsTriedState, code: string | null) => {
-    if (!code || !OURS.has(code)) writes.push({ itemId, tried: { at: at(), link, state } });
+  const tried = (itemId: string, link: string, why: RoomViewsTriedState, code: string | null) => {
+    const state: RoomViewsTriedState = code === PEOPLE_UNAVAILABLE ? "people_unavailable" : why;
+    if (code !== OUR_LIMIT) writes.push({ itemId, tried: { at: at(), link, state } });
     round.failures.push({ itemId, state, code });
     round.failed += 1;
     if (code && SLOW_DOWN.has(code)) round.stopped = "slow_down";

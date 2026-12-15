@@ -221,10 +221,12 @@ export type RoomViewsState = (typeof ROOM_VIEWS_STATES)[number];
 
 /**
  * A Papermark check that couldn't finish: a read failed (Papermark refused or was slow, or a limit
- * was reached: failed), or the link wasn't in a list of links Papermark cut short, so whether it is
- * there can't be told yet (cut_short). Kept beside the last check, never in its place.
+ * was reached: failed), the link wasn't in a list of links Papermark cut short, so whether it is
+ * there can't be told yet (cut_short), or YouGrow couldn't check who is in the brand
+ * (people_unavailable), which waits 10 minutes instead of an hour. Kept beside the last check, never
+ * in its place.
  */
-export const ROOM_VIEWS_TRIED_STATES = ["failed", "cut_short"] as const;
+export const ROOM_VIEWS_TRIED_STATES = ["failed", "cut_short", "people_unavailable"] as const;
 export type RoomViewsTriedState = (typeof ROOM_VIEWS_TRIED_STATES)[number];
 
 /** A person's id on the board (ct_ and 40 hex). */

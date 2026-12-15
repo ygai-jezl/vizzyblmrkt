@@ -52,8 +52,9 @@ describe("the data room's Papermark help switch", { timeout: 30_000 }, () => {
     expect(on).toContain("When your YouGrow names people, add that link as an item to see who opened the room.");
     expect(on).toContain("Papermark gives totals only for a document link.");
     expect(VW.inRoomNoNames).not.toContain("who opened");
-    expect(on).toContain("The same goes when YouGrow can't check who is in your People.");
-    expect(on).toContain("Nothing new was kept. The last check that finished still shows.");
+    expect(on).toContain("When YouGrow can't check who is in your People, the item waits 10 minutes instead of an hour.");
+    expect(on).toContain("Nothing new was kept, and the item stays as it was, with this try under it. YouGrow tries again in 10 minutes.");
+    expect(on).toContain(VW.peopleTried);
     // A document inside a data room shows no one; a round is 1 item while it names people; our own limit doesn't make an item wait.
     expect(on).toContain("A link to one document inside a data room (it has /d/ after the link's id) shows no totals and no one");
     expect(on).toContain("(1 when it names people, so an admin's Check again still fits in Papermark's limit)");

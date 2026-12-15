@@ -200,8 +200,9 @@ export default function DataRoomHelp({
               admin&apos;s <strong>{VW.checkAgain}</strong> still fits in Papermark&apos;s limit), and when an admin presses{" "}
               <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that couldn&apos;t
               finish keeps the last one and waits an hour too, so the other items get their turn. When YouGrow&apos;s own limit on
-              Papermark calls stops a check, the item doesn&apos;t wait: it goes first next time. The same goes when YouGrow can&apos;t
-              check who is in your People. When your YouGrow starts naming people, items checked before are checked again.
+              Papermark calls stops a check, the item doesn&apos;t wait: it goes first next time. When YouGrow can&apos;t check who is in
+              your People, the item waits 10 minutes instead of an hour. When your YouGrow starts naming people, items checked before
+              are checked again.
             </li>
             <li>
               Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;,
@@ -245,6 +246,7 @@ export default function DataRoomHelp({
               [VW.untimed, "YouGrow asks Papermark for each time spent on its own. When that stops partway, the people after show no time. The next check asks again."],
               [VW.cutShort, "YouGrow reads up to 500 of your Papermark links in one check. Check the item has the link Papermark gives you for sharing."],
               [VW.failed, `An admin can press ${VW.checkAgain} to see why. The last check that finished still shows.`],
+              [VW.peopleTried, "YouGrow's own look at your People didn't answer, not Papermark. Nothing new was kept, and YouGrow tries again in 10 minutes."],
             ]}
           />
         </>
@@ -338,7 +340,7 @@ export default function DataRoomHelp({
                 ],
                 [ROOM_MESSAGES.views_slow!, "The last check that finished still shows, with this try under it. The item is checked again in an hour."],
                 [ROOM_MESSAGES.views_paused!, "An admin paused it, or YouGrow paused it for a while after Papermark asked it to slow down. An admin can resume it there."],
-                [ROOM_MESSAGES.views_people!, "Nothing new was kept. The last check that finished still shows."],
+                [ROOM_MESSAGES.views_people!, "Nothing new was kept, and the item stays as it was, with this try under it. YouGrow tries again in 10 minutes."],
                 [ROOM_MESSAGES.views_failed!, "The connection's row says if Papermark turned the token down or your plan has no API."],
               ] as Array<[string, string]>)
             : []),

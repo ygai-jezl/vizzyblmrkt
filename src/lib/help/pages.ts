@@ -162,6 +162,8 @@ export interface HelpBodyProps {
    * look for, and the fix pass (isRaiseNumbersEnabled(), a server switch: the drawer gets it from the admin shell).
    */
   raiseNumbers?: boolean;
+  /** Admins can save a deck version to Google Slides (isRaiseSlidesExportEnabled()). */
+  slidesExport?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */

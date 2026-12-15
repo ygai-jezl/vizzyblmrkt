@@ -44,6 +44,8 @@ export const RAISE_DOC_LIMITS = {
   series: 12,
   sources: 30,
   sourceText: 220,
+  /** Files saved from the deck (Save to Google Slides), newest first. */
+  exports: 20,
   bytes: 700_000,
   maxValue: 1e12,
 } as const;
@@ -305,6 +307,30 @@ export type DeckVersion = z.infer<typeof DeckVersionSchema>;
 export const DeckChangeSchema = z.object({ n: z.number().int().min(1), note: Text(L.note), by: Text(128), at: Stamp });
 export type DeckChange = z.infer<typeof DeckChangeSchema>;
 
+/** Google's id for a Drive file: letters, digits, hyphen and underscore. */
+export const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,128}$/;
+/** The link to open a Slides file, made from its id and nothing else. */
+export const slidesFileUrl = (fileId: string) => `https://docs.google.com/presentation/d/${fileId}/edit`;
+
+/**
+ * A copy of one version saved as a new file in the saver's own Drive (Save to Google Slides,
+ * RAISE_SLIDES_EXPORT_ENABLED). Only its id and link: YouGrow never changes or deletes the file, and
+ * it stays in their Drive when the deck is deleted.
+ */
+export const DeckFileExportSchema = z
+  .object({
+    kind: z.literal("google_slides"),
+    fileId: z.string().regex(DRIVE_FILE_ID),
+    url: z.string().max(200),
+    /** The version it was saved from: kept here even after that version is trimmed. */
+    version: z.number().int().min(1),
+    at: Stamp,
+    /** The person's user id. */
+    by: Text(128),
+  })
+  .refine((e) => e.url === slidesFileUrl(e.fileId), { message: "the link is made from the file id" });
+export type DeckFileExport = z.infer<typeof DeckFileExportSchema>;
+
 export const RaiseDocSchema = z.object({
   id: z.string().regex(RAISE_DOC_ID),
   tenantId: z.string().min(1),
@@ -329,6 +355,8 @@ export const RaiseDocSchema = z.object({
   copyOf: z.object({ docId: z.string().regex(RAISE_DOC_ID), n: z.number().int().min(1) }).optional(),
   /** A fund's deck: the fund it is for, and its company record when it has one. */
   fund: z.object({ name: Text(L.fundName).min(1), companyId: Text(128).optional() }).optional(),
+  /** The last 20 copies saved as Google Slides, newest first; never carried to a fund's deck. */
+  exports: z.array(DeckFileExportSchema).max(L.exports).optional(),
   /** Every version ever, newest first, at most 200. */
   changes: z.array(DeckChangeSchema).max(L.changes),
   /** The context lines the first draft read, at most 30. */

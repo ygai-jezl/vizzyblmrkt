@@ -98,6 +98,8 @@ export function acmeView(over: Partial<DeckView> = {}): DeckView {
     canEdit: true,
     canDraft: true,
     meanings: {},
+    copies: [],
+    slidesSave: null,
     ...over,
   };
 }

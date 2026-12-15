@@ -3,13 +3,15 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
-import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { allConnectors } from "@/lib/connectors/catalog";
+import { withSaving } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -19,7 +21,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect, roomDrive }: { c: ConnectorHelp; collect: boolean; roomDrive: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -123,8 +125,17 @@ function ConnectorSection({ c, collect, roomDrive }: { c: ConnectorHelp; collect
           </P>
           <P>
             This shows Google&apos;s Picker opens on that Google account&apos;s files, and names what you picked. YouGrow doesn&apos;t
-            open the file here and keeps nothing. It can only ever reach files you pick, never the rest of your Drive.
+            open the file here and keeps nothing.{" "}
+            {slidesExport
+              ? "It can only ever reach files you pick and the Slides files it makes for you, never the rest of your Drive."
+              : "It can only ever reach files you pick, never the rest of your Drive."}
           </P>
+          {slidesExport ? (
+            <P>
+              The admin who signed in can also save a Raise kit deck to this Drive: each save makes a new Google Slides file, and
+              YouGrow never changes or deletes it afterwards. See <Open href="/help/raise-kit#slides">Save to Google Slides</Open>.
+            </P>
+          ) : null}
           {roomDrive ? (
             <>
               <H3>In your data room</H3>
@@ -161,7 +172,9 @@ function ConnectorSection({ c, collect, roomDrive }: { c: ConnectorHelp; collect
  * connections (CONNECTORS_SHARING_ENABLED): then a part your organisation gives your brand, as the
  * brand's own Connected view shows it, has its own section. `roomDrive` is whether a data room
  * item's file can be picked from Google Drive (isRoomDriveEnabled): then the Drive section says what
- * the room keeps and checks. The How to drawer passes what the server said.
+ * the room keeps and checks. `slidesExport` is whether Save to Google Slides is on
+ * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
+ * line. The How to drawer passes what the server said.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -170,9 +183,11 @@ export default function ConnectedDataHelp({
   connectorSignals = isConnectorSignalsEnabled(),
   sharing = isConnectorsSharingEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
+  slidesExport = isRaiseSlidesExportEnabled(),
   roomDrive = isRoomDriveEnabled(),
 }: HelpBodyProps = {}) {
-  const help = connectedDataHelp();
+  // Saving to Google Slides adds Drive's write line and its words only while it is offered.
+  const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
@@ -187,7 +202,9 @@ export default function ConnectedDataHelp({
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
-        {files.length ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those.` : null}
+        {files.length
+          ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
+          : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>
@@ -250,7 +267,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} roomDrive={roomDrive} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} />
       ))}
 
       {google.length ? (

@@ -130,6 +130,8 @@ interface Shell {
   raiseKit: boolean;
   /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server), for the How to drawer. */
   raiseNumbers: boolean;
+  /** Admins can save a deck version to Google Slides (RAISE_SLIDES_EXPORT_ENABLED): the Raise kit how-to says how. */
+  slidesExport: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server), for the How to drawer. */
   paste: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server), for the How to drawer. */
@@ -243,6 +245,7 @@ export function ShellProvider({
   raiseFollowUps = false,
   raiseKit = false,
   raiseNumbers = false,
+  slidesExport = false,
   paste = false,
   vizzyPaste = false,
   lists = false,
@@ -371,6 +374,7 @@ export function ShellProvider({
   raiseKit?: boolean;
   /** Real numbers in Raise kit decks (isRaiseNumbersEnabled(), from the server): the How to drawer says so. */
   raiseNumbers?: boolean;
+  slidesExport?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), from the server): the How to drawer says so. */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), from the server): the How to drawer says so. */
@@ -518,6 +522,7 @@ export function ShellProvider({
       raiseFollowUps,
       raiseKit,
       raiseNumbers,
+      slidesExport,
       paste,
       vizzyPaste,
       lists,
@@ -533,7 +538,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

@@ -5,6 +5,8 @@
  * writes a deck, no route answers but 503, no page but 404, and search feeds no decks.
  */
 
+import { isGoogleDriveConnectorEnabled } from "@/lib/connectors/flags";
+
 /** The store, Content › Raise kit, the studio, Present, Save as PDF, the admin API, the search feeder and the help page. */
 export function isRaiseKitEnabled(): boolean {
   return process.env.RAISE_KIT_ENABLED === "true";
@@ -33,4 +35,16 @@ export function isRaiseNumbersEnabled(): boolean {
  */
 export function isRaiseMoreCurrenciesEnabled(): boolean {
   return isRaiseKitEnabled() && process.env.RAISE_MORE_CURRENCIES_ENABLED === "true";
+}
+
+/**
+ * Save to Google Slides (needs RAISE_KIT_ENABLED and CONNECTOR_GOOGLE_DRIVE_ENABLED): an admin who
+ * signed in to a Google Drive connection saves a deck version as a new Slides file in their Drive,
+ * and the deck lists its copies. YouGrow never changes or deletes a file it made. Off, no button,
+ * the save route answers 503, the chart picture route 404, and copies already listed still show.
+ */
+export function isRaiseSlidesExportEnabled(): boolean {
+  return (
+    isRaiseKitEnabled() && isGoogleDriveConnectorEnabled() && process.env.RAISE_SLIDES_EXPORT_ENABLED === "true"
+  );
 }

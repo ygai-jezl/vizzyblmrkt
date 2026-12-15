@@ -43,3 +43,12 @@ export const PICKER_NOT_YOURS = "Only the admin who last signed in to this Googl
 export const PICKER_NOT_FILES = "This connection doesn't pick files.";
 /** The words when Google Drive and Slides is off on this copy. */
 export const DRIVE_OFF_MESSAGE = "Google Drive and Slides isn't turned on for this copy of YouGrow.";
+
+/**
+ * Saving to a files connection (files.save: a deck as Google Slides). Only the admin who last signed
+ * in saves with its sign in, so a file lands in the Drive of the person who pressed the button, never
+ * a teammate's. The token stays in server code (filesSaveAccess in service.ts).
+ */
+export const SAVE_NOT_YOURS = "Only the admin who signed in to this Google account can save to its Drive.";
+/** The words when the connection isn't one that saves files. */
+export const SAVE_NOT_FILES = "This connection doesn't save files.";

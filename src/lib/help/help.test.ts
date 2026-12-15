@@ -79,7 +79,7 @@ import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpen
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -209,6 +209,9 @@ vi.hoisted(() => {
   // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
   process.env.RAISE_NUMBERS_ENABLED = "true";
+  // Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED, with the Drive connector): its section and the messages it quotes.
+  process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
+  process.env.RAISE_SLIDES_EXPORT_ENABLED ??= "true";
   // Investor updates (S4), with their help page.
   process.env.RAISE_UPDATES_ENABLED = "true";
   // What investors said (S2c), with its help page: it needs the board and the kit.
@@ -343,6 +346,8 @@ function isAppMessage(message: string): boolean {
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov") || message === CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov")) return true;
+  // Save to Google Slides' lines built from a made-up version, chart count and font.
+  if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
   // The data room's lines from the last check Drive answered, built with a made-up day.
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
   return allConnectors().some((m) =>

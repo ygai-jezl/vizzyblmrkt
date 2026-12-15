@@ -98,13 +98,15 @@ export const LIVE_FILTERS = ["page"] as const;
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
  * which the Raise kit's decks read).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "files.pick", "files.save"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
- * provider's picker for a feature to use). Saving a file there comes with its own use.
+ * provider's picker for a feature to use) and files.save (a feature saves a new file there when a
+ * person asks, such as a deck as Google Slides; it never changes or deletes a file afterwards). A
+ * connector that saves says so in a write line, and only one that saves has one.
  */
-export const FILES_USES = ["files.pick"] as const satisfies readonly ConnectorUse[];
+export const FILES_USES = ["files.pick", "files.save"] as const satisfies readonly ConnectorUse[];
 const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includes(u);
 
 /**
@@ -593,6 +595,17 @@ export const ConnectorManifestSchema = z
     produces: z.array(ProduceSchema).min(1).max(10),
     uses: z.array(z.enum(USES)).max(USES.length),
     /**
+     * A files connector that saves (files.save), while saving is offered on this copy: its Browse
+     * line, its Sign in asks line, the hosts its saves call, and how long a save's call may take.
+     * The summary, asks and api above are for a copy where saving is off (withSaving below; the
+     * registry applies it with the switch). The longer timeout is for the save's calls only
+     * (savingCalls), so the verify request keeps api.timeoutMs.
+     */
+    whileSaving: z
+      .object({ summary: Copy(160), asks: Copy(200), hosts: z.array(Host).min(1).max(2), timeoutMs: z.number().int().min(1000).max(30_000) })
+      .strict()
+      .optional(),
+    /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
      * needs accounts, and so does a token method that picks from a list. A files connector has no
@@ -665,7 +678,13 @@ export const ConnectorManifestSchema = z
       if (!m.produces.every((p) => p.shape === "files")) ctx.addIssue({ code: "custom", message: "a connector gives files or numbers, not both" });
       if (m.connect.some((c) => c.method !== "oauth_pkce")) ctx.addIssue({ code: "custom", message: "a files connector signs in with Google (oauth_pkce) only" });
       for (const u of m.uses) if (!isFilesUse(u)) ctx.addIssue({ code: "custom", message: `a files connector has files uses only, not ${u}` });
-      if (!m.uses.some(isFilesUse)) ctx.addIssue({ code: "custom", message: "a files connector names its files uses (files.pick)" });
+      if (!m.uses.some(isFilesUse)) ctx.addIssue({ code: "custom", message: "a files connector names its files uses (files.pick, files.save)" });
+      // Saving and its write line come together: a write line promises a save, and a save is listed.
+      if (m.uses.includes("files.save") !== m.shares.some((s) => s.direction === "write")) {
+        ctx.addIssue({ code: "custom", message: "files.save and a write line come together" });
+      }
+      // Its words while saving is on: the plain summary and asks line stay true while it is off.
+      if (m.uses.includes("files.save") !== !!m.whileSaving) ctx.addIssue({ code: "custom", message: "files.save comes with its whileSaving words" });
       if (m.hooks.live || m.hooks.collect) ctx.addIssue({ code: "custom", message: "a files connector has no live or collect hook" });
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
@@ -770,4 +789,27 @@ export function keepsWords(collect: StreamCollect): string {
   if (collect.keeps) return collect.keeps;
   const parts = collect.by.filter((b) => ROW_NOUNS[b]).map((b) => `the top ${collect.rowsPerDay} ${ROW_NOUNS[b]}`);
   return parts.length ? `Each day keeps ${parts.join(" and ")}.` : "Each day keeps its totals.";
+}
+
+/**
+ * A connector as offered with saving on or off. On, a files connector that saves uses its
+ * whileSaving summary and asks line; off, it has no files.save and no write line, and keeps the
+ * words that name only the files a person picks. Any other manifest comes back as it is. Pure, so
+ * the help page can call it with the switch it was given.
+ */
+export function withSaving(m: ConnectorManifest, on: boolean): ConnectorManifest {
+  if (!m.uses.includes("files.save")) return m;
+  const { whileSaving: saving, ...base } = m;
+  if (!on || !saving) return { ...base, uses: m.uses.filter((u) => u !== "files.save"), shares: m.shares.filter((s) => s.direction !== "write") };
+  return {
+    ...m,
+    summary: saving.summary,
+    connect: m.connect.map((c) => (c.method === "oauth_pkce" ? { ...c, asks: saving.asks } : c)),
+    api: { ...m.api, hosts: [...m.api.hosts, ...saving.hosts.filter((h) => !m.api.hosts.includes(h))] },
+  };
+}
+
+/** The manifest a save's calls go through: its saving timeout, where it has one. Every other call keeps api.timeoutMs. */
+export function savingCalls(m: ConnectorManifest): ConnectorManifest {
+  return m.whileSaving ? { ...m, api: { ...m.api, timeoutMs: m.whileSaving.timeoutMs } } : m;
 }

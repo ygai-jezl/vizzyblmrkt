@@ -205,6 +205,8 @@ export const LISTING_COPY = {
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
   filesYouNeed: "A Google account with the files you want to pick.",
   filesLimit: "YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.",
+  /** The same, while saving to Google Slides is offered (the listing has files.save). */
+  filesLimitSaving: "YouGrow can only ever reach files you pick in Google's Picker and the Slides files it makes for you, never the rest of your Drive.",
   filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;
 
@@ -330,8 +332,8 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 }
 
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
-export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces">>, chat: boolean): string[] {
-  if (listingGivesFiles(listing)) return [LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
+export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
+  if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   const reads = chat
     ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
     : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;

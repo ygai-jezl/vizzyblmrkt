@@ -55,6 +55,10 @@ def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
     With no doc_id it reads the deck on screen, else the brand's only deck, or lists the decks when
     there are several. `meanings` says what each number means.
 
+    `slidesCopies` (only when there are some) lists the deck's copies saved as Google Slides, newest
+    first: each `version`, `at`, `by` and `link` (paste it exactly). `slidesSave` is true only when
+    the deck's page has a Save to Google Slides button. You can't make a copy: the person presses it.
+
     With real numbers on, `numbers` lists every number a slide can ask for, never its figure: each
     with `ref`, `key` (pass it as `meaning`), `name`, `noun`, `scope`, `grains`, `windows` (the
     weeks, months or days one figure of it can be read over), `chartMonths` (for a number that

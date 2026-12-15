@@ -2,7 +2,8 @@ import { isCloudflareConnectorEnabled, isConnectorMonthsEnabled, isGa4ConnectorE
 import { isGoogleSignInConfigured } from "./google";
 import { isShareAccessConfigured } from "./shareAccess";
 import { allConnectors, knownConnector } from "./catalog";
-import { type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type ProducedStream } from "./manifest";
+import { withSaving, type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type ProducedStream } from "./manifest";
+import { isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { MANIFESTS as WRITTEN } from "./manifests";
 
 export { allConnectors, knownConnector };
@@ -98,9 +99,17 @@ export function withOfferedStreams(m: ConnectorManifest): ConnectorManifest {
   return m.produces.every(streamOffered) ? m : { ...m, produces: m.produces.filter(streamOffered) };
 }
 
-/** The connectors offered now: switch on, every method built, one ready, no personal stream; each with its streams offered now. */
+/**
+ * A manifest with only the uses offered now: files.save, with its write line and its words, needs
+ * RAISE_SLIDES_EXPORT_ENABLED (Save to Google Slides). The same manifest for one that doesn't save.
+ */
+export const withOfferedUses = (m: ConnectorManifest): ConnectorManifest => withSaving(m, isRaiseSlidesExportEnabled());
+
+/** The connectors offered now: switch on, every method built, one ready, no personal stream; each with its streams and uses offered now. */
 export function listConnectors(): ConnectorManifest[] {
-  return CATALOG.filter((m) => refusals(m).length === 0 && CONNECTOR_SWITCHES[m.switch]!() && readyMethods(m).length > 0).map(withOfferedStreams);
+  return CATALOG.filter((m) => refusals(m).length === 0 && CONNECTOR_SWITCHES[m.switch]!() && readyMethods(m).length > 0)
+    .map(withOfferedStreams)
+    .map(withOfferedUses);
 }
 
 /** An offered connector by id, or null when it is unknown, switched off or refused. */

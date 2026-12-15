@@ -81,6 +81,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     raiseFollowUps: shell?.raiseFollowUps ?? false,
     raiseKit: shell?.raiseKit ?? false,
     raiseNumbers: shell?.raiseNumbers ?? false,
+    slidesExport: shell?.slidesExport ?? false,
     paste: shell?.paste ?? false,
     vizzyPaste: shell?.vizzyPaste ?? false,
     lists: shell?.lists ?? false,

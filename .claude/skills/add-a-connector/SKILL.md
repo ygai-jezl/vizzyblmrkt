@@ -122,7 +122,8 @@ Ask before downloading it, and say the file, where it comes from and its size.
 - A row in `public/marks/NOTICE.md` with its owner, the https address it came from and its SHA-256.
 - `src/lib/connectors/marks.test.ts` checks the file is there, safe, listed and unchanged, that it
   came from an https address, and that the owner is one it knows (add a new owner there).
-- No mark you can use yet? Leave `icon` out: the screens show two letters (`initials`).
+- Every connector ships with its owner's own mark, in the same pull request: `marks.test.ts` fails on a
+  manifest with no `icon`. The two letters (`initials`) are only a fallback, never the end state.
 - Built from the vendor's docs and not yet tried with a real account (its API needs a paid plan, say)?
   Add a `beta` line saying so, one sentence. Browse and Connected show a Beta tag, its Listing the tag
   and the line, and the help page the line. Take the line out once a real account has been tried.

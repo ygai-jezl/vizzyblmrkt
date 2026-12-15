@@ -102,7 +102,7 @@ describe("adding a file from Drive", () => {
     expect(await pending).toEqual({ status: 200, body: { ticketId: ticketId(), status: "done", chunksWritten: 1 } });
     expect(await ticket()).toMatchObject({ status: "done", chunksWritten: 1, pagesProcessed: 1, finishedAt: NOW.toISOString(), lastError: null });
     // Embedded with the file's name as the title, and stored under the programme as the worker stores a site.
-    expect(embed).toHaveBeenCalledWith([{ content: DOC_TEXT, title: "Pricing notes" }], "us");
+    expect(embed).toHaveBeenCalledWith([{ content: DOC_TEXT, title: "Pricing notes" }], "us", { signal: expect.any(AbortSignal) });
     expect(write).toHaveBeenCalledWith(ACME, "workspace", "ws1", expect.objectContaining({ ticketId: ticketId(), source: "google_drive", sourceUri: driveSourceUri(FILE), topic: null, tags: ["pricing"] }));
     const stored = write.mock.calls[0]![3] as { chunks: Array<Record<string, unknown>> };
     expect(stored.chunks).toEqual([{ title: "Pricing notes", heading: "Plans", content: DOC_TEXT, tokenCount: Math.ceil(DOC_TEXT.length / 4), embedding: vec(1) }]);
@@ -388,6 +388,56 @@ describe("refreshing a file from Drive", () => {
     expect(stored.length).toBeGreaterThan(16);
     // Each chunk keeps its own vector (here, its length), whatever order the requests came back in.
     for (const c of stored) expect(c.embedding[0]).toBe(c.content.length);
+  });
+});
+
+describe("time limits on embedding", () => {
+  /** An embedder that never answers, and never looks at its signal either. */
+  const hangs = () => new Promise<never>(() => {});
+
+  it("fails a read whose embedding hangs by the request's deadline: it answers, and the ticket says failed, not running", async () => {
+    embed.mockImplementation(hangs);
+    const started = Date.now();
+    expect(await add({}, ACME, { timeouts: { callMs: 10_000, deadlineMs: 50 } })).toEqual({ status: 502, body: { ticketId: ticketId(), error: "drive_store_failed" } });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
+    expect(isReadingNow(await ticket(), clock.getTime())).toBe(false);
+    // The deadline came during the first try: no try again starts after it, and nothing is written.
+    expect(embed).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("gives each request its own time limit, and one that runs out counts as a failed try", async () => {
+    embed.mockImplementationOnce(hangs);
+    expect(await add({}, ACME, { timeouts: { callMs: 20, deadlineMs: 10_000 } })).toMatchObject({ status: 200, body: { status: "done" } });
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    // The embedder is handed a signal that ends the request part way.
+    const signal = (embed.mock.calls[0]![2] as { signal: AbortSignal }).signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("starts no batch after the deadline", async () => {
+    embed.mockImplementation(async (items: Array<{ content: string }>) => {
+      await new Promise((r) => setTimeout(r, 30));
+      return items.map((_, i) => vec(i + 1));
+    });
+    // 40 parts make more than 20 batches: about 8 rounds of 30 ms, far past a 50 ms deadline.
+    files(undefined, Array.from({ length: 40 }, (_, i) => `## Part ${i}\n\n${`Part ${i} words. `.repeat(300)}`).join("\n\n"));
+    expect((await add({}, ACME, { timeouts: { callMs: 10_000, deadlineMs: 50 } })).status).toBe(502);
+    const calls = embed.mock.calls.length;
+    expect(calls).toBeLessThan(20);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(embed.mock.calls.length).toBe(calls);
+    expect(write).not.toHaveBeenCalled();
+    expect(await ticket()).toMatchObject({ status: "failed", lastError: "drive_store_failed" });
+  });
+
+  it("keeps 20 seconds a request and 90 from the request's start by default", async () => {
+    const { EMBED_CALL_TIMEOUT_MS, DRIVE_STORE_DEADLINE_MS } = await import("./drive");
+    expect([EMBED_CALL_TIMEOUT_MS, DRIVE_STORE_DEADLINE_MS]).toEqual([20_000, 90_000]);
   });
 });
 

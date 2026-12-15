@@ -172,12 +172,18 @@ const MAX_BATCH = 200;
 /** Max texts per Gemini Developer API batchEmbedContents call. */
 const MAX_GEMINI_API_BATCH = 100;
 
+/**
+ * Embed texts on the backend this copy has. `signal`, when given, stops the request part way (a
+ * caller with its own time limit); without one a request waits as long as the network does.
+ */
 async function predict(
   region: Region,
   instances: EmbeddingInstanceInput[],
   taskType: EmbeddingTaskType,
+  signal?: AbortSignal,
 ): Promise<number[][]> {
-  if (embeddingBackend() === "gemini-api") return embedWithGeminiApi(instances, taskType);
+  signal?.throwIfAborted();
+  if (embeddingBackend() === "gemini-api") return embedWithGeminiApi(instances, taskType, signal);
   const url = embeddingPredictUrl(region);
   const token = await authClient().getAccessToken();
   if (!token) throw new Error("embeddings_no_access_token");
@@ -194,6 +200,7 @@ async function predict(
           "Content-Type": "application/json",
         },
         body: JSON.stringify(buildPredictBody(batch, taskType)),
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
         const detail = await res.text().catch(() => "");
@@ -231,6 +238,7 @@ export function normalizeVector(values: number[]): number[] {
 async function embedWithGeminiApi(
   instances: EmbeddingInstanceInput[],
   taskType: EmbeddingTaskType,
+  signal?: AbortSignal,
 ): Promise<number[][]> {
   const titleOf = (i: EmbeddingInstanceInput) => (taskType === "RETRIEVAL_DOCUMENT" ? i.title || undefined : undefined);
   const runs: Array<{ title: string | undefined; contents: string[] }> = [];
@@ -247,7 +255,7 @@ async function embedWithGeminiApi(
       res = await geminiApiClient().models.embedContent({
         model: LOCAL_EMBEDDING_MODEL,
         contents: run.contents,
-        config: { taskType, outputDimensionality: EMBEDDING_DIM, ...(run.title ? { title: run.title } : {}) },
+        config: { taskType, outputDimensionality: EMBEDDING_DIM, ...(run.title ? { title: run.title } : {}), ...(signal ? { abortSignal: signal } : {}) },
       });
     } catch (err) {
       countEmbedding(LOCAL_EMBEDDING_MODEL, 0, { lost: true });
@@ -299,17 +307,19 @@ export async function embedDocument(
  * Embed several DOCUMENTS at once (RETRIEVAL_DOCUMENT), up to 200 to a request: the brand
  * map embeds its subjects and buying situations as they are written or moved. Returns one
  * vector per input, in order; on missing config or any error every slot is null, so the
- * caller skips storing rather than fails.
+ * caller skips storing rather than fails. `signal`, when given, stops the request part way
+ * (Drive knowledge gives each request a time limit): that too leaves every slot null.
  */
 export async function embedDocuments(
   items: Array<{ content: string; title?: string }>,
   region: Region,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<Array<number[] | null>> {
   const empty = items.map(() => null);
   const wanted = items.map((it, i) => ({ i, content: it.content?.trim() ?? "", title: it.title })).filter((it) => it.content);
   if (!wanted.length || !isEmbeddingsConfigured()) return empty;
   try {
-    const vectors = await predict(region, wanted.map(({ content, title }) => ({ content, title })), "RETRIEVAL_DOCUMENT");
+    const vectors = await predict(region, wanted.map(({ content, title }) => ({ content, title })), "RETRIEVAL_DOCUMENT", opts.signal);
     const out: Array<number[] | null> = [...empty];
     wanted.forEach((it, k) => {
       out[it.i] = vectors[k] ?? null;

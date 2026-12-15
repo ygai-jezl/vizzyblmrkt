@@ -113,7 +113,7 @@ describe("POST /api/admin/knowledge/drive", () => {
     expect(body).toEqual({ ticketId: body.ticketId, status: "done", chunksWritten: 1 });
     // Everything happened in the request: nothing is left to run after the response.
     expect(chunks.writeKnowledgeChunks).toHaveBeenCalledTimes(1);
-    expect(embeddings.embedDocuments).toHaveBeenCalledWith([{ content: "# Plans\n\nPro costs 9 dollars a month.", title: "Pricing notes" }], "us");
+    expect(embeddings.embedDocuments).toHaveBeenCalledWith([{ content: "# Plans\n\nPro costs 9 dollars a month.", title: "Pricing notes" }], "us", { signal: expect.any(AbortSignal) });
     expect(tickets()).toEqual([expect.objectContaining({ dedupeKey: body.ticketId, tenantId: "ten_acme", source: "google_drive", status: "done", chunksWritten: 1, tags: ["pricing"], driveFile: expect.objectContaining({ name: "Pricing notes", connectionId: CONN, fileId: FILE }) })]);
   });
 

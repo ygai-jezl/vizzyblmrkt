@@ -27,7 +27,8 @@ import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey, maxAc
  *    reach a prompt only through the same knowledge guard, as data, never instructions.
  *
  * All four run in the request, which answers once the text is stored: on App Hosting an instance
- * gets CPU only while it serves a request, so nothing is left to run after the response. A file that
+ * gets CPU only while it serves a request, so nothing is left to run after the response. Embedding
+ * stops 90 seconds after the request started (DRIVE_STORE_DEADLINE_MS), so it always answers. A file that
  * can't be read says why at once and changes nothing. The ticket says how the read goes (running,
  * embedding, done or failed), and a read whose request stopped part way still says running: after
  * 15 minutes it counts as failed (isStaleDriveRead), so it can be tried again. Adding needs the
@@ -53,6 +54,14 @@ const EMBED_CONCURRENCY = 3;
  */
 const EMBED_RETRIES = 2;
 const EMBED_BACKOFF_MS = 600;
+/** An embedding request that hasn't answered in 20 seconds stops, and counts as a failed try. */
+export const EMBED_CALL_TIMEOUT_MS = 20_000;
+/**
+ * Embedding stops 90 seconds after the request started: no batch, and no try again, starts after
+ * that, and the read fails at once (drive_store_failed). The route's own limit (maxDuration) isn't
+ * kept by every server, so the request keeps this one itself and always answers.
+ */
+export const DRIVE_STORE_DEADLINE_MS = 90_000;
 /** The most a file's name is kept to, as each chunk's title. */
 const NAME_MAX = 200;
 
@@ -184,6 +193,8 @@ export interface KnowledgeDriveDeps {
   meter?: MeterDeps;
   /** Waits before a batch is tried again (tests pass their own). */
   sleep?: (ms: number) => Promise<void>;
+  /** The time limits (tests pass short ones): EMBED_CALL_TIMEOUT_MS and DRIVE_STORE_DEADLINE_MS by default. */
+  timeouts?: { callMs?: number; deadlineMs?: number };
 }
 
 /** A route's answer. */
@@ -262,12 +273,29 @@ export interface DriveAddInput {
 
 const embeddingsReadyOf = (deps: KnowledgeDriveDeps) => (deps.embeddingsReady ?? isEmbeddingsConfigured)();
 
+/** The request's deadline for embedding, from when the request started. */
+const deadlineOf = (deps: KnowledgeDriveDeps): AbortSignal => AbortSignal.timeout(deps.timeouts?.deadlineMs ?? DRIVE_STORE_DEADLINE_MS);
+
+/**
+ * The work's answer, or null once `signal` aborts first or the work fails: a call that hangs stops
+ * counting even if it never looks at the signal it was given.
+ */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const stop = () => resolve(null);
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, () => resolve(null)).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /**
  * Add a file picked in Google's Picker to a programme's knowledge: only on a Drive connection this
  * admin signed in to. The file's details and text come from Drive. Adding a file that is already a
  * source reads it again, as Refresh does.
  */
 export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, deps: KnowledgeDriveDeps = {}): Promise<KnowledgeDriveResult> {
+  const deadline = deadlineOf(deps);
   if (!(await verifyOwner(ctx, input.ownerKind, input.ownerId, deps.db))) return refused(404, "owner_not_found");
   const uid = ctx.userId ?? "";
   // Their own paused connections too, so one of theirs that is paused says so, not "not yours".
@@ -290,7 +318,7 @@ export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, dep
   const startedAt = now.toISOString();
   const claimed = await claimRead(ctx, enq.ticketId, read.file, startedAt, now.getTime(), deps.db);
   if (!claimed) return { status: 200, body: { ticketId: enq.ticketId, status: "duplicate" } };
-  return storeDriveRead(ctx, claimed, read.chunks, deps);
+  return storeDriveRead(ctx, claimed, read.chunks, deps, deadline);
 }
 
 /**
@@ -298,6 +326,7 @@ export async function addDriveFile(ctx: TenantContext, input: DriveAddInput, dep
  * and tags stay. Refused while a read runs; one past 15 minutes counts as failed.
  */
 export async function refreshDriveFile(ctx: TenantContext, ticketId: string, deps: KnowledgeDriveDeps = {}): Promise<KnowledgeDriveResult> {
+  const deadline = deadlineOf(deps);
   const repo = forTenant(ctx, deps.db).ingestionTickets;
   const ticket = await repo.getById(ticketId);
   if (!ticket) return refused(404, "not_found");
@@ -314,24 +343,31 @@ export async function refreshDriveFile(ctx: TenantContext, ticketId: string, dep
   if (!read.ok) return read.result;
   const claimed = await claimRead(ctx, ticketId, read.file, now.toISOString(), now.getTime(), deps.db);
   if (!claimed) return refused(409, "source_busy");
-  return storeDriveRead(ctx, claimed, read.chunks, deps);
+  return storeDriveRead(ctx, claimed, read.chunks, deps, deadline);
 }
 
 /**
  * Embed a file's chunks, 8 to a request and up to 3 requests at once, with its name as each one's
- * title, metered under `knowledge`. Null when any chunk didn't embed: nothing is then stored.
+ * title, metered under `knowledge`. Each request has 20 seconds, and nothing starts after the
+ * request's deadline. Null when any chunk didn't embed: nothing is then stored.
  */
-async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: string, deps: KnowledgeDriveDeps): Promise<number[][] | null> {
+async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: string, deps: KnowledgeDriveDeps, deadline: AbortSignal): Promise<number[][] | null> {
   const embed = deps.embed ?? embedDocuments;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const callMs = deps.timeouts?.callMs ?? EMBED_CALL_TIMEOUT_MS;
   const batches: DriveChunk[][] = [];
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) batches.push(chunks.slice(i, i + EMBED_BATCH));
-  /** One batch's vectors, tried again after a short wait when any didn't come back; null if none of the tries worked. */
+  /**
+   * One batch's vectors, tried again after a short wait when any didn't come back or the request ran
+   * out of time; null if none of the tries worked, or the deadline came first.
+   */
   const embedBatch = async (batch: DriveChunk[]): Promise<number[][] | null> => {
     for (let attempt = 0; ; attempt++) {
-      const vectors = await embed(batch.map((c) => ({ content: c.content, title })), ctx.region);
-      if (vectors.length === batch.length && vectors.every((v) => v)) return vectors as number[][];
-      if (attempt >= EMBED_RETRIES) return null;
+      if (deadline.aborted) return null;
+      const signal = AbortSignal.any([deadline, AbortSignal.timeout(callMs)]);
+      const vectors = await unlessAborted(embed(batch.map((c) => ({ content: c.content, title })), ctx.region, { signal }), signal);
+      if (vectors && vectors.length === batch.length && vectors.every((v) => v)) return vectors as number[][];
+      if (attempt >= EMBED_RETRIES || deadline.aborted) return null;
       await sleep(EMBED_BACKOFF_MS * 2 ** attempt + Math.floor(Math.random() * 250));
     }
   };
@@ -366,9 +402,9 @@ async function embedChunks(ctx: TenantContext, chunks: DriveChunk[], title: stri
  * The second half of a read, still in the request: embed the chunks, store them, and say done on the
  * ticket; or failed, keeping the text read before. A read another one replaced (the ticket's start
  * time is no longer its own) stops and writes nothing more, as does one whose source was deleted.
- * Answers as the route does; never throws.
+ * Embedding past the request's deadline fails the read at once. Answers as the route does; never throws.
  */
-export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket, chunks: DriveChunk[], deps: KnowledgeDriveDeps = {}): Promise<KnowledgeDriveResult> {
+export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket, chunks: DriveChunk[], deps: KnowledgeDriveDeps = {}, deadline: AbortSignal = deadlineOf(deps)): Promise<KnowledgeDriveResult> {
   const repo = forTenant(ctx, deps.db).ingestionTickets;
   const mark = ticket.startedAt;
   const file = ticket.driveFile;
@@ -378,7 +414,7 @@ export async function storeDriveRead(ctx: TenantContext, ticket: IngestionTicket
   const failed = { status: 502, body: { ticketId: ticket.id, error: "drive_store_failed" } };
   try {
     if (!(await ours({ status: "embedding", pagesProcessed: 1 }))) return replacedOrGone(repo, ticket.id);
-    const vectors = await embedChunks(ctx, chunks, file.name, deps);
+    const vectors = await embedChunks(ctx, chunks, file.name, deps, deadline);
     if (!vectors) {
       await ours({ status: "failed", lastError: "drive_store_failed", finishedAt: finishedAt() });
       return failed;

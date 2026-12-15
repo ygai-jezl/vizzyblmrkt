@@ -218,16 +218,18 @@ export async function processPersonRepointJob(
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
+      // Their messages before their values: their history is judged on both records as they were.
+      messagesMoved += (await movePersonMessages(ctx, { from, to }, { db })).moved;
       r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
       // That sync may have taken the old record out of Everyone, or let it go: its list entries
       // follow now (they were skipped before it), so none stay under a person with no record.
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
-      messagesMoved += (await movePersonMessages(ctx, { from, to }, { db })).moved;
     } else if (r.outcome === "unchanged" && r.fromKey && messages.skipped === "still_a_person" && messages.owesSync) {
-      // A record with no values of its own, kept only by messages, still owing its sync: make it, so
-      // its messages follow as values would.
+      // A record with no values of its own, still owing its sync: make it, so its messages and list
+      // entries follow as values would.
       await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
       messagesMoved += (await movePersonMessages(ctx, { from, to }, { db })).moved;
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);

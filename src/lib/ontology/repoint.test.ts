@@ -12,6 +12,8 @@ import type { ContactPersonId } from "./person";
 import { agentDedupeKey } from "@/lib/types/agentAction";
 import { saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
+import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
 
 // The external audience is out of scope for the erase checks below.
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
@@ -527,5 +529,76 @@ describe("processPersonRepointJob and the messages the team recorded", () => {
     expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
     expect(db.raw("contacts", FORMER)).toBeUndefined();
     expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: true });
+  });
+});
+
+describe("processPersonRepointJob and an investor's message history on a raising board", () => {
+  const FORMER = personIdForAddress("ten_demo", "ada@old.example.com")!;
+  const AT = "2026-11-20T09:00:00.000Z";
+  const message = (personId: string) => ({ tenantId: "ten_demo", personId, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "uid_1" });
+  const productUser = (db: FakeFirestore) => {
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_demo", kind: "custom", status: "active", catalog: { onboardingSteps: [], events: [], facts: [], entityKinds: [] }, consentPolicy: { marketingBases: ["consent"] } });
+    db.seed("product_users", "pu_1", { tenantId: "ten_demo", connectionId: "pcn_1", status: "active", emailNormalized: "ada@new.example.com", email: "ada@new.example.com", firstSeenAt: AT });
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: FORMER as ContactPersonId, repoint: "pending", kind: "record.repointed", createdAt: new Date(T).toISOString() });
+    db.seed("email_jobs", "pr_1", { tenantId: "ten_demo", type: "person_repoint", status: "processing", payload: { productUserId: "pu_1" } });
+  };
+  const former = (owesSync: boolean, extra: Record<string, unknown>) => ({
+    tenantId: "ten_demo",
+    contactKey: "ada@old.example.com",
+    consentStatus: "none",
+    campaigns: [],
+    memberOf: owesSync ? ["all", "product:any", "product:pcn_1"] : [],
+    ...(owesSync ? { needsSync: true } : {}),
+    ...extra,
+  });
+  const run = async (db: FakeFirestore) => processPersonRepointJob(ctx, (await forTenant(ctx, db).emailJobs.getById("pr_1")) as EmailJob, db, { now: () => T });
+  const board = (db: FakeFirestore) => boardWorld(db, { ctx: { ...ctx, source: "idtoken", userId: "u_admin", role: "admin" } });
+
+  beforeEach(() => reasonsOn());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["out of Everyone", false, true],
+    ["owing its sync", true, true],
+    ["moving to a record not made yet", false, false],
+  ])("keeps a whole history whole onto a new record with nothing on it (old record %s)", async (_how, owesSync, newExists) => {
+    const db = new FakeFirestore();
+    const w = await board(db);
+    productUser(db);
+    if (newExists) db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    // Their own first message set Stage and Last touch.
+    db.seed("contacts", FORMER, former(owesSync, { fields: { [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-20" }, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: true });
+  });
+
+  it.each([
+    ["out of Everyone", false],
+    ["owing its sync", true],
+  ])("makes a whole history not whole when the old record shows a deck went before (old record %s)", async (_how, owesSync) => {
+    const db = new FakeFirestore();
+    const w = await board(db);
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: { [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-20" }, raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_new0000000000000001", message(NEW));
+    db.seed("contacts", FORMER, former(owesSync, { fields: { [w.rf.byPreset["raise.deck_sent"]!.key]: "Acme seed deck v1" } }));
+    await run(db);
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: false });
+  });
+
+  it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    const LIST = "lst_000000000001";
+    db.seed("list_entries", deterministicListEntryId("ten_demo", LIST, FORMER), { tenantId: "ten_demo", listId: LIST, object: "person", recordId: FORMER, personId: FORMER, companyId: null, stage: "opt_0000000a", stageAt: AT, values: {}, addedAt: AT, addedBy: { type: "member", id: "uid_1" }, how: "hand", updatedAt: AT });
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.dump("list_entries").map((e) => e.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
 });

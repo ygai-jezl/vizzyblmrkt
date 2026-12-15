@@ -4,6 +4,7 @@ import type { FirestoreLike, TenantContext } from "./types";
 import { regionalStoreFor } from "./ontologyEvents";
 import { RECORD_FIELD_LISTS, settingsDocId } from "./settingsLog";
 import { isContactPersonId } from "@/lib/ontology/person";
+import { jsonBytes } from "@/lib/ontology/events";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { touchedOn } from "@/lib/raise/said/touched";
 import { RAISE_INTRO_KEEP, type Contact } from "@/lib/types/contact";
@@ -133,6 +134,9 @@ export function joinHistory(to: Doc, from: Doc | null, fields: readonly RecordFi
   return { raiseMessages, raiseIntro };
 }
 
+/** A contact's byte budget: RECORD_BYTE_BUDGET in ./recordFieldWrites.ts, here to keep imports one way (a test checks they match). */
+export const CONTACT_BYTES = 900 * 1024;
+
 /** The most messages of one person moved in one transaction (a run again moves the rest). */
 export const MESSAGES_MOVED_AT_ONCE = 400;
 
@@ -158,9 +162,10 @@ export interface MovePersonMessagesResult {
  * job), or what a paste join (joinIntoContact, which moves them in its own transaction) left behind
  * when a message was written as it ran. One transaction with both contacts and the messages
  * (joinHistory), so `to`'s start and the messages never disagree. Only off a record the move left
- * behind, as list entries: one still in Everyone keeps its own. `fromRecord` is `from` as it was,
- * for a record already gone. With `eraseIfNobody`, messages whose old and new records are both gone
- * (the person was erased meanwhile) are erased. Idempotent.
+ * behind, as list entries: one still in Everyone keeps its own. A record already gone with nothing
+ * under it changes nothing; with messages still under it, `fromRecord` (`from` as it was) judges
+ * them, and nothing is carried from it. With `eraseIfNobody`, messages whose old and new records
+ * are both gone (the person was erased meanwhile) are erased. Idempotent.
  */
 export async function movePersonMessages(
   ctx: TenantContext,
@@ -197,17 +202,19 @@ export async function movePersonMessages(
         return { moved: 0, erased: mine.length, skipped: null };
       }
       const fields = listSnap.exists && (listSnap.data() ?? {})[TENANT_FIELD] === ctx.tenantId && Array.isArray((listSnap.data() ?? {}).items) ? ((listSnap.data() ?? {}).items as RecordField[]) : [];
-      // A record already gone, with nothing known of it and nothing under it: nothing to join.
-      if (!old && !input.fromRecord && !mine.length) return { moved: 0, erased: 0, skipped: null };
+      // A record already gone with nothing under it: whatever joined it did the rest.
+      if (!old && !mine.length) return { moved: 0, erased: 0, skipped: null };
       const at = (m: (typeof mine)[number]) => String((m.snap.data() ?? {}).at ?? "");
       const join = joinHistory(target, old ?? input.fromRecord ?? null, fields, mine.map(at), new Date().toISOString());
       for (const m of mine) txn.update(m.ref, { personId: input.to });
       const patch: Doc = {};
       if (join.raiseMessages) patch.raiseMessages = join.raiseMessages;
-      if (join.raiseIntro) patch.raiseIntro = join.raiseIntro;
+      // The intros kept on a record still there now live on the new one, while it stays in its budget;
+      // a record already gone carried its own when it went.
+      const carry = !!old && !!join.raiseIntro && jsonBytes({ ...target, ...patch, raiseIntro: join.raiseIntro }) <= CONTACT_BYTES;
+      if (carry) patch.raiseIntro = join.raiseIntro;
       if (Object.keys(patch).length) txn.update(toRef, patch);
-      // The intros kept on the old record now live on the new one.
-      if (old && join.raiseIntro) txn.update(fromRef, { raiseIntro: { draft: null, sent: [] } });
+      if (carry) txn.update(fromRef, { raiseIntro: { draft: null, sent: [] } });
       return { moved: mine.length, erased: 0, skipped: null };
     });
     out.moved += r.moved;

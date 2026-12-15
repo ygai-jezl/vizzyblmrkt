@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { deterministicContactId } from "@/lib/crm/identifiers";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { TenantValidationError } from "./errors";
-import { joinHistory, movePersonMessages, recordPersonMessage, type PersonMessagePlan } from "./personMessages";
+import { CONTACT_BYTES, joinHistory, movePersonMessages, recordPersonMessage, type PersonMessagePlan } from "./personMessages";
+import { RECORD_BYTE_BUDGET } from "./recordFieldWrites";
 import type { TenantContext } from "./types";
 
 /** The one writer of a message to a person: one brand only, the message and the contact change together. Made-up people only. */
@@ -129,6 +130,23 @@ describe("movePersonMessages", () => {
     stored(db, "pm_li2", "ten_a", LI, EARLIER);
     await movePersonMessages(A, { from: LI, to: SAM }, { db });
     expect(db.raw("contacts", SAM)).toMatchObject({ raiseMessages: { since: EARLIER, complete: false } });
+  });
+
+  it("after a join, carries nothing from the record that went: a draft cleared since stays cleared", async () => {
+    const db = world();
+    const was = { tenantId: "ten_a", raiseMessages: { since: EARLIER, complete: true }, raiseIntro: { draft: { id: "ind_li" }, sent: [{ channel: "linkedin", subject: "", body: "Hi Sam", at: "2026-10-01T09:00:00.000Z" }] } };
+    db.seed("contacts", SAM, { tenantId: "ten_a", email: "sam@example.test", raiseMessages: { since: EARLIER, complete: true }, raiseIntro: { draft: null, sent: [] } });
+    expect(await movePersonMessages(A, { from: LI, to: SAM, fromRecord: was, eraseIfNobody: true }, { db })).toEqual({ moved: 0, erased: 0, skipped: null });
+    expect(db.raw("contacts", SAM)).toMatchObject({ raiseIntro: { draft: null, sent: [] } });
+    // One written as the join ran is moved and judged by that record, still carrying nothing.
+    stored(db, "pm_li1", "ten_a", LI, EARLIER);
+    expect(await movePersonMessages(A, { from: LI, to: SAM, fromRecord: was, eraseIfNobody: true }, { db })).toEqual({ moved: 1, erased: 0, skipped: null });
+    expect(db.raw("person_messages", "pm_li1")).toMatchObject({ personId: SAM });
+    expect(db.raw("contacts", SAM)).toMatchObject({ raiseMessages: { since: EARLIER, complete: true }, raiseIntro: { draft: null, sent: [] } });
+  });
+
+  it("keeps a contact's byte budget in step with the field writes'", () => {
+    expect(CONTACT_BYTES).toBe(RECORD_BYTE_BUDGET);
   });
 
   it("erases messages whose old and new records are both gone, only when asked", async () => {

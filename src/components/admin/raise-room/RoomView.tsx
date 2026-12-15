@@ -12,6 +12,7 @@ import {
   ROOM_GROUP_WORDS as G,
   ROOM_KIT_WORDS as K,
   ROOM_STATUS_WORDS as ST,
+  ROOM_VIEWS_WORDS as VW,
   ROOM_VIZZY_WORDS as VZ,
   ROOM_WHERE_WORDS as WH,
   ROOM_WORDS as W,
@@ -21,6 +22,7 @@ import {
   fileLine,
   roomMessage,
   shortDay,
+  viewsLines,
 } from "@/lib/raise/room/words";
 
 /**
@@ -36,6 +38,10 @@ import {
  * connection picks a file for an item in Google's Picker; the server keeps what Drive says. Under an
  * item with a picked file: its name, kind and edit date, when it was last checked (Check again for
  * admins), and what the check found (who can open it, the trash, or gone).
+ *
+ * With RAISE_ROOM_VIEWS_ENABLED, under an item whose link is one of the brand's Papermark links: how
+ * often and by how many people it was opened, and with personal data on the brand's own people who
+ * opened it by name, then how many more; when it was checked, with Check again for admins.
  */
 
 /** Pick from Drive on the Room tab: the admin's own Google Drive and Slides connections, and the server's time for "3 hours ago". */
@@ -107,6 +113,8 @@ export function RoomView({
   suggestions: initialSuggestions,
   vizzy = false,
   drive,
+  now,
+  viewsPeople = false,
 }: {
   initial: Room;
   granted: boolean;
@@ -117,6 +125,10 @@ export function RoomView({
   vizzy?: boolean;
   /** Pick from Drive (isRoomDriveEnabled): absent with Drive off. */
   drive?: RoomDrive;
+  /** The server's time, for "2 days ago" before the page loads. */
+  now?: string;
+  /** Who opened a Papermark item's link names the brand's own people (isRoomViewsPeopleEnabled). */
+  viewsPeople?: boolean;
 }) {
   const shell = useShell();
   const [room, setRoom] = useState(initial);
@@ -130,7 +142,7 @@ export function RoomView({
   const [addGroup, setAddGroup] = useState<RoomGroup>("other");
   const canEdit = isAdmin && granted;
   // "3 hours ago" from the server's time first, so the page reads the same before and after it loads; the browser's after a change.
-  const [nowMs, setNowMs] = useState(() => Date.parse(drive?.now ?? "") || 0);
+  const [nowMs, setNowMs] = useState(() => Date.parse(drive?.now ?? now ?? "") || 0);
   const mine = drive?.mine ?? [];
 
   // Vizzy saved a room suggestion in the chat: read the room and what waits again (its card's link
@@ -277,6 +289,7 @@ export function RoomView({
                       : null}
                   </div>
                   {drive && item.file ? <FileLines file={item.file} nowMs={nowMs} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "check", id: item.id }, item.id)} /> : null}
+                  {item.views ? <ViewsLines views={item.views} nowMs={nowMs} people={viewsPeople} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "views", id: item.id }, item.id)} /> : null}
                   {(() => {
                     const s = waiting.get(item.id);
                     if (!s) return null;
@@ -472,6 +485,28 @@ function FileLines({ file, nowMs, busy, canCheck, onCheck }: { file: NonNullable
           {line.text}
         </p>
       ))}
+    </div>
+  );
+}
+
+/** Under a Papermark item: what Papermark last said about its link, who opened it, and when it was checked. */
+function ViewsLines({ views, nowMs, people, busy, canCheck, onCheck }: { views: NonNullable<RoomItemView["views"]>; nowMs: number; people: boolean; busy: boolean; canCheck: boolean; onCheck: () => void }) {
+  const lines = viewsLines(views, nowMs, people);
+  return (
+    <div className="mt-1 space-y-0.5 text-xs">
+      {lines.map((line, i) => (
+        <p key={line} className={i === 0 ? "text-neutral-700 dark:text-neutral-300" : "text-neutral-600 dark:text-neutral-400"}>
+          {line}
+        </p>
+      ))}
+      <p className="flex flex-wrap items-center gap-x-2 text-neutral-500">
+        <span>{VW.checked(agoWords(views.at, nowMs))}</span>
+        {canCheck ? (
+          <button type="button" className="text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy} onClick={onCheck}>
+            {VW.checkAgain}
+          </button>
+        ) : null}
+      </p>
     </div>
   );
 }

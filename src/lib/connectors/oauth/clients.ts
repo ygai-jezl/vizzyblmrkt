@@ -1,0 +1,126 @@
+import { forgetConnectorOAuthClient, getConnectorOAuthClient, keepConnectorOAuthClient } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import type { McpOAuthGrant } from "@/lib/types/dataConnection";
+import { checkedConnectorsOrigin, pinnedConnectorsOrigin } from "../google";
+import type { McpOAuth } from "../manifest";
+import type { AuthServer } from "./discovery";
+import { oauthRequest, textField, type OAuthDeps } from "./http";
+import { CLIENT_METADATA_PATH, MCP_CALLBACK_PATH } from "./paths";
+
+/**
+ * The client YouGrow signs in to an MCP server's authorization server as (ADR-0046), in this order:
+ *
+ * 1. Registered ahead: the manifest names the environment variables holding the client's id and,
+ *    when it has one, its secret (a deployment's Secret Manager). Used whenever its id is set.
+ * 2. A client metadata document: when the server says it takes one
+ *    (client_id_metadata_document_supported), the client id is the URL of this copy's own document,
+ *    served from CONNECTORS_OAUTH_ORIGIN (never the request's address, never written in code).
+ * 3. Registered on the spot (RFC 7591), once per connector, issuer and redirect address, and kept
+ *    in the control database for every brand on this copy: never once per sign in. A registration
+ *    the server refuses, or answers with a secret it would want sent back, is not used.
+ *
+ * The last two are public clients: no secret, PKCE S256, so this copy holds no new key for them.
+ */
+
+export type ClientKind = McpOAuthGrant["client"];
+export type ClientAuth = McpOAuthGrant["auth"];
+
+export interface OAuthClient {
+  clientId: string;
+  kind: ClientKind;
+  auth: ClientAuth;
+}
+
+export type ClientResult = { ok: true; client: OAuthClient } | { ok: false; why: "registration_refused" | "no_client" };
+
+export interface ClientDeps extends OAuthDeps {
+  /** The control database, where clients registered on the spot are kept. */
+  controlDb?: FirestoreLike;
+}
+
+/** What YouGrow calls itself to an authorization server. */
+export const CLIENT_NAME = "YouGrow";
+
+/** This copy's origin for its client metadata document: CONNECTORS_OAUTH_ORIGIN when it is an https origin; else null. */
+export function clientMetadataOrigin(): string | null {
+  const origin = checkedConnectorsOrigin(pinnedConnectorsOrigin());
+  return origin && origin.startsWith("https://") ? origin : null;
+}
+
+/** The client metadata document's URL, which is also its client id; null when this copy can't serve one. */
+export function clientMetadataUrl(): string | null {
+  const origin = clientMetadataOrigin();
+  return origin ? `${origin}${CLIENT_METADATA_PATH}` : null;
+}
+
+/** This copy's client metadata document: a public client with PKCE, coming back only to its own callback. */
+export function clientMetadataDocument(origin: string) {
+  return {
+    client_id: `${origin}${CLIENT_METADATA_PATH}`,
+    client_name: CLIENT_NAME,
+    client_uri: origin,
+    redirect_uris: [`${origin}${MCP_CALLBACK_PATH}`],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+  };
+}
+
+/** A client registered ahead, by the manifest's environment variable names: its id, and its secret when set. */
+export function registeredClient(oauth: Pick<McpOAuth, "client">, env: NodeJS.ProcessEnv = process.env): { clientId: string; secret: string | null } | null {
+  if (!oauth.client) return null;
+  const clientId = (env[oauth.client.idEnv] ?? "").trim();
+  if (!clientId) return null;
+  const secret = oauth.client.secretEnv ? (env[oauth.client.secretEnv] ?? "").trim() : "";
+  return { clientId, secret: secret || null };
+}
+
+/** How a registered client with a secret proves itself: in the form when the server takes that, else Basic. */
+function secretAuth(server: Pick<AuthServer, "authMethods">): ClientAuth {
+  return server.authMethods.includes("client_secret_post") ? "client_secret_post" : "client_secret_basic";
+}
+
+/** The client to sign in as, for this connector at this server, coming back to `redirectUri`. */
+export async function resolveClient(input: { connectorId: string; oauth: McpOAuth; server: AuthServer; redirectUri: string }, deps: ClientDeps = {}): Promise<ClientResult> {
+  const registered = registeredClient(input.oauth);
+  if (registered) return { ok: true, client: { clientId: registered.clientId, kind: "registered", auth: registered.secret ? secretAuth(input.server) : "none" } };
+
+  const cimd = clientMetadataUrl();
+  // The document lists one redirect address, on its own origin: only a sign in coming back there may use it.
+  if (input.server.cimd && cimd && input.redirectUri === `${clientMetadataOrigin()}${MCP_CALLBACK_PATH}`) {
+    return { ok: true, client: { clientId: cimd, kind: "cimd", auth: "none" } };
+  }
+
+  if (!input.server.registrationEndpoint) return { ok: false, why: "no_client" };
+  const now = deps.now ?? new Date();
+  const kept = await getConnectorOAuthClient(input.connectorId, input.server.issuer, input.redirectUri, now, deps.controlDb);
+  if (kept) return { ok: true, client: { clientId: kept.clientId, kind: "dcr", auth: "none" } };
+  const r = await oauthRequest(
+    input.server.registrationEndpoint,
+    {
+      method: "POST",
+      json: {
+        client_name: CLIENT_NAME,
+        client_uri: new URL(input.redirectUri).origin,
+        redirect_uris: [input.redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      },
+    },
+    deps,
+  );
+  if (!r.ok || r.status < 200 || r.status >= 300) return { ok: false, why: "registration_refused" };
+  const clientId = textField(r.body, "client_id");
+  const method = textField(r.body, "token_endpoint_auth_method");
+  // A public client only: a server that answers with another way to prove the client isn't used.
+  if (!clientId || clientId.length > 1000 || (method !== null && method !== "none")) return { ok: false, why: "registration_refused" };
+  const saved = await keepConnectorOAuthClient({ connectorId: input.connectorId, issuer: input.server.issuer, redirectUri: input.redirectUri, clientId, registeredAt: now.toISOString() }, deps.controlDb);
+  return { ok: true, client: { clientId: saved.clientId, kind: "dcr", auth: "none" } };
+}
+
+/** Forget a client registered on the spot that the server no longer knows, so the next sign in registers again. */
+export async function forgetRegisteredOnTheSpot(connectorId: string, grant: Pick<McpOAuthGrant, "client" | "issuer" | "clientId">, redirectUri: string, deps: ClientDeps = {}): Promise<void> {
+  if (grant.client !== "dcr") return;
+  await forgetConnectorOAuthClient(connectorId, grant.issuer, redirectUri, grant.clientId, deps.controlDb).catch(() => undefined);
+}

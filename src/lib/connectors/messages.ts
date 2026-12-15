@@ -36,6 +36,10 @@ export const CONNECTOR_ERRORS = {
   disconnected: "This connection was disconnected. Connect again to read its numbers.",
   signin_refused: "Google asked YouGrow to sign in again, often because access was removed in the Google account or the sign in ran out. Reconnect to sign in again.",
   signin_unconfigured: "This copy of YouGrow has no working Google sign in yet (CONNECTOR_GOOGLE_CLIENT_ID and its secret). Ask whoever runs it to set one up.",
+  // A sign in to a vendor's MCP server (ADR-0046).
+  signin_again: "The provider ended YouGrow's sign in, often because access was removed there or the sign in ran out. Sign in again to fix it.",
+  oauth_off: "Signing in to this provider is turned off on this copy of YouGrow, so nothing was read.",
+  oauth_unconfigured: "This copy of YouGrow can't sign in to this provider right now, because the client it registered there isn't set up here. Ask whoever runs it to check.",
   account_needed: "Pick which site or property this connection reads first.",
   share_not_visible:
     "We can't see your property yet. Check that you added the address exactly as shown, with the role shown, then press Check access again. A new address can take a few minutes to start working.",
@@ -201,6 +205,17 @@ export const SIGNIN_REASONS = {
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.
   not_owner: "Only an owner of your organisation can connect for it. Ask an owner, or connect for this brand instead.",
   sharing_off: "Sharing connections across brands is off in this copy, so nothing was connected.",
+  // A sign in to a vendor's MCP server (ADR-0046): the provider's own screen, not Google's.
+  provider_denied: "Access wasn't given on the provider's screen, so nothing was connected.",
+  provider_stopped: "The provider stopped the sign in. Try again, or ask whoever runs YouGrow to check this connector.",
+  provider_no_code: "The provider didn't send the sign in back. Start again.",
+  discovery_failed: "YouGrow couldn't find how to sign in to this provider, so nothing was connected. Try again later.",
+  registration_refused: "The provider wouldn't let YouGrow sign in as an app, so nothing was connected. Ask whoever runs your copy of YouGrow to register it with the provider.",
+  provider_exchange_failed: "The provider wouldn't finish the sign in. Start again.",
+  wrong_issuer: "The sign in came back from somewhere other than where it started, so nothing was saved. Start again.",
+  provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
+  provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
+  already_connected: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

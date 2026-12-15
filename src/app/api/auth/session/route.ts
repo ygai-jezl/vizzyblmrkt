@@ -81,7 +81,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const query = new URL(req.url).searchParams;
   const scope = query.get("scope");
-  const keeps = query.getAll("keep");
+  const keeps = [...query].filter(([name]) => name === "keep").map(([, value]) => value);
   if (keeps.length > 0) {
     if (keeps.length > 1 || keeps[0] !== "brand" || scope !== null) {
       return NextResponse.json({ error: "invalid_keep" }, { status: 400 });

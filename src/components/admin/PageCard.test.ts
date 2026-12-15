@@ -38,6 +38,7 @@ describe("the Page card", () => {
     expect(pageName(RESULTS.pages[0]!)).toBe("Your waitlist page");
     expect(pageName(RESULTS.pages[1]!)).toBe("fernhill.example/plants");
     expect(pageName({ kind: "other", url: null, pageVisits: 1, pageSignups: 0, pageSignupRate: 0 })).toBe("Other");
+    expect(pageName({ ...RESULTS.pages[0]!, name: "Your page, version 2" })).toBe("Your page, version 2");
   });
 
   it("leads with visits, sign-ups, the rate and the share from AI answers", () => {

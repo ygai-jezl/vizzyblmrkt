@@ -7,14 +7,18 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { SitePageCard } from "@/components/admin/sites/SitePageCard";
+import { getSitePage } from "@/lib/sites/pages/service";
+import { pageAddress } from "@/lib/sites/pages/admin";
+import { SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
 import { localeInfo } from "@/lib/i18n/locale";
-import { getTenantById } from "@/lib/tenant";
+import { getPageTakedown, getTenantById } from "@/lib/tenant";
 import type { Campaign } from "@/lib/types/campaign";
 
 /** The launch's own language and its others with widget words, by their own names, for the snippet's picker. */
@@ -55,6 +59,14 @@ export default async function LaunchWidgetPage({
           open: (await searchParams)?.[EDITOR_DOOR_PARAM] === "antigravity",
         }
       : undefined;
+  // Make a page from blocks (SITES_EDITOR_ENABLED). A link only list keeps its address private, so it has none.
+  const sitePage =
+    isSitesEditorEnabled() && !campaign.linkOnly
+      ? {
+          page: await getSitePage(ctx, campaign.id).catch(() => null),
+          takenDown: Boolean(await getPageTakedown(ctx.tenantId, campaign.id).catch(() => null)),
+        }
+      : null;
 
   return (
     <div className="space-y-4">
@@ -65,6 +77,16 @@ export default async function LaunchWidgetPage({
           branding, preview each surface, then copy the snippet.
         </p>
       </div>
+      {sitePage ? (
+        <SitePageCard
+          campaignId={campaign.id}
+          one={ideaWord(isIdeaWordsEnabled()).one}
+          canEdit={ctx.role === "admin"}
+          page={sitePage.page ? { liveVersion: sitePage.page.liveVersion, draftChanged: sitePage.page.draftChanged } : null}
+          address={pageAddress(embedOrigin, ctx.tenantId, campaign.id)}
+          notice={sitePage.takenDown ? SITE_PAGE_WORDS.takenDown : null}
+        />
+      ) : null}
       <WidgetBuilder
         origin={origin}
         embedOrigin={embedOrigin}

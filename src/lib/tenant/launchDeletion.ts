@@ -11,6 +11,8 @@ import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
+import { deletePageReportsFor } from "./pageReports";
+import { liftPageTakedown } from "./pageTakedowns";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -145,6 +147,17 @@ export async function deleteLaunch(
     // The pages that carried its waitlist (Your pages): only their addresses and when they were seen.
     const launchPages = await repo.launchPages.deleteWhere(where);
     if (launchPages) deleted.launchPages = launchPages;
+    // Its page made from blocks (SITES_PUBLISH_ENABLED) and every version of it.
+    const sitePageVersions = await repo.sitePageVersions.deleteWhere(where);
+    if (sitePageVersions) deleted.sitePageVersions = sitePageVersions;
+    if (await repo.sitePages.getById(campaignId)) {
+      await repo.sitePages.delete(campaignId);
+      deleted.sitePages = 1;
+    }
+    // What visitors reported about its page, and a take down (control plane), with it.
+    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+    if (pageReports) deleted.pageReports = pageReports;
+    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));

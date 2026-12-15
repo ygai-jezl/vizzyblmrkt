@@ -37,6 +37,8 @@ export const SEARCH_KINDS = [
   "raise_application",
   // A list's name, what it is for, its stages and its field labels (LISTS_ENABLED, piece E): never who is in it.
   "list",
+  // An idea page's live version: the words visitors read (SITES_BLOCKS_ENABLED), never a draft or who is quoted.
+  "page",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 

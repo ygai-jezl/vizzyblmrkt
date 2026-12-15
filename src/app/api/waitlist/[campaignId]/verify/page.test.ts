@@ -135,4 +135,17 @@ describe("a test's confirm link", () => {
     seedTest("https://elsewhere.test/launch");
     expect((await get("test.abc")).headers.get("location")).toBe("/waitlist/spring?verify=invalid&t=ten_A");
   });
+
+  it("lands a test from an idea page's preview back on the preview, with the publish switch on", async () => {
+    for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");
+    const fake = seedTest("https://yougrow.test/waitlist/spring/preview?t=ten_A");
+    const res = await GET(
+      new Request("https://yougrow.test/api/waitlist/spring/verify?token=test.abc&t=ten_A", { headers: { host: "yougrow.test" } }),
+      { params: Promise.resolve({ campaignId: "spring" }) },
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/waitlist/spring/preview?verified=1&t=ten_A");
+    expect(verifySignupByToken).not.toHaveBeenCalled();
+    expect((fake.raw("test_signups", "sig_test") as { status: string }).status).toBe("verified_active");
+  });
 });

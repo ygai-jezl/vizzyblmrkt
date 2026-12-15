@@ -38,7 +38,9 @@ const m = vi.hoisted(() => ({
   recordSignupContact: vi.fn(),
   consentOnSignup: vi.fn(async () => undefined),
   isTeamAddress: vi.fn(async () => true),
+  isTakenDown: vi.fn(async () => false),
 }));
+vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: m.isTakenDown }));
 vi.mock("@/lib/sites/cors", async (orig) => {
   const actual = await orig<typeof import("@/lib/sites/cors")>();
   return { ...actual, checkPageRequest: vi.fn(async () => m.check) };
@@ -244,3 +246,15 @@ describe("a test sign-up from a page", () => {
     expect(m.createSignup).not.toHaveBeenCalled();
   });
 });
+
+describe("a page taken down after a report", () => {
+  it("never stops a part on the brand's own page, which has a page key", async () => {
+    for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");
+    m.isTakenDown.mockResolvedValue(true);
+    const res = await POST(pageRequest("POST", { email: "maya@example.com", pageUrl: `${ORIGIN}/launch` }), params);
+    expect(res.status).toBe(201);
+    expect(m.createSignup).toHaveBeenCalled();
+    expect(m.isTakenDown).not.toHaveBeenCalled();
+  });
+});
+

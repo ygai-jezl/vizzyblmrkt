@@ -91,6 +91,7 @@ export const PAGE_CARD_WORDS = {
   pages: "Pages",
   sources: "Where people came from",
   hosted: "Your waitlist page",
+  hostedVersion: "Your page, version {n}",
   other: "Other",
   noRate: "No visits yet",
   empty: "No visits in these days yet. Share the {one}'s page or put its waitlist on a page of your own, and visits show here within a minute.",
@@ -208,3 +209,129 @@ export function editorKeyName(launchName: string): string {
   const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
 }
+
+/**
+ * What the checks on an idea's page say (src/lib/sites/pages/checks.ts). `{place}` is where the
+ * brand sets its privacy policy link (place("sending")), `{field}` the block and field a house
+ * word is in, `{what}` the text and ground that don't read. The help page quotes each.
+ */
+export const CHECK_WORDS = {
+  privacyMissing: "Add your privacy policy link in {place} first: every page we host links to it.",
+  privacyDefault: "This page links to YouGrow's default privacy policy. Add your own in {place}.",
+  consentMissing: "The form on this page shows no consent words, so it can't go live. Reload the page and try again.",
+  consentOff: "This copy of YouGrow shows no consent words under forms. Say on the page what people agree to when they join.",
+  contrast: "Some text doesn't read clearly on its background ({what}). Pick another look.",
+  heading: "Give the Hero a heading: it is the page's one main heading.",
+  houseWords: "{field} has a dash as punctuation or a phrase that reads as written by AI. Reword it.",
+  weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
+  link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
+} as const;
+
+/** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
+export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
+  return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+}
+
+/**
+ * An idea's page on the admin screens (SITES_EDITOR_ENABLED): the card at the top of the Page &
+ * widget tab, the page view, Publish and Versions, and the preview's bar. `{n}` is a version's
+ * number, `{one}` the word for one idea or launch, `{address}` the idea's address. The help page
+ * quotes the messages.
+ */
+export const SITE_PAGE_WORDS = {
+  cardTitle: "Your page",
+  cardIntro: "A page for this {one}, made from its own words. Free, with no AI.",
+  make: "Make a page",
+  making: "Making…",
+  live: "Live version {n}",
+  notLive: "Not published yet",
+  draftChanged: "Draft changes",
+  edit: "Edit page",
+  view: "View it",
+  address: "Address",
+  viewTitle: "Your page",
+  viewIntro: "This is the draft. Visitors see the live version at the {one}'s address until you publish again.",
+  checks: "Checks",
+  checksNone: "Nothing to fix.",
+  stops: "Stops Publish",
+  advice: "Advice",
+  preview: "Preview",
+  publish: "Publish",
+  publishing: "Publishing…",
+  publishTitle: "Publish version {n}?",
+  publishLine: "It goes live at {address} straight away. Everyone with the link sees it.",
+  publishTesting: "This {one} is Exploring. Publishing moves it to Testing.",
+  publishFirst: "Until now this address showed your sign-up page. From now on it shows this page.",
+  cancel: "Cancel",
+  published: "Version {n} is live.",
+  versions: "Versions",
+  versionsNone: "No versions yet. Publish to make the first.",
+  versionLine: "Version {n}",
+  liveBadge: "Live",
+  restoredFrom: "restored from version {n}",
+  restore: "Restore",
+  restoreTitle: "Restore version {n}?",
+  restoreLine: "It goes live again as a new version and becomes the draft. Changes in the draft since the live version are lost.",
+  restored: "Version {n} is live again.",
+  previewBar: "Preview: only your team can open this page. Sign-ups here are tests: never counted, gone in a day, and the confirm email goes only to you.",
+  memberNote: "Only admins can make, publish or restore a page.",
+  takenDown: "This page was taken down after a report. Visitors see that it isn't available, and nobody can join from it until it's restored.",
+} as const;
+
+/** What a refused change on an idea's page says, by the API's reason. */
+export const SITE_PAGE_ERRORS = {
+  publish_conflict: "Someone published a newer version. Reload to see it.",
+  checks_failed: "Fix what stops Publish first.",
+  page_exists: "This {one} already has a page. Reload to see it.",
+  already_live: "That version is already live.",
+  version_not_found: "That version isn't there any more. Reload to see the list.",
+  link_only: "A link only list keeps its address private, so it has no page.",
+  taken_down: "This page was taken down, so it can't be published until it's restored.",
+  forbidden: "Only admins can change this page.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+
+/** A page line with its names filled in: {n}, {one} and {address}. A function fills each, so a name holding $& stays as typed. */
+export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string }): string {
+  return text.replace(/\{(n|one|address)\}/g, (all, k: "n" | "one" | "address") => (names[k] === undefined ? all : String(names[k])));
+}
+
+/** Page reports, for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS). */
+export const PAGE_REPORT_WORDS = {
+  title: "Page reports",
+  intro: "What visitors sent with Report this page, from every brand in this copy. Take a page down when it breaks the terms: its address then says it isn't available, and nobody can join from it until you restore it.",
+  open: "To look at",
+  down: "Taken down",
+  none: "No reports to look at.",
+  noneDown: "No pages taken down.",
+  view: "View the page",
+  takeDown: "Take the page down",
+  takeDownConfirm: "Take down {idea} for {brand}? Its address says the page isn't available and nobody can join from it until you restore it.",
+  dismiss: "Dismiss",
+  restore: "Restore the page",
+  restoreConfirm: "Put {idea} for {brand} back? Its address shows the page again and people can join.",
+  cancel: "Cancel",
+  noDetails: "No details given.",
+  sent: "Sent {when}",
+  takenDownOn: "Taken down {when}",
+  reviewOne: "1 page report to look at",
+  reviewMany: "{n} page reports to look at",
+  reviewDetail: "From Report this page, across every brand in this copy",
+  reasons: {
+    impersonation: "Pretends to be someone else",
+    scam: "A scam, or asks for passwords or payment",
+    illegal: "Something illegal",
+    spam: "Spam",
+    other: "Something else",
+  },
+} as const;
+
+/** What a refused decision on a page report says, by the API's reason. */
+export const PAGE_REPORT_ERRORS = {
+  not_open: "Someone already decided on this report. Reload to see it.",
+  already_taken_down: "This page is already taken down. Reload to see it.",
+  not_taken_down: "This page isn't taken down any more. Reload to see it.",
+  not_found: "That report isn't there any more. Reload to see the list.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+

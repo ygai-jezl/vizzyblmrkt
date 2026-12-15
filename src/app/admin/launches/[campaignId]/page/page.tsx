@@ -1,0 +1,50 @@
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { requireAdminContext } from "@/lib/auth/session";
+import { originFromHeaders } from "@/lib/http/origin";
+import { platformOrigin } from "@/lib/platform/origin";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ideaWord } from "@/lib/nav/terms";
+import { isSitesEditorEnabled } from "@/lib/sites/flags";
+import { pageAddress, previewAddress, sitePageView } from "@/lib/sites/pages/admin";
+import { runPageChecks } from "@/lib/sites/pages/checkRunner";
+import { getSitePage } from "@/lib/sites/pages/service";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import { renderDraftPage } from "@/components/sites/blocks/renderBlockPage";
+import { SitePageView } from "@/components/admin/sites/SitePageView";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * An idea's page (SITES_EDITOR_ENABLED): the draft drawn in its look, its checks run fresh (the
+ * brand's look, privacy link or consent words may have changed since it was saved), Publish,
+ * Preview and Versions. Before Make a page there is nothing here, so it goes back to the widget tab.
+ */
+export default async function LaunchSitePage({ params }: { params: Promise<{ campaignId: string }> }) {
+  if (!isSitesEditorEnabled()) notFound();
+  const ctx = await requireAdminContext();
+  const { campaignId } = await params;
+  const campaign = await forTenant(ctx).campaigns.getById(campaignId);
+  if (!campaign || campaign.linkOnly) notFound();
+  const page = await getSitePage(ctx, campaign.id);
+  if (!page) redirect(`/admin/launches/${encodeURIComponent(campaign.id)}/widget`);
+  const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+  const [view, checks, drawn] = await Promise.all([
+    sitePageView(ctx, campaign, page),
+    runPageChecks(ctx, page.draft, campaign, tenant).catch(() => page.draftChecks ?? []),
+    renderDraftPage(ctx, campaign, tenant, page.draft, { justVerified: false }),
+  ]);
+  const here = originFromHeaders(await headers());
+  // The preview opens where this person is signed in; the address is the one visitors use.
+  const origin = platformOrigin() || here;
+  return (
+    <SitePageView
+      initial={{ ...view, checks }}
+      drawn={drawn}
+      one={ideaWord(isIdeaWordsEnabled()).one}
+      canEdit={ctx.role === "admin"}
+      address={pageAddress(origin, ctx.tenantId, campaign.id)}
+      previewUrl={previewAddress(here, ctx.tenantId, campaign.id)}
+    />
+  );
+}

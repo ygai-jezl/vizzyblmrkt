@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { getRecaptchaToken } from "@/lib/security/recaptchaClient";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import {
@@ -51,6 +51,11 @@ interface Props {
    * its version id. Absent: the form is as it was.
    */
   consent?: SignupConsent;
+  /**
+   * The team only preview of an idea's page (SITES_PUBLISH_ENABLED): sign-ups are tests, never
+   * counted and gone in a day, and the confirm email goes only to the signed in person.
+   */
+  preview?: boolean;
 }
 
 /** The words a form shows and the version ids it sends back. */
@@ -107,9 +112,11 @@ export function SignupForm({
   locale,
   questionLabels,
   consent,
+  preview = false,
 }: Props) {
   const t = (key: string, vars?: Record<string, string | number>) =>
     translate(messages, key, vars);
+  const formId = useId();
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -172,7 +179,7 @@ export function SignupForm({
       if (recaptchaToken) body.recaptchaToken = recaptchaToken;
 
       const res = await fetch(
-        appendTenantParam(`/api/waitlist/${campaignId}/signup`),
+        appendTenantParam(`/api/waitlist/${campaignId}/signup${preview ? "?preview=1" : ""}`),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -260,6 +267,7 @@ export function SignupForm({
             required
             value={email}
             placeholder={t("widget.signup.emailPlaceholder")}
+            aria-label={t("widget.signup.email")}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full rounded-full border border-neutral-300 py-2.5 pl-4 pr-28 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
@@ -288,6 +296,7 @@ export function SignupForm({
             required
             value={email}
             placeholder={t("widget.signup.emailPlaceholder")}
+            aria-label={t("widget.signup.email")}
             onChange={(e) => setEmail(e.target.value)}
             className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
@@ -338,7 +347,7 @@ export function SignupForm({
 
       {shownQuestions.map((q, qi) => (
         <div key={q.question_value} className="space-y-1">
-          <label className="block text-sm font-medium">
+          <label htmlFor={`${formId}-q${qi}`} className="block text-sm font-medium">
             {questionLabels?.[qi]?.question || q.question_value}
             {q.optional ? (
               <span className="text-neutral-400"> {t("widget.signup.optional")}</span>
@@ -346,6 +355,7 @@ export function SignupForm({
           </label>
           {q.answer_value ? (
             <select
+              id={`${formId}-q${qi}`}
               required={!q.optional}
               value={answers[q.question_value] ?? ""}
               onChange={(e) => setAnswers((a) => ({ ...a, [q.question_value]: e.target.value }))}
@@ -358,6 +368,7 @@ export function SignupForm({
             </select>
           ) : (
             <input
+              id={`${formId}-q${qi}`}
               required={!q.optional}
               value={answers[q.question_value] ?? ""}
               onChange={(e) => setAnswers((a) => ({ ...a, [q.question_value]: e.target.value }))}
@@ -436,10 +447,12 @@ function Field({
   required?: boolean;
   placeholder?: string;
 }) {
+  const id = useId();
   return (
     <div className="space-y-1">
-      <label className="block text-sm font-medium">{label}</label>
+      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
       <input
+        id={id}
         type={type}
         value={value}
         required={required}

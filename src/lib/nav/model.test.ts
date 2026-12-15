@@ -109,6 +109,7 @@ describe("breadcrumbsFor", () => {
   it("names launches and their tabs", () => {
     expect(labels("/admin/launches/c1")).toEqual(["Launches", "Fernlight Beta", "Overview"]);
     expect(labels("/admin/launches/c1/widget")).toEqual(["Launches", "Fernlight Beta", "Embed & Design"]);
+    expect(labels("/admin/launches/c1/page")).toEqual(["Launches", "Fernlight Beta", "Your page"]);
     expect(labels("/admin/launches/unknown/signups")).toEqual(["Launches", "Launch", "Signups"]);
     expect(labels("/admin/launches/new")).toEqual(["Launches", "New launch"]);
   });
@@ -253,6 +254,7 @@ describe("phase 3", () => {
   it("names Settings › History (SETTINGS_HISTORY_ENABLED) in both navigations", () => {
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "History"]);
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: false }).map((c) => c.label)).toEqual(["Settings", "History"]);
+    expect(breadcrumbsFor("/admin/account/page-reports", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "Page reports"]);
   });
 
   it("names the billing tab Plan and usage only with plans on", () => {

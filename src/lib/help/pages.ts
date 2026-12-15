@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -45,7 +45,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44";
 }
 
 /**
@@ -289,6 +289,13 @@ export const HELP_PAGES: HelpPage[] = [
     "sites",
   ),
   page(
+    "make-a-page",
+    "Make a page for your launch",
+    "launch",
+    "Make a page for a launch from its own words, check it, preview it with your team and publish it, then put an older version back.",
+    "sites_editor",
+  ),
+  page(
     "page-visits",
     "See how your page is doing",
     "launch",
@@ -449,6 +456,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // The Page card, Your pages and their checks (SITES_PAGES_ENABLED).
   if (p.onlyWhen === "sites_pages") return isSitesPagesEnabled();
   if (p.onlyWhen === "sites_looks") return isSitesLooksEnabled();
+  // Make a page for an idea, its checks, preview, Publish and Versions (SITES_EDITOR_ENABLED, which needs blocks and publish).
+  if (p.onlyWhen === "sites_editor") return isSitesEditorEnabled();
   // Build in Antigravity on an idea's Page & widget tab (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
   if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
@@ -492,6 +501,10 @@ const AS_IDEAS: Readonly<Record<string, Partial<Pick<HelpPage, "label" | "summar
   "newsletter-from-your-site": {
     summary:
       "Keep your own sign-up box: your server adds each email to a waitlist just for the newsletter with a site key, and YouGrow confirms it and sends the newsletter.",
+  },
+  "make-a-page": {
+    label: "Make a page for your idea",
+    summary: "Make a page for an idea from its own words, check it, preview it with your team and publish it, then put an older version back.",
   },
 };
 

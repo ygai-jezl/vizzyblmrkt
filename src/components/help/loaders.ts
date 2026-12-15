@@ -15,6 +15,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "launch-and-waitlist": () => import("./pages/launch-and-waitlist"),
   "newsletter-from-your-site": () => import("./pages/newsletter-from-your-site"),
   "waitlist-on-any-page": () => import("./pages/waitlist-on-any-page"),
+  "make-a-page": () => import("./pages/make-a-page"),
   "page-visits": () => import("./pages/page-visits"),
   "brand-look": () => import("./pages/brand-look"),
   "build-in-antigravity": () => import("./pages/build-in-antigravity"),

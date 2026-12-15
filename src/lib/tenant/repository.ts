@@ -59,6 +59,7 @@ import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
 import type { TestSignup } from "@/lib/types/testSignup";
 import type { LaunchPage } from "@/lib/types/launchPage";
+import type { SitePage, SitePageVersion } from "@/lib/types/sitePage";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
 import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
 import type { PressSignals } from "@/lib/types/pressSignals";
@@ -668,6 +669,12 @@ export interface TenantRepositories {
    * SITES_PAGES_ENABLED, src/lib/sites/launchPages.ts): seen by a visit or connected by address.
    */
   launchPages: TenantCollection<LaunchPage>;
+  /**
+   * An idea's page made from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): one per
+   * idea, its draft and its live version's number; each publish keeps a numbered version.
+   */
+  sitePages: TenantCollection<SitePage>;
+  sitePageVersions: TenantCollection<SitePageVersion>;
   /** Competitors a brand watches (src/lib/competitors/store.ts), with their sitemap's pages, posts and changes. */
   competitors: TenantCollection<Competitor>;
   competitorPages: TenantCollection<CompetitorPagesChunk>;
@@ -920,6 +927,10 @@ export function forTenant(
     testSignups: new TenantCollection<TestSignup>(regionalDb, "test_signups", t),
     // The pages that carry a launch's waitlist (an address, no end-user PII) sit with the launch → regional DB.
     launchPages: new TenantCollection<LaunchPage>(regionalDb, "launch_pages", t),
+    // An idea's page and its versions: the brand's own words for the idea, no end-user PII, kept
+    // with the launch it shows → regional DB.
+    sitePages: new TenantCollection<SitePage>(regionalDb, "site_pages", t),
+    sitePageVersions: new TenantCollection<SitePageVersion>(regionalDb, "site_page_versions", t),
     // What a brand learns about its competitors (their public pages, no end-user PII) sits with
     // the content it informs → regional DB, like the brand map.
     competitors: new TenantCollection<Competitor>(regionalDb, "competitors", t),

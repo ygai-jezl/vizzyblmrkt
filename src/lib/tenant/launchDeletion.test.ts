@@ -86,6 +86,41 @@ describe("deleteLaunch", () => {
     expect(db.raw("launch_pages", "lp:camp2:0123456789abcdef")).toBeDefined();
   });
 
+  it("removes the idea's page made from blocks and its versions, and counts them", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("site_pages", "camp1", { tenantId: "ten_A", campaignId: "camp1", liveVersion: 2 });
+    db.seed("site_page_versions", "camp1_v1", { tenantId: "ten_A", campaignId: "camp1", number: 1 });
+    db.seed("site_page_versions", "camp1_v2", { tenantId: "ten_A", campaignId: "camp1", number: 2 });
+    db.seed("site_pages", "camp2", { tenantId: "ten_A", campaignId: "camp2", liveVersion: 1 });
+    db.seed("site_page_versions", "camp2_v1", { tenantId: "ten_A", campaignId: "camp2", number: 1 });
+    const result = await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ sitePages: 1, sitePageVersions: 2 });
+    expect(db.raw("site_pages", "camp1")).toBeUndefined();
+    expect(db.raw("site_page_versions", "camp1_v2")).toBeUndefined();
+    expect(db.raw("site_pages", "camp2")).toBeDefined();
+    expect(db.raw("site_page_versions", "camp2_v1")).toBeDefined();
+  });
+
+  it("also erases what visitors reported about its page and a take down, and only its own", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("page_reports", "prp_1", { tenantId: "ten_A", region: "us", campaignId: "camp1", reason: "spam", state: "open", createdAt: "2026-12-14T00:00:00Z" });
+    db.seed("page_reports", "prp_2", { tenantId: "ten_A", region: "us", campaignId: "camp1", reason: "scam", state: "taken_down", createdAt: "2026-12-14T01:00:00Z" });
+    db.seed("page_reports", "prp_keep", { tenantId: "ten_A", region: "us", campaignId: "camp2", reason: "spam", state: "open", createdAt: "2026-12-14T00:00:00Z" });
+    db.seed("page_reports", "prp_other", { tenantId: "ten_B", region: "us", campaignId: "camp1", reason: "spam", state: "open", createdAt: "2026-12-14T00:00:00Z" });
+    db.seed("page_takedowns", "ten_A~camp1", { tenantId: "ten_A", campaignId: "camp1", reason: "scam", takenDownAt: "2026-12-14T02:00:00Z", takenDownBy: "u1" });
+    db.seed("page_takedowns", "ten_B~camp1", { tenantId: "ten_B", campaignId: "camp1", reason: "scam", takenDownAt: "2026-12-14T02:00:00Z", takenDownBy: "u1" });
+    const result = await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ pageReports: 2, pageTakedowns: 1 });
+    expect(db.raw("page_reports", "prp_1")).toBeUndefined();
+    expect(db.raw("page_reports", "prp_2")).toBeUndefined();
+    expect(db.raw("page_reports", "prp_keep")).toBeDefined();
+    expect(db.raw("page_reports", "prp_other")).toBeDefined();
+    expect(db.raw("page_takedowns", "ten_A~camp1")).toBeUndefined();
+    expect(db.raw("page_takedowns", "ten_B~camp1")).toBeDefined();
+  });
+
   it("also purges the launch's invites and invite waves, and counts them", async () => {
     const db = new FakeFirestore();
     seedLaunch(db, "ten_A", "camp1");

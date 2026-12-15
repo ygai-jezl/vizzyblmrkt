@@ -1008,13 +1008,13 @@ Spine step 5. Help after the sale.
 
 ### Knowledge (`knowledge`)
 
-Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run.
+Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run. With KNOWLEDGE_GOOGLE_DRIVE_ENABLED also Google Docs, Slides decks and Sheets an admin picked from Google Drive, read by the app itself; their text stays after the Google account is disconnected, until the source is deleted.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `ingestion_tickets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One per run.
+  - `ingestion_tickets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over.
   - `knowledge_bases` at `campaigns/{campaignId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
   - `knowledge_bases` at `workspaces/{workspaceId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
   - `knowledge_pages` at `campaigns/{campaignId}/knowledge_pages`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
@@ -1022,7 +1022,7 @@ Sites, files and repos the brand chose to read, in chunks with embeddings, plus 
   - `knowledge_bases`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The chunks, written by the knowledge scraper job.
   - `knowledge_pages`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The page records, written by the knowledge scraper job.
   - `ingestion_tickets`, the brand's regional Firestore, in `workers/knowledge-scraper/src/ticket.ts`. The job's progress.
-- Links: `idea` through campaigns/{campaignId}; `workspace` through workspaces/{workspaceId}
+- Links: `idea` through campaigns/{campaignId}; `workspace` through workspaces/{workspaceId}; `data_connection` through driveFile.connectionId on a Google Drive source, which Refresh reads with (many)
 - Erase:
   - `deleteOwnerKnowledge` in `src/lib/tenant/knowledge.ts`, on removing the record
   - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
@@ -2544,9 +2544,9 @@ A call site is a file where a kind is made, counted once for each kind: a meter 
 
 138 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 63 none.
 
-183 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 86 none.
+184 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 87 none.
 
-Not learning: 141 of 183 call sites, under gap and none lines.
+Not learning: 142 of 184 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2830,6 +2830,7 @@ No line says this yet.
   - `src/lib/search/familyIndex.ts`
   - `src/lib/search/query.ts`
 - `knowledge` (AI purpose, Reading your knowledge). It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen.
+  - `src/lib/knowledge/drive.ts`
   - `workers/knowledge-scraper/src/embedUsage.ts`
 - `waitlist_voice` (AI purpose, Sign-up voice chat). The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people.
   - `src/app/api/waitlist/[campaignId]/conversation/complete/route.ts`

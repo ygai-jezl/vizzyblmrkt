@@ -13,6 +13,7 @@ import {
   base44FunctionCode,
 } from "@/lib/connect/base44Code";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
+import { isSitesPanelEnabled } from "@/lib/sites/flags";
 
 /**
  * /developers/base44 (BASE44_CONNECT_ENABLED): how a Base44 app sends its users to YouGrow from a
@@ -23,6 +24,9 @@ export default function Base44Docs() {
   if (!isBase44ConnectEnabled()) notFound();
   const origin = docsOrigin();
   const code = { origin, keyId: "ygk_..." };
+  const waitlist = isSitesPanelEnabled();
+  const snippet = `<script src="${origin}/sites.js" defer></script>
+<yg-waitlist key="ygp_..."></yg-waitlist>`;
   return (
     <article>
       <H1>Apps built with Base44</H1>
@@ -116,6 +120,10 @@ export default function Base44Docs() {
           In YouGrow, <strong>Users → Look up</strong> finds it by its Base44 user id, with <C>signedUpAt</C> and <C>email</C>.
         </li>
         <li>
+          To check the key alone, a backend function can call <C>await yg.me()</C>. It answers with the product&apos;s name and
+          environment, and holds no secret.
+        </li>
+        <li>
           Journeys start in test mode, where only people on a journey&apos;s test list get email. Add your test accounts there
           first.
         </li>
@@ -124,6 +132,24 @@ export default function Base44Docs() {
         A <C>401</C> means a wrong key id or secret, and a <C>400</C> lists the fields to fix. The rest of the answers are in{" "}
         <Link href="/developers/users">Sending users</Link>.
       </P>
+
+      {waitlist ? (
+        <>
+          <H2 id="waitlist">A waitlist on your pages</H2>
+          <P>
+            For people who haven&apos;t signed up yet, a launch&apos;s waitlist goes on any page of the app. Ask Base44&apos;s AI to
+            put the script and the element in the page&apos;s body, next to Base44&apos;s own scripts (
+            <C>{"<Base44Scripts />"}</C>). The page key (<C>ygp_…</C>) is on the launch&apos;s <strong>Page &amp; widget</strong>{" "}
+            tab, and it&apos;s public.
+          </P>
+          <Code title="HTML">{snippet}</Code>
+          <P>
+            A page takes sign ups only on one of your verified domains. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
+            address, so connect your own domain in Base44 first, then verify it in YouGrow. The parts and their settings are in{" "}
+            <Link href="/developers/page-components">Page components</Link>.
+          </P>
+        </>
+      ) : null}
     </article>
   );
 }

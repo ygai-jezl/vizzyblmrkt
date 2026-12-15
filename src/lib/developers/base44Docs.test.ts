@@ -52,7 +52,24 @@ describe("Apps built with Base44", () => {
     expect(read("src/app/developers/base44.md/route.ts")).toContain('pageMarkdown("base44")');
   });
 
+  it("shows the waitlist snippet and its domain rule only while page components are on", () => {
+    expect(pageMarkdown("base44", "https://app.example.com")).not.toContain("## A waitlist on your pages");
+    vi.stubEnv("SITES_COMPONENTS_ENABLED", "true");
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    expect(md).toContain("## A waitlist on your pages");
+    expect(md).toContain(`<script src="${docsOrigin()}/sites.js" defer></script>`);
+    expect(md).toContain("`<Base44Scripts />`");
+    expect(md).toContain("You can't add DNS records to a `base44.app` address");
+  });
+
+  it("names the key check", () => {
+    expect(pageMarkdown("base44", "https://app.example.com")).toContain("`await yg.me()`");
+  });
+
   it("keeps to the house style outside the code", () => {
+    vi.stubEnv("SITES_COMPONENTS_ENABLED", "true");
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
     const md = pageMarkdown("base44", "https://app.example.com")!;
     const prose = md.replace(/```[\s\S]*?```/g, "");
     for (const line of prose.split("\n")) {

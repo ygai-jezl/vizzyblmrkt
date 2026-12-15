@@ -600,12 +600,12 @@ describe("Check again, and a person's erase", () => {
     // After step 6, so one that fails there has skipped nothing a retry (which finds no contact) would miss.
     expect(worker.lastIndexOf(call)).toBeGreaterThan(worker.indexOf("await repo.companies.delete(companyId)"));
     expect(worker.lastIndexOf(call)).toBeLessThan(worker.indexOf("7. PII-free audit"));
-    // A product user's erase takes the person off the room last, after their list entries and history.
+    // A product user's erase takes the person off the room as one of the steps that each run even when one
+    // before it throws (src/lib/ontology/erase.test.ts tests that).
     const gone = await readFile("src/lib/ontology/erase.ts", "utf8");
     const fn = gone.slice(gone.indexOf("export async function forgetGonePersonHistory"), gone.indexOf("const LEFT_BEHIND_READ"));
-    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await eraseHistory("));
-    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await forgetInPastedLists("));
-    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await eraseListEntries("));
+    expect(fn).toContain("await everyStep([");
+    expect(fn).toContain("await eraseRoomViews(ctx, personId, opts.db);");
   });
 
   it("a room that doesn't read but names the person stops the erase; a check that doesn't read but names them is dropped", async () => {

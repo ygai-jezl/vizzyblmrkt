@@ -1,6 +1,6 @@
 import type { McpOAuthGrant } from "@/lib/types/dataConnection";
 import type { ConnectorErrorCode } from "../messages";
-import { oauthRequest, textField, type OAuthDeps } from "./http";
+import { oauthRequest, textField, type OAuthAnswer, type OAuthDeps } from "./http";
 
 /**
  * The token endpoint and revocation of an MCP server's authorization server (ADR-0046): any
@@ -120,7 +120,8 @@ export function refreshTokens(grant: Pick<McpOAuthGrant, "tokenEndpoint" | "clie
 /**
  * Revoke a sign in at the server's revocation endpoint (RFC 7009): the refresh token when there is
  * one (which ends the grant), else the access token. True when the server answered 200. False,
- * without a request, when it lists no revocation endpoint.
+ * without a request, when it lists no revocation endpoint. Never throws: a failure is logged by
+ * host and status only.
  */
 export async function revokeAtSource(
   grant: Pick<McpOAuthGrant, "revocationEndpoint" | "clientId" | "auth">,
@@ -131,7 +132,9 @@ export async function revokeAtSource(
   const token = tokens.refreshToken ?? tokens.accessToken;
   if (!grant.revocationEndpoint || !token) return false;
   const p = proof(grant, secret);
-  const r = await oauthRequest(grant.revocationEndpoint, { method: "POST", form: { token, token_type_hint: tokens.refreshToken ? "refresh_token" : "access_token", ...p.form }, headers: p.headers }, deps);
+  const r = await oauthRequest(grant.revocationEndpoint, { method: "POST", form: { token, token_type_hint: tokens.refreshToken ? "refresh_token" : "access_token", ...p.form }, headers: p.headers }, deps).catch(
+    (): OAuthAnswer => ({ ok: false, code: "network" }),
+  );
   if (r.ok && r.status === 200) return true;
   (deps.log ?? ((line: string) => console.warn(line)))(`[connectors] oauth ${new URL(grant.revocationEndpoint).hostname} revoke_failed${r.ok ? ` ${r.status}` : ` ${r.code}`}`);
   return false;

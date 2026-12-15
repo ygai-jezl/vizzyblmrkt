@@ -2,23 +2,23 @@ import { randomBytes } from "node:crypto";
 import { changeDataConnection, consumeConnectionState, createConnectionState, createDataConnection, forTenant, STATE_VALID_MS, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { generatePkce } from "@/lib/social/x/oauth";
-import type { McpOAuthGrant } from "@/lib/types/dataConnection";
+import type { DataConnection, McpOAuthGrant } from "@/lib/types/dataConnection";
 import { isMcpOAuthEnabled } from "../flags";
 import { can, type ConnectorActor } from "../grants";
 import { VERIFY_HOOKS } from "../handlers";
 import { healthyAt } from "../health";
-import { mcpOAuthOf } from "../manifest";
+import { mcpOAuthOf, type McpOAuth } from "../manifest";
 import { connectorMessage, SIGNIN_REASONS, type SignInReason } from "../messages";
 import { getConnector, knownConnector } from "../registry";
 import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
-import { isVaultConfigured, sealConnectorSecret, signConnectorState } from "../vault";
+import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError } from "../vault";
 import { forgetRegisteredOnTheSpot, mcpClientProof, resolveClient } from "./clients";
 import { discover } from "./discovery";
 import { type OAuthDeps } from "./http";
 import { mcpCallbackPath } from "./paths";
-import { exchangeCode } from "./tokens";
+import { exchangeCode, revokeAtSource } from "./tokens";
 
 /**
  * Signing in to a vendor's MCP server with OAuth (ADR-0046). It binds a sign in exactly as Sign in
@@ -216,19 +216,31 @@ export async function finishMcpSignIn(
     return fail("provider_exchange_failed");
   }
   const tokens = swapped.tokens;
-  if (tokens.scopes && !method.auth.scopes.every((s) => tokens.scopes!.includes(s))) return fail("provider_scope_not_granted");
-  if (!tokens.refreshToken) return fail("provider_no_refresh");
+  const conns = forTenant(ctx, deps.db).dataConnections;
+  /**
+   * A refusal from here on throws away tokens the server just gave, so they are revoked there
+   * first, best effort. Except while this brand keeps a connection to this connector signed in as
+   * the same client at the same server: a vendor that ends a whole grant on revoke would end that
+   * connection's sign in too.
+   */
+  const dropped = async (reason: SignInReason): Promise<FinishedMcpSignIn> => {
+    const shared = await sameGrantKept(conns, m.id, grant).catch(() => true);
+    if (!shared) await revokeAtSource(grant, proof.secret, { refreshToken: tokens.refreshToken, accessToken: tokens.accessToken }, deps);
+    return fail(reason);
+  };
+  if (tokens.scopes && !method.auth.scopes.every((s) => tokens.scopes!.includes(s))) return dropped("provider_scope_not_granted");
+  if (!tokens.refreshToken) return dropped("provider_no_refresh");
   const refreshToken = tokens.refreshToken;
 
-  const prior = claimed.state.connectionId ? await forTenant(ctx, deps.db).dataConnections.getById(claimed.state.connectionId) : null;
-  if (prior?.source) return fail("bad_state");
+  const prior = claimed.state.connectionId ? await conns.getById(claimed.state.connectionId) : null;
+  if (prior?.source) return dropped("bad_state");
   const again = prior && prior.connectorId === m.id && prior.method === "mcp_oauth" && prior.oauth && prior.status === "connected" ? prior : null;
   const id = again ? again.id : (deps.newId ?? newDataConnectionId)();
 
   const verify = VERIFY_HOOKS[m.verify.hook];
-  if (!verify) return fail("connector_off");
+  if (!verify) return dropped("connector_off");
   const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account: again?.account ?? "", token: tokens.accessToken }, deps);
-  if (!checked.ok) return fail(checked.code === "account_refused" && again?.account ? "site_not_visible" : "check_failed");
+  if (!checked.ok) return dropped(checked.code === "account_refused" && again?.account ? "site_not_visible" : "check_failed");
   const at = now.toISOString();
   const signedIn = {
     secrets: {
@@ -242,12 +254,14 @@ export async function finishMcpSignIn(
   };
 
   if (again) {
-    const r = await changeDataConnection(ctx, id, (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null), deps.db);
-    return r.ok ? { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName } : fail("check_failed");
+    const r = await changeDataConnection(ctx, id, (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null), deps.db).catch(() => null);
+    if (!r?.ok) return dropped("check_failed");
+    await endOldGrant(ctx, again, grant, refreshToken, method.auth, deps);
+    return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
   }
   // One connection per account a brand reads: another already reading it keeps it.
   if (checked.account) {
-    const existing = await forTenant(ctx, deps.db).dataConnections.find({
+    const existing = await conns.find({
       where: [
         ["connectorId", "==", m.id],
         ["account", "==", checked.account],
@@ -255,7 +269,7 @@ export async function finishMcpSignIn(
       ],
       limit: 1,
     });
-    if (existing.length) return fail("account_taken");
+    if (existing.length) return dropped("account_taken");
   }
   try {
     await createDataConnection(
@@ -280,7 +294,40 @@ export async function finishMcpSignIn(
       deps.db,
     );
   } catch {
-    return fail("save_failed");
+    return dropped("save_failed");
   }
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
+}
+
+/** Whether this brand keeps a connection to this connector signed in as the same client at the same server. */
+async function sameGrantKept(conns: ReturnType<typeof forTenant>["dataConnections"], connectorId: string, grant: McpOAuthGrant): Promise<boolean> {
+  const rows = await conns.find({
+    where: [
+      ["connectorId", "==", connectorId],
+      ["status", "==", "connected"],
+    ],
+    limit: 50,
+  });
+  return rows.some((c) => c.method === "mcp_oauth" && c.oauth?.issuer === grant.issuer && c.oauth.clientId === grant.clientId);
+}
+
+/**
+ * After a sign in again: the old sign in's refresh token, which nothing keeps any more, is revoked
+ * at its own server, best effort, when it was for another client or another server than the new
+ * one. Not when it was the same client at the same server: a vendor that ends a whole grant on
+ * revoke would end the sign in just made.
+ */
+async function endOldGrant(ctx: TenantContext, old: DataConnection, grant: McpOAuthGrant, newRefresh: string, auth: McpOAuth, deps: McpSignInDeps): Promise<void> {
+  const before = old.oauth;
+  const sealed = old.secrets[REFRESH_SLOT];
+  if (!before || !sealed || (before.issuer === grant.issuer && before.clientId === grant.clientId)) return;
+  let refreshToken: string;
+  try {
+    refreshToken = openConnectorSecret(ctx.tenantId, old.id, REFRESH_SLOT, sealed);
+  } catch (err) {
+    if (err instanceof VaultOpenError) return;
+    throw err;
+  }
+  if (refreshToken === newRefresh) return;
+  await revokeAtSource(before, mcpClientProof(auth, before).secret, { refreshToken, accessToken: null }, deps);
 }

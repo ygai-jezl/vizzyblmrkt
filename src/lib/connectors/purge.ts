@@ -20,10 +20,14 @@ import type { Region } from "@/lib/types/tenant";
 import type { OrganisationConnection } from "@/lib/types/organisationConnection";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { freshCollect, type DataConnection } from "@/lib/types/dataConnection";
+import { freshCollect, type DataConnection, type McpOAuthGrant } from "@/lib/types/dataConnection";
 import { eraseConnectionData, pendingWith, type SearchIndexOf } from "./erase";
 import { isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken, type GoogleDeps } from "./google";
+import { mcpOAuthOf } from "./manifest";
+import { mcpClientProof } from "./oauth/clients";
+import { revokeAtSource } from "./oauth/tokens";
+import { knownConnector } from "./registry";
 import { searchTextRef } from "./keys";
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { deleteConnectionAddress, forgetSigner } from "./service";
@@ -32,7 +36,7 @@ import { countSnapshots } from "./snapshots";
 import { brandTag, copyTag, deleteShareAccount, identitiesProject, listShareAccounts, orgTag, type ShareDeps } from "./shareAccess";
 import { disconnectOrganisationConnection } from "./organisation";
 import { organisationSignInMayShareAccount, storesOf } from "./sources";
-import { REFRESH_SLOT } from "./tokenKeeper";
+import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
 import { openConnectorSecret, VaultOpenError } from "./vault";
 
 /**
@@ -128,6 +132,30 @@ export interface PurgeReport {
 export function purgeActor(label: string | undefined): string {
   if (!label || !OPERATOR_LABEL.test(label)) throw new Error("--by takes a short label: lower case letters, digits, _ and -, up to 40 characters, with no @ or dots");
   return `purge:${label}`;
+}
+
+/**
+ * An MCP server's sign in to revoke at its revocation endpoint (ADR-0046), whatever any switch
+ * says: its grant, its tokens when they open here, and its client's secret when it signed in as a
+ * client registered ahead that is still set. Null when it lists no revocation endpoint.
+ */
+function mcpToRevoke(ctx: TenantContext, c: DataConnection): { grant: McpOAuthGrant; secret: string | null; tokens: { refreshToken: string | null; accessToken: string | null } } | null {
+  if (c.method !== "mcp_oauth" || !c.oauth?.revocationEndpoint) return null;
+  const open = (slot: string) => {
+    const sealed = c.secrets[slot];
+    if (!sealed) return null;
+    try {
+      return openConnectorSecret(ctx.tenantId, c.id, slot, sealed);
+    } catch (err) {
+      if (err instanceof VaultOpenError) return null;
+      throw err;
+    }
+  };
+  const tokens = { refreshToken: open(REFRESH_SLOT), accessToken: open(ACCESS_SLOT) };
+  if (!tokens.refreshToken && !tokens.accessToken) return null;
+  const known = knownConnector(c.connectorId);
+  const method = known ? mcpOAuthOf(known) : null;
+  return { grant: c.oauth, secret: method ? mcpClientProof(method.auth, c.oauth).secret : null, tokens };
 }
 
 /** A Google sign in's refresh token to revoke, when the switch is on and it opens here. */
@@ -244,6 +272,7 @@ export async function purgeConnections(
       continue;
     }
     let signIn = c.source ? null : toRevoke(ctx, c);
+    const mcpSignIn = c.source ? null : mcpToRevoke(ctx, c);
     // Google's revoke ends every grant of that account: not while the organisation's shared sign in may be that account's.
     const revokeSkipped = signIn !== null && (await organisationSignInMayShareAccount(ctx, [c.ownerUid], { db: opts.db, regionDb: opts.regionDb }));
     if (revokeSkipped) signIn = null;
@@ -277,7 +306,11 @@ export async function purgeConnections(
       report.removed.push({ connectionId: c.id, ...counts, revoked: false, addressDeleted: null, ...erasedCounts });
       continue;
     }
-    const revoked = signIn ? await revokeGoogleToken(signIn, { transport: opts.transport, log: opts.log }) : false;
+    const revoked = signIn
+      ? await revokeGoogleToken(signIn, { transport: opts.transport, log: opts.log })
+      : mcpSignIn
+        ? await revokeAtSource(mcpSignIn.grant, mcpSignIn.secret, mcpSignIn.tokens, { transport: opts.transport, log: opts.log })
+        : false;
     const addressDeleted = sa ? await deleteConnectionAddress(ctx, c.id, sa, by, { db: opts.db, ...share }) : null;
     report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), addressDeleted, ...erasedCounts });
   }

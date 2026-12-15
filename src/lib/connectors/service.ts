@@ -1589,6 +1589,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   let changed = false;
   let ownerUid: string | null = null;
   let fedAnswers = false;
+  let wasMcpSignIn = false;
   const r = await manage(
     ctx,
     actor,
@@ -1600,6 +1601,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       address = null;
       changed = false;
       ownerUid = cur.ownerUid;
+      wasMcpSignIn = cur.method === "mcp_oauth";
       if (cur.status === "disconnected") return null;
       changed = true;
       fedAnswers = feedsPlanning(cur.grants) && givesAiAnswers(cur.connectorId);
@@ -1640,6 +1642,8 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   }
   const signedInMcp = mcpSignIn as { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null } | null;
   if (signedInMcp) return { ok: true, status: 200, value: await endMcpSignIn(ctx, id, r.value, signedInMcp, deps) };
+  // Pressed again on one already disconnected: the words still say how to remove YouGrow at the vendor.
+  if (wasMcpSignIn && !changed) return { ok: true, status: 200, value: { connection: r.value, revoked: false, addressDeleted: null, message: mcpRemoveMessage(r.value.connectorId) } };
   const sa = address as ConnectionServiceAccount | null;
   if (sa) {
     const deleted = await deleteConnectionAddress(ctx, id, sa, byOf(actor), deps);
@@ -1659,8 +1663,9 @@ export const mcpRevokedMessage = (name: string) => `Disconnected, and YouGrow's 
 /**
  * After Disconnect on a sign in to an MCP server (ADR-0046): revoke it at the server's revocation
  * endpoint when it lists one (the refresh token, which ends the grant), with the tokens this
- * connection kept, opened with its own brand and connection bound in. Otherwise, or when revoking
- * didn't go through, the words say how to remove YouGrow's access there (the manifest's `remove`).
+ * connection kept, opened with its own brand and connection bound in, whether or not
+ * CONNECTOR_MCP_OAUTH_ENABLED is on now. Otherwise, or when revoking didn't go through, the words
+ * say how to remove YouGrow's access there (the manifest's `remove`).
  */
 async function endMcpSignIn(
   ctx: TenantContext,
@@ -1680,12 +1685,18 @@ async function endMcpSignIn(
       throw err;
     }
   };
-  let revoked = false;
-  if (method && isMcpOAuthEnabled() && signedIn.grant.revocationEndpoint) {
-    revoked = await revokeAtSource(signedIn.grant, mcpClientProof(method.auth, signedIn.grant).secret, { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps);
-  }
-  const name = known?.name ?? connection.connectorId;
-  return { connection, revoked, addressDeleted: null, message: revoked ? mcpRevokedMessage(name) : `Disconnected. ${method?.auth.remove ?? known?.disconnect ?? ""}`.trim() };
+  // Whatever the switch says: revoking only calls the endpoint the sign in kept, through oauthRequest,
+  // so access never stays at the vendor because the feature was turned off after connecting.
+  const revoked = signedIn.grant.revocationEndpoint
+    ? await revokeAtSource(signedIn.grant, method ? mcpClientProof(method.auth, signedIn.grant).secret : null, { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps)
+    : false;
+  return { connection, revoked, addressDeleted: null, message: revoked ? mcpRevokedMessage(known?.name ?? connection.connectorId) : mcpRemoveMessage(connection.connectorId) };
+}
+
+/** Disconnect's words for an MCP server's sign in that wasn't revoked there: how to remove YouGrow at the vendor. */
+function mcpRemoveMessage(connectorId: string): string {
+  const known = knownConnector(connectorId);
+  return `Disconnected. ${(known && mcpOAuthOf(known)?.auth.remove) ?? known?.disconnect ?? ""}`.trim();
 }
 
 /**

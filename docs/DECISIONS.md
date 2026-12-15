@@ -69,7 +69,13 @@ vendor by hand.
    issuer) shows Sign in again; the same client with its secret missing is this copy's setup
    (`oauth_unconfigured`).
 7. Disconnect revokes the refresh token at the server's revocation endpoint when it lists one
-   (RFC 7009); otherwise, or when that fails, its words are the manifest's `remove`.
+   (RFC 7009), whatever the switch says now (it only calls the endpoint the sign in kept); otherwise,
+   or when that fails, its words are the manifest's `remove`, pressed again too. The operator purge
+   revokes the same way. Tokens a refused sign in throws away after the swap (scope, no refresh
+   token, the first check, the account taken, the save) are revoked too, and so is an old sign in's
+   refresh token after a sign in again for another client or server. Never while this brand keeps a
+   connection signed in as the same client at the same server: a vendor that ends a whole grant on
+   revoke would end that one too.
 
 **Consequences.** One more connection method and one control database collection. Whether revoking
 one brand's grant also ends another brand's sign in to the same vendor account is the vendor's

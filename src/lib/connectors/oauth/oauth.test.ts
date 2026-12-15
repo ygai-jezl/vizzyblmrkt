@@ -31,6 +31,7 @@ const { clientMetadataDocument } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
 const { collectConnection } = await import("../collect/run");
+const { purgeConnections } = await import("../purge");
 
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const B: TenantContext = { tenantId: "ten_b", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
@@ -313,6 +314,54 @@ describe("the issuer on the way back", () => {
   });
 });
 
+describe("tokens a refused sign in throws away", () => {
+  it("revokes them at the source when the scope wasn't granted, or no refresh token came back", async () => {
+    const narrow = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", grantedScope: "other" });
+    expect((await signIn(A, adminA, narrow)).done).toMatchObject({ ok: false, reason: "provider_scope_not_granted" });
+    expect(narrow.revoked).toHaveLength(1);
+    expect(narrow.live().refresh).toEqual([]);
+    const once = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", noRefreshToken: true });
+    expect((await signIn(A, adminA, once)).done).toMatchObject({ ok: false, reason: "provider_no_refresh" });
+    expect(once.revoked).toHaveLength(1);
+    expect(once.live()).toEqual({ access: [], refresh: [] });
+    expect(db.dump("data_connections")).toEqual([]);
+  });
+
+  it("revokes them when the first check fails", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), who_am_i: () => ({ isError: true, text: "made-up refusal" }) } }, registration: "ok" });
+    expect((await signIn(A, adminA, s)).done).toMatchObject({ ok: false, reason: "check_failed" });
+    expect(s.live().refresh).toEqual([]);
+  });
+
+  it("keeps them when the account is taken by a connection signed in as the same client, whose grant they may share", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
+    await signIn(A, adminA, s);
+    expect((await signIn(A, adminA, s)).done).toMatchObject({ ok: false, reason: "account_taken" });
+    expect(s.revoked).toEqual([]);
+  });
+});
+
+describe("signing in again", () => {
+  it("revokes the old sign in's refresh token when it was for another client, and leaves it when it was the same client", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const before = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const oldRefresh = openConnectorSecret("ten_a", before.id, REFRESH_SLOT, before.secrets[REFRESH_SLOT]!);
+    // The same client: nothing revoked.
+    expect((await signIn(A, adminA, s, { body: { connectionId: before.id } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect(s.revoked).toEqual([]);
+    // The registered client taken away: the next sign in again registers on the spot, and the old one is revoked.
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "");
+    const mid = await load(A, before.id);
+    const midRefresh = openConnectorSecret("ten_a", mid.id, REFRESH_SLOT, mid.secrets[REFRESH_SLOT]!);
+    expect(midRefresh).not.toBe(oldRefresh);
+    expect((await signIn(A, adminA, s, { body: { connectionId: before.id } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect(s.revoked).toEqual([midRefresh]);
+    expect((await load(A, before.id)).oauth).toMatchObject({ client: "dcr" });
+  });
+});
+
 describe("keeping it fresh", () => {
   it("refreshes at the connection's own token endpoint, naming the resource", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 120 });
@@ -485,6 +534,29 @@ describe("disconnecting", () => {
     expect((await load(A, ours.id))).toMatchObject({ status: "disconnected", secrets: {} });
     expect(await load(B, theirs.id)).toEqual(theirs);
     expect(await check(B, adminB, theirs.id, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+  });
+
+  it("revokes at the source even with the switch turned off since, and says the remove words when pressed again", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const ours = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const ourRefresh = openConnectorSecret("ten_a", ours.id, REFRESH_SLOT, ours.secrets[REFRESH_SLOT]!);
+    vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
+    expect(await disconnect(A, adminA, ours.id, deps(s))).toMatchObject({ ok: true, value: { revoked: true } });
+    expect(s.revoked).toEqual([ourRefresh]);
+    expect(await disconnect(A, adminA, ours.id, deps(s))).toMatchObject({ ok: true, value: { revoked: false, message: "Disconnected. In Acme, open Settings, then Apps, and remove YouGrow." } });
+    expect(s.revoked).toHaveLength(1);
+  });
+
+  it("revokes at the source when an operator purges it", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const ours = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const ourRefresh = openConnectorSecret("ten_a", ours.id, REFRESH_SLOT, ours.secrets[REFRESH_SLOT]!);
+    vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
+    const r = await purgeConnections(A, { connectionId: ours.id, apply: true, by: "ops", now: NOW, db, transport: s.transport, log: () => {} });
+    expect(r.removed).toMatchObject([{ connectionId: ours.id, revoked: true }]);
+    expect(s.revoked).toEqual([ourRefresh]);
   });
 
   it("says how to remove YouGrow there when the server can't revoke", async () => {

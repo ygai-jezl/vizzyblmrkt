@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -213,6 +213,7 @@ export default function ConnectedDataHelp({
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
+  const papermark = help.connectors.some((c) => c.id === "papermark");
   const health = help.health;
   return (
     <article>
@@ -237,6 +238,7 @@ export default function ConnectedDataHelp({
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
+            {papermark ? <li>For Papermark: a Business or Data Rooms plan, and an API token made with the Read Only preset</li> : null}
             {files.length ? <li>For Google Drive and Slides: a Google account with the files you want to use</li> : null}
           </>
         }
@@ -252,6 +254,7 @@ export default function ConnectedDataHelp({
                 stood at the month&apos;s end.
               </li>
             ) : null}
+            {papermark ? <li>How often and how long each Papermark link you shared was opened</li> : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
             {files.length ? <li>{FILES_UNLOCKS}</li> : null}
           </>
@@ -547,6 +550,9 @@ export default function ConnectedDataHelp({
             `Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again.${stripe ? " For Stripe, the key is for another Stripe account: paste a key from the account you connected." : ""}`,
           ],
           ...(stripe ? ([[help.messages.query_refused, "For Stripe, the key may be missing a permission: give it Data, Metrics Read and Accounts Read in Stripe, then press Check now."]] as Array<[string, string]>) : []),
+          ...help.connectors.flatMap((c): Array<[string, string]> =>
+            c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
+          ),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

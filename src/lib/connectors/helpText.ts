@@ -45,6 +45,8 @@ export interface ConnectorHelp {
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
   share: { role: string; steps: string[]; reads: string[] } | null;
   disconnect: string;
+  /** Which of the tool's plans include its API, for the message when a key's plan has none; null when it never says. */
+  planNeeded: string | null;
   /** What is collected each day and kept, from its stream's collect block (shown while collected numbers are on). */
   collect: { where: string; lag: string; keeps: string } | null;
 }
@@ -67,6 +69,9 @@ function shareSteps(m: ConnectorManifest, steps: readonly string[]): string[] {
   return [`Open ${m.name} under Settings › Connections › Browse, then press Make the address under Share access. YouGrow shows a Google address made for this one connection.`, ...steps];
 }
 
+/** Said after a shares line about people: such a line, and what it reads, wait for the copy's own switch. */
+export const PEOPLE_ONLY = "Only once whoever runs your copy turns on personal data from connectors (CONNECTOR_PERSONAL_DATA_ENABLED).";
+
 export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const token = m.connect.find((c) => c.method === "token_fields");
   const key = mcpMethod(m);
@@ -86,7 +91,13 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
     icon: m.icon ?? null,
     summary: m.summary,
     gives: files ? "files" : "numbers",
-    shares: m.shares.map((s) => ({ what: s.what, detail: s.detail ?? null, direction: s.direction === "read" ? "Read only" : s.direction === "write" ? "Writes" : "Never", where: s.where })),
+    // A line about people says it is read only while the copy reads personal data from connectors.
+    shares: m.shares.map((s) => ({
+      what: s.what,
+      detail: s.detail ?? null,
+      direction: s.direction === "read" ? "Read only" : s.direction === "write" ? "Writes" : "Never",
+      where: s.personal ? `${s.where} ${PEOPLE_ONLY}` : s.where,
+    })),
     numbers: Object.values(meaningsOf(measures)).map((mm) => ({ name: mm!.name, definition: mm!.definition, caveat: mm!.caveat ?? null })),
     lag: files ? "" : lagWords(lag),
     days: [...new Set(streams.flatMap((p) => (p.days ? [p.days] : [])))],
@@ -112,6 +123,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }
       : null,
     disconnect: m.disconnect,
+    planNeeded: m.planNeeded ?? null,
     collect: (() => {
       const stream = collectedStream(m);
       return stream ? { where: stream.collect.where, lag: stream.collect.lag, keeps: keepsWords(stream.collect) } : null;

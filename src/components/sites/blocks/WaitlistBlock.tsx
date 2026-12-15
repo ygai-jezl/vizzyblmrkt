@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BLOCK_LIMITS, type WaitlistBlock as Waitlist } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS } from "@/lib/sites/words";
 import { fieldOf, type BlockEdit } from "./edit";
+import { INERT } from "./inert";
 
 const F = SITE_EDITOR_WORDS.fields;
 
@@ -25,7 +26,7 @@ export function WaitlistBlock({ block, notes, children, edit }: { block: Waitlis
         </p>
       ))}
       {edit ? (
-        <div {...({ inert: "" } as Record<string, string>)} title={SITE_EDITOR_WORDS.formNote}>
+        <div {...INERT} title={SITE_EDITOR_WORDS.formNote}>
           {children}
         </div>
       ) : (

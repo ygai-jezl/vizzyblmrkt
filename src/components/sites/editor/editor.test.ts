@@ -11,7 +11,7 @@ import { saveLine } from "@/components/admin/sites/SitePageView";
 import { BlockPage } from "../blocks/BlockPage";
 import type { BlockEdit } from "../blocks/edit";
 import { BlockPanel, panelFieldId, problemLine, type PanelActions } from "./BlockPanel";
-import { DeviceToggle } from "./DeviceToggle";
+import { DESKTOP_WIDTH, DeviceToggle, frameFor, MIN_ZOOM, PHONE_WIDTH } from "./DeviceToggle";
 import { addQuestion, addQuote, setField, setHidden } from "./draftEdits";
 import { cleanLength, EditableText, nearLimit } from "./EditableText";
 import { LookPicker } from "./LookPicker";
@@ -160,6 +160,18 @@ describe("the look and the size", () => {
     expect(html.match(/type="radio"/g)).toHaveLength(PAGE_LOOK_KEYS.length);
     expect(html).toMatch(/checked="" value="paper"|value="paper" checked=""/);
     for (const label of ["Clean", "Bold", "Dark", "Paper", "Showcase", "Friendly"]) expect(html).toContain(`>${label}</span>`);
+  });
+
+  it("draws a phone 390 wide, and a desktop laid out wide and zoomed to fit, never below the least zoom", () => {
+    expect(frameFor("phone", 900)).toEqual({ width: PHONE_WIDTH, zoom: 1 });
+    expect(frameFor("desktop", 0)).toEqual({ width: null, zoom: 1 });
+    expect(frameFor("desktop", 1500)).toEqual({ width: null, zoom: 1 });
+    expect(frameFor("desktop", 1024)).toEqual({ width: DESKTOP_WIDTH, zoom: 0.8 });
+    const narrow = frameFor("desktop", 760);
+    expect(narrow.zoom).toBe(MIN_ZOOM);
+    expect(narrow.width).toBe(1013);
+    // Wide enough for Showcase to set the top side by side (its container query is 860).
+    expect(narrow.width!).toBeGreaterThan(860);
   });
 
   it("presses the size in use", () => {

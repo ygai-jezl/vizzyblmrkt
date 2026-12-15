@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
 import type { BlockEdit } from "@/components/sites/blocks/edit";
+import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
-import { DEVICE_WIDTH, DeviceToggle, type Device } from "@/components/sites/editor/DeviceToggle";
+import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
@@ -114,13 +115,36 @@ export function SitePageView({
     autosave.edited(moved.present);
   }
 
-  // Ctrl or Cmd Z anywhere in the editor is its own Undo, before a field's own undo sees it.
-  function onKeyDownCapture(e: KeyboardEvent<HTMLDivElement>) {
-    const kind = canChange ? undoKey(e) : null;
-    if (!kind) return;
-    e.preventDefault();
-    step(kind);
-  }
+  // Ctrl or Cmd Z is the editor's own Undo, before a field's own undo sees it: anywhere in the
+  // editor, or with nothing focused. A field elsewhere on the screen keeps its own.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    if (!canChange) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const kind = undoKey(e);
+      if (!kind) return;
+      const target = e.target instanceof Node ? e.target : null;
+      const here = target === null || target === document.body || target === document.documentElement || !!rootRef.current?.contains(target);
+      if (!here) return;
+      e.preventDefault();
+      stepRef.current(kind);
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [canChange]);
+
+  // The canvas column's width, so a desktop page is laid out wide and zoomed to fit.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [column, setColumn] = useState(0);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver((entries) => setColumn(Math.floor(entries[0]?.contentRect.width ?? 0)));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [editing]);
 
   const on: PanelActions = {
     field: (blockId, path, text) => change(setField(draft, blockId, path, text), `${blockId}.${path}`),
@@ -170,7 +194,7 @@ export function SitePageView({
   }
 
   const status = autosave.state.status;
-  const width = DEVICE_WIDTH[device];
+  const frame = frameFor(device, column);
   const page = (
     <BlockPage
       draft={draft}
@@ -188,7 +212,7 @@ export function SitePageView({
   );
 
   return (
-    <div className="space-y-6" onKeyDownCapture={onKeyDownCapture}>
+    <div ref={rootRef} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-sm font-semibold">{SITE_PAGE_WORDS.viewTitle}</h2>
@@ -277,9 +301,9 @@ export function SitePageView({
             </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-            <div className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+            <div ref={canvasRef} className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
               <style>{EDITOR_CSS}</style>
-              <div className="mx-auto" style={width ? { maxWidth: width } : undefined}>
+              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
                 {page}
               </div>
             </div>
@@ -292,7 +316,7 @@ export function SitePageView({
           </div>
         </div>
       ) : (
-        <div {...({ inert: "" } as Record<string, string>)} aria-hidden="true" className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+        <div {...INERT} aria-hidden="true" className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
           {page}
         </div>
       )}

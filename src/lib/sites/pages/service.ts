@@ -61,6 +61,13 @@ export async function getSitePageVersion(ctx: TenantContext, campaignId: string,
   return version && version.campaignId === campaignId ? version : null;
 }
 
+/** The idea's live version: what its address draws. Null before the first publish. */
+export async function liveSitePageVersion(ctx: TenantContext, campaignId: string, deps: Pick<PageDeps, "db"> = {}): Promise<SitePageVersion | null> {
+  const page = await getSitePage(ctx, campaignId, deps);
+  if (!page?.liveVersion) return null;
+  return getSitePageVersion(ctx, campaignId, page.liveVersion, deps);
+}
+
 /** A version as the Versions list shows it: no words, just when and by whom. */
 export interface VersionLine {
   number: number;

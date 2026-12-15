@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONSENT_HOW, CONSENT_NOTE_MAX, CONSENT_STATES } from "@/lib/ontology/consent";
+import { MadeSchema } from "./loopStamp";
 import { FieldValuesSchema } from "./recordField";
 import { UtmSchema } from "./signup";
 
@@ -188,6 +189,8 @@ const RaiseIntroWordsKeptSchema = z.object({
 export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
   id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
   rev: z.number().int().min(0),
+  /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
+  made: MadeSchema.optional().catch(undefined),
 });
 export type RaiseIntroDraft = z.infer<typeof RaiseIntroDraftSchema>;
 

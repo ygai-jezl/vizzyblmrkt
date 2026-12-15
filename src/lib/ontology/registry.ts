@@ -920,7 +920,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "contacts",
-        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED), in their export and erased with them",
+        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED), until RAISE_MESSAGE_HISTORY_ENABLED moves them to person_messages on the person's next send, in their export and erased with them",
       ),
     ],
     links: [
@@ -1096,6 +1096,40 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { paths: [PU_HISTORY, CONTACT_ERASE_PRODUCTS], gaps: [PERSON_KEPT_ON_PRODUCT_ROWS] },
     export: { paths: [EXPORT_PU, EXPORT_PERSON] },
     search: { none: PEOPLE_WORDS },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "person_message",
+    name: "Person message",
+    description:
+      "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. The person's oldest is their first message and the rest are follow-ups, worked out when read. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
+    place: "customers",
+    status: "built",
+    madeBy: ["raise_write"],
+    home: "brand",
+    personal: "people",
+    stores: [
+      regional(
+        "person_messages",
+        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; the intros kept on the contact before move here under ids made from them, so a retry never copies one twice",
+      ),
+    ],
+    links: [
+      { to: "person", via: "personId: the person the message went to", many: false },
+      { to: "raise_doc", via: "docId and n: the deck version that went with it", many: false },
+    ],
+    events: [],
+    personFields: [{ field: "personId", stampedAtWrite: true }],
+    erase: {
+      paths: [CONTACT_ERASE],
+      gaps: [
+        "a message keeps the team member's user id (`by`), and a team member's erase leaves it there until the person's erase",
+        "a message on a record left behind when a product user's address changed stays with that record, like the intros kept on the contact, until that record is erased",
+        "Vizzy's reads of the person are kept in that Vizzy chat's history, which goes VIZZY_CHAT_DAYS days on (180 by default) like any chat, not with the person's erase",
+      ],
+    },
+    export: { paths: [EXPORT_PERSON] },
+    search: { none: "the team's own messages to an investor are read on that person's page and by Vizzy for that person, not in brand search" },
     numbers: { none: NO_NUMBERS },
   },
   {

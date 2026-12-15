@@ -272,7 +272,7 @@ export const LOOPS = {
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
   raise_write: gap(
-    "Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, but the next deck or intro learns nothing from those changes yet.",
+    "Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, counted kept or edited where every message is kept, but the next deck or intro learns nothing from those changes yet.",
     LATER,
   ),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),

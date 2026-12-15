@@ -45,6 +45,7 @@ const EXPORT_LIMITS = {
   events: 5000,
   agentActions: 500,
   roomQuestions: 500,
+  messages: 500,
 } as const;
 type Section = keyof typeof EXPORT_LIMITS;
 type Limits = Partial<Record<Section, number>>;
@@ -253,11 +254,14 @@ export async function exportWholePerson(
   ];
   // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
   // And what they asked on their data room page (Ask the room, ROOM_CHAT_ENABLED), by equality only.
-  const [voiceThemes, roomQuestions] = await Promise.all([
+  // And the messages the team recorded with I sent it (RAISE_MESSAGE_HISTORY_ENABLED), whatever any switch says.
+  const [voiceThemes, roomQuestions, messages] = await Promise.all([
     themesForExport(ctx, [...signups.values()], deps.db),
     repo.roomQuestions.find({ where: [["personId", "==", contact.id]], limit: limit("roomQuestions") }).catch(() => []),
+    repo.personMessages.find({ where: [["personId", "==", contact.id]], limit: limit("messages") }).catch(() => []),
   ]);
   if (roomQuestions.length >= limit("roomQuestions")) full.push("roomQuestions");
+  if (messages.length >= limit("messages")) full.push("messages");
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
   return {
@@ -278,6 +282,8 @@ export async function exportWholePerson(
       ...(voiceThemes.length ? { voiceThemes } : {}),
       // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
       ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
+      // Oldest first, without the loop stamp, which is YouGrow's own working mark.
+      ...(messages.length ? { messages: [...messages].sort((a, b) => a.at.localeCompare(b.at)).map(({ made: _made, ...m }) => plain(m)) } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

@@ -49,3 +49,16 @@ export function isRaiseLookResultsEnabled(): boolean {
 export function isRaiseIntroKeepEnabled(): boolean {
   return isRaiseReasonsEnabled() && process.env.RAISE_INTRO_KEEP_ENABLED === "true";
 }
+
+/**
+ * Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED; needs RAISE_INTRO_KEEP_ENABLED): every I sent
+ * it keeps one message in their own store (`person_messages`, src/lib/raise/said/messages.ts), with or
+ * without words: the channel, the deck that went, the words sent and the words Vizzy offered beside
+ * them. The oldest is the first message and the rest are follow-ups. A Vizzy intro keeps its loop
+ * stamp on the draft, and I sent it counts it kept or edited. Intros kept before it move into the
+ * store on that person's next send. Off, only intros with words are kept, the newest 10 on the
+ * contact, as before; messages already kept stay in the store and are not shown.
+ */
+export function isRaiseMessageHistoryEnabled(): boolean {
+  return isRaiseIntroKeepEnabled() && process.env.RAISE_MESSAGE_HISTORY_ENABLED === "true";
+}

@@ -228,9 +228,12 @@ export default function ListsAndBoardsHelp({
             New list or List settings for you, saying &quot;{LIST_WORDS.draftBanner}&quot;
           </li>
           <li>
-            Ask it to add people, such as everyone who signed up to an idea. It makes one card in{" "}
-            <Open href="/help/review-and-approvals#what">Review</Open>, under {LIST_REVIEW.sectionAdd}, such as &quot;
-            {LIST_REVIEW.addTitle(12, "person", "Beta testers", "Invited")}&quot;. Nobody is added until an admin presses Add.
+            Ask it to add people, such as everyone who signed up to an idea. It makes one card, such as &quot;
+            {LIST_REVIEW.addTitle(12, "person", "Beta testers", "Invited")}&quot;. Its <strong>{LIST_REVIEW.addAction}</strong> button
+            opens the list with a box to check them: press <strong>{LIST_REVIEW.addButton(12, "person")}</strong> or{" "}
+            <strong>{LIST_WORDS.dismiss}</strong>. Nobody is added until an admin presses Add. Closed the box? The top of the list
+            says &quot;{LIST_REVIEW.waiting(12, "person", "Invited")}&quot; with <strong>{LIST_REVIEW.waitingAction}</strong>. The card
+            also waits in <Open href="/help/review-and-approvals#what">Review</Open>, under {LIST_REVIEW.sectionAdd}.
           </li>
           <li>
             On a person&apos;s page, it can suggest a move: <strong>{LIST_WORDS.vizzySuggests}</strong> &quot;

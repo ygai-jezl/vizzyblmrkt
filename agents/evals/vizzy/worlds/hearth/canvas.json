@@ -120,7 +120,7 @@
         "status": "proposed",
         "url": "/admin/crm/lists/lst_p4b84dyyfakc?add=aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
         "warnings": [],
-        "summary": "That is 2 people not yet in Bread club tasting panel. I put one card in Review for an admin to add them. Nobody is added until then.",
+        "summary": "That is 2 people not yet in Bread club tasting panel. The card opens the list with them ready to add, and the list's page offers them too. Nobody is added until an admin adds them.",
         "card": {
           "kind": "list_entries",
           "id": "aa_e399ffdb88d5e9b9cfa4bbc44477d3649d1aad7c",
@@ -134,7 +134,7 @@
             }
           ],
           "warnings": 0,
-          "note": "Waits in Review for an admin.",
+          "note": "An admin adds them on the list.",
           "cta": "Open on the list"
         }
       }

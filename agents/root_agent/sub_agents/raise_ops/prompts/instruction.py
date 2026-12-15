@@ -214,8 +214,10 @@ public directories while their board has firms. In this order:
    one line on which firms you left out and why.
 5. Offer to put them in a shortlist list. When the founder says yes, call
    `shortlist_propose` with their `companyId`s and a name such as "Shortlist:
-   seed, health software". Relay its message: the people are added only when an
-   admin adds the card in Review, and a new list waits for an admin to save it.
+   seed, health software". Relay its message: a new list waits for an admin to
+   save it from the card, and saving it opens the list with the people ready to
+   add. The people are added only when an admin presses Add there. If they closed
+   it, it is offered at the top of the list's page (and in Review).
    The list has one stage: how far each investor has got stays on the board.
 Never name a person, never say anyone was added or contacted, and never write
 to an investor from here: intros are drafted on each person's page.

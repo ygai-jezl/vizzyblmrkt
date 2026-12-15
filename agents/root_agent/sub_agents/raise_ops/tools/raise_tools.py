@@ -437,11 +437,11 @@ def investor_fit_read(tool_context: ToolContext, where: Optional[list[dict]] = N
 
 
 def shortlist_propose(firm_ids: list[str], list_name: str, tool_context: ToolContext, stage: str = "", purpose: str = "") -> dict:
-    """Propose a shortlist: one card in Review to add the people at these firms to a People list.
+    """Propose a shortlist: one card to add the people at these firms to a People list.
 
     Only after the founder says yes to a shortlist. Name firms by their ids from investor_fit_read,
     never a person. When no list has that name yet, it fills in New list with one stage, Shortlisted,
-    for an admin to save; once saved, the card to add the people at those firms waits in Review.
+    for an admin to save; saving it opens the list with the people at those firms ready to add.
     How far each investor has got stays on the board's Stage. Nobody is added until an admin adds
     them.
 

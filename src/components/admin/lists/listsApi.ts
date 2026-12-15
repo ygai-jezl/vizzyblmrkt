@@ -53,6 +53,14 @@ export interface ListAnswer {
   counts: { total: number; stages: StageCount[]; archivedStages: number; stale: number };
   team: Team;
   canChange: boolean;
+  /** Vizzy's open add cards for this list (admins, LISTS_VIZZY_ENABLED): counts and the stage only. */
+  waiting?: WaitingAdd[];
+}
+
+export interface WaitingAdd {
+  id: string;
+  count: number;
+  stage: string;
 }
 
 export interface BoardColumnAnswer {
@@ -151,7 +159,7 @@ const at = (listId: string) => `/api/admin/lists/${encodeURIComponent(listId)}`;
 
 export const loadIndex = () => api<IndexAnswer>("/api/admin/lists");
 export const createList = (body: { template: ListTemplateKey; name?: string; description?: string | null; object?: RecordFieldObject; stages?: unknown[]; fields?: unknown[]; draftId?: string }) =>
-  api<{ list: ListDefinition; message: string; error?: string }>("/api/admin/lists", json("POST", body));
+  api<{ list: ListDefinition; message: string; addCard?: string; notice?: string; error?: string }>("/api/admin/lists", json("POST", body));
 export const loadList = (listId: string) => api<ListAnswer>(at(listId));
 export const saveList = (listId: string, body: Record<string, unknown>) => api<{ list: ListDefinition; message: string; error?: string }>(at(listId), json("PATCH", body));
 export const loadBoard = (listId: string) => api<BoardAnswer>(`${at(listId)}/board`);
@@ -182,6 +190,9 @@ export function errorWords(data: unknown): string {
 
 /** The list page's address, on the board or the table. */
 export const listHref = (listId: string, view?: "board" | "settings") => `/admin/crm/lists/${encodeURIComponent(listId)}${view ? `?view=${view}` : ""}`;
+
+/** The list page with one of Vizzy's add cards open as its Add box (the same address as addCardHref). */
+export const addHref = (listId: string, cardId: string) => `/admin/crm/lists/${encodeURIComponent(listId)}?add=${encodeURIComponent(cardId)}`;
 
 export const loadDraft = (id: string) => api<{ draft: ListDraft; error?: string }>(`/api/admin/lists/drafts/${encodeURIComponent(id)}`);
 export const dismissDraft = (id: string) => api<{ dismissed?: boolean; error?: string }>(`/api/admin/lists/drafts/${encodeURIComponent(id)}`, { method: "DELETE" });

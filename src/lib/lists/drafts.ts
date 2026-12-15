@@ -27,9 +27,9 @@ import { COMPANY_ID, FIRMS_MAX } from "./sources";
  * - Investors that fit (RAISE_SHORTLIST_ENABLED, for a brand with the Raise kit): a new People list
  *   can carry the firms Vizzy shortlisted (`addFirms`, their ids, never a person), each one the
  *   brand's own. It starts with one stage, Shortlisted: progress stays on the board's Stage. Once an
- *   admin saves it, one card to add the people at those firms waits in Review, as
- *   propose_list_entries makes it, and the save's message says so; nobody is added until an admin
- *   adds them.
+ *   admin saves it, one card to add the people at those firms is made, as propose_list_entries
+ *   makes it, and the save opens the new list with that card's Add box, so the admin decides there
+ *   without going to Review (where the card also waits). Nobody is added until an admin adds them.
  * - A change to a list names the list (target `list`); a new list names the brand.
  */
 
@@ -222,20 +222,26 @@ export async function closeListDraft(ctx: TenantContext, id: string, listId: str
 
 /**
  * Close a new list's draft once it is saved (closeListDraft), then, for a draft that carried firms
- * (investors that fit), put one card in Review to add the people at those firms to the list, while
- * the brand still has it. `notice` is what the save says about that card, in plain words: there, or
- * why not. Nobody is added until an admin adds them.
+ * (investors that fit), make one card to add the people at those firms to the list, while the brand
+ * still has it. `cardId` is that card, for the save to open on the new list as its Add box (it also
+ * waits in Review). `notice` is what the save says about that card, in plain words: there, or why
+ * not. Nobody is added until an admin adds them.
  */
-export async function closeListDraftWithShortlist(ctx: TenantContext, id: string, listId: string, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<{ closed: boolean; notice: string | null }> {
+export async function closeListDraftWithShortlist(
+  ctx: TenantContext,
+  id: string,
+  listId: string,
+  deps: { db?: FirestoreLike; nowMs?: number } = {},
+): Promise<{ closed: boolean; notice: string | null; cardId: AgentActionId | null }> {
   // Read before closing clears the details.
   const a = isAgentActionId(id) ? await getAgentAction(ctx, id, { db: deps.db }) : null;
   const then = ThenSchema.safeParse(a?.proposal);
   const closed = await closeListDraft(ctx, id, listId, deps);
-  if (!closed || !then.success) return { closed, notice: null };
-  if (!(await shortlistOnFor(ctx))) return { closed, notice: SHORTLIST_WORDS.off };
+  if (!closed || !then.success) return { closed, notice: null, cardId: null };
+  if (!(await shortlistOnFor(ctx))) return { closed, notice: SHORTLIST_WORDS.off, cardId: null };
   const r = await proposeListEntries(ctx, { list: listId, source: { kind: "firms", firms: then.data.then.firms } }, { db: deps.db, nowMs: deps.nowMs }).catch(() => null);
-  if (r?.ok && r.kind === "add") return { closed, notice: SHORTLIST_WORDS.cardWaiting(r.count) };
-  return { closed, notice: SHORTLIST_WORDS.notAdded };
+  if (r?.ok && r.kind === "add") return { closed, notice: SHORTLIST_WORDS.cardWaiting(r.count), cardId: r.action.id };
+  return { closed, notice: SHORTLIST_WORDS.notAdded, cardId: null };
 }
 
 /** Dismiss a draft: declined, with its details cleared. False when it is no longer open. */

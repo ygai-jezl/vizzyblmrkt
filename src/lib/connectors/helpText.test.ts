@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { NO_AGENT_GRANT } from "./agentApi";
-import { connectedDataHelp, connectorHelp, filesGrantsLine, GRANTS_HELP, SHARE_ACCESS_HELP, SIGN_IN_HELP, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
+import { BETA_HELP, connectedDataHelp, connectorHelp, filesGrantsLine, GRANTS_HELP, SHARE_ACCESS_HELP, SIGN_IN_HELP, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
@@ -21,6 +21,9 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
 describe("the connected data help words", () => {
   it("covers every connector the build knows, whatever its switch says", () => {
     expect(connectedDataHelp().connectors.map((c) => c.id)).toEqual(allConnectors().map((m) => m.id));
+    // What the Beta tag means shows only while a connector is in beta (Papermark is today).
+    expect(connectedDataHelp().betaNote).toBe(BETA_HELP);
+    expect(connectedDataHelp([parseManifest(cloudflareManifest)]).betaNote).toBeNull();
   });
 
   it("takes Cloudflare's token steps, permission, numbers and disconnect from its manifest", () => {

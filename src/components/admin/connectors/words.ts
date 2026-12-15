@@ -151,8 +151,6 @@ export function betaLine(name: string, reason: string): string {
   return `The ${name} connector is in beta. ${reason} ${BETA_ASK}`;
 }
 
-/** The help page's one line on what the Beta tag means, under its Status table, while a connector is in beta. */
-export const BETA_HELP = "A Beta tag marks a connector that is still new. That tool's section above says why.";
 export const BUTTON =
   "inline-flex items-center justify-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 export const BUTTON_PRIMARY =

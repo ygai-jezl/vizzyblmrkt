@@ -47,7 +47,7 @@ export const papermarkManifest: ConnectorManifestInput = {
   planNeeded: "Papermark's Business or Data Rooms plan includes it.",
   // Papermark's API needs a paid plan, so nothing here has met a real account yet: the first brand
   // that connects one confirms the tool names, arguments and result paths noted above.
-  beta: "It was built from Papermark's own documentation and not yet tried with a real Papermark account.",
+  beta: "It was built from Papermark's own documentation and not yet tried with a real account.",
   category: "fundraising",
   publisher: "yougrow",
   switch: "CONNECTOR_PAPERMARK_ENABLED",

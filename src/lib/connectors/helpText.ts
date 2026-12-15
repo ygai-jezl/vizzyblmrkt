@@ -336,9 +336,14 @@ export interface ConnectedDataHelp {
   health: typeof HEALTH_HELP;
   healthOrder: ReadonlyArray<HealthState | "disconnected">;
   grants: readonly string[];
+  /** What the Beta tag means, under the Status table, while a connector is in beta; else null. */
+  betaNote: string | null;
   /** The messages people see, quoted on the page. */
   messages: typeof CONNECTOR_ERRORS;
 }
+
+/** What the Beta tag means. The page shows it under its Status table, after the connector sections. */
+export const BETA_HELP = "A Beta tag marks a connector that is still new. That tool's section above says why.";
 
 /** Everything the help page says, for every connector this build knows. */
 export function connectedDataHelp(manifests: readonly ConnectorManifest[] = allConnectors()): ConnectedDataHelp {
@@ -352,6 +357,7 @@ export function connectedDataHelp(manifests: readonly ConnectorManifest[] = allC
     health: HEALTH_HELP,
     healthOrder: [...HEALTH_STATES, "disconnected"],
     grants: manifests.some(givesFiles) ? [...GRANTS_HELP, filesGrantsLine(manifests.filter(givesFiles).map((m) => m.name))] : GRANTS_HELP,
+    betaNote: manifests.some((m) => m.beta) ? BETA_HELP : null,
     messages: CONNECTOR_ERRORS,
   };
 }

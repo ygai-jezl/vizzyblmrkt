@@ -135,7 +135,7 @@ const writes = (names: readonly string[]) => names.filter((t) => /^(?:create|upd
 
 describe("the Papermark manifest", () => {
   it("is in beta until a real Papermark account has been tried, and its listing and help say so", () => {
-    expect(manifest.beta).toBe("It was built from Papermark's own documentation and not yet tried with a real Papermark account.");
+    expect(manifest.beta).toBe("It was built from Papermark's own documentation and not yet tried with a real account.");
     expect(listingOf(manifest).beta).toBe(manifest.beta);
     expect(connectorHelp(manifest).beta).toBe(manifest.beta);
   });

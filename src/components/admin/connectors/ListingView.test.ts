@@ -136,7 +136,7 @@ describe("a Listing in beta", () => {
     const text = textOf(html({ listing: pm }));
     expect(text).toContain(`Built by YouGrow · Fundraising · Ready · ${BETA_LABEL}`);
     expect(text).toContain(`${pm.summary} ${betaLine("Papermark", pm.beta!)}`);
-    expect(betaLine("Papermark", pm.beta!)).toBe("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real Papermark account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(betaLine("Papermark", pm.beta!)).toBe("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
     expect(dashesIn(betaLine("Papermark", pm.beta!))).toEqual([]);
     expect(aiTellsIn(betaLine("Papermark", pm.beta!))).toEqual([]);
     const cf = textOf(html({ listing: CF }));

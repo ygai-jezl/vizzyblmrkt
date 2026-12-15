@@ -63,6 +63,8 @@ interface Shell {
   roomVizzy: boolean;
   /** Pick from Drive in the data room (isRoomDriveEnabled(), from the server), for the How to drawer. */
   roomDrive: boolean;
+  /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server), for the How to drawer. */
+  roomViews: boolean;
   /** Google Drive files in a programme's Knowledge (isKnowledgeDriveEnabled(), from the server), for the How to drawer. */
   knowledgeDrive: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
@@ -214,6 +216,7 @@ export function ShellProvider({
   roomQuestions = false,
   roomVizzy = false,
   roomDrive = false,
+  roomViews = false,
   knowledgeDrive = false,
   applicationsVizzy = false,
   views = false,
@@ -311,6 +314,8 @@ export function ShellProvider({
   roomVizzy?: boolean;
   /** Pick from Drive in the data room (isRoomDriveEnabled(), from the server): the data room's and Connected data's help say so. */
   roomDrive?: boolean;
+  /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server): the data room's and Send the room's help say so. */
+  roomViews?: boolean;
   /** Google Drive files in a programme's Knowledge (isKnowledgeDriveEnabled(), from the server): the knowledge and Connected data help say so. */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server): the applications help says so. */
@@ -495,6 +500,7 @@ export function ShellProvider({
       roomQuestions,
       roomVizzy,
       roomDrive,
+      roomViews,
       knowledgeDrive,
       applicationsVizzy,
       views,
@@ -544,7 +550,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

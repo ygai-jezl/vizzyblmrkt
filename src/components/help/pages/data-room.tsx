@@ -2,18 +2,21 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "@/lib/raise/room/flags";
-import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
+import { CONNECTED_COPY } from "@/components/admin/connectors/words";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
  * /help/data-room, shown only while RAISE_ROOM_ENABLED is on. The tab's words are quoted from
  * src/lib/raise/room/words.ts, so the page says what the screen says. The examples use a made-up
  * app, Acme. With RAISE_ROOM_VIZZY_ENABLED (`roomVizzy`), a section on asking Vizzy about the room.
  * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), how to pick a file from Google Drive, what
- * the room keeps and checks about it, and its lines and messages.
+ * the room keeps and checks about it, and its lines and messages. With RAISE_ROOM_VIEWS_ENABLED
+ * (`roomViews`, isRoomViewsEnabled), who opened an item's Papermark link and what is kept about them.
  */
-export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled(), roomDrive = isRoomDriveEnabled() }: HelpBodyProps = {}) {
+export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled() }: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
+  const VW = ROOM_VIEWS_WORDS;
   return (
     <article>
       <H1>Data room</H1>
@@ -85,6 +88,13 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
             people you add), never who by name. YouGrow never changes who can open a file.
           </li>
         ) : null}
+        {roomViews ? (
+          <li>
+            For an item in Papermark: how many times its link was opened and by how many people, and, when your YouGrow names people
+            from connected tools, which of your own people opened it. Each is kept as a link to their page in People, never their name
+            or email. <Open href="#papermark-views">Who opened a Papermark link</Open> has the rest.
+          </li>
+        ) : null}
         <li>Your team sees the room. Only admins change it.</li>
         {roomChat ? (
           <li>
@@ -154,6 +164,48 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
         </>
       ) : null}
 
+      {roomViews ? (
+        <>
+          <H2 id="papermark-views">Who opened a Papermark link</H2>
+          <P>
+            For an item whose file lives in {ROOM_WHERE_WORDS.papermark}, the Room tab shows under it how often its link was opened, for
+            example &quot;{VW.opened(7, 3)}&quot;. When your YouGrow names people from connected tools, a second line names the people in
+            your People who opened it, with when and for how long, for example &quot;{VW.person("Ada Example", "2 days ago", "4 min")} ·{" "}
+            {VW.more(2)}&quot;.
+          </P>
+          <UL>
+            <li>
+              YouGrow reads it from a Papermark connection on Settings › Connections › Connected that has both{" "}
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, and finds the item by its exact
+              link.
+            </li>
+            <li>
+              It checks when someone opens the Room tab, for up to 3 items not checked for an hour, and when an admin presses{" "}
+              <strong>{VW.checkAgain}</strong>.
+            </li>
+            <li>
+              Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;:
+              YouGrow keeps no email address or name for them.
+            </li>
+            <li>
+              A person is kept as a link to their page in People, and their name is read from there each time. Delete someone from
+              People and they drop off the item.
+            </li>
+            <li>A person&apos;s page shows the items they opened, for example &quot;{VW.personOpened(VW.personItem("Pitch deck", "2 days ago", "4 min"))}&quot;.</li>
+            <li>A data room link in Papermark has no totals, so the first line says so. The people who opened it are still named.</li>
+            <li>Pasting another link on the item, or choosing another place for where it lives, drops the last check.</li>
+          </UL>
+          <Messages
+            rows={[
+              [VW.needsEmail, "Papermark only knows who someone is when they type their email. Turn on Require email on that link in Papermark."],
+              [VW.noTotals, "Papermark counts views for a document link only. Who opened it is still shown when your YouGrow names people."],
+              [VW.notListed, "Check the item has the link Papermark gives you for sharing, from the account you connected."],
+              [VW.noConnection, `Connect Papermark from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+            ]}
+          />
+        </>
+      ) : null}
+
       {roomVizzy ? (
         <>
           <H2 id="ask-vizzy">Ask Vizzy about your room</H2>
@@ -167,6 +219,12 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
               <li>
                 For a file picked from Drive, Vizzy reads its name, kind and edit date and the line under it from the last check, such as
                 &quot;{D.link}&quot;, and tells you about a warning. It never sees the file&apos;s link and never changes who can open it.
+              </li>
+            ) : null}
+            {roomViews ? (
+              <li>
+                For an item in Papermark, Vizzy reads the same lines about who opened its link, from the last check. It never sees an
+                email address.
               </li>
             ) : null}
             <li>
@@ -196,6 +254,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
         <li>The count at the top goes up as you mark items Ready.</li>
         {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
         {roomDrive ? <li>A file you pick from Drive shows its name and &quot;{D.checked("just now")}&quot; under its item.</li> : null}
+        {roomViews ? <li>An item with a Papermark link shows how often it was opened and &quot;{VW.checked("just now")}&quot; under it.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>
@@ -224,6 +283,12 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
                 ],
                 [ROOM_MESSAGES.drive_later!, "Too many requests at once, at Google or within YouGrow's own limits, or Google didn't answer in time. Nothing was changed."],
                 [ROOM_MESSAGES.no_file!, "Someone pasted another link on the item since the page loaded."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(roomViews
+            ? ([
+                [ROOM_MESSAGES.no_papermark_link!, "Someone changed the item's link, or where it lives, since the page loaded."],
+                [ROOM_MESSAGES.views_later!, "Papermark allows only so many calls a minute. Nothing was changed."],
               ] as Array<[string, string]>)
             : []),
         ]}

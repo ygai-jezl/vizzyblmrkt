@@ -467,7 +467,7 @@ An organisation's own link to an outside source of numbers (Connectors 3, ADR-00
 
 ### Connector stream (`connector_stream`)
 
-Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every built stream is about the brand's own site, never a person (a stream marked personal is refused until the data processing agreement covers it).
+Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every collected stream is about the brand's own site, never a person: a personal stream is never collected, and is read live only while the copy reads personal data from connectors.
 
 - Status: built
 - Home: the brand's region

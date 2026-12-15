@@ -282,6 +282,13 @@ so turn it on by hand once you have read this.
   Analytics Read and Account Analytics Read), presses Check and picks the site's zone from the
   list. Account Analytics Read is asked for so later features don't need a new token; nothing reads
   with it today. A token without Zone Read can still connect with the site's Zone ID typed in.
+- Papermark (`CONNECTOR_PAPERMARK_ENABLED`, with `CONNECTOR_MCP_ENABLED`) reads a team's share links
+  from Papermark's own MCP server. An admin pastes an API token made with the Read Only preset; the
+  API comes with Papermark's Business and Data Rooms plans. Nothing is kept: each read is live.
+- `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
+  a Papermark link. Turn it on only once your privacy notice and data processing terms name that
+  data. A person is shown only when they are already one of the brand's people; anyone else is
+  counted and never shown. Off, those connectors still connect and read everything else.
 - To change the vault key: add a new version of `connectors-vault-key`, set the old value as
   `CONNECTORS_VAULT_KEY_PREVIOUS` (a secret too), roll out, then run
   `npx tsx scripts/reseal-connector-secrets.ts` as a dry run and again with `--apply`. Remove

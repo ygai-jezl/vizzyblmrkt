@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -209,17 +209,21 @@ export default function ConnectedDataHelp({
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
+  // Vizzy reads the numbers of a connector that says so (vizzy.read); the rest feed features only.
+  const forVizzy = numbers.filter((c) => c.vizzy);
   const files = help.connectors.filter((c) => c.gives === "files");
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
+  const papermark = help.connectors.some((c) => c.id === "papermark");
   const health = help.health;
   return (
     <article>
       <H1>Connected data</H1>
       <Lead>
         Bring numbers from {names(numbers)} into YouGrow, read live when you
-        {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
+        {connectorsChat && forVizzy.length === numbers.length ? " or Vizzy ask" : " ask"}.
+        {connectorsChat && forVizzy.length && forVizzy.length < numbers.length ? ` Vizzy reads those from ${names(forVizzy)}.` : null} Each connection shows exactly what it reads, and admins choose who can read it.
         {files.length
           ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
           : null}
@@ -237,6 +241,7 @@ export default function ConnectedDataHelp({
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
+            {papermark ? <li>For Papermark: a Business or Data Rooms plan, and an API token made with the Read Only preset</li> : null}
             {files.length ? <li>For Google Drive and Slides: a Google account with the files you want to use</li> : null}
           </>
         }
@@ -547,6 +552,11 @@ export default function ConnectedDataHelp({
             `Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again.${stripe ? " For Stripe, the key is for another Stripe account: paste a key from the account you connected." : ""}`,
           ],
           ...(stripe ? ([[help.messages.query_refused, "For Stripe, the key may be missing a permission: give it Data, Metrics Read and Accounts Read in Stripe, then press Check now."]] as Array<[string, string]>) : []),
+          ...help.connectors.flatMap((c): Array<[string, string]> =>
+            c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
+          ),
+          [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
+          ...(papermark ? ([[PEOPLE_UNAVAILABLE, "Try again in a minute. Nothing about anyone was shown or kept."]] as Array<[string, string]>) : []),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

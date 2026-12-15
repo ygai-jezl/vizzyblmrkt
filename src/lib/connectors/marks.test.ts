@@ -55,11 +55,17 @@ const googleFiles = [GOOGLE_SIGN_IN.light, GOOGLE_SIGN_IN.dark];
 const named = [...connectorFiles, ...googleFiles];
 
 describe("the connector marks", () => {
-  it.each(manifests.map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
-    expect(m.icon, id).toBeTruthy();
+  it.each(manifests.filter((m) => m.icon).map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
     for (const file of iconFiles(m.icon!)) {
       expect(file.startsWith(`/marks/connectors/${id}/`), file).toBe(true);
       expect(statSync(join(PUBLIC, file)).isFile(), file).toBe(true);
+    }
+  });
+
+  it("keeps the two letters for a connector with no mark yet, and an empty folder for none", () => {
+    for (const m of manifests.filter((x) => !x.icon)) {
+      expect(m.initials, m.id).toMatch(/^[A-Z0-9]{2}$/);
+      expect(filesUnder(MARKS).some((f) => f.startsWith(`/marks/connectors/${m.id}/`)), m.id).toBe(false);
     }
   });
 

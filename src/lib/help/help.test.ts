@@ -17,7 +17,7 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
@@ -355,7 +355,7 @@ function isAppMessage(message: string): boolean {
   // The data room's lines from the last check Drive answered, built with a made-up day.
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
   return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
+    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
   );
 }
 
@@ -1137,6 +1137,15 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
+  it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
+    const text = md(true);
+    expect(text).not.toContain("read live when you or Vizzy ask");
+    const line = text.split("\n").find((l) => l.includes("Vizzy reads those from"))!;
+    expect(line).toContain("Cloudflare");
+    expect(line.split("Vizzy reads those from")[1]).not.toContain("Papermark");
+    expect(md(false)).not.toContain("Vizzy reads those from");
+  });
+
   it("has a Vizzybl section from its manifest: the key's steps, what it never does, and its quoted messages (ADR-0019)", () => {
     const text = md(true);
     expect(text).toMatch(/^## Vizzybl$/m);
@@ -1185,7 +1194,9 @@ describe("Connected data", () => {
     const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
-      expect(heading, c.id).toContain(`<img src="${c.icon!.light}" alt=""`);
+      // A connector with no mark yet shows its name alone.
+      if (c.icon) expect(heading, c.id).toContain(`<img src="${c.icon.light}" alt=""`);
+      else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);
     }
     const text = md(true);

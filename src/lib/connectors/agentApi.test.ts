@@ -3,7 +3,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { numberKeys } from "@/lib/metrics/meanings";
 import type { ConnectionGrant, DataConnection } from "@/lib/types/dataConnection";
-import { agentConnections, agentLiveRead, FILES_NOT_NUMBERS, NO_AGENT_GRANT } from "./agentApi";
+import { agentConnections, agentLiveRead, agentReadable, AGENT_BY, FILES_NOT_NUMBERS, NO_AGENT_GRANT } from "./agentApi";
+import { LIVE_BY } from "./manifest";
 import type { ConnectorActor } from "./grants";
 import { connect, setGrants } from "./service";
 
@@ -153,5 +154,22 @@ describe("read_connected_live", () => {
     const r = await agentLiveRead(A, forAdmin, { connectionId: id, stream: "zone_daily", from: "2026-11-20", to: "2026-11-20" }, deps);
     expect(r).toEqual({ status: 502, body: { error: "token_refused", message: "Cloudflare turned the token down. Vizzy can't read it until you reconnect." } });
     expect(transport).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("what Vizzy's generic reads may read", () => {
+  const numbers = { shape: "numbers" as const, personal: false, liveBy: ["day" as const], mcp: undefined };
+  it("reads numbers for the whole account only, never people, records, events or one id", () => {
+    expect(agentReadable(numbers)).toBe(true);
+    expect(agentReadable({ ...numbers, personal: true })).toBe(false);
+    expect(agentReadable({ ...numbers, shape: "events" })).toBe(false);
+    expect(agentReadable({ ...numbers, shape: "records" })).toBe(false);
+    expect(agentReadable({ ...numbers, liveBy: ["link"] })).toBe(false);
+    const forOne = { tool: "totals", fill: { link_id: "id" as const }, rows: "$", keys: {}, measures: {} };
+    expect(agentReadable({ ...numbers, liveBy: ["link", "day"], mcp: forOne })).toBe(false);
+  });
+
+  it("knows the groupings Vizzy's tools know, and no grouping by link or person", () => {
+    expect([...AGENT_BY]).toEqual(LIVE_BY.filter((b) => b !== "link" && b !== "person"));
   });
 });

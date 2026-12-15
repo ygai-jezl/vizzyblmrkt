@@ -70,9 +70,10 @@ describe("which connectors an answer read", () => {
     for (const m of MANIFESTS) {
       const s = chatSourceOf(m.id)!;
       expect(s.name).toBe(m.name);
-      expect(s.icon).toEqual(m.icon);
-      expect(s.home).toBe(m.home);
-      expect(s.home, m.id).toMatch(/^https:\/\//);
+      expect(s.icon).toEqual(m.icon ?? null);
+      expect(s.home).toBe(m.home ?? null);
+      // Every connector Vizzy reads links its answers to the tool's own dashboard.
+      if ((m.uses as readonly string[]).includes("vizzy.read")) expect(s.home, m.id).toMatch(/^https:\/\//);
     }
     expect(chatSourceOf("nope")).toBeNull();
   });

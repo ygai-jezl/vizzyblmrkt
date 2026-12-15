@@ -6,8 +6,8 @@ import { isConnectorsCollectEnabled } from "./flags";
 import { feedsPlanning, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
-import { LIVE_BY_JOINS, LIVE_LIMITS, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
-import { needsPage } from "./mcp/result";
+import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
+import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
 import { getConnector } from "./registry";
 import { readLiveFor, type ServiceDeps, type ServiceResult } from "./service";
@@ -33,6 +33,12 @@ import { readableOnly } from "./sources";
  * - A feature that has already chosen its connection (coverage picks one a kind) names it in
  *   `connectionIds`, so no other is read. With `keptOnly` nothing is read live: a connection with
  *   no kept doc for the period gives no read and no failure, and no provider is called.
+ * - Numbers are read unless the ask names another shape: the provider's records (its links), or
+ *   people's events. A stream about people is read only when the ask says the feature shows the
+ *   brand's own people (`personal`), and only while this copy offers it (registry.ts); its rows name
+ *   each person by contact id, never by email, and say how many weren't in the brand
+ *   (unmatchedPeople). A stream read for one of the provider's ids (a link's totals) is read only
+ *   when the ask gives the id, and only such a stream then.
  *
  * Search Console's planning lines (src/lib/connectors/signals/planning.ts) still read its manifest
  * directly; they move onto this reader next.
@@ -49,10 +55,16 @@ export interface UseAsk {
    * read live: no kept doc holds them, so with `keptOnly` they read nothing.
    */
   period: LivePeriod | { from: string; to: string };
-  /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows. */
+  /** Rows wanted from each connection, at most LIVE_LIMITS.maxRows (a list in pages up to its own cap, rowsCapOf). */
   limit?: number;
   /** Only these connections, when set: the ones a feature's coverage chose. The other rules still apply. */
   connectionIds?: readonly string[];
+  /** The rows wanted: numbers (the default), the provider's records, or people's events. */
+  shape?: "numbers" | "records" | "events";
+  /** One of the provider's own ids, for a stream read for one thing only (a link's totals). */
+  id?: string;
+  /** True for a feature that shows the brand's own people: only then is a stream about people read. */
+  personal?: boolean;
 }
 
 export interface UseRow {
@@ -77,6 +89,8 @@ export interface UseRead {
   notes: string[];
   /** The meaning of every number in rows. */
   meanings: Partial<Record<MeaningKey, Meaning>>;
+  /** For a stream about people: how many weren't in this brand, so their rows are left out. */
+  unmatchedPeople?: number;
 }
 
 export interface UseResult {
@@ -122,9 +136,23 @@ export async function connectionIdsForUse(ctx: TenantContext, use: ConnectorUse,
 }
 const ROLLED: Partial<Record<LivePeriod, RolledSpan>> = { last_28_days: "r28", last_90_days: "r90" };
 
-/** The stream of a manifest that gives every number asked for, grouped as asked, and is read for the whole account. */
-export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by">): ProducedStream | null {
-  return m.produces.find((p) => !p.personal && p.liveBy.includes(ask.by) && ask.measures.every((k) => p.measures.includes(k)) && !needsPage(p.mcp)) ?? null;
+/**
+ * The stream of a manifest that gives the rows asked for: of the shape asked (numbers by default),
+ * every number asked for, grouped as asked, about people only when the ask may read them, and read
+ * for the whole account or, when the ask gives an id, for that one thing.
+ */
+export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "personal">): ProducedStream | null {
+  return (
+    m.produces.find(
+      (p) =>
+        p.shape === (ask.shape ?? "numbers") &&
+        (!p.personal || ask.personal === true) &&
+        p.liveBy.includes(ask.by) &&
+        ask.measures.every((k) => p.measures.includes(k)) &&
+        !needsPage(p.mcp) &&
+        needsId(p.mcp) === (ask.id !== undefined),
+    ) ?? null
+  );
 }
 
 /** A key's name in a feature's eyes: the shared key it joins on, else its own. */
@@ -143,8 +171,8 @@ function numbersOf(stream: ProducedStream, from: Record<string, unknown>): UseRo
 /** The kept rolled doc for the period, as rows, or null when the stream doesn't keep it. */
 async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: ProducedStream, ask: UseAsk, deps: UseDeps): Promise<Omit<UseRead, "connectionId" | "connectorId" | "connector" | "stream" | "meanings"> | null> {
   const span = typeof ask.period === "string" ? ROLLED[ask.period] : undefined;
-  // A month is never collected: a kept day is one day's totals.
-  const by = ask.by === "month" ? null : ask.by;
+  // A month is never collected (a kept day is one day's totals), nor a link or a person.
+  const by = (COLLECT_BY as readonly string[]).includes(ask.by) ? (ask.by as (typeof COLLECT_BY)[number]) : null;
   if (!span || !by || !stream.collect || !stream.collect.by.includes(by) || !conn.collect || !isConnectorsCollectEnabled()) return null;
   const doc = await readSnapshot(ctx, rolledId(conn.id, conn.collect.gen, stream.stream, by, span), deps);
   if (!doc || !doc.window) return null;
@@ -174,7 +202,8 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     if (kept) return { read: { ...base, ...kept } };
     if (deps.keptOnly) return null;
     const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
-    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, LIVE_LIMITS.maxRows) }, deps).catch(
+    const query = { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) };
+    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, query, deps).catch(
       (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
     );
     if (!r.ok) return { failed: { connectionId: conn.id, code: r.error } };
@@ -184,7 +213,9 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
       for (const k of stream.keys) keys[keyName(stream, k)] = typeof row[k] === "string" ? (row[k] as string) : null;
       return { keys, m: numbersOf(stream, row) };
     });
-    return { read: { ...base, from: "live", period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone }, rows, more: a.more, notes: a.notes } };
+    return {
+      read: { ...base, from: "live", period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone }, rows, more: a.more, notes: a.notes, ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}) },
+    };
   };
   // Every connection at once: each read is its own provider's, and one slow one never holds up the rest.
   const settled = await Promise.allSettled(conns.map(readOne));

@@ -45,6 +45,7 @@ export const CATEGORY_GROUPS: ReadonlyArray<{ id: string; label: string; categor
   { id: "shop", label: "Shop", categories: ["shop"] },
   { id: "payments", label: "Payments and sales", categories: ["payments"] },
   { id: "files", label: "Files and documents", categories: ["files"] },
+  { id: "fundraising", label: "Fundraising", categories: ["fundraising"] },
 ];
 
 /** The display group a manifest's category falls in; one this build doesn't know shows as itself. */
@@ -334,9 +335,13 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
-  const reads = chat
-    ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
-    : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;
+  // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
+  const produces = listing.produces ?? [];
+  const rows = Math.max(LIVE_LIMITS.maxRows, ...produces.map((p) => p.rows ?? 0));
+  // Days only where some stream is read for days; a list as it stands now has none.
+  const dated = !produces.length || produces.some((p) => p.dated !== false);
+  const span = dated ? `up to ${LIVE_LIMITS.maxDays} days and ${rows} rows` : `up to ${rows} rows`;
+  const reads = chat && listing.uses?.includes("vizzy.read") ? `Vizzy reads ${span} at a time.` : dated ? `Each read covers ${span}.` : `Each read gives ${span}.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
@@ -503,7 +508,10 @@ export const CONNECTED_COPY = {
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
 /** The fields that name a connection in words. */
-type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge">;
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge"> & Partial<Pick<ConnectionView, "connectorId">>;
+
+/** True when a connection's account is its connector's own id: the provider names no account, so there is nothing more to say. */
+export const accountIsConnector = (c: Partial<Pick<ConnectionView, "connectorId" | "details">>) => !!c.connectorId && c.details?.account === c.connectorId;
 
 /**
  * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
@@ -512,7 +520,7 @@ type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives
  */
 export function readsWords(c: Named): string {
   if (c.label && c.label !== c.connectorName) return c.label;
-  if (c.gives === "files") return "";
+  if (c.gives === "files" || accountIsConnector(c)) return "";
   return c.details?.account ? accountWords(c.details.account) : "";
 }
 

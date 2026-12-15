@@ -22,6 +22,11 @@ describe("connection health", () => {
     }
   });
 
+  it("leaves health alone when one item asked for isn't there", () => {
+    expect(healthAfterFailure(ok, "item_not_found", NOW)).toBeNull();
+    expect(healthAfterFailure({ ...ok, failures: 4 }, "item_not_found", NOW)).toBeNull();
+  });
+
   it("pauses after a provider's rate limit, for its Retry-After within 1 to 60 minutes", () => {
     expect(healthAfterFailure(ok, "rate_limited", NOW)!.health.pausedUntil).toBe("2026-11-21T10:15:00.000Z");
     expect(healthAfterFailure(ok, "rate_limited", NOW, 5)!.health.pausedUntil).toBe("2026-11-21T10:01:00.000Z");

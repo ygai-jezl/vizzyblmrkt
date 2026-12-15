@@ -20,7 +20,7 @@ import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
 import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
-import { getConnector, knownConnector, listConnectors, readyMethods, withOfferedUses } from "./registry";
+import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken } from "./google";
@@ -313,6 +313,11 @@ export interface ConnectionView {
   connectorOn: boolean;
   /** What it gives: numbers to read, or files a person picks (Google Drive and Slides). */
   gives: "numbers" | "files";
+  /**
+   * True while this copy reads its picked files' text into Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED,
+   * its manifest's whileOn.knowledge): Disconnect's confirm then says that text stays. Absent otherwise.
+   */
+  feedsKnowledge?: true;
   label: string;
   status: DataConnection["status"];
   /** `since`: when the failures in a row began, or null. */
@@ -423,6 +428,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
     gives: files ? "files" : "numbers",
+    ...(files && known?.whileOn?.knowledge && offeredNow().knowledge ? { feedsKnowledge: true as const } : {}),
     // A files connection's label is its signer's Google address: admins only, everyone else sees the tool.
     label: files && !details ? (known?.name ?? conn.connectorId) : conn.label,
     status: conn.status,
@@ -1573,7 +1579,9 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
     const connection = after ? viewOf(after, actor, nowOf(deps)) : r.value;
     return { ok: true, status: 200, value: { connection, revoked: false, addressDeleted: deleted, message: deleted ? ADDRESS_DELETED_MESSAGE : ADDRESS_KEPT_MESSAGE } };
   }
-  const m = knownConnector(r.value.connectorId);
+  // Its Disconnect words as offered now: Drive's say the text read into Knowledge stays, while Knowledge is on.
+  const known = knownConnector(r.value.connectorId);
+  const m = known ? withOfferedUses(known) : null;
   return { ok: true, status: 200, value: { connection: r.value, revoked, addressDeleted: null, message: revoked ? REVOKED_MESSAGE : keptAtGoogle ? KEPT_AT_GOOGLE_MESSAGE : (m?.disconnect ?? "Disconnected.") } };
 }
 

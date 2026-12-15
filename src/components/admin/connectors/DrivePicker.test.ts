@@ -158,6 +158,19 @@ describe("a Google Drive and Slides connection on Connected", () => {
     expect(listingBanner({ status: "connected", reason: null, reconnected: true, paused: true })).toEqual({ tone: "ok", text: LISTING_COPY.reconnectedBanner });
   });
 
+  it("says in Disconnect's confirm that text read into Knowledge stays, only while the connection feeds Knowledge", () => {
+    const kept = "Text read into Knowledge stays until you delete its source.";
+    expect(confirmDisconnectWords(DRIVE)).toBe("Disconnect Google Drive and Slides for alex@example.com? YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are.");
+    expect(confirmDisconnectWords({ ...DRIVE, feedsKnowledge: true })).toBe(
+      `Disconnect Google Drive and Slides for alex@example.com? YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are. ${kept}`,
+    );
+    // The same words as the note after it, from the manifest.
+    expect(googleDriveManifest.whileOn.knowledge.disconnect).toContain(kept);
+    // A numbers connection's confirm never mentions it.
+    const zone = connectionView({ connectorId: "cloudflare", connectorName: "Cloudflare", label: "acme.example" });
+    expect(confirmDisconnectWords({ ...zone, feedsKnowledge: true })).not.toContain("Knowledge");
+  });
+
   it("never shows the signer's Google id when Google gave no address, on the card, in its words or in a banner", () => {
     // Drive's about.get may answer with no address: the label is then the connector's name.
     const bare = { ...DRIVE, label: "Google Drive and Slides" };
@@ -364,6 +377,9 @@ describe("a Google Drive and Slides connection on Connected", () => {
       healthLine(paused, NOW)!,
       manageHintOf(DRIVE, { collect: true, planning: true }),
       confirmDisconnectWords(DRIVE),
+      confirmDisconnectWords({ ...DRIVE, feedsKnowledge: true }),
+      googleDriveManifest.whileOn.knowledge.disconnect,
+      ...googleDriveManifest.whileOn.knowledge.shares.flatMap((l) => [l.what, l.detail, l.where]),
       ...activity,
       ...activityOf([{ ...DRIVE, details: { ...DRIVE.details!, recent: [{ kind: "failed", code: "account_refused", by: "usr_alex", at: NOW.toISOString() }] } }]).map((r) => r.text),
       ...Object.values(DRIVE_COPY).flatMap((v) => (typeof v === "string" ? [v] : [])),

@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -20,7 +20,8 @@ export default function InvestorIntrosHelp({
   deckLooks = isRaiseDeckLooksEnabled(),
   lookResults = isRaiseLookResultsEnabled(),
   introKeep = isRaiseIntroKeepEnabled(),
-}: HelpBodyProps & { introKeep?: boolean } = {}) {
+  messageHistory = isRaiseMessageHistoryEnabled(),
+}: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
   return (
@@ -119,17 +120,30 @@ export default function InvestorIntrosHelp({
               Your draft is saved on their record a moment after you stop typing, and <strong>{INTRO_WORDS.saved}</strong> shows
               when it is. Leave the page and come back: it is still there.
             </li>
-            <li>
-              After <strong>{INTRO_WORDS.sentIt}</strong>, the message you sent is listed under <strong>{INTRO_WORDS.sentList}</strong>{" "}
-              on their {INTRO_WORDS.title} panel, with whether you changed Vizzy&apos;s draft. Their timeline shows it went, and admins
-              see its words there too. The newest 10 are kept.
-            </li>
+            {messageHistory ? (
+              <li>
+                Every <strong>{INTRO_WORDS.sentIt}</strong> is kept under <strong>{INTRO_WORDS.sentList}</strong> on their{" "}
+                {INTRO_WORDS.title} panel, so you build up a history of what went to each person. The oldest is their{" "}
+                <strong>{INTRO_WORDS.firstMessage}</strong> and each one after it a <strong>{INTRO_WORDS.followUp}</strong>, with the day,
+                email or LinkedIn, and whether you changed Vizzy&apos;s draft. With no draft on the panel only that it went is kept. Their
+                timeline shows each one, and admins see its words there too.
+              </li>
+            ) : (
+              <li>
+                After <strong>{INTRO_WORDS.sentIt}</strong>, the message you sent is listed under <strong>{INTRO_WORDS.sentList}</strong>{" "}
+                on their {INTRO_WORDS.title} panel, with whether you changed Vizzy&apos;s draft. Their timeline shows it went, and admins
+                see its words there too. The newest 10 are kept.
+              </li>
+            )}
             <li>
               <strong>{INTRO_WORDS.askVizzy}</strong> lets Vizzy read the draft and the intros you sent, without their name or
               address, and write new words in the chat for you to paste in. Vizzy can&apos;t change the draft itself.
             </li>
             <li>Your drafts and sent intros are part of their record: exporting their data includes them, and erasing them deletes them.</li>
-            <li>Vizzy keeps its own draft beside the words you sent, but it doesn&apos;t learn from your changes yet.</li>
+            <li>
+              Vizzy keeps its own draft beside the words you sent{messageHistory ? ", and counts whether you changed it" : ""}, but it
+              doesn&apos;t learn from your changes yet.
+            </li>
           </UL>
         </>
       ) : null}
@@ -221,6 +235,7 @@ export default function InvestorIntrosHelp({
         <li>A list pasted from the board with a stage picked puts each investor on the board, with their firm in Firm.</li>
         <li>An investor&apos;s page shows the Intro panel, and Open in Gmail fills in the subject and the message.</li>
         <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
+        {introKeep && messageHistory ? <li>After I sent it, Sent on their Intro panel lists it, and the first one says First message.</li> : null}
         <li>The deck&apos;s versions list keeps the version you sent.</li>
         {deckLooks ? <li>A deck put in Bold, Dark or Paper saves a new version, and an earlier version still shows in the look it had.</li> : null}
         {deckLooks && lookResults ? <li>After I sent it on an investor, {LOOK_RESULTS_WORDS.title} on the Raise kit page counts one more for that deck&apos;s look.</li> : null}

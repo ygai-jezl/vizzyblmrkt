@@ -35,7 +35,10 @@ import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { confirmPagePath } from "@/lib/waitlist/siteConfirmHttp";
 import { platformOrigin } from "@/lib/platform/origin";
-import { isSitesPageKeysEnabled } from "@/lib/sites/flags";
+import { isSitesPageKeysEnabled, isSitesPublishEnabled } from "@/lib/sites/flags";
+import { getAdminContext } from "@/lib/auth/session";
+import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { isOwnAddress, previewPath } from "@/lib/sites/pages/preview";
 import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
 import { isPageLimited } from "@/lib/sites/limits";
 import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";
@@ -63,7 +66,21 @@ export async function POST(
 ) {
   const { campaignId } = await params;
   if (isSitesPageKeysEnabled() && pageKeyFromUrl(req.url)) return pagePost(req, campaignId);
+  if (isSitesPublishEnabled() && new URL(req.url).searchParams.get("preview") === "1") return previewPost(req, campaignId);
   return signup(req, campaignId, null);
+}
+
+/**
+ * A sign-up from the team only preview of an idea's page (SITES_PUBLISH_ENABLED): from this same
+ * address, by a signed in member of the idea's brand. It takes the same checks as any sign-up, then
+ * goes to the test store, and the confirm email goes only to the signed in person's own address.
+ */
+async function previewPost(req: Request, campaignId: string): Promise<Response> {
+  const blocked = sameOriginGuard(req);
+  if (blocked) return blocked;
+  const ctx = await getAdminContext();
+  if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  return signup(req, campaignId, null, ctx);
 }
 
 /**
@@ -89,7 +106,7 @@ async function pagePost(req: Request, campaignId: string): Promise<Response> {
   return withPageCors(res, check.origin);
 }
 
-async function signup(req: Request, campaignId: string, page: PageRun | null): Promise<Response> {
+async function signup(req: Request, campaignId: string, page: PageRun | null, preview: TenantContext | null = null): Promise<Response> {
   const origin = originFromHeaders(req.headers);
   const tenantId = tenantParamFromUrl(req.url);
 
@@ -97,6 +114,8 @@ async function signup(req: Request, campaignId: string, page: PageRun | null): P
   // (routing only, never an authorization grant). A page's sign-up has its brand from its page key.
   let ctx: TenantContext;
   if (page) ctx = page.check.ctx;
+  // The preview's brand is the signed in person's: another brand's idea is not found below.
+  else if (preview) ctx = preview;
   else {
     try {
       ctx = await resolveTenantForRequest({ tenantId, origin });
@@ -110,7 +129,8 @@ async function signup(req: Request, campaignId: string, page: PageRun | null): P
 
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   // A link only list never has a page key, so a page never posts to one, even if it became one later.
-  if (!campaign || (page && campaign.linkOnly)) {
+  // Nor does it have a page from blocks, so it has no preview.
+  if (!campaign || ((page || preview) && campaign.linkOnly)) {
     return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
   }
   // Archived launches are closed to NEW signups (data preserved, just no intake).
@@ -192,6 +212,17 @@ async function signup(req: Request, campaignId: string, page: PageRun | null): P
   // and nothing else. Never a person, consent, referral credit, sync, journey or count.
   if (page?.check.test) {
     return testSignup(ctx, campaign, parsed.data, { tenant, pageUrl: pageUrl ?? `${page.check.origin}/`, appOrigin, linkTenantId: ctx.tenantId, locale: visitorLocale });
+  }
+  // A test from the preview: back to the preview when confirmed, and mail only to the person's own address.
+  if (preview) {
+    return testSignup(ctx, campaign, parsed.data, {
+      tenant,
+      pageUrl: appendTenantParam(`${origin}${previewPath(campaign.id)}`, ctx.tenantId),
+      appOrigin: origin,
+      linkTenantId: ctx.tenantId,
+      locale: visitorLocale,
+      isTeam: async (email) => isOwnAddress(email, preview.email),
+    });
   }
 
   // What they agreed to (F3): the version the page sent, as sent (none sent: none kept, never
@@ -433,12 +464,12 @@ async function testSignup(
   ctx: TenantContext,
   campaign: Campaign,
   input: Parameters<typeof createTestSignup>[2],
-  opts: { tenant: Tenant | null; pageUrl: string; appOrigin: string; linkTenantId: string; locale: string | null },
+  opts: { tenant: Tenant | null; pageUrl: string; appOrigin: string; linkTenantId: string; locale: string | null; isTeam?: (email: string) => Promise<boolean> },
 ): Promise<Response> {
   const result = await createTestSignup(ctx, campaign, input, {
     pageUrl: opts.pageUrl,
     locale: opts.locale,
-    isTeam: (email) => isTeamAddress(ctx, email),
+    isTeam: opts.isTeam ?? ((email) => isTeamAddress(ctx, email)),
   });
   const { test } = result;
   if (result.sendConfirm && test.email && test.verificationToken) {

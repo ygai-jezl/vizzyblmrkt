@@ -10,7 +10,8 @@ import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
 import { afterVerify } from "@/lib/waitlist/afterVerify";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesPageKeysEnabled, isSitesTestSignupsEnabled } from "@/lib/sites/flags";
+import { isSitesPageKeysEnabled, isSitesPublishEnabled, isSitesTestSignupsEnabled } from "@/lib/sites/flags";
+import { previewLanding } from "@/lib/sites/pages/preview";
 import { landingUrl, pageLanding, testLanding } from "@/lib/sites/pageLinks";
 import { confirmTestSignup, isTestToken } from "@/lib/sites/testSignups";
 import type { Signup } from "@/lib/types/signup";
@@ -69,9 +70,12 @@ export async function GET(
   // A test's confirm link (SITES_TEST_SIGNUPS_ENABLED): confirmed in its own store, and nothing else.
   // Back to its page on a verified domain; for a page on a person's own computer, a small page with a
   // link back, never a redirect to an address anyone could have named.
-  if (isSitesTestSignupsEnabled() && isTestToken(token)) {
+  // A test from an idea page's preview (SITES_PUBLISH_ENABLED) goes back to that preview.
+  if ((isSitesTestSignupsEnabled() || isSitesPublishEnabled()) && isTestToken(token)) {
     const confirmed = await confirmTestSignup(ctx, campaignId, token);
     if (confirmed.status === "invalid") return back("verify=invalid");
+    const preview = isSitesPublishEnabled() ? previewLanding(confirmed.test.pageUrl, origin, campaignId) : null;
+    if (preview) return new NextResponse(null, { status: 303, headers: { Location: preview } });
     const landing = testLanding(confirmed.test.pageUrl, await allowedOrigins(), confirmed.test.referralToken);
     if (!landing) return back("verify=invalid");
     if ("redirect" in landing) return new NextResponse(null, { status: 303, headers: { Location: landing.redirect } });

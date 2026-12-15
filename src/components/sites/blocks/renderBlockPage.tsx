@@ -6,10 +6,13 @@ import { StatusCheck } from "@/components/waitlist/StatusCheck";
 import { WaitlistClosed } from "@/components/waitlist/WaitlistClosed";
 import { resolvePrivacyUrl } from "@/lib/email/footer";
 import { formatNumber, getMessage, getWidgetMessages } from "@/lib/i18n/messages";
-import { localeInfo } from "@/lib/i18n/locale";
+import { localeInfo, resolveCampaignLocale } from "@/lib/i18n/locale";
+import { formConsent, shownWords } from "@/lib/consent/wordingStore";
+import { isClosed } from "@/lib/waitlist/closed";
 import { listWaves } from "@/lib/invites/waves";
 import { pageTokens } from "@/lib/looks/tokens";
 import { activePlanOf } from "@/lib/plans/catalog";
+import { platformOrigin } from "@/lib/platform/origin";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf, type PageDraft } from "@/lib/sites/blocks/schema";
@@ -47,6 +50,8 @@ export interface BlockPageInput {
   consent: SignupConsent | undefined;
   /** Where Report this page goes, or null. */
   reportHref: string | null;
+  /** The team only preview: its form sends test sign-ups. */
+  preview?: boolean;
   /** Anything that goes first, such as the visit beacon. */
   before?: ReactNode;
 }
@@ -109,6 +114,7 @@ export async function renderBlockPage(input: BlockPageInput) {
   } else {
     form = (
       <>
+        {input.justVerified ? <p className="ygp-note">{t("widget.verified.banner")}</p> : null}
         <SignupForm
           campaignId={campaign.id}
           requiredContactDetail={campaign.requiredContactDetail}
@@ -122,6 +128,7 @@ export async function renderBlockPage(input: BlockPageInput) {
           messages={messages}
           locale={locale}
           {...(input.consent ? { consent: input.consent } : {})}
+          {...(input.preview ? { preview: true } : {})}
         />
         {status}
       </>
@@ -150,7 +157,8 @@ export async function renderBlockPage(input: BlockPageInput) {
         privacyUrl: resolvePrivacyUrl(tenant) || null,
         privacyLabel: t("email.footer.privacy"),
         reportHref: input.reportHref,
-        madeWith: activePlanOf(tenant, isPlansEnabled())?.id === "free",
+        // YouGrow's own address, never the brand's domain the page may be served on.
+        madeWithHref: activePlanOf(tenant, isPlansEnabled())?.id === "free" ? `${platformOrigin()}/` : null,
       }}
       before={input.before}
     />
@@ -161,4 +169,41 @@ export async function renderBlockPage(input: BlockPageInput) {
 export function blockMetadata(draft: PageDraft): { title: string; description?: string } {
   const hero = blockOf(draft, "hero");
   return { title: hero.heading, ...(hero.lede ? { description: hero.lede.replace(/\s+/g, " ") } : {}) };
+}
+
+/**
+ * A draft drawn as the idea's address would draw it, even for an idea still exploring: the preview
+ * (its form sends test sign-ups) and the page view in admin both use it. Members of the brand only.
+ */
+export async function renderDraftPage(
+  ctx: TenantContext,
+  campaign: Campaign,
+  tenant: Tenant | null,
+  draft: PageDraft,
+  opts: { justVerified: boolean; before?: ReactNode },
+) {
+  const locale = resolveCampaignLocale(campaign, tenant);
+  const [state, totalSignups, words] = await Promise.all([
+    addressState(ctx, campaign),
+    forTenant(ctx).signups.count([["campaignId", "==", campaign.id]]).catch(() => 0),
+    isClosed(campaign) ? Promise.resolve(null) : shownWords(ctx, campaign, tenant).catch(() => null),
+  ]);
+  return renderBlockPage({
+    ctx,
+    campaign,
+    tenant,
+    draft,
+    state: { ...state, show: "block" },
+    locale,
+    totalSignups,
+    referredBySignupToken: undefined,
+    justVerified: opts.justVerified,
+    verified: null,
+    autoOpenVoice: false,
+    aiConversation: undefined,
+    consent: isClosed(campaign) ? undefined : formConsent(words, getMessage(locale, "email.footer.privacy")),
+    reportHref: null,
+    preview: true,
+    before: opts.before,
+  });
 }

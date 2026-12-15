@@ -91,6 +91,7 @@ export const PAGE_CARD_WORDS = {
   pages: "Pages",
   sources: "Where people came from",
   hosted: "Your waitlist page",
+  hostedVersion: "Your page, version {n}",
   other: "Other",
   noRate: "No visits yet",
   empty: "No visits in these days yet. Share the {one}'s page or put its waitlist on a page of your own, and visits show here within a minute.",
@@ -229,4 +230,67 @@ export const CHECK_WORDS = {
 /** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
 export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
   return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+}
+
+/**
+ * An idea's page on the admin screens (SITES_EDITOR_ENABLED): the card at the top of the Page &
+ * widget tab, the page view, Publish and Versions, and the preview's bar. `{n}` is a version's
+ * number, `{one}` the word for one idea or launch, `{address}` the idea's address. The help page
+ * quotes the messages.
+ */
+export const SITE_PAGE_WORDS = {
+  cardTitle: "Your page",
+  cardIntro: "A page for this {one}, made from its own words. Free, with no AI.",
+  make: "Make a page",
+  making: "Making…",
+  live: "Live version {n}",
+  notLive: "Not published yet",
+  draftChanged: "Draft changes",
+  edit: "Edit page",
+  view: "View it",
+  address: "Address",
+  viewTitle: "Your page",
+  viewIntro: "This is the draft. Visitors see the live version at the {one}'s address until you publish again.",
+  checks: "Checks",
+  checksNone: "Nothing to fix.",
+  stops: "Stops Publish",
+  advice: "Advice",
+  preview: "Preview",
+  publish: "Publish",
+  publishing: "Publishing…",
+  publishTitle: "Publish version {n}?",
+  publishLine: "It goes live at {address} straight away. Everyone with the link sees it.",
+  publishTesting: "This {one} is Exploring. Publishing moves it to Testing.",
+  publishFirst: "Until now this address showed your sign-up page. From now on it shows this page.",
+  cancel: "Cancel",
+  published: "Version {n} is live.",
+  versions: "Versions",
+  versionsNone: "No versions yet. Publish to make the first.",
+  versionLine: "Version {n}",
+  liveBadge: "Live",
+  restoredFrom: "restored from version {n}",
+  restore: "Restore",
+  restoreTitle: "Restore version {n}?",
+  restoreLine: "It goes live again as a new version and becomes the draft. Changes in the draft since the live version are lost.",
+  restored: "Version {n} is live again.",
+  previewBar: "Preview: only your team can open this page. Sign-ups here are tests: never counted, gone in a day, and the confirm email goes only to you.",
+  memberNote: "Only admins can make, publish or restore a page.",
+} as const;
+
+/** What a refused change on an idea's page says, by the API's reason. */
+export const SITE_PAGE_ERRORS = {
+  publish_conflict: "Someone published a newer version. Reload to see it.",
+  checks_failed: "Fix what stops Publish first.",
+  page_exists: "This {one} already has a page. Reload to see it.",
+  already_live: "That version is already live.",
+  version_not_found: "That version isn't there any more. Reload to see the list.",
+  link_only: "A link only list keeps its address private, so it has no page.",
+  taken_down: "This page was taken down, so it can't be published until it's restored.",
+  forbidden: "Only admins can change this page.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+
+/** A page line with its names filled in: {n}, {one} and {address}. A function fills each, so a name holding $& stays as typed. */
+export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string }): string {
+  return text.replace(/\{(n|one|address)\}/g, (all, k: "n" | "one" | "address") => (names[k] === undefined ? all : String(names[k])));
 }

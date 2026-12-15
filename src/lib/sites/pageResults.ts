@@ -4,7 +4,10 @@ import { platformHost } from "@/lib/platform/origin";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { LaunchPage } from "@/lib/types/launchPage";
+import { isSitesPublishEnabled } from "./flags";
 import { listPages } from "./launchPages";
+import { getSitePage } from "./pages/service";
+import { PAGE_CARD_WORDS } from "./words";
 import { PAGE_SOURCES, pageSource, type PageSource } from "./sources";
 
 /**
@@ -41,6 +44,8 @@ export interface PageRow extends PageCounts {
   /** hosted: the idea's YouGrow page; page: a page of the brand's own; other: everything else. */
   kind: "hosted" | "page" | "other";
   url: string | null;
+  /** The hosted row once the idea's page from blocks is live (SITES_PUBLISH_ENABLED): "Your page, version 3". */
+  name?: string;
 }
 
 export interface SourceRow extends PageCounts {
@@ -99,7 +104,7 @@ export async function pageResults(
   const from = dayOf(nowMs - (days - 1) * DAY_MS);
   const to = dayOf(nowMs);
   const repo = forTenant(ctx, deps.db);
-  const [viewDays, signups, pages] = await Promise.all([
+  const [viewDays, signups, pages, sitePage] = await Promise.all([
     repo.widgetViewDays.find({ where: [["campaignId", "==", campaignId], ["day", ">=", from], ["day", "<=", to]], limit: days * VIEW_SHARDS + VIEW_SHARDS }),
     repo.signups.find({
       where: [["campaignId", "==", campaignId], ["createdAt", ">=", `${from}T00:00:00.000Z`]],
@@ -108,6 +113,7 @@ export async function pageResults(
       select: ["pageUrl", "referrerUrl", "utm", "joinedVia", "status", "isSpam", "createdAt"],
     }),
     deps.pages ? Promise.resolve(deps.pages) : listPages(ctx, campaignId, deps),
+    isSitesPublishEnabled() ? getSitePage(ctx, campaignId, deps).catch(() => null) : Promise.resolve(null),
   ]);
   const listed = new Map(pages.map((p) => [p.pageKey, p.url]));
 
@@ -146,7 +152,8 @@ export async function pageResults(
   const hostedSignups = signupsByPage.get("hosted") ?? 0;
   const shownVisits = hostedVisits + shown.reduce((n, r) => n + r.pageVisits, 0);
   const shownSignups = hostedSignups + shown.reduce((n, r) => n + r.pageSignups, 0);
-  const rows: PageRow[] = [{ kind: "hosted", url: null, ...counted(hostedVisits, hostedSignups) }, ...shown];
+  const hostedName = sitePage?.liveVersion ? { name: PAGE_CARD_WORDS.hostedVersion.replace("{n}", String(sitePage.liveVersion)) } : {};
+  const rows: PageRow[] = [{ kind: "hosted", url: null, ...hostedName, ...counted(hostedVisits, hostedSignups) }, ...shown];
   const otherVisits = Math.max(0, totalVisits - shownVisits);
   const otherSignups = Math.max(0, totalSignups - shownSignups);
   if (otherVisits || otherSignups) rows.push({ kind: "other", url: null, ...counted(otherVisits, otherSignups) });

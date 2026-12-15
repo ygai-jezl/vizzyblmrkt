@@ -19,9 +19,9 @@ export function rateText(rate: number | null): string {
   return `${pct.toLocaleString("en", { maximumFractionDigits: 1 })}%`;
 }
 
-/** A page's name on the card: the waitlist page, the page's address without https, or other. */
+/** A page's name on the card: the waitlist page (or its live version), the page's address without https, or other. */
 export function pageName(row: PageResults["pages"][number]): string {
-  if (row.kind === "hosted") return PAGE_CARD_WORDS.hosted;
+  if (row.kind === "hosted") return row.name ?? PAGE_CARD_WORDS.hosted;
   if (row.kind === "other" || !row.url) return PAGE_CARD_WORDS.other;
   return row.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 }

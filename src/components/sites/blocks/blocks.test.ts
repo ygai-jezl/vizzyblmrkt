@@ -79,7 +79,7 @@ function draw(draft: PageDraft, kit = KITS[0]![1], over: Partial<BlockPageProps>
       count: "1,204",
       notes: [],
       form,
-      footer: { privacyUrl: "https://fernhill.example/privacy", privacyLabel: "Privacy policy", reportHref: "/report?idea=sensor", madeWith: false },
+      footer: { privacyUrl: "https://fernhill.example/privacy", privacyLabel: "Privacy policy", reportHref: "/report?idea=sensor", madeWithHref: null },
       ...over,
     }),
   );
@@ -161,6 +161,6 @@ describe("the footer", () => {
 
   it("shows Made with YouGrow only when asked to (the Free plan)", () => {
     expect(draw(fullDraft("clean"))).not.toContain("Made with YouGrow");
-    expect(draw(fullDraft("clean"), undefined, { footer: { privacyUrl: null, privacyLabel: "Privacy policy", reportHref: null, madeWith: true } })).toContain("Made with YouGrow");
+    expect(draw(fullDraft("clean"), undefined, { footer: { privacyUrl: null, privacyLabel: "Privacy policy", reportHref: null, madeWithHref: "https://app.yougrow.test/" } })).toContain('<a href="https://app.yougrow.test/">Made with YouGrow</a>');
   });
 });

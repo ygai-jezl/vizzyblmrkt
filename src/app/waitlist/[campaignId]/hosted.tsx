@@ -32,7 +32,7 @@ import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 import { isSitesBlocksEnabled, isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { liveSitePageVersion } from "@/lib/sites/pages/service";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
-import { addressState, blockMetadata, renderBlockPage } from "./blockPage";
+import { addressState, blockMetadata, renderBlockPage } from "@/components/sites/blocks/renderBlockPage";
 import { VisitBeacon } from "./VisitBeacon";
 
 type Search = Record<string, string | string[] | undefined>;

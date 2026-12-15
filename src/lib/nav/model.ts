@@ -216,6 +216,8 @@ const LAUNCH_TABS: Record<string, string> = {
   journey: "Journey",
   widget: "Embed & Design",
   settings: "Settings",
+  // An idea's page from blocks (SITES_EDITOR_ENABLED), opened from the widget tab.
+  page: "Your page",
 };
 
 const WORKSPACE_TABS: Record<string, string> = {

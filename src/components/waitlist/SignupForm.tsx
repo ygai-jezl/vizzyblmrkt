@@ -51,6 +51,11 @@ interface Props {
    * its version id. Absent: the form is as it was.
    */
   consent?: SignupConsent;
+  /**
+   * The team only preview of an idea's page (SITES_PUBLISH_ENABLED): sign-ups are tests, never
+   * counted and gone in a day, and the confirm email goes only to the signed in person.
+   */
+  preview?: boolean;
 }
 
 /** The words a form shows and the version ids it sends back. */
@@ -107,6 +112,7 @@ export function SignupForm({
   locale,
   questionLabels,
   consent,
+  preview = false,
 }: Props) {
   const t = (key: string, vars?: Record<string, string | number>) =>
     translate(messages, key, vars);
@@ -173,7 +179,7 @@ export function SignupForm({
       if (recaptchaToken) body.recaptchaToken = recaptchaToken;
 
       const res = await fetch(
-        appendTenantParam(`/api/waitlist/${campaignId}/signup`),
+        appendTenantParam(`/api/waitlist/${campaignId}/signup${preview ? "?preview=1" : ""}`),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

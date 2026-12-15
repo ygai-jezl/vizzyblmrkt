@@ -1,0 +1,92 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Badge, Banner, Button, CopyField, Section } from "../connect/ui";
+import { SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+
+/** What a refused change says, by the API's reason. */
+export function sitePageError(code: unknown, one: string): string {
+  const text = typeof code === "string" && code in SITE_PAGE_ERRORS ? SITE_PAGE_ERRORS[code as keyof typeof SITE_PAGE_ERRORS] : SITE_PAGE_ERRORS.failed;
+  return sitePageLine(text, { one });
+}
+
+/**
+ * The page card at the top of an idea's Page & widget tab (SITES_EDITOR_ENABLED): Make a page, free
+ * and with no AI, or once there is one, its live version, whether the draft has changes, Edit page,
+ * View it and the address. Members see it; admins make the page.
+ */
+export function SitePageCard({
+  campaignId,
+  one,
+  canEdit,
+  page,
+  address,
+  notice,
+}: {
+  campaignId: string;
+  one: string;
+  canEdit: boolean;
+  page: { liveVersion: number | null; draftChanged: boolean } | null;
+  address: string;
+  /** Shown instead of the buttons, such as a take down. */
+  notice?: string | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const editHref = `/admin/launches/${encodeURIComponent(campaignId)}/page`;
+
+  async function make() {
+    setBusy(true);
+    setProblem(null);
+    const res = await fetch(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/site-page`, { method: "POST" }).catch(() => null);
+    if (res && (res.status === 201 || res.status === 409)) {
+      router.push(editHref);
+      return;
+    }
+    const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+    setProblem(sitePageError(body?.error, one));
+    setBusy(false);
+  }
+
+  return (
+    <Section
+      title={SITE_PAGE_WORDS.cardTitle}
+      description={sitePageLine(SITE_PAGE_WORDS.cardIntro, { one })}
+      actions={
+        page ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={editHref} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
+              {SITE_PAGE_WORDS.edit}
+            </Link>
+            {page.liveVersion ? (
+              <a href={address} target="_blank" rel="noopener" className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
+                {SITE_PAGE_WORDS.view}
+              </a>
+            ) : null}
+          </div>
+        ) : canEdit ? (
+          <Button tone="primary" onClick={make} disabled={busy}>
+            {busy ? SITE_PAGE_WORDS.making : SITE_PAGE_WORDS.make}
+          </Button>
+        ) : null
+      }
+    >
+      <div className="space-y-3">
+        {page ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge tone={page.liveVersion ? "green" : "neutral"}>{page.liveVersion ? sitePageLine(SITE_PAGE_WORDS.live, { n: page.liveVersion }) : SITE_PAGE_WORDS.notLive}</Badge>
+            {page.liveVersion && page.draftChanged ? <Badge tone="amber">{SITE_PAGE_WORDS.draftChanged}</Badge> : null}
+          </div>
+        ) : !canEdit ? (
+          <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.memberNote}</p>
+        ) : null}
+        {notice ? <Banner tone="err">{notice}</Banner> : null}
+        {problem ? <Banner tone="err">{problem}</Banner> : null}
+        {page?.liveVersion ? <CopyField label={SITE_PAGE_WORDS.address} value={address} /> : null}
+      </div>
+    </Section>
+  );
+}

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
 function allWords(): Array<[string, string]> {
-  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x])))];
+  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(SITE_PAGE_WORDS).map(([k, v]): [string, string] => [`site page ${k}`, v]), ...Object.entries(SITE_PAGE_ERRORS).map(([k, v]): [string, string] => [`site page error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x])))];
 }
 
 describe("the waitlist on any page's words", () => {
@@ -21,6 +21,15 @@ describe("the waitlist on any page's words", () => {
       expect(text.length, where).toBeLessThanOrEqual(200);
       expect(text.endsWith("."), where).toBe(true);
     }
+  });
+});
+
+describe("sitePageLine", () => {
+  it("fills in the version, the idea word and the address, and keeps $ in a name as typed", () => {
+    expect(sitePageLine(SITE_PAGE_WORDS.publishTitle, { n: 3 })).toBe("Publish version 3?");
+    expect(sitePageLine(SITE_PAGE_WORDS.publishTesting, { one: "idea" })).toBe("This idea is Exploring. Publishing moves it to Testing.");
+    expect(sitePageLine("at {address}", { address: "https://a.test/$&" })).toBe("at https://a.test/$&");
+    expect(sitePageLine("{n} and {one}", {})).toBe("{n} and {one}");
   });
 });
 

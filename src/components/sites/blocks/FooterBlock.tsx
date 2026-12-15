@@ -7,8 +7,8 @@ export interface FooterLinks {
   privacyLabel: string;
   /** Report this page (SITES_PUBLISH_ENABLED), or null. */
   reportHref: string | null;
-  /** Made with YouGrow: the Free plan only. */
-  madeWith: boolean;
+  /** Made with YouGrow, linking to YouGrow's own address: the Free plan only, else null. */
+  madeWithHref: string | null;
 }
 
 /** The brand's line and contact, then what every page we host carries: privacy, Report this page, and the Free mark. */
@@ -31,7 +31,7 @@ export function FooterBlock({ block, links, t }: { block: Footer; links: FooterL
           {t("page.footer.report")}
         </a>
       ) : null}
-      {links.madeWith ? <a href="/">{t("page.footer.madeWith")}</a> : null}
+      {links.madeWithHref ? <a href={links.madeWithHref}>{t("page.footer.madeWith")}</a> : null}
     </footer>
   );
 }

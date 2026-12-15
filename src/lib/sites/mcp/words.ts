@@ -5,6 +5,7 @@
  * Pure: plain strings, so the developer page and the help page can quote them.
  */
 
+import { BASE44_SECRET } from "@/lib/connect/base44Code";
 import { PAGE_ADDRESS_WORDS } from "../words";
 
 /** What the server tells an AI editor when it connects. */
@@ -54,6 +55,25 @@ export const SITES_WRITE_WORDS = {
     "Keep the page key as it is. It's public and works only on the brand's verified sites.",
     "Load the script once a page, and style the parts with the --yg- CSS variables, never by reaching inside them.",
   ],
+} as const;
+
+/** What the server adds to its instructions for a key with Products ticked (Work task 34). */
+export const PRODUCTS_INSTRUCTIONS =
+  "This key also opens Products, for the brand's app built with Base44: get_connect_kit gives the backend function that sends the app's sign ups to YouGrow, and the name of the secret it needs, and check_connection says whether they arrive. " +
+  `Ask the person for ${BASE44_SECRET} with a Set secrets request, never in the chat, and never put it in page code, a log or a reply.`;
+
+/** What the Products tools say (Work task 34, BASE44_MCP_ENABLED): a Base44 app's connection, for Base44's AI. */
+export const PRODUCTS_WORDS = {
+  noProducts: "This key doesn't open Products. An admin makes a key for Base44 on Work keys, with Products ticked.",
+  noApp: "This brand has no product built with Base44 yet. An admin connects the app in Connect a product, and picks Base44 when asked how it's built.",
+  whichApp: "This brand has more than one app built with Base44. Ask the person which one, then call again with its name. Its apps:",
+  appMissing: "This brand has no app built with Base44 by that name or id. Its apps:",
+  secret: `The secret is never sent here. Ask the person for ${BASE44_SECRET} with a Set secrets request, and never in the chat. YouGrow showed it once, when the product was connected; if it's lost, an admin makes a new one with Rotate secret on the product's Settings tab, then the person enters the new one.`,
+  kitNext: "Once the app is published and a test account has signed in, call check_connection to see whether the sign up reached YouGrow.",
+  noSignUp: "No sign up has reached YouGrow from this app yet. Publish the app, sign in with a test account, then check again in a minute.",
+  signUpSeen: "Sign ups reach YouGrow from this app.",
+  waitlistLive: "The waitlist is on a live page.",
+  waitlistNotYet: "The waitlist isn't on a live page yet. Connect the page with connect_page once it's published.",
 } as const;
 
 /** What any Sites tool can answer when the call itself goes wrong. */

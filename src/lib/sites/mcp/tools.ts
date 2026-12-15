@@ -1,13 +1,15 @@
 import { z } from "zod";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import type { TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { PageReader } from "../pageCheck";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import { KEY_WRITE_LIMIT, type KeyAccess, type KeyToolDeps } from "@/lib/work/keyTools";
-import type { WorkKey } from "@/lib/work/keys/types";
+import { keyOpens, type WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
-import { SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
+import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
 
 /**
  * The Sites tools (slice 4): what YouGrow's Sites server offers an AI editor such as Antigravity,
@@ -52,6 +54,11 @@ export interface SitesTool<I extends z.ZodType = z.ZodType> {
   title: string;
   description: string;
   kind: "read" | "write";
+  /**
+   * "products": a Products tool (Work task 34), for a key with Products ticked. With
+   * BASE44_MCP_ENABLED or LIFECYCLE_ENABLED off, the server doesn't offer it at all.
+   */
+  needs?: "products";
   input: I;
   run: (call: SitesCall, args: z.infer<I>) => Promise<SitesAnswer>;
 }
@@ -72,19 +79,33 @@ const invalid = (error: z.ZodError): SitesRefusal => ({
   issues: error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
 });
 
-/** The tools a key sees: the reads, and the writes when it may write back now. */
-export async function sitesToolsFor(call: Pick<SitesCall, "access">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
+/** Whether this copy offers the Products tools: Base44 inside its AI, and product connections, both on. */
+export function productsToolsOn(): boolean {
+  return isBase44McpEnabled() && isLifecycleEnabled();
+}
+
+/** Whether the key may use the tool for what it opens: a Products tool needs Products ticked. */
+const opensTool = (key: Pick<WorkKey, "permissions">, t: SitesTool) => !t.needs || keyOpens(key, "products");
+
+/**
+ * The tools a key sees: the reads, and the writes when it may write back now; a Products tool only
+ * when this copy offers them and the key has Products ticked.
+ */
+export async function sitesToolsFor(call: Pick<SitesCall, "access" | "key">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
   const writes = (await call.access()) === "write";
-  return tools.filter((t) => t.kind === "read" || writes);
+  const products = productsToolsOn();
+  return tools.filter((t) => (t.kind === "read" || writes) && (!t.needs || products) && opensTool(call.key, t));
 }
 
 /**
- * Run one tool as the key: a write needs a key that may write back now; then its arguments, then
- * the tool. Every answer carries the note. Unknown names answer null.
+ * Run one tool as the key: a Products tool needs Products ticked, and a write a key that may write
+ * back now; then its arguments, then the tool. Every answer carries the note. Unknown names answer
+ * null, and so does a Products tool while this copy doesn't offer them.
  */
 export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[], name: string, args: Record<string, unknown>): Promise<SitesAnswer | null> {
   const t = tools.find((x) => x.name === name);
-  if (!t) return null;
+  if (!t || (t.needs && !productsToolsOn())) return null;
+  if (!opensTool(call.key, t)) return { ok: false, status: 403, error: "no_products", message: PRODUCTS_WORDS.noProducts };
   if (t.kind === "write") {
     const access = await call.access();
     if (access !== "write") return { ok: false, status: 403, error: access, message: KEY_CALL_MESSAGES[access] };

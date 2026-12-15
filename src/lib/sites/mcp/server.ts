@@ -7,9 +7,10 @@ import { closedDoorMcp, keyAccessOf, openKeyCall, type WorkKeyHttpDeps } from "@
 import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { isSitesMcpEnabled } from "../flags";
-import { runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
-import { SITES_TOOLS } from "./catalog";
-import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
+import { productsToolsOn, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
+import { SERVER_TOOLS } from "./catalog";
+import { keyOpens } from "@/lib/work/keys/types";
+import { PRODUCTS_INSTRUCTIONS, SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
 
 /**
  * POST /api/mcp/sites: YouGrow's Sites server for an AI editor (slice 4, SITES_MCP_ENABLED), in
@@ -66,7 +67,7 @@ function refusalText(r: Extract<SitesAnswer, { ok: false }>): string {
 export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Promise<Response> {
   const started = Date.now();
   if (!isSitesMcpEnabled()) return said("sites_off", 404);
-  const tools = deps.tools ?? SITES_TOOLS;
+  const tools = deps.tools ?? SERVER_TOOLS;
   if (req.method !== "POST") {
     const a = await serveMcp({ method: req.method, header: () => null, body: "" }, { serverInfo: SERVER_INFO, instructions: "", tools: () => [], call: async () => ({ unknown: true }) });
     return json(a.status, a.body, a.headers);
@@ -90,7 +91,7 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     { method: req.method, header: (n) => req.headers.get(n), body },
     {
       serverInfo: SERVER_INFO,
-      instructions: SITES_INSTRUCTIONS,
+      instructions: productsToolsOn() && keyOpens(key, "products") ? `${SITES_INSTRUCTIONS} ${PRODUCTS_INSTRUCTIONS}` : SITES_INSTRUCTIONS,
       tools: async () => {
         try {
           return (await sitesToolsFor(call, tools)).map(asMcpTool);

@@ -94,13 +94,13 @@ const themeDeps = (call: SitesCall) => ({ loadTenant: async () => call.brand, lo
 
 const missing = (): SitesAnswer => sitesRefuse(404, "not_found", W.ideaMissing);
 
-async function pagesOf(call: SitesCall, campaignId: string): Promise<LaunchPage[]> {
+export async function pagesOf(call: SitesCall, campaignId: string): Promise<LaunchPage[]> {
   return forTenant(call.ctx, dbOf(call))
     .launchPages.find({ where: [["campaignId", "==", campaignId]], limit: 80 })
     .catch(() => [] as LaunchPage[]);
 }
 
-const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, status: pageStatus(p), checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
+export const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, status: pageStatus(p), checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
 
 /**
  * An idea as an editor reads it: its words and plan, never its sender addresses or who set what.

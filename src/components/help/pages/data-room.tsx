@@ -100,8 +100,9 @@ export default function DataRoomHelp({
         {roomViews ? (
           <li>
             For an item in Papermark: how many times its link was opened and by how many people, and, when your YouGrow names people
-            from connected tools, which of your own people opened it. Each is kept as a link to their page in People, never their name
-            or email. <Open href="#papermark-views">Who opened a Papermark link</Open> has the rest.
+            from connected tools, which of your own people opened it. Each is kept by their place in People, never their name or
+            email, and the Room tab shows the name People has. <Open href="#papermark-views">Who opened a Papermark link</Open> has the
+            rest.
           </li>
         ) : null}
         <li>Your team sees the room. Only admins change it.</li>
@@ -186,13 +187,14 @@ export default function DataRoomHelp({
             <li>
               YouGrow reads it from a Papermark connection on Settings › Connections › Connected that has both{" "}
               <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked. It finds the item by its link:
-              capitals in the address, a leading www., a slash at the end and anything after a ? or # make no difference, and a link
-              ending in /view/ and its id is found by that id too.
+              capitals in the site&apos;s name, a leading www., a slash at the end and anything after a ? or # make no difference, and a
+              link with /view/ and its id is found by that id too.
             </li>
             <li>
-              It checks when someone opens the Room tab, for up to 3 items not checked for an hour, and when an admin presses{" "}
-              <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that couldn&apos;t finish
-              keeps the last one and waits an hour too, so the other items get their turn.
+              It checks when someone opens the Room tab, for up to 3 items not checked for an hour (2 when it names people), and when an
+              admin presses <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that
+              couldn&apos;t finish keeps the last one and waits an hour too, so the other items get their turn. When your YouGrow starts
+              naming people, items checked before are checked again.
             </li>
             <li>
               Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;,
@@ -203,8 +205,9 @@ export default function DataRoomHelp({
               is on for the link, so without it, someone could type another person&apos;s email.
             </li>
             <li>
-              A person is kept as a link to their page in People, and their name is read from there each time. Delete someone from
-              People and they drop off the item, counted with everyone else.
+              The Room tab names each person in one line, with the name read from People each time: YouGrow keeps only their place in
+              People. Delete someone from People and they drop off the item, counted with everyone else. When your YouGrow stops naming
+              people, the next time the Room tab opens drops them from every item.
             </li>
             <li>One check reads a link&apos;s newest 500 views. When there are more, a line says the list may go on.</li>
             {roomViewsPerson ? (
@@ -215,7 +218,7 @@ export default function DataRoomHelp({
             ) : null}
             <li>A data room link in Papermark has no totals, so the first line says so. The people who opened it are still named.</li>
             <li>
-              Pasting another link on the item{roomDrive ? ", choosing another place for where it lives, or picking a file from Drive" : ", or choosing another place for where it lives,"} drops
+              Pasting another link on the item, choosing another place for where it lives or clearing it{roomDrive ? ", or picking a file from Drive," : ""} drops
               the last check.
             </li>
           </UL>
@@ -226,8 +229,9 @@ export default function DataRoomHelp({
               [VW.notListed, "Check the item has the link Papermark gives you for sharing, from the account you connected."],
               [VW.noConnection, `Connect Papermark from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
               [VW.peopleMore, "One check reads a link's newest 500 views, so people who only opened it before those aren't listed."],
+              [VW.untimed, "YouGrow asks Papermark for each time spent on its own. When that stops partway, the people after show no time. The next check asks again."],
               [VW.cutShort, "YouGrow reads up to 500 of your Papermark links in one check. Check the item has the link Papermark gives you for sharing."],
-              [VW.failed, `Press ${VW.checkAgain} to see why. The last check that finished still shows.`],
+              [VW.failed, `An admin can press ${VW.checkAgain} to see why. The last check that finished still shows.`],
             ]}
           />
         </>

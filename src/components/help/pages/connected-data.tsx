@@ -171,8 +171,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
           <P>
             On Content › Raise kit › Room, an item that lives in Papermark and has one of your Papermark links shows how often the link
             was opened. YouGrow keeps the link&apos;s latest totals on the item and, when your YouGrow names people from connected tools,
-            who in your People opened it, with when and for how long, as a link to their page, never an email. Anyone else is only
-            counted. It checks when someone opens the Room tab and when an admin presses <strong>{ROOM_VIEWS_WORDS.checkAgain}</strong>.
+            who in your People opened it, with when and for how long, kept by their place in People, never a name or email. The Room tab
+            shows their names from People in one line. Anyone else is only counted. It checks when someone opens the Room tab and when an admin presses <strong>{ROOM_VIEWS_WORDS.checkAgain}</strong>.
             See <Open href="/help/data-room#papermark-views">Data room</Open>.
           </P>
         </>

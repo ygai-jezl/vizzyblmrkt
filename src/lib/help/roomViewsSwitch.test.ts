@@ -35,12 +35,19 @@ describe("the data room's Papermark help switch", () => {
     const { HELP_BODIES, ROOM_VIEWS_WORDS: VW, ROOM_MESSAGES: M } = await load(false);
     const on = text(html(HELP_BODIES["data-room"] as never, { roomViews: true }));
     expect(on).toContain("Who opened a Papermark link");
-    expect(on).toContain("a link ending in /view/ and its id is found by that id too");
+    expect(on).toContain("capitals in the site's name, a leading www.");
+    expect(on).toContain("link with /view/ and its id is found by that id too");
+    expect(on).toContain("choosing another place for where it lives or clearing it");
+    expect(on).toContain("When your YouGrow starts naming people, items checked before are checked again.");
+    expect(on).toContain("the next time the Room tab opens drops them from every item");
+    expect(on).toContain(`An admin can press ${VW.checkAgain} to see why.`);
+    expect(on).not.toContain("as a link to their page");
     expect(on).toContain(`An item with no check yet shows "${VW.notChecked}"`);
     expect(on).toContain("Papermark checks that the email is theirs only when Verify email is on for the link");
     expect(on).toContain("counted with everyone else");
     expect(on).toContain("One check reads a link's newest 500 views");
-    for (const line of [VW.needsEmail, VW.peopleMore, VW.cutShort, VW.failed, VW.noTotals, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    for (const line of [VW.needsEmail, VW.peopleMore, VW.untimed, VW.cutShort, VW.failed, VW.noTotals, VW.notListed, VW.noConnection]) expect(on).toContain(line);
+    expect(VW.noConnection).not.toContain("Not checked");
     for (const m of ["no_papermark_link", "views_later", "views_slow", "views_paused", "views_people", "views_cut_short", "views_failed"]) expect(on).toContain(M[m]!);
     expect(VW.needsEmail).toContain("Verify email");
     // A person's page: only with data room links and names from connected tools on, and for an admin on a person on the board.
@@ -62,7 +69,8 @@ describe("the data room's Papermark help switch", () => {
     const on = text(page);
     expect(on).toContain("In your data room");
     expect(on).toContain("YouGrow keeps the link's latest totals on the item");
-    expect(on).toContain("who in your People opened it, with when and for how long");
+    expect(on).toContain("who in your People opened it, with when and for how long, kept by their place in People, never a name or email");
+    expect(on).not.toContain("as a link to their page");
     expect(page).toContain('href="/help/data-room#papermark-views"');
     expect(text(html(HELP_BODIES["connected-data"] as never, { roomViews: false, roomDrive: false }))).not.toContain("In your data room");
     expect(dashesIn(on)).toEqual([]);

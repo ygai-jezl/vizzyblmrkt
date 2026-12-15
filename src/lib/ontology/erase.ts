@@ -40,8 +40,11 @@ export async function forgetGonePersonHistory(
   const person = await syncPerson(ctx, personKey, { db: opts.db, dryRun: true, erase: true });
   if (!person.personId) return null;
   if (person.outcome !== "deleted" && person.outcome !== "none") return { events: 0, agentActions: 0 };
-  // Their list entries (piece E) go with them too, whatever any switch says.
+  // Their list entries (piece E) go with them too, whatever any switch says, and so do the messages
+  // the team recorded to them (person_messages).
   await eraseListEntries(ctx, { personId: person.personId }, { db: opts.db });
+  const { eraseMessages } = await import("@/lib/raise/said/messages");
+  await eraseMessages(ctx, person.personId, { db: opts.db });
   const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
   await forgetInPastedLists(ctx, person.personId, { db: opts.db });
   return eraseHistory(ctx, { personId: person.personId }, { db: opts.db });

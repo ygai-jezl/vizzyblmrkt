@@ -6,6 +6,8 @@ import { agentCompany } from "@/lib/audience/agentCompanies";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { aiUsage, countAction } from "@/lib/plans/meter";
+import { countMade } from "@/lib/loops/count";
+import { keptMade } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
 import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -18,7 +20,7 @@ import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { termsIn } from "@/lib/raise/updates/checks";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
-import { isRaiseIntroKeepEnabled } from "./flags";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keepOffered } from "./kept";
 import { PRIVACY_LINE } from "./words";
 
@@ -291,8 +293,10 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   let words: { subject: string; body: string } | null = null;
   // What was learned for Vizzy's raise writing (nothing learns it yet, so the prompt is the same).
   // With RAISE_INTRO_KEEP_ENABLED the draft is kept on the person's record (./kept.ts) with the words
-  // sent beside it later, but it has no stamp: nothing reads those changes yet.
-  await learnedFor(ctx, "raise_write", { promptId: INTRO_PROMPT.id }, { now });
+  // sent beside it later. With RAISE_MESSAGE_HISTORY_ENABLED a draft in Vizzy's words also keeps this
+  // stamp and is counted made, and I sent it counts it kept or edited (./messages.ts); nothing learns
+  // from those counts yet.
+  const learned = await learnedFor(ctx, "raise_write", { promptId: INTRO_PROMPT.id }, { now });
   const prompt = renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
     channel_rule:
@@ -323,8 +327,11 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // AI credits: a draft with the model's words counts once, like a deck draft; the plain one costs nothing.
   if (words) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
   const subject = channel === "email" ? out.subject || plainIntro(facts, channel).subject : "";
+  // Messages to a person: a draft in Vizzy's words is counted made against its stamp, kept on the draft.
+  const stamp = words && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
+  if (stamp) await countMade(ctx, "raise_write", stamp, { db: deps.db, now });
   // Keeping intros: the words offered become the person's draft (never throws).
-  const kept = await keepOffered(ctx, personId, { channel, subject, body: bodyText, privacyLine, drafted: Boolean(words) }, { db: deps.db, now: () => now });
+  const kept = await keepOffered(ctx, personId, { channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), made: keptMade(stamp) }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {

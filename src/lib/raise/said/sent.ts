@@ -13,9 +13,12 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { clearFollowUpsAfterWrite, personValues } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { deckSentValue } from "./deckSent";
-import { isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled } from "./flags";
+import { isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
 import { keepSent, SentWordsShape } from "./kept";
+import { keepMessage } from "./messages";
+import type { SentMessageView } from "./messageView";
+import { touchedOn } from "./touched";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
@@ -29,7 +32,10 @@ import { keepSent, SentWordsShape } from "./kept";
  * With no deck named (a first LinkedIn note often goes before any deck), Stage and Last touch
  * change the same way and Deck sent is left as it was. With RAISE_INTRO_KEEP_ENABLED the words sent
  * are kept on the person's record beside the words their draft was offered (./kept.ts); a write
- * that fails there answers `kept: false` and never undoes the rest.
+ * that fails there answers `kept: false` and never undoes the rest. With
+ * RAISE_MESSAGE_HISTORY_ENABLED every I sent it keeps one message in the person's own store
+ * (./messages.ts), with or without words: how it went, the deck, and the words sent beside the words
+ * offered; it answers `kept` and the message as `intro`, newest first on the panel.
  *
  * With RAISE_LOOK_RESULTS_ENABLED it also keeps the person's first send (`raiseFirstSent`), written
  * once and never changed, so Which looks land counts them under the deck that opened the door while
@@ -119,10 +125,27 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   }
   // Keeping intros: the words sent, beside the words offered (never throws).
   const w = body.data;
+  const history = isRaiseMessageHistoryEnabled();
+  // Messages to a person: one message for every I sent it, words or not (never throws).
+  // What their record showed before this send: a touch, a deck or a stage past the first means a
+  // message may have gone before, so the oldest kept is not called their first.
+  const touchedBefore = touchedOn(rf, values);
+  const kept = history
+    ? await keepMessage(
+        ctx,
+        personId,
+        { channel: w.channel ?? null, subject: w.subject ?? "", body: w.body ?? "", privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null, touchedBefore },
+        { db: deps.db, nowIso: now.toISOString() },
+      )
+    : null;
+  const message = kept?.message ?? null;
   const intro =
-    w.body !== undefined && w.channel
+    !history && w.body !== undefined && w.channel
       ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
       : null;
+  const shown: SentMessageView | null = message
+    ? { id: message.id, channel: message.channel, subject: message.subject, body: message.body, privacyLine: message.privacyLine, drafted: message.drafted, edited: message.edited, at: message.at, first: !!kept?.first }
+    : null;
   return {
     status: 200,
     body: {
@@ -130,7 +153,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
       stage: moveStage ? forward!.label : null,
       lastTouch: changes[lastTouch.key],
       deckSent: deck ? deck.value : null,
-      ...(isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
+      ...(history ? { kept: !!message, intro: shown, complete: kept?.complete ?? null, since: kept?.since ?? null } : isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
     },
   };
 }

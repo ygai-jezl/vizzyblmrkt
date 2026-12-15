@@ -4,6 +4,7 @@ import { TenantIsolationError, TenantValidationError } from "./errors";
 import { prepareEventsTx, regionalStoreFor, retryOnceOnExists, stageEvent } from "./ontologyEvents";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { RECORD_FIELD_LISTS, settingsDocId } from "./settingsLog";
+import { joinHistory, messageIdsOf } from "./personMessages";
 import type { FirestoreLike, TenantContext } from "./types";
 import { countAgentDecision } from "@/lib/loops/decisions";
 import { fieldTagRepair, fieldTagsForPerson, isInEveryone, sameFieldTags, withFieldTags } from "@/lib/audience/fieldTags";
@@ -568,11 +569,14 @@ export async function joinIntoContact(ctx: TenantContext, input: { from: string;
   const listRef = store.collection(RECORD_FIELD_LISTS).doc(settingsDocId(ctx.tenantId, FIELD_LIST_SUBJECT.person));
   const fromRef = store.collection("contacts").doc(input.from);
   const toRef = store.collection("contacts").doc(input.to);
+  // The messages the team recorded to `from` (person_messages), read again and moved inside the join.
+  const messageRefs = (await messageIdsOf(store, ctx, input.from)).map((id) => store.collection("person_messages").doc(id));
   return retryOnceOnExists(() =>
     store.runTransaction(async (txn): Promise<JoinContactResult> => {
       const listSnap = await txn.get(listRef);
       const fromSnap = await txn.get(fromRef);
       const toSnap = await txn.get(toRef);
+      const messageSnaps = await Promise.all(messageRefs.map((ref) => txn.get(ref)));
       if (!fromSnap.exists) return { outcome: "gone" };
       const old = fromSnap.data() ?? {};
       if (old[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${input.from} belongs to another tenant`);
@@ -622,6 +626,15 @@ export async function joinIntoContact(ctx: TenantContext, input: { from: string;
           toPatch.changedAt = nowIso;
         }
       }
+      // Their messages move with them, and the history marks join (joinHistory): where it starts, whole
+      // only when both were, and the intros kept on `from`'s contact.
+      const messages = messageSnaps
+        .map((snap, i) => ({ snap, ref: messageRefs[i]! }))
+        .filter(({ snap }) => snap.exists && (snap.data() ?? {})[TENANT_FIELD] === ctx.tenantId && (snap.data() ?? {}).personId === input.from);
+      const history = joinHistory(record, old, fields, messages.map(({ snap }) => String((snap.data() ?? {}).at ?? "")), nowIso);
+      if (history.raiseMessages) toPatch.raiseMessages = history.raiseMessages;
+      if (history.raiseIntro && jsonBytes({ ...record, ...toPatch, raiseIntro: history.raiseIntro }) <= RECORD_BYTE_BUDGET) toPatch.raiseIntro = history.raiseIntro;
+      for (const { ref } of messages) txn.update(ref, { personId: input.to });
       if (Object.keys(toPatch).length) toPatch.updatedAt = nowIso;
       if (Object.keys(toPatch).length) txn.update(toRef, toPatch);
       txn.delete(fromRef);

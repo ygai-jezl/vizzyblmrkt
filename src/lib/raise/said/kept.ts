@@ -4,6 +4,7 @@ import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { RAISE_INTRO_KEEP, type Contact, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
+import type { Made } from "@/lib/types/loopStamp";
 import { isRaiseIntroKeepEnabled } from "./flags";
 
 /**
@@ -85,7 +86,7 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; made?: Made },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -100,6 +101,8 @@ export async function keepOffered(
     drafted: d.drafted,
     at: (deps.now?.() ?? new Date()).toISOString(),
     by: ctx.userId ?? null,
+    // Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED), for I sent it to count against.
+    ...(d.made ? { made: d.made } : {}),
   };
   try {
     const r = await forTenant(ctx, deps.db).contacts.claim(personId, (c) => ({ raiseIntro: { ...keptOf(c), draft } }));

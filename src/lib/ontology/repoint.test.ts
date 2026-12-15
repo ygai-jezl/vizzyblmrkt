@@ -12,9 +12,22 @@ import type { ContactPersonId } from "./person";
 import { agentDedupeKey } from "@/lib/types/agentAction";
 import { saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
+import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
 
 // The external audience is out of scope for the erase checks below.
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
+
+// A sync of one address that fails (syncPersonSafe flags it for the sweep), for the cases that say so.
+const failingSync = { key: null as string | null };
+vi.mock("@/lib/audience/personSync", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/audience/personSync")>();
+  return {
+    ...real,
+    syncPersonSafe: async (c: TenantContext, key: string | null | undefined, deps: Parameters<typeof real.syncPersonSafe>[2]) =>
+      failingSync.key && key === failingSync.key ? real.markNeedsSync(c, key, deps?.db) : real.syncPersonSafe(c, key, deps),
+  };
+});
 
 const ctx: TenantContext = { tenantId: "ten_demo", region: "us", source: "system" };
 const T = Date.parse("2026-11-20T10:00:00Z");
@@ -475,5 +488,187 @@ describe("processPersonRepointJob and the team's field values", () => {
     await eraseProductUser(ctx, "pcn_1", "pu_1", w.db, T);
     expect(w.db.raw("contacts", FORMER)).toBeUndefined();
     expect(w.db.dump("ontology_events").filter((e) => e.tenantId === "ten_demo" && e.personId === FORMER)).toHaveLength(0);
+  });
+});
+
+describe("processPersonRepointJob and the messages the team recorded", () => {
+  const FORMER = personIdForAddress("ten_demo", "ada@old.example.com")!;
+  const BY = { type: "member" as const, id: "uid_1" };
+  const AT = "2026-11-20T09:00:00.000Z";
+  const PLAN = "fld_000000000001";
+
+  async function messagesWorld(a: { values: boolean; owesSync: boolean }) {
+    const db = new FakeFirestore();
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_demo", kind: "custom", status: "active" });
+    db.seed("product_users", "pu_1", { tenantId: "ten_demo", connectionId: "pcn_1", status: "active", emailNormalized: "ada@new.example.com" });
+    let o = 0;
+    const change: FieldListChange = { op: "add", label: "Plan", type: "select", options: ["Starter", "Pro"] };
+    const r = await saveFieldListChange(ctx, "person", { baseRev: 0, change, by: BY, nowIso: AT, newFieldId: () => PLAN, newOptionId: () => `opt_${String((o += 1)).padStart(8, "0")}` }, db);
+    if (!r.ok) throw new Error(r.error);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, {
+      tenantId: "ten_demo",
+      contactKey: "ada@old.example.com",
+      consentStatus: "none",
+      campaigns: [],
+      memberOf: a.owesSync ? ["all", "product:any", "product:pcn_1"] : [],
+      ...(a.owesSync ? { needsSync: true } : {}),
+      fields: a.values ? { [PLAN]: "opt_00000002" } : {},
+      raiseMessages: { since: AT, complete: true },
+    });
+    db.seed("person_messages", "pm_former000000000001", { tenantId: "ten_demo", personId: FORMER, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "uid_1" });
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: FORMER as ContactPersonId, repoint: "pending", kind: "record.repointed", createdAt: new Date(T).toISOString() });
+    db.seed("email_jobs", "pr_1", { tenantId: "ten_demo", type: "person_repoint", status: "processing", payload: { productUserId: "pu_1" } });
+    return db;
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    [true, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ])("move to the person they are now and let the record left behind go (values %s, owes its sync %s)", async (values, owesSync) => {
+    const db = await messagesWorld({ values, owesSync });
+    const job = (await forTenant(ctx, db).emailJobs.getById("pr_1")) as EmailJob;
+    await processPersonRepointJob(ctx, job, db, { now: () => T });
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: true });
+  });
+});
+
+describe("processPersonRepointJob and an investor's message history on a raising board", () => {
+  const FORMER = personIdForAddress("ten_demo", "ada@old.example.com")!;
+  const AT = "2026-11-20T09:00:00.000Z";
+  const message = (personId: string) => ({ tenantId: "ten_demo", personId, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "uid_1" });
+  const productUser = (db: FakeFirestore) => {
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_demo", kind: "custom", status: "active", catalog: { onboardingSteps: [], events: [], facts: [], entityKinds: [] }, consentPolicy: { marketingBases: ["consent"] } });
+    db.seed("product_users", "pu_1", { tenantId: "ten_demo", connectionId: "pcn_1", status: "active", emailNormalized: "ada@new.example.com", email: "ada@new.example.com", firstSeenAt: AT });
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: FORMER as ContactPersonId, repoint: "pending", kind: "record.repointed", createdAt: new Date(T).toISOString() });
+    db.seed("email_jobs", "pr_1", { tenantId: "ten_demo", type: "person_repoint", status: "processing", payload: { productUserId: "pu_1" } });
+  };
+  const former = (owesSync: boolean, extra: Record<string, unknown>) => ({
+    tenantId: "ten_demo",
+    contactKey: "ada@old.example.com",
+    consentStatus: "none",
+    campaigns: [],
+    memberOf: owesSync ? ["all", "product:any", "product:pcn_1"] : [],
+    ...(owesSync ? { needsSync: true } : {}),
+    ...extra,
+  });
+  const run = async (db: FakeFirestore) => processPersonRepointJob(ctx, (await forTenant(ctx, db).emailJobs.getById("pr_1")) as EmailJob, db, { now: () => T });
+  const board = (db: FakeFirestore) => boardWorld(db, { ctx: { ...ctx, source: "idtoken", userId: "u_admin", role: "admin" } });
+
+  beforeEach(() => reasonsOn());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["out of Everyone", false, true],
+    ["owing its sync", true, true],
+    ["moving to a record not made yet", false, false],
+  ])("keeps a whole history whole onto a new record with nothing on it (old record %s)", async (_how, owesSync, newExists) => {
+    const db = new FakeFirestore();
+    const w = await board(db);
+    productUser(db);
+    if (newExists) db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    // Their own first message set Stage and Last touch.
+    db.seed("contacts", FORMER, former(owesSync, { fields: { [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-20" }, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: true });
+  });
+
+  it.each([
+    ["out of Everyone", false],
+    ["owing its sync", true],
+  ])("makes a whole history not whole when the old record shows a deck went before (old record %s)", async (_how, owesSync) => {
+    const db = new FakeFirestore();
+    const w = await board(db);
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: { [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-20" }, raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_new0000000000000001", message(NEW));
+    db.seed("contacts", FORMER, former(owesSync, { fields: { [w.rf.byPreset["raise.deck_sent"]!.key]: "Acme seed deck v1" } }));
+    await run(db);
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: false });
+  });
+
+  it("waits, as values do, when the sync a record with no values owed fails, then moves its messages on the next try", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    failingSync.key = "ada@old.example.com";
+    try {
+      expect(await run(db)).toBe("again");
+      expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "pending" });
+      expect(db.dump("person_messages").map((m) => m.personId)).toEqual([FORMER]);
+    } finally {
+      failingSync.key = null;
+    }
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+
+  it("never waits on a failed sync of a record holding nothing, so its history still moves on the first run", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: OLD, repoint: "pending", kind: "record.merged", createdAt: new Date(T).toISOString() });
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", OLD, { tenantId: "ten_demo", contactKey: "pu:pu_1", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], needsSync: true, fields: {} });
+    await appendEvents(ctx, [fieldChangedEvent({ subject: { type: "person", id: OLD }, personId: OLD as ContactPersonId, fieldId: "fld_00000001", object: "person", before: null, after: 5, source: "editor", actor: { type: "member", id: "uid_1" }, at: AT, nonce: () => "set" })], { db });
+    failingSync.key = "pu:pu_1";
+    try {
+      expect(await run(db)).toBe("drop");
+    } finally {
+      failingSync.key = null;
+    }
+    expect(db.dump("ontology_events").filter((e) => e.kind === "record.field_changed").map((e) => e.personId)).toEqual([NEW]);
+  });
+
+  it("makes the record of the person they are now when it isn't there yet, then moves the messages of a record with no values", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", FORMER, former(false, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    await run(db);
+    expect(db.raw("contacts", NEW)).toBeDefined();
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+
+  it("waits when a record with no values owed its sync and the person they are now has no record yet, then makes it and moves the messages", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    expect(await run(db)).toBe("again");
+    expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "pending" });
+    await run(db);
+    expect(db.raw("contacts", NEW)).toBeDefined();
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+
+  it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    const LIST = "lst_000000000001";
+    db.seed("list_entries", deterministicListEntryId("ten_demo", LIST, FORMER), { tenantId: "ten_demo", listId: LIST, object: "person", recordId: FORMER, personId: FORMER, companyId: null, stage: "opt_0000000a", stageAt: AT, values: {}, addedAt: AT, addedBy: { type: "member", id: "uid_1" }, how: "hand", updatedAt: AT });
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.dump("list_entries").map((e) => e.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONSENT_HOW, CONSENT_NOTE_MAX, CONSENT_STATES } from "@/lib/ontology/consent";
+import { MadeSchema } from "./loopStamp";
 import { FieldValuesSchema } from "./recordField";
 import { UtmSchema } from "./signup";
 
@@ -188,6 +189,8 @@ const RaiseIntroWordsKeptSchema = z.object({
 export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
   id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
   rev: z.number().int().min(0),
+  /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
+  made: MadeSchema.optional().catch(undefined),
 });
 export type RaiseIntroDraft = z.infer<typeof RaiseIntroDraftSchema>;
 
@@ -327,6 +330,13 @@ export const ContactSchema = z.object({
       sent: z.array(RaiseIntroSentSchema).max(RAISE_INTRO_KEEP.sent).optional(),
     })
     .optional(),
+  /**
+   * Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): when the first message in their store was
+   * kept, and whether nothing went to them before it, as far as their record shows (no Last touch,
+   * Deck sent, stage past the first or intro kept). Only then is the oldest called their first
+   * message. Written once, with that message, by src/lib/raise/said/messages.ts.
+   */
+  raiseMessages: z.object({ since: z.string(), complete: z.boolean() }).optional(),
   /** A write path owes this person a sync; the lifecycle tick drains these. */
   needsSync: z.boolean().optional(),
 

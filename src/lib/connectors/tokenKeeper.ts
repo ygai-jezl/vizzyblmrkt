@@ -82,6 +82,11 @@ export interface Refresher {
   refresh(refreshToken: string, deps: KeeperDeps): Promise<RefreshResult>;
   /** The server no longer knows the client: forget it where it is kept, so the next sign in gets another. */
   clientRefused?(deps: KeeperDeps): Promise<void>;
+  /**
+   * The server may rotate refresh tokens (the old one stops working once a new one is given), so a
+   * new refresh token must land even when the save fails once: it is tried again, then written alone.
+   */
+  rotates?: true;
 }
 
 /** Sign in with Google's refresh. */
@@ -98,6 +103,7 @@ export function mcpRefresher(connectorId: string, grant: McpOAuthGrant, secret: 
     ended: "signin_again",
     refresh: (refreshToken, deps) => refreshTokens(grant, secret, refreshToken, deps),
     clientRefused: (deps) => forgetRegisteredOnTheSpot(connectorId, grant, { controlDb: deps.controlDb }),
+    rotates: true,
   };
 }
 
@@ -292,19 +298,36 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
   if (r.ok) {
     const sealedAccess = sealConnectorSecret(port.binding, port.id, ACCESS_SLOT, r.tokens.accessToken, now);
     const sealedRefresh = r.tokens.refreshToken ? sealConnectorSecret(port.binding, port.id, REFRESH_SLOT, r.tokens.refreshToken, now) : null;
-    const saved = await port
-      .change((cur) => {
-        if (cur.status !== "connected" || cur.refresh?.leaseId !== leaseId || accessCt(cur) !== startCt) return null;
-        const kept = cur.secrets[REFRESH_SLOT];
-        return {
-          patch: {
-            secrets: { ...cur.secrets, [ACCESS_SLOT]: sealedAccess, ...(sealedRefresh ? { [REFRESH_SLOT]: sealedRefresh } : kept ? { [REFRESH_SLOT]: kept } : {}) },
-            tokenExpiresAt: r.tokens.expiresAt,
-            refresh: { leaseId: null, leaseUntil: null },
-          },
-        };
-      })
-      .catch(() => null);
+    const save = () =>
+      port
+        .change((cur) => {
+          if (cur.status !== "connected" || cur.refresh?.leaseId !== leaseId || accessCt(cur) !== startCt) return null;
+          const kept = cur.secrets[REFRESH_SLOT];
+          return {
+            patch: {
+              secrets: { ...cur.secrets, [ACCESS_SLOT]: sealedAccess, ...(sealedRefresh ? { [REFRESH_SLOT]: sealedRefresh } : kept ? { [REFRESH_SLOT]: kept } : {}) },
+              tokenExpiresAt: r.tokens.expiresAt,
+              refresh: { leaseId: null, leaseUntil: null },
+            },
+          };
+        })
+        .catch(() => null);
+    let saved = await save();
+    // A rotated refresh token that never lands would leave only the old one, which the server no
+    // longer takes: tried again, then, while the lease is still ours, written alone (the access token
+    // kept stays the old one, so the next call refreshes again with the new refresh token).
+    if (!saved && sealedRefresh && refresher.rotates) {
+      saved = await save();
+      if (!saved) {
+        await port
+          .change((cur) =>
+            cur.status === "connected" && cur.refresh?.leaseId === leaseId && accessCt(cur) === startCt
+              ? { patch: { secrets: { ...cur.secrets, [REFRESH_SLOT]: sealedRefresh }, refresh: { leaseId: null, leaseUntil: null } } }
+              : null,
+          )
+          .catch(() => null);
+      }
+    }
     // Not saved (the database failed): the new token still works for this use; the lease runs out.
     if (!saved) return ok(r.tokens.accessToken);
     if (saved.ok) return ok(r.tokens.accessToken);

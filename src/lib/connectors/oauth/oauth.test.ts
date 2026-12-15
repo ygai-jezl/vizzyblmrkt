@@ -6,7 +6,7 @@ import { parseManifest, type ConnectorManifestInput } from "../manifest";
 import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "../messages";
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
-import { ACCESS_SLOT, freshMcpAccessToken, REFRESH_SLOT } from "../tokenKeeper";
+import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
 import { openConnectorSecret, VaultOpenError } from "../vault";
 
 // The made-up connectors that sign in to their MCP servers, offered as if their switches were on.
@@ -376,6 +376,29 @@ describe("keeping it fresh", () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: null });
     await signIn(A, adminA, s);
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).tokenExpiresAt).toBe(new Date(NOW.getTime() + 900_000).toISOString());
+  });
+
+  it("keeps a rotated refresh token when saving the new tokens fails once, or twice", async () => {
+    for (const failures of [1, 2]) {
+      db = new FakeFirestore();
+      ids = ["dcn_aaaaaaaaaaaaaaaaaaaa"];
+      const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 120 });
+      await signIn(A, adminA, s);
+      const conn = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+      const real = brandKeeperPort(A, conn.id, { db });
+      // The claim goes through; the next `failures` writes fail as the database would.
+      let calls = 0;
+      const port: KeeperPort = { ...real, change: async (plan) => (++calls > 1 && calls <= 1 + failures ? Promise.reject(new Error("made-up outage")) : real.change(plan)) };
+      const r = await keepFresh(port, conn, "usr_admin", deps(s), mcpRefresher(M.id, conn.oauth!, null));
+      expect(r.ok).toBe(true);
+      const after = await load(A, conn.id);
+      const newRefresh = openConnectorSecret("ten_a", conn.id, REFRESH_SLOT, after.secrets[REFRESH_SLOT]!);
+      // The refresh token kept is the new one the server gave, which it still takes.
+      expect(s.live().refresh).toEqual([newRefresh]);
+      expect(after.refresh).toEqual({ leaseId: null, leaseUntil: null });
+      // Saved on the second try: the new access token too. Written alone after two failures: the old one stays.
+      expect(after.secrets[ACCESS_SLOT]!.blob.ct === conn.secrets[ACCESS_SLOT]!.blob.ct).toBe(failures === 2);
+    }
   });
 
   it("never opens another brand's sign in", async () => {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
-import { RoomDocSchema, carriedFrom, type RoomDoc, type RoomFile, type RoomViews } from "./types";
+import { RoomDocSchema, RoomViewsSchema, RoomViewsTriedSchema, carriedFrom, type RoomDoc, type RoomFile, type RoomViews, type RoomViewsTried } from "./types";
 
 /**
  * The data room's store (RAISE_ROOM_ENABLED): the brand's one room doc, kind "room" in raise_docs,
@@ -160,21 +160,27 @@ export async function recordRoomChecks(ctx: TenantContext, writes: readonly Room
   return wrote;
 }
 
-/** One item's Papermark check to record: the item, the link it was about, and what Papermark said. */
-export interface RoomViewsWrite {
-  itemId: string;
-  views: RoomViews;
-}
+/**
+ * One item's Papermark check to record: the item, and what Papermark said (`views`), or that the check
+ * couldn't finish (`tried`). Either names the link it was about.
+ */
+export type RoomViewsWrite = { itemId: string; views: RoomViews; tried?: never } | { itemId: string; tried: RoomViewsTried; views?: never };
+
+const msOf = (at: string | undefined) => (at ? Date.parse(at) || 0 : 0);
 
 /**
  * Papermark checks, written in one transaction without changing who edited each item or when, as
- * recordRoomChecks does for Drive. A check is left out when its item went, when the item is no
- * longer a Papermark item or its link changed since (views.link), or when it is older than the check
- * kept. Writes nothing when there is no room, when nothing changed, or when the result wouldn't read
- * back. Gives how many items' checks it wrote.
+ * recordRoomChecks does for Drive. A check is left out when it doesn't read as the schema keeps it,
+ * when its item went, when the item is no longer a Papermark item or its link changed since, or when
+ * it is older than the check kept. A check that finished drops a try that came before it; a try that
+ * couldn't finish is kept beside the last check, never in its place, and is left out when a check of
+ * the same link came after it. Writes nothing when there is no room, when nothing changed, or when
+ * the result wouldn't read back. Gives how many items it wrote.
  */
 export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<number> {
-  if (!writes.length) return 0;
+  // A check that doesn't read as kept is refused here: the item's schema would drop it on read.
+  const ok = writes.filter((w) => (w.views ? RoomViewsSchema.safeParse(w.views).success : RoomViewsTriedSchema.safeParse(w.tried).success));
+  if (!ok.length) return 0;
   let wrote = 0;
   try {
     await repoOf(ctx, db).upsert(
@@ -188,12 +194,24 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
         if (!p.success) return null;
         const items = { ...p.data.items };
         const changed = new Set<string>();
-        for (const w of writes) {
+        for (const w of ok) {
           const was = items[w.itemId];
-          if (!was || was.where !== "papermark" || was.link !== w.views.link) continue;
-          if (was.views && was.views.link === w.views.link && Date.parse(w.views.at) < Date.parse(was.views.at)) continue;
-          if (same(was.views, w.views)) continue;
-          items[w.itemId] = { ...was, views: w.views };
+          const link = w.views ? w.views.link : w.tried.link;
+          if (!was || was.where !== "papermark" || was.link !== link) continue;
+          const checked = was.views && was.views.link === link ? msOf(was.views.at) : 0;
+          const tried = was.viewsTried && was.viewsTried.link === link ? msOf(was.viewsTried.at) : 0;
+          let next: typeof was;
+          if (w.views) {
+            if (msOf(w.views.at) < checked) continue;
+            // A try after this check stays; one before it is done with.
+            next = { ...was, views: w.views, viewsTried: tried > msOf(w.views.at) ? was.viewsTried : undefined };
+          } else {
+            if (msOf(w.tried.at) < Math.max(checked, tried)) continue;
+            next = { ...was, viewsTried: w.tried };
+          }
+          if (same(next.views, was.views) && same(next.viewsTried, was.viewsTried)) continue;
+          if (next.viewsTried === undefined) delete next.viewsTried;
+          items[w.itemId] = next;
           changed.add(w.itemId);
         }
         if (!changed.size) return null;
@@ -212,7 +230,8 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
 /**
  * A person's erase: their id comes off every item's last Papermark check, whatever any switch says.
  * The link's totals stay (they never named anyone). Never changes an item's `at` or `by`, or the
- * room's `updatedAt`. Never throws: returns how many items changed.
+ * room's `updatedAt`. Returns how many items changed; a write that fails throws, as
+ * eraseRoomChatPerson's does, so the erase job fails before the person is deleted and runs again.
  */
 export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<number> {
   let wrote = 0;
@@ -236,8 +255,9 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
       },
     );
   } catch (e) {
-    if (!(e instanceof Stop)) console.warn("[raise-room] views erase failed:", e instanceof Error ? e.message : "error");
-    return 0;
+    // No room at all: nothing to take them off.
+    if (e instanceof Stop) return 0;
+    throw e;
   }
   return wrote;
 }

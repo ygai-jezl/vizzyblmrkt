@@ -1,4 +1,4 @@
-import { isConnectorPersonalDataEnabled, isGoogleDriveConnectorEnabled, isPapermarkConnectorEnabled } from "@/lib/connectors/flags";
+import { isConnectorPersonalDataEnabled, isGoogleDriveConnectorEnabled, isMcpConnectorsEnabled, isPapermarkConnectorEnabled } from "@/lib/connectors/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 
 /**
@@ -58,11 +58,12 @@ export function isRoomDriveEnabled(): boolean {
 
 /**
  * Who opened the room's Papermark links (RAISE_ROOM_VIEWS_ENABLED): an item whose link is one of the
- * brand's Papermark links shows how often and by how many people it was opened. Needs the room and
- * the Papermark connector.
+ * brand's Papermark links shows how often and by how many people it was opened. Needs the room, the
+ * Papermark connector and MCP connectors (CONNECTOR_MCP_ENABLED), since Papermark is read through its
+ * own MCP server.
  */
 export function isRoomViewsEnabled(): boolean {
-  return isRaiseRoomEnabled() && isPapermarkConnectorEnabled() && process.env.RAISE_ROOM_VIEWS_ENABLED === "true";
+  return isRaiseRoomEnabled() && isPapermarkConnectorEnabled() && isMcpConnectorsEnabled() && process.env.RAISE_ROOM_VIEWS_ENABLED === "true";
 }
 
 /** The brand's own people who opened a link, by name: only while this copy reads personal data from connectors too. */

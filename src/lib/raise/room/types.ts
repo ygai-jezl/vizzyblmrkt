@@ -24,7 +24,8 @@ import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
  * (views, people, seconds), and, while this copy reads personal data from connectors, the brand's own
  * people who opened it by person id, with their last time, views and seconds. Never an email, a
  * place or a device; anyone not in the brand is only counted. Names are read when shown, so a person
- * deleted from the brand is never named.
+ * deleted from the brand is never named. Beside it, the last check that couldn't finish: when, and
+ * whether a read failed or the link wasn't in a list Papermark cut short.
  */
 
 export const ROOM_KITS = ["investor", "funding"] as const;
@@ -214,6 +215,14 @@ export type RoomFile = z.infer<typeof RoomFileSchema>;
 export const ROOM_VIEWS_STATES = ["ok", "not_listed", "no_connection"] as const;
 export type RoomViewsState = (typeof ROOM_VIEWS_STATES)[number];
 
+/**
+ * A Papermark check that couldn't finish: a read failed (Papermark refused or was slow, or a limit
+ * was reached: failed), or the link wasn't in a list of links Papermark cut short, so whether it is
+ * there can't be told yet (cut_short). Kept beside the last check, never in its place.
+ */
+export const ROOM_VIEWS_TRIED_STATES = ["failed", "cut_short"] as const;
+export type RoomViewsTriedState = (typeof ROOM_VIEWS_TRIED_STATES)[number];
+
 /** A person's id on the board (ct_ and 40 hex). */
 export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
 
@@ -241,8 +250,18 @@ export const RoomViewsSchema = z.object({
   people: z.array(RoomViewerSchema).max(L.viewers),
   /** People not in this brand who opened it: counted, never kept. */
   others: z.number().int().min(0),
+  /** Papermark has more views of the link than one check reads, so the people may go on. Absent in checks kept before it was. */
+  more: z.boolean().optional(),
 });
 export type RoomViews = z.infer<typeof RoomViewsSchema>;
+
+export const RoomViewsTriedSchema = z.object({
+  at: z.string().max(40),
+  /** The link that was tried: it counts only while the item's link is still this one. */
+  link: z.string().max(L.link),
+  state: z.enum(ROOM_VIEWS_TRIED_STATES),
+});
+export type RoomViewsTried = z.infer<typeof RoomViewsTriedSchema>;
 
 const ItemStateSchema = z.object({
   status: z.enum(ROOM_STATUSES).optional(),
@@ -254,6 +273,8 @@ const ItemStateSchema = z.object({
   file: RoomFileSchema.optional().catch(undefined),
   /** What Papermark last said about its link (RAISE_ROOM_VIEWS_ENABLED). One that doesn't read is left out, never the room. */
   views: RoomViewsSchema.optional().catch(undefined),
+  /** The last Papermark check that couldn't finish, when it came after the last check kept. One that doesn't read is left out. */
+  viewsTried: RoomViewsTriedSchema.optional().catch(undefined),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
 });
@@ -327,6 +348,14 @@ export interface RoomViewsView {
   /** Only while this copy reads personal data from connectors; else empty. */
   people: RoomViewerView[];
   others: number;
+  /** Papermark has more views than one check reads, so the people may go on: only with people shown. */
+  more: boolean;
+}
+
+/** A Papermark check that couldn't finish, as the tab sees it. */
+export interface RoomViewsTriedView {
+  at: string;
+  state: RoomViewsTriedState;
 }
 
 /** One item as the Room tab shows it. */
@@ -346,6 +375,8 @@ export interface RoomItemView {
   file: RoomFileView | null;
   /** What Papermark last said about its link, with room views on (`views`) and the link still the one checked; null otherwise. */
   views: RoomViewsView | null;
+  /** The last Papermark check that couldn't finish, with room views on, when it came after the last check of the same link; null otherwise. */
+  viewsTried: RoomViewsTriedView | null;
 }
 
 export interface RoomView {
@@ -395,7 +426,15 @@ const fileView = (f: RoomFile): RoomFileView => ({ name: f.name, mimeType: f.mim
 export function viewsView(s: RoomItemState | undefined, people: boolean): RoomViewsView | null {
   const v = s?.views;
   if (!v || s?.where !== "papermark" || !s.link || v.link !== s.link) return null;
-  return { at: v.at, state: v.state, views: v.views, viewers: v.viewers, seconds: v.seconds, people: people ? v.people.map((p) => ({ ...p })) : [], others: people ? v.others : 0 };
+  return { at: v.at, state: v.state, views: v.views, viewers: v.viewers, seconds: v.seconds, people: people ? v.people.map((p) => ({ ...p })) : [], others: people ? v.others : 0, more: people && v.more === true };
+}
+
+/** The last check that couldn't finish, as shown: only for a Papermark item whose link is still the one tried, and only when it came after the last check of that link. */
+export function viewsTriedView(s: RoomItemState | undefined): RoomViewsTriedView | null {
+  const t = s?.viewsTried;
+  if (!t || s?.where !== "papermark" || !s.link || t.link !== s.link) return null;
+  const checked = s.views && s.views.link === s.link ? Date.parse(s.views.at) || 0 : 0;
+  return (Date.parse(t.at) || 0) > checked ? { at: t.at, state: t.state } : null;
 }
 
 type ViewOpts = { files: boolean; views: boolean; people: boolean };
@@ -413,6 +452,7 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
   custom,
   file: o.files && s?.file ? fileView(s.file) : null,
   views: o.views ? viewsView(s, o.people) : null,
+  viewsTried: o.views ? viewsTriedView(s) : null,
 });
 
 /**

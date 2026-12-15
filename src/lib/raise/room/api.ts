@@ -10,7 +10,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { checkRoomFiles, checkStaleInBackground, roomFileOf, type RoomDriveDeps } from "./drive";
 import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
-import { checkRoomViews, checkViewsInBackground, isPapermarkItem, withViewerNames, type RoomViewsDeps } from "./papermark";
+import { checkRoomViews, checkViewsInBackground, isPapermarkItem, withViewerNames, type RoomViewsDeps, type RoomViewsFailure } from "./papermark";
 import { changeRoom, readRoom, readRoomChecked, type RoomState } from "./store";
 import { decideRoomSuggestion, openRoomSuggestions, type DecideRoomError, type WaitingRoomChange } from "./suggestions";
 import { forgetRoomReview } from "./vizzy";
@@ -48,7 +48,8 @@ import {
  *
  * Who opened the room's Papermark links (isRoomViewsEnabled): `views` checks a Papermark item again
  * now, and opening the tab checks those not checked for an hour (src/lib/raise/room/papermark.ts).
- * People who opened one are named from the brand's own people as the room is sent.
+ * People who opened one are named from the brand's own people as the room is sent. Another link,
+ * another place, clearing where it lives, or picking a file from Drive drops the last check and try.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -256,13 +257,13 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
           // the link. Only clearing where it lives keeps it, with its link, its checks and the investor
           // page's trash rule.
           const dropFile = !!was.file && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (!!body.where && body.where !== "google_drive"));
-          // The same for the last Papermark check, and clearing where it lives drops it too: who opened
-          // a link is kept only while the item is that Papermark link.
-          const dropViews = !!was.views && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (body.where !== undefined && body.where !== "papermark"));
+          // The same for the last Papermark check and try, and clearing where it lives drops them too:
+          // who opened a link is kept only while the item is that Papermark link.
+          const dropViews = (!!was.views || !!was.viewsTried) && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (body.where !== undefined && body.where !== "papermark"));
           const next: RoomItemState = {
             ...was,
             ...(dropFile ? { file: undefined } : {}),
-            ...(dropViews ? { views: undefined } : {}),
+            ...(dropViews ? { views: undefined, viewsTried: undefined } : {}),
             ...(body.status ? { status: body.status } : {}),
             ...(body.link !== undefined ? { link: link ?? "" } : {}),
             ...(body.where !== undefined ? { where: body.where ?? undefined } : {}),
@@ -341,7 +342,8 @@ async function pickFile(ctx: TenantContext, body: { id: string; connectionId: st
       }
       const was = r.items[body.id] ?? { at };
       whereWas = was.where;
-      const items = { ...r.items, [body.id]: { ...was, link, where: "google_drive" as const, file, at, ...(uid ? { by: uid } : {}) } };
+      // A Drive item is no Papermark link: its last Papermark check and try go with the old link.
+      const items = { ...r.items, [body.id]: { ...was, link, where: "google_drive" as const, file, views: undefined, viewsTried: undefined, at, ...(uid ? { by: uid } : {}) } };
       return { ...r, items };
     },
     at,
@@ -366,13 +368,29 @@ async function checkAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): P
   return roomRead(ctx, deps);
 }
 
-/** Check who opened one Papermark item's link again, now: any admin. */
+/** Answers that say to slow down, and answers too slow or lost on the way, for Check again. */
+const VIEWS_LATER: ReadonlySet<string> = new Set(["rate_limited", "busy"]);
+const VIEWS_SLOW: ReadonlySet<string> = new Set(["timeout", "network"]);
+
+/** What a Papermark check that couldn't finish says on Check again: what happened, never a provider's own words. */
+export function viewsRefusal(f: Pick<RoomViewsFailure, "state" | "code">): ApiResult {
+  if (f.state === "cut_short") return { status: 409, body: { error: "views_cut_short" } };
+  const code = f.code ?? "";
+  if (VIEWS_LATER.has(code)) return { status: 503, body: { error: "views_later" } };
+  if (VIEWS_SLOW.has(code)) return { status: 503, body: { error: "views_slow" } };
+  if (code === "paused") return { status: 409, body: { error: "views_paused" } };
+  if (code === "people_unavailable") return { status: 503, body: { error: "views_people" } };
+  return { status: 502, body: { error: "views_failed" } };
+}
+
+/** Check who opened one Papermark item's link again, now: any admin. A check that couldn't finish says why. */
 async function checkViewsAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): Promise<ApiResult> {
   const room = await readRoomChecked(ctx, deps.db);
   if (!room.ok) return { status: 409, body: { error: "room_unreadable" } };
   if (!isPapermarkItem(room.room?.items[itemId])) return { status: 409, body: { error: "no_papermark_link" } };
   const round = await checkRoomViews(ctx, [itemId], viewsDeps(deps));
   if (round.stopped === "off") return { status: 404, body: { error: "not_found" } };
-  if (round.failed) return { status: 503, body: { error: "views_later" } };
+  const failure = round.failures.find((f) => f.itemId === itemId);
+  if (failure) return viewsRefusal(failure);
   return roomRead(ctx, deps);
 }

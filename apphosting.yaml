@@ -1435,8 +1435,9 @@ env:
   # shows how often and by how many people it was opened, checked when the Room tab opens and on
   # Check again, kept on the item as totals. With CONNECTOR_PERSONAL_DATA_ENABLED it names the
   # brand's own people who opened it (person ids kept, never an email; anyone else only counted),
-  # on the item, on each person's page and for Vizzy. Needs RAISE_ROOM_ENABLED and
-  # CONNECTOR_PAPERMARK_ENABLED, and a Papermark connection members and Vizzy may read.
+  # on the item, on each person's page and for Vizzy. Needs RAISE_ROOM_ENABLED,
+  # CONNECTOR_PAPERMARK_ENABLED and CONNECTOR_MCP_ENABLED, and a Papermark connection members and
+  # Vizzy may read.
   - variable: RAISE_ROOM_VIEWS_ENABLED
     value: "false"
     availability:

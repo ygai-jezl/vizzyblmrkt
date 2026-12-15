@@ -6,7 +6,7 @@ import type { ServiceDeps } from "@/lib/connectors/service";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
-import { eraseRoomViews, readRoom, recordRoomViews, type RoomState, type RoomViewsWrite } from "./store";
+import { eraseRoomViews, readRoom, recordRoomViewsOn, type RoomState, type RoomViewsWrite } from "./store";
 import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, type RoomItemState, type RoomViewer, type RoomViews, type RoomViewsTriedState } from "./types";
 
 /**
@@ -30,10 +30,11 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, keepsPeople, papermarkRoomDocument, t
  * - With personal data on (isRoomViewsPeopleEnabled), who opened it, from the link's newest 500 views:
  *   each view's email is matched to a person already in the brand on the server and dropped
  *   (src/lib/connectors/people.ts). What is kept is each person's id, last time and the seconds on
- *   their latest view, and that the check asked (withPeople). Each is read again just before the write,
- *   and once more after it, when anyone gone by then, or not read, is erased from the room
- *   (eraseRoomViews, tried twice), so a person erased while the check ran is never kept. Showing the
- *   names does the same for anyone the brand no longer has (withViewerNames). Anyone else is counted.
+ *   their latest view, and that the check asked (withPeople). Each is read again just before the write
+ *   (anyone gone, or not read, is left out), and once more after it: anyone gone by then is erased
+ *   from the room (eraseRoomViews, tried twice), so a person erased while the check ran is never kept;
+ *   anyone whose read fails twice comes off only the items that round wrote. Showing the names erases
+ *   anyone read as gone (withViewerNames). Anyone else is counted.
  *   Off, people are never asked for, a check clears any kept before, and the Room tab clears them on
  *   every item when it is read (clearRoomViewsPeople). A check made with personal data off is due
  *   again once it is on.
@@ -184,30 +185,41 @@ export function viewersOf(rows: UseResult["reads"][number]["rows"], max: number 
 /** The person ids the checks name. */
 const namedIn = (writes: readonly RoomViewsWrite[]) => [...new Set(writes.flatMap((w) => w.views?.people.map((p) => p.person) ?? []))];
 
-/** Which of these ids are still the brand's people, read now: not missing and not deleted. A read that fails counts as gone, so no one unconfirmed is kept. */
-async function stillHere(ctx: TenantContext, ids: readonly string[], db?: FirestoreLike): Promise<Set<string>> {
+/** Whether one of the brand's people is still here, read now: here, gone (no record, or deleted), or not read (the read failed twice). */
+type Presence = "here" | "gone" | "unread";
+
+/** Each of these ids read now, a read that fails tried once more. */
+async function presenceOf(ctx: TenantContext, ids: readonly string[], db?: FirestoreLike): Promise<Map<string, Presence>> {
   const contacts = forTenant(ctx, db).contacts;
-  const here = new Set<string>();
+  const out = new Map<string, Presence>();
   await Promise.all(
     ids.map(async (id) => {
-      const c = (await contacts.getById(id).catch(() => null)) as unknown as Record<string, unknown> | null;
-      if (c && c.status !== "deleted") here.add(id);
+      const get = () => contacts.getById(id) as unknown as Promise<Record<string, unknown> | null>;
+      let c: Record<string, unknown> | null;
+      try {
+        c = await get().catch(get);
+      } catch {
+        out.set(id, "unread");
+        return;
+      }
+      out.set(id, c && c.status !== "deleted" ? "here" : "gone");
     }),
   );
-  return here;
+  return out;
 }
 
 /**
  * Each person a check names, read again just before it is written: anyone gone from the brand or
- * deleted since (erased while the check ran) is left out and counted with everyone else.
+ * deleted since (erased while the check ran), or not read, is left out and counted with everyone
+ * else, so no one unconfirmed is kept.
  */
 async function withoutGone(ctx: TenantContext, writes: RoomViewsWrite[], db?: FirestoreLike): Promise<RoomViewsWrite[]> {
   const ids = namedIn(writes);
   if (!ids.length) return writes;
-  const here = await stillHere(ctx, ids, db);
+  const seen = await presenceOf(ctx, ids, db);
   return writes.map((w) => {
     if (!w.views) return w;
-    const people = w.views.people.filter((p) => here.has(p.person));
+    const people = w.views.people.filter((p) => seen.get(p.person) === "here");
     const gone = w.views.people.length - people.length;
     return gone ? { itemId: w.itemId, views: { ...w.views, people, others: w.views.others + gone } } : w;
   });
@@ -245,13 +257,21 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
   };
   const record = async () => {
     const kept = await withoutGone(ctx, writes, deps.db);
-    round.recorded = await recordRoomViews(ctx, kept, deps.db);
-    // Once more after the write: anyone erased between the read above and the commit, or not read
-    // now, comes off again. An erase that fails is tried once more, then the round fails with it.
-    const named = namedIn(kept);
+    const wrote = await recordRoomViewsOn(ctx, kept, deps.db);
+    round.recorded = wrote.length;
+    // Once more after the write: anyone erased between the read above and the commit comes off every
+    // item in the room. Anyone whose read fails twice comes off only the items this round wrote, as
+    // nothing says they went: what an earlier check confirmed stays. An erase that fails is tried
+    // once more, then the round fails with it.
+    const named = namedIn(kept.filter((w) => wrote.includes(w.itemId)));
     if (named.length) {
-      const here = await stillHere(ctx, named, deps.db);
-      for (const id of named) if (!here.has(id)) await eraseRoomViews(ctx, id, deps.db).catch(() => eraseRoomViews(ctx, id, deps.db));
+      const seen = await presenceOf(ctx, named, deps.db);
+      for (const id of named) {
+        const p = seen.get(id);
+        if (p === "here") continue;
+        const only = p === "gone" ? undefined : kept.filter((w) => wrote.includes(w.itemId) && w.views?.people.some((v) => v.person === id)).map((w) => w.itemId);
+        await eraseRoomViews(ctx, id, deps.db, only).catch(() => eraseRoomViews(ctx, id, deps.db, only));
+      }
     }
     return round;
   };

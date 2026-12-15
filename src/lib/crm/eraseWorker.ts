@@ -163,12 +163,11 @@ export async function processContactEraseJob(
   //    a fresh contact with new consent). A person who only used products may
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
-  // Once more by their id, for rows written while the job ran: history, and a Papermark check that
-  // read the contact before it went and wrote after step 4b.
+  // Once more by their id, for rows written while the job ran: history here, and at step 6b a
+  // Papermark check that read the contact before it went and wrote after step 4b.
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;
   history.agentActions += late.agentActions;
-  await eraseRoomViews(ctx, contactId, db);
 
   // 6. Maintain the company rollup; drop the company when it has no contacts left.
   if (companyId) {
@@ -187,6 +186,11 @@ export async function processContactEraseJob(
         .catch(() => {});
     }
   }
+
+  // 6b. Their id off the room's Papermark checks once more, after the company step: a retry finds no
+  //     contact and stops at the top, so one that fails here has skipped nothing, and the job runs again
+  //     for it alone.
+  await eraseRoomViews(ctx, contactId, db);
 
   // 7. PII-free audit (counts only).
   console.info(

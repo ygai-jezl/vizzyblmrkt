@@ -550,13 +550,22 @@ describe("Check again, and a person's erase", () => {
     expect(await eraseRoomViews(FERNHILL, ada, db)).toBe(0);
   });
 
-  it("is called by the erase job before the contact is read, before the person is deleted, and once more after", async () => {
+  it("is called by the erase job before the contact is read, before the person is deleted, and once more after the company step", async () => {
     const worker = await readFile("src/lib/crm/eraseWorker.ts", "utf8");
     const call = "await eraseRoomViews(ctx, contactId, db);";
     expect(worker.split(call)).toHaveLength(4);
     expect(worker.indexOf(call)).toBeLessThan(worker.indexOf("if (!contact) {"));
     expect(worker.indexOf(call, worker.indexOf("if (!contact) {"))).toBeLessThan(worker.indexOf("5. Hard-delete the contact record"));
     expect(worker.lastIndexOf(call)).toBeGreaterThan(worker.indexOf("await repo.contacts.delete(contactId)"));
+    // After step 6, so one that fails there has skipped nothing a retry (which finds no contact) would miss.
+    expect(worker.lastIndexOf(call)).toBeGreaterThan(worker.indexOf("await repo.companies.delete(companyId)"));
+    expect(worker.lastIndexOf(call)).toBeLessThan(worker.indexOf("7. PII-free audit"));
+    // A product user's erase takes the person off the room last, after their list entries and history.
+    const gone = await readFile("src/lib/ontology/erase.ts", "utf8");
+    const fn = gone.slice(gone.indexOf("export async function forgetGonePersonHistory"), gone.indexOf("const LEFT_BEHIND_READ"));
+    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await eraseHistory("));
+    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await forgetInPastedLists("));
+    expect(fn.indexOf("await eraseRoomViews(")).toBeGreaterThan(fn.indexOf("await eraseListEntries("));
   });
 
   it("a room that doesn't read but names the person stops the erase; a check that doesn't read but names them is dropped", async () => {
@@ -820,7 +829,7 @@ describe("what a check keeps", () => {
     expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_acme")))).not.toContain(ada);
   });
 
-  it("after the write, erases anyone it can't read, and tries a failed erase once more before the round fails with it", async () => {
+  it("after the write, takes anyone it can't read off what it wrote, and tries a failed erase once more before the round fails with it", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     const adaUnread = () => {
       db.getFails = (col, id) => col === "contacts" && id === ada;
@@ -854,6 +863,39 @@ describe("what a check keeps", () => {
     await expect(checkRoomViews(ACME, ["s_key_numbers"], deps())).rejects.toThrow("UNAVAILABLE");
     db.getFails = undefined;
     db.onBeforeCommit = undefined;
+  });
+
+  it("after the write, someone whose read fails twice comes off only the items this round wrote; one read on the second try stays", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await setItem("s_cap_table", LINK);
+    // Ada is confirmed on both items by earlier checks.
+    for (const id of ["s_key_numbers", "s_cap_table"]) await checkRoomViews(ACME, [id], deps());
+    const before = await stored();
+    for (const id of ["s_key_numbers", "s_cap_table"]) expect(before.items[id]!.views!.people.map((p) => p.person), id).toEqual([ada, ben]);
+    // A round checks the first; after its write, every read of her fails.
+    let reads = 0;
+    db.onBeforeCommit = () => {
+      db.getFails = (col, id) => col === "contacts" && id === ada && ++reads > 0;
+    };
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    db.getFails = undefined;
+    // Read, then read once more.
+    expect(reads).toBe(2);
+    const after = await stored();
+    expect(after.items.s_key_numbers!.views!.people.map((p) => p.person)).toEqual([ben]);
+    // Nothing says she went: the other item keeps her.
+    expect(after.items.s_cap_table!.views!.people.map((p) => p.person)).toEqual([ada, ben]);
+    expect(after.items.s_cap_table!.views).toEqual(before.items.s_cap_table!.views);
+    // A read that fails once and works the second time keeps her on what the round wrote.
+    let once = 0;
+    db.onBeforeCommit = () => {
+      db.getFails = (col, id) => col === "contacts" && id === ada && once++ === 0;
+    };
+    clock = new Date(NOW.getTime() + 4 * HOUR);
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    db.getFails = undefined;
+    expect((await stored()).items.s_key_numbers!.views!.people.map((p) => p.person)).toEqual([ada, ben]);
   });
 
   it("keeps a failed try, not the check, when a check doesn't read as kept", async () => {

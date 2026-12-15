@@ -558,6 +558,28 @@ describe("an erase and the data room's Papermark checks, with every switch off",
     expect(db.raw("contacts", ada)).toBeDefined();
   });
 
+  it("a room that can't be written without them after the contact goes fails the job only once the company step is done", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", ada, { tenantId: "ten_A", email: "ada@example.test", companyId: "co_solo", campaigns: [] });
+    db.seed("companies", "co_solo", { tenantId: "ten_A", domain: "solo.test", contactCount: 1 });
+    db.seed("raise_docs", roomDocId("ten_A"), room([ben]));
+    // Just before the contact goes (the job's second read of it), a check that read her writes a room
+    // that names her and can't be written without her.
+    let reads = 0;
+    db.getFails = (col, id) => {
+      if (col === "contacts" && id === ada && ++reads === 2) db.seed("raise_docs", roomDocId("ten_A"), room([], { kit: "not a kit", items: `a room naming ${ada}` }));
+      return false;
+    };
+    await expect(processContactEraseJob(ctx, adaJob, db)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+    db.getFails = undefined;
+    // The contact went, and so did the company she was the last of: a retry finds no contact and
+    // would never reach that step again.
+    expect(db.raw("contacts", ada)).toBeUndefined();
+    expect(db.raw("companies", "co_solo")).toBeUndefined();
+    // The retry fails on the room alone, so the job keeps running until it is written.
+    await expect(processContactEraseJob(ctx, adaJob, db)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+  });
+
   it("with the contact already gone, a room that can't be written without them fails the job, so it runs again", async () => {
     const db = new FakeFirestore();
     db.seed("raise_docs", roomDocId("ten_A"), room([], { kit: "not a kit", items: `a room naming ${ada}` }));

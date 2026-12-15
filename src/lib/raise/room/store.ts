@@ -207,9 +207,14 @@ function asKept(writes: readonly RoomViewsWrite[]): RoomViewsWrite[] {
  * the result wouldn't read back. Gives how many items it wrote.
  */
 export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<number> {
+  return (await recordRoomViewsOn(ctx, writes, db)).length;
+}
+
+/** As recordRoomViews, giving the ids of the items it wrote. */
+export async function recordRoomViewsOn(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<string[]> {
   const ok = asKept(writes);
-  if (!ok.length) return 0;
-  let wrote = 0;
+  if (!ok.length) return [];
+  let wrote: string[] = [];
   try {
     await repoOf(ctx, db).upsert(
       roomDocId(ctx.tenantId),
@@ -217,7 +222,7 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
         throw new Stop("refused");
       },
       (current) => {
-        wrote = 0;
+        wrote = [];
         const p = RoomDocSchema.safeParse(current);
         if (!p.success) return null;
         const items = { ...p.data.items };
@@ -244,12 +249,12 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
         }
         if (!changed.size) return null;
         if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
-        wrote = changed.size;
+        wrote = [...changed];
         return { items } as unknown as Partial<RaiseDoc>;
       },
     );
   } catch (e) {
-    if (e instanceof Stop) return 0;
+    if (e instanceof Stop) return [];
     throw e;
   }
   return wrote;
@@ -277,16 +282,18 @@ const viewsOfRaw = (item: unknown): unknown => (item && typeof item === "object"
  * and they are counted with anyone else. The link's totals stay (they never named anyone). Never changes an item's `at` or `by`, or the
  * room's `updatedAt`. Returns how many items changed; a write that fails throws, as
  * eraseRoomChatPerson's does, so the erase job fails before the person is deleted and runs again.
+ * `only`: just these items (a round's own writes, for someone it couldn't read after writing them).
  *
  * What is kept is read as it is too. An item whose check doesn't read but names them is written as
  * the room reads, which drops that check. A room that doesn't read is written as it is, with the
  * check taken off each item whose check names them (nothing else in it is read or changed); only
  * when that write fails, or its items can't be written, does it throw RoomNamesErasedPerson.
  */
-export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<number> {
+export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: FirestoreLike, only?: readonly string[]): Promise<number> {
   let wrote = 0;
   let unreadable = false;
   const names = (v: unknown) => v !== undefined && JSON.stringify(v).includes(personId);
+  const within = (id: string) => !only || only.includes(id);
   try {
     await repoOf(ctx, db).upsert(
       roomDocId(ctx.tenantId),
@@ -305,7 +312,7 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
           if (!rawItems) throw new RoomNamesErasedPerson();
           const items: Record<string, unknown> = { ...rawItems };
           for (const [id, item] of Object.entries(rawItems)) {
-            if (!names(viewsOfRaw(item))) continue;
+            if (!within(id) || !names(viewsOfRaw(item))) continue;
             const { views: _views, ...rest } = item as Record<string, unknown>;
             items[id] = rest;
             wrote++;
@@ -314,6 +321,7 @@ export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: 
         }
         const items = { ...p.data.items };
         for (const [id, was] of Object.entries(items)) {
+          if (!within(id)) continue;
           const kept = !!was.views?.people.some((v) => v.person === personId);
           // Counted with everyone else, as a person no longer in People is when shown.
           if (kept && was.views) items[id] = { ...was, views: { ...was.views, people: was.views.people.filter((v) => v.person !== personId), others: was.views.others + 1 } };

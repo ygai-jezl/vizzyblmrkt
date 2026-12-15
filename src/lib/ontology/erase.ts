@@ -24,8 +24,8 @@ export function productUserPersonId(tenantId: string, productUserId: string): Co
 /**
  * After a product user's erase: when the person for their key goes with them (no sign-up and no
  * other product user keeps them, and their record, if any, only ever came from products), erase
- * that person's history and list entries too, and their id off the data room's Papermark checks.
- * Nothing for someone who is still a person, or when there is no key.
+ * that person's list entries and history too, and then their id off the data room's Papermark
+ * checks, last. Nothing for someone who is still a person, or when there is no key.
  *
  * Decided from the person's sources, as the person sync decides (its dry run, which writes
  * nothing and reads no switch), never from whether the record is still there: the record can go
@@ -41,14 +41,17 @@ export async function forgetGonePersonHistory(
   const person = await syncPerson(ctx, personKey, { db: opts.db, dryRun: true, erase: true });
   if (!person.personId) return null;
   if (person.outcome !== "deleted" && person.outcome !== "none") return { events: 0, agentActions: 0 };
-  // Their id off each data room item's Papermark check (RAISE_ROOM_VIEWS_ENABLED), whatever any switch says.
-  const { eraseRoomViews } = await import("@/lib/raise/room/store");
-  await eraseRoomViews(ctx, person.personId, opts.db);
   // Their list entries (piece E) go with them too, whatever any switch says.
   await eraseListEntries(ctx, { personId: person.personId }, { db: opts.db });
   const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
   await forgetInPastedLists(ctx, person.personId, { db: opts.db });
-  return eraseHistory(ctx, { personId: person.personId }, { db: opts.db });
+  const erased = await eraseHistory(ctx, { personId: person.personId }, { db: opts.db });
+  // Last, their id off each data room item's Papermark check (RAISE_ROOM_VIEWS_ENABLED), whatever any
+  // switch says: one that fails (RoomNamesErasedPerson included) has then skipped nothing above, which a
+  // retried erase may not reach again once the product user is a tombstone.
+  const { eraseRoomViews } = await import("@/lib/raise/room/store");
+  await eraseRoomViews(ctx, person.personId, opts.db);
+  return erased;
 }
 
 /** The most earlier people of one product user read for their erase. */

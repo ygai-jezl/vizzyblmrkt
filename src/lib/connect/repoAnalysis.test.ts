@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { buildProductMapRunRequest } from "@/lib/knowledge/runJob";
 import { createConnection } from "./keys";
 import { SANDBOX_CATALOG } from "./sandbox";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { ANALYSES_PER_DAY, acceptProductMap, latestUsableMap, listRepoAnalyses, parseRepoUrl, PROPOSALS_PER_DAY, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
 import { patchConnection } from "./adminApi";
 import { listCatalogRevisions } from "./catalogHistory";
@@ -277,8 +277,10 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     expect(second.ok && second.value.replaced).toBe(1);
     expect(await repo.repoAnalyses.getById(idOf(first))).toMatchObject({ status: "failed", error: "superseded", map: expect.any(Object) });
     expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe(idOf(second));
-    // A page still open on the replaced one can accept it: the person chose it.
+    // A page still open on the replaced one can accept it: the person chose it, and it's a kept record again.
     expect((await acceptProductMap(ctx, connection.id, idOf(first), { steps: ["create_project"] }, { db, nowMs: NOW + 1500 })).ok).toBe(true);
+    expect(await repo.repoAnalyses.getById(idOf(first))).toMatchObject({ status: "done", error: null, acceptedAt: expect.any(String) });
+    expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toContain(idOf(first));
 
     const third = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: FACTS }, { db, nowMs: NOW + 2000 });
     expect(third.ok && third.value.replaced).toBe(1);
@@ -306,25 +308,58 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     expect((await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + DAY + 120_000 })).ok).toBe(true);
   });
 
-  it("is used by other features only once a person accepted from it", async () => {
+  it("is never used by other features, even once a person accepted from it", async () => {
     const { db, connection } = await world();
-    const code = { tenantId: "ten_A", connectionId: connection.id, status: "done", repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP, acceptedAt: new Date(NOW - 500).toISOString() };
-    db.seed("repo_analyses", "ra_code", { ...code, createdAt: new Date(NOW - 1000).toISOString() });
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP, acceptedAt: new Date(NOW - 500).toISOString(), createdAt: new Date(NOW - 1000).toISOString() });
     const p = await proposeProductMap(ctx, connection.id, { summary: "Says Base44's AI.", steps: STEPS, facts: [] }, { db, nowMs: NOW });
     const id = p.ok ? p.value.analysis.id : "";
-    // Waiting: search, strategy, the Raise pack and the integration guide keep the map learned from code.
+    // Search, strategy, the Raise pack, the integration guide and Vizzy keep the map learned from code.
     expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe("ra_code");
     expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe(id);
+    // What the person keeps reaches them through the catalog; the proposal's own words never do.
     await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + 1000 });
-    expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe(id);
-    // Replaced, it's used nowhere either.
-    const next = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 2000 });
-    const nextId = next.ok ? next.value.analysis.id : "";
-    await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 3000 });
-    expect((await forTenant(ctx, db).repoAnalyses.getById(nextId))?.status).toBe("failed");
-    expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe(id);
+    expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe("ra_code");
+    expect((await forTenant(ctx, db).productConnections.getById(connection.id))!.catalog.onboardingSteps.map((x) => x.id)).toContain("create_project");
+  });
+
+  it("is read by the Learn from repo tab, Review and Vizzy only, each of which knows a proposal; every other reader takes latestUsableMap", () => {
+    const callers = (needle: string) =>
+      (readdirSync("src", { recursive: true }) as string[])
+        .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f))
+        .filter((f) => readFileSync(`src/${f}`, "utf8").includes(needle))
+        .map((f) => `src/${f}`)
+        .sort();
+    expect(callers("listRepoAnalyses(")).toEqual(["src/app/api/admin/connections/[connectionId]/learn/route.ts", "src/lib/connect/agentRepoAnalysis.ts", "src/lib/connect/repoAnalysis.ts", "src/lib/review/summary.ts"]);
     for (const f of ["src/lib/search/feeders.ts", "src/lib/raise/docs/pack.ts", "src/app/api/admin/connections/[connectionId]/guide/route.ts", "src/lib/sites/mcp/connect.ts"]) {
-      expect(readFileSync(f, "utf8"), f).toContain("latestUsableMap(");
+      expect(callers("latestUsableMap("), f).toContain(f);
+    }
+  });
+
+  it("never counts a run as learning past a day, or a code map that found nothing as waiting", async () => {
+    const { db, connection } = await world();
+    const code = (over: Record<string, unknown>) => db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: null, ...over });
+    // A Job that died two days ago left its run "running".
+    code({ status: "running", createdAt: new Date(NOW - 2 * 86_400_000).toISOString() });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).ok).toBe(true);
+    const empty = { ...MAP, onboardingSteps: [], events: [], traits: [], facts: [], glossary: [] };
+    code({ status: "done", createdAt: new Date(NOW + 1000).toISOString(), map: empty });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 2000 })).ok).toBe(true);
+  });
+
+  it("never enters the agent record, so Vizzy's research keeps its own draft", async () => {
+    const { db, connection, trigger } = await world();
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+    try {
+      const run = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW - 2 * 86_400_000, trigger });
+      expect(run.ok).toBe(true);
+      if (run.ok) await forTenant(ctx, db).repoAnalyses.update(run.value.analysis.id, { status: "failed", error: "test" });
+      const before = db.dump("agent_actions");
+      expect(before).toHaveLength(1);
+      const p = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+      await acceptProductMap(ctx, connection.id, p.ok ? p.value.analysis.id : "", { steps: ["create_project"] }, { db, nowMs: NOW + 1000 });
+      expect(db.dump("agent_actions")).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
@@ -332,7 +367,8 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     const { db, connection } = await world();
     // The run starts between the proposal's checks and its write.
     const create = TenantCollection.prototype.create;
-    const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: TenantCollection<never>, id: string, data: never) {
+    const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: unknown, ...args: Parameters<typeof create>) {
+      const [id, data] = args;
       if ((data as { source?: string }).source === "base44") db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "queued", createdAt: new Date(NOW - 1).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
       return create.call(this, id, data);
     });

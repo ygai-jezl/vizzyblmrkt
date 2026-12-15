@@ -202,9 +202,9 @@ export interface ProposedFact {
  * is running, or whose map waits for review (for CODE_MAP_REVIEW_DAYS). A newer proposal replaces
  * one no one accepted: that one is marked failed with error "superseded", not deleted, so a person
  * accepting it at that moment still can; a proposal on a later day than it was replaced deletes it,
- * so a product keeps only the day's replaced proposals besides the ones people accepted. Other
- * features use a proposal's map only once a person accepted from it (mapIsUsable). PROPOSALS_PER_DAY a brand,
- * apart from Learn from repo's cap. Its draft in the agent record supersedes the last one, as a newer Learn from repo run's does.
+ * so a product keeps only the day's replaced proposals besides the ones people accepted. No other
+ * feature uses a proposal's map (mapIsUsable), and it never enters the agent record.
+ * PROPOSALS_PER_DAY a brand, apart from Learn from repo's cap.
  */
 export async function proposeProductMap(
   ctx: TenantContext,
@@ -231,10 +231,14 @@ export async function proposeProductMap(
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const rows = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // A run counts as learning for a day at most: a Job that died leaves its run "running", and nothing else ends it.
+  const learning = (a: RepoAnalysis) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
   const newest = rows[0];
   if (newest && newest.source !== "base44") {
-    if (newest.status === "queued" || newest.status === "running") return fail(409, "analysis_in_progress");
-    const waits = !newest.acceptedAt && (newest.status === "done" || newest.status === "incomplete") && readMap(newest) !== null;
+    if (learning(newest)) return fail(409, "analysis_in_progress");
+    // A map with something to review waits for a person; one that found nothing never holds a proposal back.
+    const found = (map: ProductMap | null) => (map ? map.onboardingSteps.length + map.events.length + map.traits.length + map.facts.length + map.glossary.length : 0);
+    const waits = !newest.acceptedAt && (newest.status === "done" || newest.status === "incomplete") && found(readMap(newest)) > 0;
     if (waits && nowMs - Date.parse(newest.createdAt) < CODE_MAP_REVIEW_DAYS * 86_400_000) return fail(409, "code_map_waiting");
   }
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
@@ -256,7 +260,8 @@ export async function proposeProductMap(
     createdBy: ctx.email ?? ctx.userId ?? null,
   });
   // A learn from the repo started while this was checked: it goes first, and this one, kept a moment ago and seen by no one, goes.
-  const started = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => a.source !== "base44" && (a.status === "queued" || a.status === "running"));
+  const seen = new Set(rows.map((a) => a.id));
+  const started = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
   if (started) {
     await ifStillThere(repo, id, () => repo.repoAnalyses.delete(id));
     return fail(409, "analysis_in_progress");
@@ -264,16 +269,16 @@ export async function proposeProductMap(
   // The one waiting before is marked replaced, after the new one is kept, and can still be accepted from a page open on it.
   // Ones replaced on an earlier day go, so a product keeps only today's few (they count toward the cap). One a person
   // accepted stays, as the record of what they kept.
-  const waiting = rows.filter((a) => a.source === "base44" && a.status === "done" && !a.acceptedAt);
-  const replacedBefore = rows.filter((a) => a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && (a.finishedAt ?? a.createdAt) < dayStart);
-  for (const a of waiting) await ifStillThere(repo, a.id, () => repo.repoAnalyses.update(a.id, { status: "failed", error: "superseded", finishedAt: now }));
-  for (const a of replacedBefore) await ifStillThere(repo, a.id, () => repo.repoAnalyses.delete(a.id));
-  await recordDraft(
-    ctx,
-    { action: "product_map.learn", draft: { kind: "repo_map", ref: connectionId }, href: `/admin/products/${connectionId}?tab=learn`, label: conn.name, run: id },
-    { db: deps.db, nowMs },
-  );
-  return { ok: true, value: { analysis, replaced: waiting.length } };
+  // Each is read again where it is written, so one a person accepted in the meantime is never replaced or deleted.
+  const waits = (a: RepoAnalysis) => a.source === "base44" && a.status === "done" && !a.acceptedAt;
+  const replacedOn = (a: RepoAnalysis) => a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && (a.finishedAt ?? a.createdAt) < dayStart;
+  let replaced = 0;
+  for (const a of rows.filter(waits)) {
+    if (await repo.repoAnalyses.claim(a.id, (cur) => (waits(cur) ? { status: "failed", error: "superseded", finishedAt: now } : null))) replaced += 1;
+  }
+  for (const a of rows.filter(replacedOn)) await repo.repoAnalyses.deleteUnless(a.id, (cur) => !replacedOn(cur));
+  // Not Vizzy's research: a proposal never enters the agent record, and Review lists it from the run itself.
+  return { ok: true, value: { analysis, replaced } };
 }
 
 async function defaultTrigger(vars: { analysisId: string; tenantId: string; region: TenantContext["region"]; creditAction?: "repo_learn" }): Promise<void> {
@@ -307,21 +312,22 @@ export async function listRepoAnalyses(
 
 /**
  * Whether other features may use a run's map (search, strategy, the Raise pack, the integration
- * guide): one learned from code, or a proposal from Base44's AI that a person accepted from. A
- * proposal still waiting is only for the person reviewing it on Learn from repo.
+ * guide, Vizzy): only one learned from code. A proposal from Base44's AI is only for the person
+ * reviewing it on Learn from repo; what they keep reaches the others through the catalog, so text
+ * from a Base44 workspace never does.
  */
-export const mapIsUsable = (a: Pick<RepoAnalysis, "source" | "acceptedAt">): boolean => a.source !== "base44" || Boolean(a.acceptedAt);
+export const mapIsUsable = (a: Pick<RepoAnalysis, "source">): boolean => a.source !== "base44";
 
 /** The newest finished run whose map other features may use (mapIsUsable), with its map read; null when there is none. */
 export async function latestUsableMap(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<RepoAnalysis | null> {
-  const rows = await forTenant(ctx, db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 });
-  return (
-    rows
-      .filter((a) => (a.status === "done" || a.status === "incomplete") && mapIsUsable(a))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((a) => ({ ...a, map: readMap(a) }))
-      .find((a) => a.map) ?? null
-  );
+  const rows = (await forTenant(ctx, db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 }))
+    .filter((a) => (a.status === "done" || a.status === "incomplete") && mapIsUsable(a))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const a of rows) {
+    const map = readMap(a);
+    if (map) return { ...a, map };
+  }
+  return null;
 }
 
 // ---- Accepting items into the catalog ----------------------------------------
@@ -458,10 +464,14 @@ export async function acceptProductMap(
     deps.db,
   );
   const accepted = { steps: steps.length, events: events.length, traits: traits.length, facts: facts.length, glossary: glossary.length, entityKinds: entityKinds.length };
-  // A replaced proposal can be tidied away while a person accepts it: the catalog already has what they kept.
-  await ifStillThere(repo, analysisId, () => repo.repoAnalyses.update(analysisId, { acceptedAt: nowIso, acceptedBy: ctx.email ?? ctx.userId ?? null, accepted }));
-  // Accepted into the catalog by this person, with how many items (agent record).
+  // A replaced proposal a person accepts from is a kept record again, listed on the tab. One tidied away
+  // while they accept it needs nothing: the catalog already has what they kept.
+  const base44 = analysis.source === "base44";
+  const keptRecord = base44 && analysis.status === "failed" ? { status: "done" as const, error: null } : {};
+  await ifStillThere(repo, analysisId, () => repo.repoAnalyses.update(analysisId, { acceptedAt: nowIso, acceptedBy: ctx.email ?? ctx.userId ?? null, accepted, ...keptRecord }));
+  // Accepted into the catalog by this person, with how many items (agent record). A proposal from
+  // Base44's AI was never Vizzy's research, so it closes no draft of a run learned from code.
   const kept = Object.values(accepted).reduce((n, v) => n + v, 0);
-  await closeDraft(ctx, { kind: "repo_map", ref: connectionId }, { to: "acted", by: memberOf(ctx), result: { kept } }, { db: deps.db, nowMs: deps.nowMs });
+  if (!base44) await closeDraft(ctx, { kind: "repo_map", ref: connectionId }, { to: "acted", by: memberOf(ctx), result: { kept } }, { db: deps.db, nowMs: deps.nowMs });
   return { ok: true, value: { catalog: saved.catalog, linkDomains: saved.linkDomains, accepted } };
 }

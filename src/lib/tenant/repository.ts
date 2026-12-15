@@ -384,6 +384,25 @@ export class TenantCollection<T extends TenantScoped> {
     });
   }
 
+  /**
+   * Delete one document unless `keep(current)` says to keep it, read and deleted in one
+   * transaction, so a write that lands between a caller's read and this delete (a person
+   * accepting it, say) is seen here. A missing or another tenant's document is left alone.
+   * Returns whether it was deleted.
+   */
+  async deleteUnless(id: string, keep: (current: T) => boolean): Promise<boolean> {
+    const ref = this.db.collection(this.name).doc(id);
+    return this.db.runTransaction(async (txn) => {
+      const snap = await txn.get(ref);
+      if (!snap.exists) return false;
+      const data = snap.data() ?? {};
+      if (data[TENANT_FIELD] !== this.tenantId) return false;
+      if (keep({ id: snap.id, ...data } as T)) return false;
+      txn.delete(ref);
+      return true;
+    });
+  }
+
   async delete(id: string): Promise<void> {
     const existing = await this.getById(id); // verifies tenant ownership
     if (!existing) {

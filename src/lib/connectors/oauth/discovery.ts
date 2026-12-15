@@ -9,13 +9,16 @@ import { httpsUrl, oauthRequest, textField, textList, type OAuthDeps } from "./h
  *    on the MCP server's own origin: a pointer elsewhere is refused. Its `resource` must be the
  *    MCP server's address or a part of it on the same origin, and becomes the resource indicator
  *    every token request names (RFC 8707). Its first https `authorization_servers` entry is the
- *    issuer.
+ *    issuer; a manifest that pins its issuer takes only that one, and refuses a server that
+ *    doesn't list it.
  * 2. The authorization server's metadata (RFC 8414, then OpenID Connect discovery), at the
  *    well-known addresses its issuer gives. The metadata's `issuer` must equal that issuer exactly,
  *    character for character, or nothing is used. The authorization and token endpoints are
  *    required and https; registration and revocation endpoints are kept only when https.
  * 3. PKCE S256 must be listed in `code_challenge_methods_supported`: a server that lists only
  *    plain, or lists nothing, is refused.
+ * 4. When the metadata says `authorization_response_iss_parameter_supported`, the server always
+ *    names itself on the way back (RFC 9207), so a callback without `iss` is refused.
  *
  * Every request goes through oauthRequest: https only, public addresses only, no redirects.
  */
@@ -31,6 +34,8 @@ export interface AuthServer {
   cimd: boolean;
   /** How a client may prove itself at its token endpoint; client_secret_basic when it says nothing. */
   authMethods: string[];
+  /** It names itself as `iss` on every callback (RFC 9207), so a callback without one is refused. */
+  issRequired: boolean;
 }
 
 export interface Discovered {
@@ -71,8 +76,11 @@ async function pointerFrom401(mcp: URL, deps: OAuthDeps): Promise<string | null>
   return pointer && pointer.origin === mcp.origin ? pointer.toString() : null;
 }
 
-/** The protected resource metadata: its resource and issuer, read from the first candidate that answers. */
-async function resourceMetadata(mcp: URL, deps: OAuthDeps): Promise<{ resource: string; issuer: string } | DiscoveryFailure> {
+/**
+ * The protected resource metadata: its resource and issuer, read from the first candidate that
+ * answers. With a pinned issuer, that one only, when the metadata lists it.
+ */
+async function resourceMetadata(mcp: URL, pinned: string | null, deps: OAuthDeps): Promise<{ resource: string; issuer: string } | DiscoveryFailure> {
   const pointer = await pointerFrom401(mcp, deps);
   const path = pathOf(mcp);
   const candidates = [...(pointer ? [pointer] : []), ...(path ? [`${mcp.origin}${PRM_PATH}${path}`] : []), `${mcp.origin}${PRM_PATH}`];
@@ -83,7 +91,9 @@ async function resourceMetadata(mcp: URL, deps: OAuthDeps): Promise<{ resource: 
     const resource = declared ? httpsUrl(declared) : mcp;
     // The resource is this MCP server, or a part of its address, on its own origin.
     if (!resource || resource.origin !== mcp.origin || !`${pathOf(mcp)}/`.startsWith(`${pathOf(resource)}/`)) continue;
-    const issuer = (textList(r.body, "authorization_servers") ?? []).find((s) => httpsUrl(s) !== null);
+    const listed = textList(r.body, "authorization_servers") ?? [];
+    if (pinned) return listed.includes(pinned) ? { resource: declared ?? mcp.toString(), issuer: pinned } : "wrong_issuer";
+    const issuer = listed.find((s) => httpsUrl(s) !== null);
     if (!issuer) return "no_issuer";
     return { resource: declared ?? mcp.toString(), issuer };
   }
@@ -107,23 +117,24 @@ function serverFrom(body: unknown, issuer: string): AuthServer | DiscoveryFailur
   const tokenEndpoint = httpsUrl(textField(body, "token_endpoint"));
   if (!authorizationEndpoint || !tokenEndpoint) return "no_server_metadata";
   if (!(textList(body, "code_challenge_methods_supported") ?? []).includes("S256")) return "no_s256";
-  const cimd = !!body && typeof body === "object" && (body as Record<string, unknown>).client_id_metadata_document_supported === true;
+  const flag = (name: string) => !!body && typeof body === "object" && (body as Record<string, unknown>)[name] === true;
   return {
     issuer,
     authorizationEndpoint: authorizationEndpoint.toString(),
     tokenEndpoint: tokenEndpoint.toString(),
     registrationEndpoint: httpsUrl(textField(body, "registration_endpoint"))?.toString() ?? null,
     revocationEndpoint: httpsUrl(textField(body, "revocation_endpoint"))?.toString() ?? null,
-    cimd,
+    cimd: flag("client_id_metadata_document_supported"),
     authMethods: textList(body, "token_endpoint_auth_methods_supported") ?? ["client_secret_basic"],
+    issRequired: flag("authorization_response_iss_parameter_supported"),
   };
 }
 
-/** Where and how to sign in to the MCP server at `mcpUrl`. */
-export async function discover(mcpUrl: string, deps: OAuthDeps = {}): Promise<DiscoveryResult> {
+/** Where and how to sign in to the MCP server at `mcpUrl`; `issuer` is the manifest's pin, when it has one. */
+export async function discover(mcpUrl: string, deps: OAuthDeps = {}, pin: { issuer?: string | null } = {}): Promise<DiscoveryResult> {
   const mcp = httpsUrl(mcpUrl);
   if (!mcp) return { ok: false, why: "no_resource_metadata" };
-  const prm = await resourceMetadata(mcp, deps);
+  const prm = await resourceMetadata(mcp, pin.issuer ?? null, deps);
   if (typeof prm === "string") return { ok: false, why: prm };
   let failure: DiscoveryFailure = "no_server_metadata";
   for (const candidate of serverMetadataUrls(prm.issuer)) {

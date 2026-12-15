@@ -5,7 +5,7 @@ import { checkedConnectorsOrigin, pinnedConnectorsOrigin } from "../google";
 import type { McpOAuth } from "../manifest";
 import type { AuthServer } from "./discovery";
 import { oauthRequest, textField, type OAuthDeps } from "./http";
-import { CLIENT_METADATA_PATH, MCP_CALLBACK_PATH } from "./paths";
+import { clientMetadataPath, mcpCallbackPath } from "./paths";
 
 /**
  * The client YouGrow signs in to an MCP server's authorization server as (ADR-0046), in this order:
@@ -13,8 +13,10 @@ import { CLIENT_METADATA_PATH, MCP_CALLBACK_PATH } from "./paths";
  * 1. Registered ahead: the manifest names the environment variables holding the client's id and,
  *    when it has one, its secret (a deployment's Secret Manager). Used whenever its id is set.
  * 2. A client metadata document: when the server says it takes one
- *    (client_id_metadata_document_supported), the client id is the URL of this copy's own document,
- *    served from CONNECTORS_OAUTH_ORIGIN (never the request's address, never written in code).
+ *    (client_id_metadata_document_supported), the client id is the URL of this copy's document for
+ *    this connector, served from CONNECTORS_OAUTH_ORIGIN (never the request's address, never written
+ *    in code). Each connector has its own, listing only its own redirect address, so another
+ *    vendor's server can't use it to send a code back to this connector's sign in.
  * 3. Registered on the spot (RFC 7591), once per connector, issuer and redirect address, and kept
  *    in the control database for every brand on this copy: never once per sign in. A registration
  *    the server refuses, or answers with a secret it would want sent back, is not used.
@@ -47,19 +49,19 @@ export function clientMetadataOrigin(): string | null {
   return origin && origin.startsWith("https://") ? origin : null;
 }
 
-/** The client metadata document's URL, which is also its client id; null when this copy can't serve one. */
-export function clientMetadataUrl(): string | null {
+/** A connector's client metadata document's URL, which is also its client id; null when this copy can't serve one. */
+export function clientMetadataUrl(connectorId: string): string | null {
   const origin = clientMetadataOrigin();
-  return origin ? `${origin}${CLIENT_METADATA_PATH}` : null;
+  return origin ? `${origin}${clientMetadataPath(connectorId)}` : null;
 }
 
-/** This copy's client metadata document: a public client with PKCE, coming back only to its own callback. */
-export function clientMetadataDocument(origin: string) {
+/** A connector's client metadata document: a public client with PKCE, coming back only to that connector's callback. */
+export function clientMetadataDocument(origin: string, connectorId: string) {
   return {
-    client_id: `${origin}${CLIENT_METADATA_PATH}`,
+    client_id: `${origin}${clientMetadataPath(connectorId)}`,
     client_name: CLIENT_NAME,
     client_uri: origin,
-    redirect_uris: [`${origin}${MCP_CALLBACK_PATH}`],
+    redirect_uris: [`${origin}${mcpCallbackPath(connectorId)}`],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
@@ -85,9 +87,9 @@ export async function resolveClient(input: { connectorId: string; oauth: McpOAut
   const registered = registeredClient(input.oauth);
   if (registered) return { ok: true, client: { clientId: registered.clientId, kind: "registered", auth: registered.secret ? secretAuth(input.server) : "none" } };
 
-  const cimd = clientMetadataUrl();
-  // The document lists one redirect address, on its own origin: only a sign in coming back there may use it.
-  if (input.server.cimd && cimd && input.redirectUri === `${clientMetadataOrigin()}${MCP_CALLBACK_PATH}`) {
+  const cimd = clientMetadataUrl(input.connectorId);
+  // The document lists one redirect address, this connector's on its own origin: only a sign in coming back there may use it.
+  if (input.server.cimd && cimd && input.redirectUri === `${clientMetadataOrigin()}${mcpCallbackPath(input.connectorId)}`) {
     return { ok: true, client: { clientId: cimd, kind: "cimd", auth: "none" } };
   }
 

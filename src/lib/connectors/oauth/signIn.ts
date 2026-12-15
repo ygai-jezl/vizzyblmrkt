@@ -17,7 +17,7 @@ import { isVaultConfigured, sealConnectorSecret, signConnectorState } from "../v
 import { forgetRegisteredOnTheSpot, registeredClient, resolveClient } from "./clients";
 import { discover } from "./discovery";
 import { type OAuthDeps } from "./http";
-import { MCP_CALLBACK_PATH } from "./paths";
+import { mcpCallbackPath } from "./paths";
 import { exchangeCode } from "./tokens";
 
 /**
@@ -27,15 +27,20 @@ import { exchangeCode } from "./tokens";
  * 1. A state signed with the vault's state key, naming the brand, the connector, the admin and a
  *    nonce, valid for 10 minutes.
  * 2. The browser: an httpOnly cookie holding the nonce and the PKCE verifier, one per attempt,
- *    SameSite=Lax, path scoped to this callback (MCP_CALLBACK_PATH).
+ *    SameSite=Lax, path scoped to this connector's own callback (mcpCallbackPath).
  * 3. A single use server record in data_connection_states, claimed in a transaction and deleted.
  *    For an MCP sign in it also holds what discovery found at the start (the issuer, the token
- *    and revocation endpoints, the client and the resource), so the callback swaps the code only
- *    at the token endpoint of the server the sign in started with.
+ *    and revocation endpoints, the client, the resource, the redirect address and whether the
+ *    server always names itself), so the callback swaps the code only at the token endpoint of the
+ *    server the sign in started with.
  * 4. PKCE S256, which discovery requires the server to list.
  *
- * When the callback names an issuer (RFC 9207 `iss`), it must equal the one the sign in started
- * with, exactly. After the swap every scope asked for must be granted (when the server says what it
+ * Against a mix-up (one vendor's server sending a sign in on to another's), every connector has
+ * its own callback address and client metadata document: a code that comes back to another
+ * connector's address than the state names is refused before anything is claimed. When the
+ * callback names an issuer (RFC 9207 `iss`), it must equal the one the sign in started with,
+ * exactly, and when that server's metadata says it always names itself, a callback without `iss`
+ * is refused. After the swap every scope asked for must be granted (when the server says what it
  * granted), and a refresh token must come back. The connector's verify tool must pass before
  * anything is saved: a sign in that reads several accounts takes the only one, or waits for an admin
  * to pick (the picker), and the account is pinned to the connection and filled into every call.
@@ -46,6 +51,15 @@ import { exchangeCode } from "./tokens";
 export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
   /** The control database, where clients registered on the spot are kept. */
   controlDb?: FirestoreLike;
+}
+
+/** A URL's path, or "" when it isn't one. */
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
 }
 
 const refused = (status: 400 | 403 | 404 | 409 | 502 | 503, error: string, message?: string): ServiceResult<never> => ({ ok: false, status, error, ...(message ? { message } : {}) });
@@ -77,9 +91,10 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     if (conn.method !== "mcp_oauth" || !conn.oauth) return refused(400, "method_not_supported");
   }
 
-  const found = await discover(method.url, deps);
+  const found = await discover(method.url, deps, { issuer: method.auth.issuer ?? null });
   if (!found.ok) return refused(502, "discovery_failed", SIGNIN_REASONS.discovery_failed);
-  const redirectUri = `${origin}${MCP_CALLBACK_PATH}`;
+  const callbackPath = mcpCallbackPath(m.id);
+  const redirectUri = `${origin}${callbackPath}`;
   const client = await resolveClient({ connectorId: m.id, oauth: method.auth, server: found.value.server, redirectUri }, deps);
   if (!client.ok) return refused(502, "registration_refused", SIGNIN_REASONS.registration_refused);
   const grant: McpOAuthGrant = {
@@ -90,6 +105,8 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     client: client.client.kind,
     auth: client.client.auth,
     resource: found.value.resource,
+    redirectUri,
+    issRequired: found.value.server.issRequired,
   };
 
   const now = deps.now ?? new Date();
@@ -111,7 +128,7 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     status: 200,
     value: {
       url: url.toString(),
-      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}`, path: MCP_CALLBACK_PATH, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
+      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}`, path: callbackPath, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
     },
   };
 }
@@ -121,16 +138,17 @@ export type FinishedMcpSignIn =
   | { ok: false; reason: SignInReason; connectorId: string | null; cookieName: string | null };
 
 /**
- * Finish a sign in where the vendor sent the browser back. Checks, in order: the signed state, its
- * brand, its admin, its age, the browser's cookie, the server's own answer, the connector, then
- * claims the server record once, then the issuer named in the callback; only then swaps the code,
+ * Finish a sign in where the vendor sent the browser back to `connectorId`'s callback. Checks, in
+ * order: the signed state, that it names this callback's connector, its brand, its admin, its age,
+ * the browser's cookie, the server's own answer, the connector, then claims the server record once,
+ * then the issuer named in the callback (or its absence); only then swaps the code,
  * checks the scopes and the refresh token, runs the verify tool and saves. Never throws for a
  * refusal; each comes back as a reason.
  */
 export async function finishMcpSignIn(
   ctx: TenantContext,
   actor: ConnectorActor,
-  input: { query: URLSearchParams; cookieHeader: string | null; headers: Headers },
+  input: { connectorId: string; query: URLSearchParams; cookieHeader: string | null },
   deps: McpSignInDeps = {},
 ): Promise<FinishedMcpSignIn> {
   const now = deps.now ?? new Date();
@@ -140,6 +158,8 @@ export async function finishMcpSignIn(
   const connectorId = knownConnector(state.c) ? state.c : null;
   const fail = (reason: SignInReason): FinishedMcpSignIn => ({ ok: false, reason, connectorId, cookieName });
 
+  // A code that came back to another connector's address than the one its sign in started for is a mix-up.
+  if (state.c !== input.connectorId) return fail("bad_state");
   // An MCP connector is never signed in to for an organisation.
   if (state.t !== ctx.tenantId || state.o) return fail("bad_state");
   const uid = actor.kind === "human" ? actor.uid : "";
@@ -168,15 +188,15 @@ export async function finishMcpSignIn(
   const claimed = await consumeConnectionState(ctx, stateId, { connectorId: m.id, uid, organisationId: null }, now, deps.db);
   if (!claimed.ok) return fail(claimed.why === "expired" ? "state_expired" : claimed.why === "mismatch" ? "bad_state" : "state_used");
   const grant = claimed.state.oauth;
-  if (!grant) return fail("bad_state");
-  // RFC 9207: the issuer the server names on its way back is the one the sign in started with.
+  if (!grant || pathOf(grant.redirectUri) !== mcpCallbackPath(m.id)) return fail("bad_state");
+  // RFC 9207: the issuer the server names on its way back is the one the sign in started with, and
+  // a server that said it always names itself must have.
   const iss = input.query.get("iss");
-  if (iss !== null && iss !== grant.issuer) return fail("wrong_issuer");
+  if (iss === null ? grant.issRequired : iss !== grant.issuer) return fail("wrong_issuer");
 
-  const origin = connectorsOrigin(input.headers);
-  if (!origin) return fail("signin_unconfigured");
   if (!isVaultConfigured()) return fail("vault_unconfigured");
-  const redirectUri = `${origin}${MCP_CALLBACK_PATH}`;
+  // The address the sign in started with, as it was sent to the server: never rebuilt from this request.
+  const redirectUri = grant.redirectUri;
   const registered = grant.client === "registered" ? registeredClient(method.auth) : null;
   if (grant.client === "registered" && (!registered || registered.clientId !== grant.clientId || (grant.auth !== "none" && !registered.secret))) return fail("signin_unconfigured");
 

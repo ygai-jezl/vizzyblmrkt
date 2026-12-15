@@ -4,27 +4,30 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
 import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "../messages";
-import { fakeOAuthServer, OAUTH_ISSUER, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
+import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
+import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, freshMcpAccessToken, REFRESH_SLOT } from "../tokenKeeper";
 import { openConnectorSecret, VaultOpenError } from "../vault";
 
-// The made-up connector that signs in to its MCP server, offered as if its switch were on.
+// The made-up connectors that sign in to their MCP servers, offered as if their switches were on.
 vi.mock("../registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../registry")>();
   const { parseManifest: parse } = await import("../manifest");
-  const { testMcpOAuthManifest: input } = await import("../testing/oauthServer");
-  const m = parse(input);
+  const { testMcpOAuthManifest: one, otherMcpOAuthManifest: two } = await import("../testing/oauthServer");
+  const made = new Map([one, two].map((input) => [input.id, parse(input)] as const));
   return {
     ...actual,
-    getConnector: (id: string) => (id === m.id ? m : actual.getConnector(id)),
-    knownConnector: (id: string) => (id === m.id ? m : actual.knownConnector(id)),
+    getConnector: (id: string) => made.get(id) ?? actual.getConnector(id),
+    knownConnector: (id: string) => made.get(id) ?? actual.knownConnector(id),
   };
 });
 
 const { startMcpSignIn, finishMcpSignIn } = await import("./signIn");
 const { discover } = await import("./discovery");
 const { check, disconnect, listAccounts, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
-const { GET: clientDocument } = await import("@/app/api/connectors/oauth/client/route");
+const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
+const { clientMetadataDocument } = await import("./clients");
+const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
 
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -35,6 +38,8 @@ const NOW = new Date("2026-12-15T10:00:00.000Z");
 const ORIGIN = "https://app.example.test";
 const HEADERS = new Headers({ origin: ORIGIN, host: "app.example.test" });
 const M = parseManifest(testMcpOAuthManifest);
+const OTHER = parseManifest(otherMcpOAuthManifest);
+const CALLBACK = "/api/admin/connectors/mcp-callback/acme-signin";
 
 const TOOLS = (companies: { id: string; name: string }[]) => ({
   who_am_i: () => ({ team: "Made-up team" }),
@@ -54,14 +59,18 @@ let ids: string[];
 const server = (over: Partial<FakeOAuthOptions> = {}) => fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", ...over });
 const deps = (s: ReturnType<typeof server>, now = NOW) => ({ db, controlDb: control, transport: s.transport, limit: async () => false, log: () => {}, now, sleep: async () => {}, newId: () => ids.shift()! });
 
-async function signIn(ctx: TenantContext, actor: ConnectorActor, s: ReturnType<typeof server>, opts: { body?: unknown; approve?: Parameters<ReturnType<typeof server>["approve"]>[1] } = {}) {
-  const started = await startMcpSignIn(ctx, actor, M.id, opts.body ?? {}, HEADERS, deps(s));
+async function signIn(ctx: TenantContext, actor: ConnectorActor, s: ReturnType<typeof server>, opts: { body?: unknown; approve?: Parameters<ReturnType<typeof server>["approve"]>[1]; connectorId?: string } = {}) {
+  const connectorId = opts.connectorId ?? M.id;
+  const started = await startMcpSignIn(ctx, actor, connectorId, opts.body ?? {}, HEADERS, deps(s));
   if (!started.ok) return { started, done: null };
   const query = s.approve(started.value.url, opts.approve);
   const cookieHeader = `${started.value.cookie.name}=${started.value.cookie.value}`;
-  const done = await finishMcpSignIn(ctx, actor, { query, cookieHeader, headers: HEADERS }, deps(s));
+  const done = await finishMcpSignIn(ctx, actor, { connectorId, query, cookieHeader }, deps(s));
   return { started, done };
 }
+/** Two servers' transports as one, each answering for its own hosts. */
+const both = (one: ReturnType<typeof server>, two: ReturnType<typeof server>): Transport => (url, init, limits) =>
+  (new URL(url).hostname.endsWith("2.example.test") ? two : one).transport(url, init, limits);
 const load = async (ctx: TenantContext, id: string) => (await forTenant(ctx, db).dataConnections.getById(id))!;
 
 beforeEach(() => {
@@ -124,7 +133,8 @@ describe("the client, in order: registered ahead, client metadata document, regi
   it("uses this copy's client metadata document when the server takes one", async () => {
     const s = server({ cimd: true });
     const { started, done } = await signIn(A, adminA, s);
-    expect(started.ok && new URL(started.value.url).searchParams.get("client_id")).toBe(`${ORIGIN}/api/connectors/oauth/client`);
+    expect(started.ok && new URL(started.value.url).searchParams.get("client_id")).toBe(`${ORIGIN}/api/connectors/oauth/client/acme-signin`);
+    expect(started.ok && new URL(started.value.url).searchParams.get("redirect_uri")).toBe(`${ORIGIN}${CALLBACK}`);
     expect(done).toMatchObject({ ok: true });
     expect(s.registered).toEqual([]);
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).oauth).toMatchObject({ client: "cimd" });
@@ -142,7 +152,12 @@ describe("the client, in order: registered ahead, client metadata document, regi
     const res = await clientDocument();
     expect(res.status).toBe(200);
     const doc = await res.json();
-    expect(doc).toMatchObject({ client_id: `${ORIGIN}/api/connectors/oauth/client`, redirect_uris: [`${ORIGIN}/api/admin/connectors/mcp-callback`], token_endpoint_auth_method: "none" });
+    expect(doc).toEqual(clientMetadataDocument(ORIGIN, "acme-signin"));
+    expect(doc).toMatchObject({ client_id: `${ORIGIN}/api/connectors/oauth/client/acme-signin`, redirect_uris: [`${ORIGIN}${CALLBACK}`], token_endpoint_auth_method: "none" });
+    expect(res.headers.get("cache-control")).toBe("max-age=300");
+    // Another connector's document lists only its own address; a connector that doesn't sign in has none.
+    expect((await (await clientDocument("beta-signin")).json()).redirect_uris).toEqual([`${ORIGIN}/api/admin/connectors/mcp-callback/beta-signin`]);
+    expect((await clientDocument("acme-answers")).status).toBe(404);
     vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
     expect((await clientDocument()).status).toBe(404);
   });
@@ -152,7 +167,7 @@ describe("signing in", () => {
   it("seals the tokens with the brand and connection bound in, and waits for a company to be picked", async () => {
     const s = server();
     const { started, done } = await signIn(A, adminA, s);
-    expect(started.ok && started.value.cookie.path).toBe("/api/admin/connectors/mcp-callback");
+    expect(started.ok && started.value.cookie.path).toBe(CALLBACK);
     expect(done).toMatchObject({ ok: true, connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", reconnected: false });
     const conn = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     expect(conn).toMatchObject({ method: "mcp_oauth", account: "", status: "connected", oauth: { issuer: OAUTH_ISSUER, tokenEndpoint: `${OAUTH_ISSUER}/token` } });
@@ -187,7 +202,7 @@ describe("signing in", () => {
     const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
     if (!started.ok) throw new Error("not started");
     const query = s.approve(started.value.url);
-    expect(await finishMcpSignIn(A, adminA, { query, cookieHeader: null, headers: HEADERS }, deps(s))).toMatchObject({ ok: false, reason: "wrong_browser" });
+    expect(await finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: null }, deps(s))).toMatchObject({ ok: false, reason: "wrong_browser" });
     const denied = await signIn(A, adminA, s, { approve: { error: "access_denied" } });
     expect(denied.done).toMatchObject({ ok: false, reason: "provider_denied" });
   });
@@ -198,6 +213,77 @@ describe("signing in", () => {
     expect(readyMethods(M)).toEqual([]);
     vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
     expect(readyMethods(M)).toEqual(["mcp"]);
+  });
+});
+
+describe("a mix-up between two vendors", () => {
+  // A's authorization server is hostile: it sends the person on to B's, hoping B's code comes back
+  // to A's sign in and is swapped at A's token endpoint with YouGrow's verifier.
+  const setUp = () => {
+    const a = server({ cimd: true });
+    const b = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, issuer: OTHER_ISSUER, mcpUrl: OTHER_MCP_URL, cimd: true, cimdDocument: (id) => (id.startsWith(`${ORIGIN}/api/connectors/oauth/client/`) ? clientMetadataDocument(ORIGIN, id.split("/").at(-1)!) : null) });
+    const d = { ...deps(a), transport: both(a, b) };
+    return { a, b, d };
+  };
+  const bounce = (fromA: string, b: ReturnType<typeof server>, redirectUri: string) => {
+    const at = new URL(fromA);
+    const to = new URL(b.authorizeUrl);
+    for (const k of ["response_type", "scope", "state", "code_challenge", "code_challenge_method"]) to.searchParams.set(k, at.searchParams.get(k) ?? "");
+    to.searchParams.set("client_id", `${ORIGIN}/api/connectors/oauth/client/beta-signin`);
+    to.searchParams.set("redirect_uri", redirectUri);
+    to.searchParams.set("resource", OTHER_MCP_URL);
+    return to.toString();
+  };
+
+  it("B refuses to send its code to A's address, since B's client lists only its own", async () => {
+    const { a, b, d } = setUp();
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, d);
+    if (!started.ok) throw new Error("not started");
+    expect(() => b.approve(bounce(started.value.url, b, `${ORIGIN}${CALLBACK}`))).toThrow(/didn't list/);
+    expect(a.seen.some((x) => x.url.endsWith("/token"))).toBe(false);
+  });
+
+  it("refuses B's code at B's address for a sign in that started for A, and swaps nothing at A", async () => {
+    const { a, b, d } = setUp();
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, d);
+    if (!started.ok) throw new Error("not started");
+    const query = b.approve(bounce(started.value.url, b, `${ORIGIN}/api/admin/connectors/mcp-callback/beta-signin`));
+    const cookieHeader = `${started.value.cookie.name}=${started.value.cookie.value}`;
+    expect(await finishMcpSignIn(A, adminA, { connectorId: OTHER.id, query, cookieHeader }, d)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(a.seen.some((x) => x.form.grant_type === "authorization_code")).toBe(false);
+    expect(b.seen.some((x) => x.form.grant_type === "authorization_code")).toBe(false);
+    expect(db.dump("data_connections")).toEqual([]);
+    // The sign in for A is still waiting, unclaimed: nothing was used up by the refusal.
+    expect(db.dump("data_connection_states")).toHaveLength(1);
+  });
+
+  it("refuses a callback that names B as the issuer of a sign in that started at A", async () => {
+    const { done } = await signIn(A, adminA, server(), { approve: { iss: OTHER_ISSUER } });
+    expect(done).toMatchObject({ ok: false, reason: "wrong_issuer" });
+  });
+});
+
+describe("the issuer on the way back", () => {
+  it("refuses a callback without iss when the server said it always names itself", async () => {
+    const s = server({ issSupported: true });
+    const { done } = await signIn(A, adminA, s, { approve: { iss: null } });
+    expect(done).toMatchObject({ ok: false, reason: "wrong_issuer" });
+    expect(s.seen.some((x) => x.form.grant_type === "authorization_code")).toBe(false);
+  });
+
+  it("takes a callback without iss from a server that never said it names itself", async () => {
+    const { done } = await signIn(A, adminA, server(), { approve: { iss: null } });
+    expect(done).toMatchObject({ ok: true });
+  });
+
+  it("keeps whether the server names itself on the connection's grant", async () => {
+    await signIn(A, adminA, server({ issSupported: true }));
+    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).oauth).toMatchObject({ issRequired: true, redirectUri: `${ORIGIN}${CALLBACK}` });
+  });
+
+  it("refuses discovery that finds another issuer than the manifest pins", async () => {
+    expect(await discover("https://mcp.example.test/v1/mcp", deps(server()), { issuer: "https://pinned.example.test" })).toEqual({ ok: false, why: "wrong_issuer" });
+    expect(await discover("https://mcp.example.test/v1/mcp", deps(server()), { issuer: OAUTH_ISSUER })).toMatchObject({ ok: true, value: { server: { issuer: OAUTH_ISSUER } } });
   });
 });
 

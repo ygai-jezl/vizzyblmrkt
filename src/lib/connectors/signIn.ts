@@ -34,7 +34,7 @@ import { getConnector, knownConnector, methodSwitchOn } from "./registry";
 import { filesConnectionId, newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
 import { storesOf } from "./sources";
 import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
-import type { MCP_CALLBACK_PATH } from "./oauth/paths";
+import type { McpCallbackPath } from "./oauth/paths";
 import { isVaultConfigured, sealConnectorSecret, signConnectorState, verifyConnectorState } from "./vault";
 
 /**
@@ -117,8 +117,8 @@ export const StartBodySchema = z.object({ connectionId: z.string().regex(DATA_CO
 export interface StateCookie {
   name: string;
   value: string;
-  /** Sign in with Google's callback, or an MCP server's (ADR-0046). */
-  path: typeof CALLBACK_PATH | typeof MCP_CALLBACK_PATH;
+  /** Sign in with Google's callback, or one connector's MCP callback (ADR-0046). */
+  path: typeof CALLBACK_PATH | McpCallbackPath;
   maxAge: number;
   secure: boolean;
   httpOnly: true;

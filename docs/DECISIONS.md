@@ -16,8 +16,9 @@ vendor by hand.
 
 **Decision.**
 
-1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, client?, accounts?,
-   remove }`. Each scope has a shares line. `client` names the environment variables of a client
+1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, issuer?, client?,
+   accounts?, remove }`. Each scope has a shares line. `issuer` pins the vendor's authorization
+   server: discovery that finds another is refused. `client` names the environment variables of a client
    registered ahead (its secret stays in the deployment's Secret Manager). `accounts` names the tool
    that lists the accounts a sign in can read. `remove` says how to remove YouGrow at the vendor. The
    method is ready only with the switch on and a sign in address (`CONNECTORS_OAUTH_ORIGIN`, or the
@@ -25,19 +26,28 @@ vendor by hand.
 2. Discovery (`src/lib/connectors/oauth/discovery.ts`): the 401's `resource_metadata` pointer, then
    the well-known addresses, all on the MCP server's own origin; then the issuer's metadata. The
    issuer in the metadata must equal the one named, character for character. PKCE S256 must be
-   listed. Every request (`oauth/http.ts`) is https on 443, through `src/lib/security/ssrf.ts`
+   listed. Whether the server always names itself on the way back
+   (`authorization_response_iss_parameter_supported`) is kept with the sign in. Every request (`oauth/http.ts`) is https on 443, through `src/lib/security/ssrf.ts`
    (public addresses only, checked at connect time), with no redirects, a timeout and a byte cap.
 3. The client, in order (`oauth/clients.ts`): registered ahead when its id is set; else a client
    metadata document when the server takes one, served by each copy at
-   `/api/connectors/oauth/client` from its configured origin; else registration on the spot, kept in
+   `/api/connectors/oauth/client/<connector>` from its configured origin, one per connector; else
+   registration on the spot, kept in
    the control database (`connector_oauth_clients`) once per connector, issuer and redirect address
    for every brand, never once per sign in, and registered again after 90 days or when the server
    no longer knows it. The last two are public clients with PKCE S256: no new key.
 4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
-   state, the browser cookie (path `/api/admin/connectors/mcp-callback`), the single use state
-   record and PKCE. The state record also keeps what discovery found, so the code is swapped only
-   at the token endpoint the sign in started with, and an `iss` on the way back must match it
-   (RFC 9207). Every token request names the resource (RFC 8707). The scopes asked for must be
+   state, the browser cookie, the single use state record and PKCE. The state record also keeps
+   what discovery found and the redirect address it used, so the code is swapped only at the token
+   endpoint the sign in started with, with that same redirect address. Against a mix-up (a hostile
+   server for one connector sending the person on to an honest vendor's server, hoping that
+   vendor's code comes back to its own sign in), each connector has its own callback,
+   `/api/admin/connectors/mcp-callback/<connector>`, with the cookie's path scoped to it, and its own
+   client metadata document listing only that address, so the honest vendor refuses to send a code
+   anywhere else; a code that comes back to another connector's address than the state names is
+   refused before the state is claimed. An `iss` on the way back must match (RFC 9207), and a server
+   that said it always sends one must have. A client registered ahead lists its connector's own
+   callback. Every token request names the resource (RFC 8707). The scopes asked for must be
    granted and a refresh token must come back. The connection is stored with its own method,
    `mcp_oauth`, its tokens sealed with the brand, connection and slot bound in, and its server and
    client in `oauth` (no secret).

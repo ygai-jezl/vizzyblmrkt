@@ -199,9 +199,11 @@ export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
  * How a connection signed in to an MCP server with OAuth (ADR-0046) refreshes and revokes: the
  * authorization server found when it signed in (its issuer, compared exactly, and its token and
  * revocation endpoints), the client YouGrow signed in as (registered ahead, a client metadata
- * document, or registered on the spot) and how that client proves itself, and the MCP server the
- * tokens are for (the resource). None of it is secret: the tokens are sealed in `secrets`, and a
- * registered client's secret stays in the deployment's Secret Manager.
+ * document, or registered on the spot) and how that client proves itself, the MCP server the
+ * tokens are for (the resource), the connector's own redirect address the sign in used, and
+ * whether the server said it always names itself on the way back (RFC 9207 `iss`). None of it is
+ * secret: the tokens are sealed in `secrets`, and a registered client's secret stays in the
+ * deployment's Secret Manager.
  */
 export const McpOAuthGrantSchema = z
   .object({
@@ -212,6 +214,8 @@ export const McpOAuthGrantSchema = z
     client: z.enum(["registered", "cimd", "dcr"]),
     auth: z.enum(["none", "client_secret_post", "client_secret_basic"]),
     resource: z.string().url().max(500),
+    redirectUri: z.string().url().max(500),
+    issRequired: z.boolean(),
   })
   .strict();
 export type McpOAuthGrant = z.infer<typeof McpOAuthGrantSchema>;

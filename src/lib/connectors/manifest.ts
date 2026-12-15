@@ -375,6 +375,8 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  * (RFC 9728, then RFC 8414), and YouGrow signs in as a public client with PKCE S256.
  *
  * - `scopes`: what the sign in asks for, each with a shares line ([] asks for the server's own).
+ * - `issuer`: the vendor's authorization server, pinned: discovery that finds another is refused.
+ *   Without it, the issuer is the one the MCP server's own metadata names.
  * - `client`: a client this copy registered with the vendor ahead, by the names of the environment
  *   variables that hold its id and, when it has one, its secret (from Secret Manager). Used first
  *   when its id is set; else a client metadata document, else registration on the spot.
@@ -389,6 +391,7 @@ const McpOAuthSchema = z
   .object({
     kind: z.literal("oauth"),
     scopes: z.array(OAuthScope).max(20),
+    issuer: HttpsUrl.optional(),
     client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional() }).strict().optional(),
     accounts: z.object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional() }).strict().optional(),
     remove: Copy(200),

@@ -16,16 +16,23 @@ import { fakeMcpServer, MCP_TEST_URL, testMcpManifest, type FakeMcpOptions } fro
  */
 
 export const OAUTH_ISSUER = "https://auth.example.test";
-export const OAUTH_TOKEN_URL = `${OAUTH_ISSUER}/token`;
-export const OAUTH_REVOKE_URL = `${OAUTH_ISSUER}/revoke`;
-export const OAUTH_REGISTER_URL = `${OAUTH_ISSUER}/register`;
-export const OAUTH_AUTHORIZE_URL = `${OAUTH_ISSUER}/authorize`;
 export const PRM_URL = "https://mcp.example.test/.well-known/oauth-protected-resource/v1/mcp";
 
 export interface FakeOAuthOptions {
   mcp: FakeMcpOptions;
-  /** Registration: answer with a client id, refuse it, or list no registration endpoint. */
-  registration?: "ok" | "refuse" | "none" | "secret";
+  /** Its issuer (OAUTH_ISSUER by default): its endpoints are on this origin. */
+  issuer?: string;
+  /** The MCP server in front of it (MCP_TEST_URL by default). */
+  mcpUrl?: string;
+  /** Its metadata says it always names itself as `iss` on the way back. */
+  issSupported?: boolean;
+  /** For a client id that is a client metadata document's URL: the document, to check redirect addresses against. */
+  cimdDocument?: (clientId: string) => { redirect_uris: string[] } | null;
+  /**
+   * Registration: answer with a client id, refuse it, list no registration endpoint, or answer
+   * with a secret (with a method that needs it, with "none", or with no method at all).
+   */
+  registration?: "ok" | "refuse" | "none" | "secret" | "secret_public" | "secret_no_method";
   /** Say it takes a client metadata document. */
   cimd?: boolean;
   /** List a revocation endpoint (on by default). */
@@ -36,8 +43,12 @@ export interface FakeOAuthOptions {
   pkce?: string[];
   /** A refresh is refused with invalid_grant. */
   refreshRefused?: boolean;
-  /** Seconds an access token lasts. */
-  expiresIn?: number;
+  /** A refresh is answered with this status and body instead. */
+  refreshAnswer?: { status: number; body: unknown };
+  /** Seconds an access token lasts; null leaves expires_in out. */
+  expiresIn?: number | null;
+  /** The code swap gives no refresh token. */
+  noRefreshToken?: boolean;
   /** The scope the token endpoint says it granted. */
   grantedScope?: string;
   /** The authorization server's metadata redirects. */
@@ -55,22 +66,34 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 /** A fake OAuth plus MCP server: its transport, the person's approval, and what it saw. */
 export function fakeOAuthServer(opts: FakeOAuthOptions) {
+  const issuer = opts.issuer ?? OAUTH_ISSUER;
+  const mcpUrl = new URL(opts.mcpUrl ?? MCP_TEST_URL);
+  const prmUrl = `${mcpUrl.origin}/.well-known/oauth-protected-resource${mcpUrl.pathname}`;
+  const authorizeUrl = `${issuer}/authorize`;
   const mcp = fakeMcpServer(opts.mcp);
   const codes = new Map<string, IssuedCode>();
   const access = new Map<string, string>();
   const refresh = new Map<string, string>();
+  /** The redirect addresses each client registered on the spot listed. */
+  const clientRedirects = new Map<string, string[]>();
   const seen: { url: string; method: string; form: Record<string, string>; json: unknown; headers: Record<string, string> }[] = [];
   const revoked: string[] = [];
   const registered: string[] = [];
   let n = 0;
   const next = (prefix: string) => `${prefix}-${++n}`;
 
-  const issue = (clientId: string) => {
+  const issue = (clientId: string, withRefresh = true) => {
     const a = next("made-up-access");
     const r = next("made-up-refresh");
     access.set(a, clientId);
-    refresh.set(r, clientId);
-    return { access_token: a, refresh_token: r, token_type: "Bearer", expires_in: opts.expiresIn ?? 3600, ...(opts.grantedScope !== undefined ? { scope: opts.grantedScope } : {}) };
+    if (withRefresh) refresh.set(r, clientId);
+    return {
+      access_token: a,
+      ...(withRefresh ? { refresh_token: r } : {}),
+      token_type: "Bearer",
+      ...(opts.expiresIn === null ? {} : { expires_in: opts.expiresIn ?? 3600 }),
+      ...(opts.grantedScope !== undefined ? { scope: opts.grantedScope } : {}),
+    };
   };
 
   const transport: Transport = async (url, init, limits) => {
@@ -81,31 +104,41 @@ export function fakeOAuthServer(opts: FakeOAuthOptions) {
     seen.push({ url, method: String(init.method ?? "GET"), form, json: body, headers });
     const u = new URL(url);
 
-    if (u.origin === "https://mcp.example.test") {
-      if (u.pathname.startsWith("/.well-known/oauth-protected-resource")) return json({ resource: MCP_TEST_URL, authorization_servers: [OAUTH_ISSUER], scopes_supported: ["read"] });
+    if (u.origin === mcpUrl.origin) {
+      if (u.pathname.startsWith("/.well-known/oauth-protected-resource")) return json({ resource: mcpUrl.toString(), authorization_servers: [issuer], scopes_supported: ["read"] });
       const bearer = /^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1];
-      if (!bearer || !access.has(bearer)) return json({ error: "invalid_token" }, 401, { "www-authenticate": `Bearer resource_metadata="${PRM_URL}"` });
+      if (!bearer || !access.has(bearer)) return json({ error: "invalid_token" }, 401, { "www-authenticate": `Bearer resource_metadata="${prmUrl}"` });
       return mcp.transport(url, init, limits);
     }
-    if (u.origin !== OAUTH_ISSUER) return json({ error: "not_found" }, 404);
+    if (u.origin !== issuer) return json({ error: "not_found" }, 404);
     if (u.pathname === "/.well-known/oauth-authorization-server") {
       if (opts.metadataRedirect) return new Response(null, { status: 302, headers: { location: "https://elsewhere.example.test/meta" } });
       return json({
-        issuer: opts.declaredIssuer ?? OAUTH_ISSUER,
-        authorization_endpoint: OAUTH_AUTHORIZE_URL,
-        token_endpoint: OAUTH_TOKEN_URL,
-        ...(opts.registration === "none" ? {} : { registration_endpoint: OAUTH_REGISTER_URL }),
-        ...(opts.revocation === false ? {} : { revocation_endpoint: OAUTH_REVOKE_URL }),
+        issuer: opts.declaredIssuer ?? issuer,
+        authorization_endpoint: authorizeUrl,
+        token_endpoint: `${issuer}/token`,
+        ...(opts.registration === "none" ? {} : { registration_endpoint: `${issuer}/register` }),
+        ...(opts.revocation === false ? {} : { revocation_endpoint: `${issuer}/revoke` }),
         code_challenge_methods_supported: opts.pkce ?? ["S256"],
         token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
         ...(opts.cimd ? { client_id_metadata_document_supported: true } : {}),
+        ...(opts.issSupported ? { authorization_response_iss_parameter_supported: true } : {}),
       });
     }
     if (u.pathname === "/register" && init.method === "POST") {
       if (opts.registration === "refuse") return json({ error: "invalid_client_metadata" }, 400);
       const id = next("dcr-client");
       registered.push(id);
-      return json({ client_id: id, ...(opts.registration === "secret" ? { client_secret: "made-up-secret", token_endpoint_auth_method: "client_secret_basic" } : { token_endpoint_auth_method: "none" }) }, 201);
+      clientRedirects.set(id, Array.isArray((body as { redirect_uris?: unknown })?.redirect_uris) ? (body as { redirect_uris: string[] }).redirect_uris : []);
+      const answer =
+        opts.registration === "secret"
+          ? { client_secret: "made-up-secret", token_endpoint_auth_method: "client_secret_basic" }
+          : opts.registration === "secret_public"
+            ? { client_secret: "made-up-secret", token_endpoint_auth_method: "none" }
+            : opts.registration === "secret_no_method"
+              ? { client_secret: "made-up-secret" }
+              : { token_endpoint_auth_method: "none" };
+      return json({ client_id: id, ...answer }, 201);
     }
     if (u.pathname === "/token" && init.method === "POST") {
       if (form.grant_type === "authorization_code") {
@@ -114,9 +147,10 @@ export function fakeOAuthServer(opts: FakeOAuthOptions) {
         if (!issued || issued.clientId !== form.client_id || issued.redirectUri !== form.redirect_uri) return json({ error: "invalid_grant" }, 400);
         const challenge = createHash("sha256").update(form.code_verifier ?? "").digest("base64url");
         if (challenge !== issued.challenge || form.resource !== issued.resource) return json({ error: "invalid_grant" }, 400);
-        return json(issue(issued.clientId));
+        return json(issue(issued.clientId, !opts.noRefreshToken));
       }
       if (form.grant_type === "refresh_token") {
+        if (opts.refreshAnswer) return json(opts.refreshAnswer.body, opts.refreshAnswer.status);
         const clientId = refresh.get(form.refresh_token ?? "");
         if (opts.refreshRefused || !clientId || clientId !== form.client_id) return json({ error: "invalid_grant" }, 400);
         refresh.delete(form.refresh_token!);
@@ -133,23 +167,33 @@ export function fakeOAuthServer(opts: FakeOAuthOptions) {
     return json({ error: "not_found" }, 404);
   };
 
-  /** The person allows access on the server's screen: the query the callback gets, with the issuer named. */
-  function approve(authorizeUrl: string, over: { iss?: string | null; error?: string } = {}): URLSearchParams {
-    const u = new URL(authorizeUrl);
-    if (u.origin + u.pathname !== OAUTH_AUTHORIZE_URL) throw new Error("not this server's authorize address");
+  /**
+   * The person allows access on the server's screen: the query the callback gets, with the issuer
+   * named. Like a real server, it never sends a code to an address the client didn't list: it
+   * throws instead (the person would see an error on its screen).
+   */
+  function approve(authorizeAddress: string, over: { iss?: string | null; error?: string } = {}): URLSearchParams {
+    const u = new URL(authorizeAddress);
+    if (u.origin + u.pathname !== authorizeUrl) throw new Error("not this server's authorize address");
     if (u.searchParams.get("code_challenge_method") !== "S256" || u.searchParams.get("response_type") !== "code") throw new Error("PKCE S256 and a code, or nothing");
+    const clientId = u.searchParams.get("client_id") ?? "";
+    const redirectUri = u.searchParams.get("redirect_uri") ?? "";
+    const listed = clientRedirects.get(clientId) ?? opts.cimdDocument?.(clientId)?.redirect_uris ?? null;
+    if (listed && !listed.includes(redirectUri)) throw new Error("this client didn't list that redirect address");
     const state = u.searchParams.get("state") ?? "";
     if (over.error) return new URLSearchParams({ error: over.error, state });
     const code = next("made-up-code");
-    codes.set(code, { clientId: u.searchParams.get("client_id") ?? "", redirectUri: u.searchParams.get("redirect_uri") ?? "", challenge: u.searchParams.get("code_challenge") ?? "", resource: u.searchParams.get("resource") });
-    const iss = over.iss === undefined ? OAUTH_ISSUER : over.iss;
+    codes.set(code, { clientId, redirectUri, challenge: u.searchParams.get("code_challenge") ?? "", resource: u.searchParams.get("resource") });
+    const iss = over.iss === undefined ? issuer : over.iss;
     return new URLSearchParams({ code, state, ...(iss === null ? {} : { iss }) });
   }
 
   /** Every token the server would still take. */
   const live = () => ({ access: [...access.keys()], refresh: [...refresh.keys()] });
+  /** The server forgets every access token it gave (they ran out early, or were turned off there). */
+  const dropAccess = () => access.clear();
 
-  return { transport, approve, seen, revoked, registered, live, mcpRequests: mcp.requests };
+  return { transport, approve, seen, revoked, registered, live, dropAccess, mcpRequests: mcp.requests, issuer, authorizeUrl };
 }
 
 /** The made-up MCP connector, signing in with OAuth instead of a key, reading one of several companies. */
@@ -182,4 +226,30 @@ export const testMcpOAuthManifest = {
   produces: (testMcpManifest.produces as unknown as ConnectorManifestInput["produces"]).map((p) => (p.stream === "daily" && p.mcp ? { ...p, mcp: { ...p.mcp, fill: { ...p.mcp.fill, company: "account" as const } } } : p)),
   hooks: { ...testMcpManifest.hooks, accounts: "mcp.accounts" },
   disconnect: "Disconnecting deletes the sign in YouGrow keeps.",
+} satisfies ConnectorManifestInput;
+
+/** A second made-up vendor, on its own MCP server and authorization server: for the mix-up tests. */
+export const OTHER_MCP_URL = "https://mcp2.example.test/v1/mcp";
+export const OTHER_ISSUER = "https://auth2.example.test";
+export const otherMcpOAuthManifest = {
+  ...testMcpOAuthManifest,
+  id: "beta-signin",
+  name: "Beta Sign In",
+  connect: [
+    {
+      method: "mcp",
+      url: OTHER_MCP_URL,
+      auth: {
+        kind: "oauth",
+        scopes: ["read"],
+        accounts: { tool: "list_companies", rows: "companies", id: "id", label: "name" },
+        remove: "In Beta, open Settings, then Apps, and remove YouGrow.",
+      },
+      verify: { tool: "who_am_i" },
+      permissions: ["Read only"],
+      steps: ["Press Sign in, then allow YouGrow on Beta's screen."],
+    },
+  ],
+  api: { ...testMcpOAuthManifest.api, hosts: ["mcp2.example.test"] },
+  verify: { ...testMcpOAuthManifest.verify, url: OTHER_MCP_URL },
 } satisfies ConnectorManifestInput;

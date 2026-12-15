@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RateLimitConfig } from "@/lib/tenant";
+import { TenantCollection, type RateLimitConfig } from "@/lib/tenant";
 import { brandMapDocId } from "@/lib/types/brandMap";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
@@ -273,6 +273,27 @@ describe("search_brand", () => {
     w.eu.seed("ingestion_tickets", "tkt_eu", { id: "tkt_eu", tenantId: FERNHILL, ownerKind: "campaign", ownerId: "fern", source: "website", sourceUri: "https://fernhill.example/", status: "done", createdAt: T0 });
     search.fn.mockResolvedValue({ ok: true, result: { hits: [hit("knowledge", "tkt_eu", "Fern care", "https://fernhill.example/")], reranked: false, meaning: true } });
     expect((await tool(lumen, "search_brand", { query: "fern" })).hits).toEqual([]);
+  });
+
+  it("leaves out a knowledge hit whose source can't be read, and still answers with the others in rank order", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("tkt_ok", "website", "https://notes.lumen.example/ok");
+    knowledgeSource("tkt_slow", "website", "https://notes.lumen.example/slow");
+    // Reading tkt_slow's ticket fails, as a timed out read does; every other read is the store's own.
+    const getById = TenantCollection.prototype.getById;
+    vi.spyOn(TenantCollection.prototype, "getById").mockImplementation(async function (this: TenantCollection<never>, id: string) {
+      if (id === "tkt_slow") throw new Error("DEADLINE_EXCEEDED");
+      return getById.call(this, id);
+    });
+    const hit = (kind: string, ref: string, title: string) => ({ sourceKey: `${kind}:${ref}`, kind, ref, title, url: `/x/${ref}`, snippet: `${title}.`, matched: "both", score: 1 });
+    search.fn.mockResolvedValue({
+      ok: true,
+      result: { hits: [hit("article", "a1", "First"), hit("knowledge", "tkt_slow", "Slow"), hit("knowledge", "tkt_ok", "Second"), hit("article", "a2", "Third")], reranked: false, meaning: true },
+    });
+    const s = await tool(lumen, "search_brand", { query: "notes", limit: 5 });
+    expect(s.off).toBeUndefined();
+    expect(s.hits.map((h: Body) => h.title)).toEqual(["First", "Second", "Third"]);
   });
 });
 

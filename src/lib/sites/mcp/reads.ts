@@ -285,12 +285,10 @@ const searchBrandTool = sitesTool({
     );
     if (!out.ok) return sitesDone({ hits: [], off: out.error === "search_disabled" ? W.searchOff : W.searchNotGranted });
     // Only the kinds asked for, and never a file read from Google Drive: up to the limit, in rank order.
-    const limit = args.limit ?? 5;
-    const hits: SearchHit[] = [];
-    for (const h of out.result.hits) {
-      if (hits.length >= limit) break;
-      if ((SITE_SEARCH_KINDS as readonly string[]).includes(h.kind) && (await siteMayShow(call, h))) hits.push(h);
-    }
+    // Each knowledge hit's source is read at once, not one after another.
+    const asked = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
+    const shown = await Promise.all(asked.map((h) => siteMayShow(call, h)));
+    const hits: SearchHit[] = asked.filter((_, i) => shown[i]).slice(0, args.limit ?? 5);
     return sitesDone({
       hits: hits.map((h) => ({ kind: h.kind, by: READ_KINDS.has(h.kind) ? "read" : "brand", title: h.title, snippet: h.snippet, url: h.url })),
       about: W.searchRead,

@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, inputClass } from "@/components/admin/connect/ui";
-import { useSignOut } from "@/components/admin/LogoutButton";
+import { useSignInAgain } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
 import { isSessionApp, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
@@ -204,7 +204,7 @@ type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: str
 
 export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
   const router = useRouter();
-  const signOut = useSignOut(MAKE_KEY_AFTER_SIGN_IN);
+  const signInAgain = useSignInAgain(MAKE_KEY_AFTER_SIGN_IN);
   // The transcripts row as an owner just turned it on here, until the page's own refresh lands.
   const [row, setRow] = useState<TranscriptsRow | null>(null);
   const [turning, setTurning] = useState(false);
@@ -262,7 +262,7 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
         footer={
           <>
             <Button onClick={close}>{KEYS_PAGE_COPY.cancel}</Button>
-            <Button tone="primary" onClick={() => void signOut()}>
+            <Button tone="primary" onClick={() => void signInAgain()}>
               {KEYS_PAGE_COPY.signIn}
             </Button>
           </>

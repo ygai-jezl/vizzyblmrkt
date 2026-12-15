@@ -68,14 +68,28 @@ export async function POST(req: Request) {
 
 /**
  * Sign out.
- *  - No query: clear this browser's session cookie.
+ *  - No query: clear this browser's session cookie, and the brand chosen.
+ *  - ?keep=brand: the same, but keep the brand chosen for the account signing out, for Sign in
+ *    again: when that account signs back in, it comes back to the brand it left. Anyone else
+ *    starts at home, and with no valid session this is a plain sign out.
  *  - ?scope=everywhere: needs a valid session (else 401 { error: "unauthorized" }); revokes
  *    every refresh token the account holds, so every device's session stops working, then
  *    clears this browser's cookies. Same-origin requests only.
- *  - Any other scope: 400 { error: "invalid_scope" }, and nothing is signed out.
+ *  - Any other scope: 400 { error: "invalid_scope" }; any other keep, or keep with a scope:
+ *    400 { error: "invalid_keep" }. Nothing is signed out.
  */
 export async function DELETE(req: Request) {
-  const scope = new URL(req.url).searchParams.get("scope");
+  const query = new URL(req.url).searchParams;
+  const scope = query.get("scope");
+  const keeps = [...query].filter(([name]) => name === "keep").map(([, value]) => value);
+  if (keeps.length > 0) {
+    if (keeps.length > 1 || keeps[0] !== "brand" || scope !== null) {
+      return NextResponse.json({ error: "invalid_keep" }, { status: 400 });
+    }
+    const home = await getHomeAdminContext();
+    await destroySession(home?.userId ? { keepBrandFor: home.userId } : {});
+    return NextResponse.json({ ok: true });
+  }
   if (scope === null) {
     await destroySession();
     return NextResponse.json({ ok: true });

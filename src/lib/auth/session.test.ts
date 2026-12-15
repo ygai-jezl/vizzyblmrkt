@@ -36,7 +36,8 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 const flags = vi.hoisted(() => ({ isSelfServeSignupOpen: vi.fn(() => false) }));
 vi.mock("./flags", () => flags);
 
-import { ensureAdminAccess, revokeAllSessions } from "./session";
+import { cookies } from "next/headers";
+import { createSession, destroySession, ensureAdminAccess, revokeAllSessions } from "./session";
 
 const CREATED = Date.parse("2026-11-24T10:00:00Z");
 const NOW = CREATED + 60_000;
@@ -505,5 +506,98 @@ describe("revokeAllSessions", () => {
   it("revokes every refresh token the account holds", async () => {
     await revokeAllSessions("u1");
     expect(revokeRefreshTokens).toHaveBeenCalledWith("u1");
+  });
+});
+
+describe("Sign in again keeps the brand for the same account only", () => {
+  /** A cookie jar that starts with `has`, and records what the code sets and deletes. */
+  const jar = (has: Record<string, string>) => {
+    const live = new Map(Object.entries(has));
+    const set: Array<{ name: string; value: string; maxAge?: number }> = [];
+    const deleted: string[] = [];
+    vi.mocked(cookies).mockResolvedValue({
+      get: (name: string) => (live.has(name) ? { name, value: live.get(name) } : undefined),
+      set: (name: string, value: string, o?: { maxAge?: number }) => void (live.set(name, value), set.push({ name, value, maxAge: o?.maxAge })),
+      delete: (name: string) => void (live.delete(name), deleted.push(name)),
+    } as never);
+    return { live, set, deleted };
+  };
+
+  it("a plain sign out resets the brand chosen, so the next session starts at home", async () => {
+    const c = jar({ __session: "s", active_tenant: "ten_second" });
+    await destroySession();
+    expect([...c.live.keys()]).toEqual([]);
+    expect(c.set).toEqual([]);
+  });
+
+  it("Sign in again keeps the brand for the account signing out, with a fresh life", async () => {
+    const c = jar({ __session: "s", active_tenant: "ten_second" });
+    await destroySession({ keepBrandFor: "u1" });
+    expect(c.deleted).toEqual(["__session"]);
+    expect(c.set.map((x) => [x.name, x.value])).toEqual([["active_tenant", "ten_second"], ["brand_kept_for", "u1"]]);
+    expect(c.set.every((x) => x.maxAge === 5 * 24 * 60 * 60)).toBe(true);
+  });
+
+  it("at the home brand there is nothing to keep", async () => {
+    const c = jar({ __session: "s" });
+    await destroySession({ keepBrandFor: "u1" });
+    expect([...c.live.keys()]).toEqual([]);
+    expect(c.set).toEqual([]);
+  });
+
+  it("the same account signing back in keeps the brand", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u1" });
+    createSessionCookie.mockResolvedValue("new-session");
+    await createSession("id-token");
+    expect(c.live.get("active_tenant")).toBe("ten_second");
+    expect(c.live.has("brand_kept_for")).toBe(false);
+    expect(c.live.get("__session")).toBe("new-session");
+  });
+
+  it("anyone else signing in starts at home", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u2" });
+    createSessionCookie.mockResolvedValue("new-session");
+    await createSession("id-token");
+    expect(c.live.has("active_tenant")).toBe(false);
+    expect(c.live.has("brand_kept_for")).toBe(false);
+    expect(c.live.get("__session")).toBe("new-session");
+  });
+
+  it("a token whose account can't be read starts at home too", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockRejectedValue(new Error("expired"));
+    createSessionCookie.mockResolvedValue("new-session");
+    await createSession("id-token");
+    expect(c.live.has("active_tenant")).toBe(false);
+    expect(c.live.has("brand_kept_for")).toBe(false);
+  });
+
+  it("a sign in that fails still ties the kept brand to its account for the next try", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u1" });
+    createSessionCookie.mockRejectedValue(new Error("unavailable"));
+    await expect(createSession("id-token")).rejects.toThrow();
+    expect(c.live.get("active_tenant")).toBe("ten_second");
+    expect(c.live.get("brand_kept_for")).toBe("u1");
+    expect(c.live.has("__session")).toBe(false);
+  });
+
+  it("another account's failed sign in still drops the kept brand", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u2" });
+    createSessionCookie.mockRejectedValue(new Error("unavailable"));
+    await expect(createSession("id-token")).rejects.toThrow();
+    expect(c.live.has("active_tenant")).toBe(false);
+    expect(c.live.has("brand_kept_for")).toBe(false);
+  });
+
+  it("an ordinary sign in leaves the brand cookie as it was, and reads no token for it", async () => {
+    const c = jar({ active_tenant: "ten_second" });
+    createSessionCookie.mockResolvedValue("new-session");
+    await createSession("id-token");
+    expect(c.live.get("active_tenant")).toBe("ten_second");
+    expect(verifyIdToken).not.toHaveBeenCalled();
   });
 });

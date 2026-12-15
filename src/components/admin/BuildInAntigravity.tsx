@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/admin/connect/ui";
-import { useSignOut } from "@/components/admin/LogoutButton";
+import { useSignInAgain } from "@/components/admin/LogoutButton";
 import { workCall, workErrorText } from "@/components/admin/work/api";
 import { ConnectSteps } from "@/components/admin/work/keys/KeyShownOnce";
 import { WorkDialog } from "@/components/admin/work/WorkDialog";
@@ -77,7 +77,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: boolean; onClose: () => void; door: EditorDoor; ideaWord: string }) {
   const say = (t: string) => editorDoorLine(t, { one: ideaWord, brand: door.brandName, name: door.launch.name });
-  const signOut = useSignOut(door.afterSignIn);
+  const signInAgain = useSignInAgain(door.afterSignIn);
   const [key, setKey] = useState<{ token: string; readOnly: boolean; records: boolean } | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,7 +106,7 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
         footer={
           <>
             <Button onClick={onClose}>{W.done}</Button>
-            <Button tone="primary" onClick={() => void signOut()}>
+            <Button tone="primary" onClick={() => void signInAgain()}>
               {W.signIn}
             </Button>
           </>

@@ -1144,6 +1144,8 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   if (conn.method === "token_fields") return refuse(400, "method_not_supported");
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
+  // An MCP sign in picks only when its connector lists several accounts; one that names its own has nothing to pick.
+  if (u.conn.method === "mcp_oauth" && !mcpAccountNoun(u.manifest)) return refuse(400, "method_not_supported");
   const account = parsed.data.account;
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
@@ -1172,7 +1174,9 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
     ctx,
     id,
     (cur) => {
-      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease });
+      // An MCP sign in's account is a vendor's id: its name, from the accounts tool, is what Connected shows.
+      const label = u.conn.method === "mcp_oauth" && checked.label ? checked.label : undefined;
+      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease, ...(label ? { label } : {}) });
       leased = planned?.kind === "leased";
       erase = planned?.kind === "plan" ? planned.erase : null;
       return planned?.kind === "plan" ? planned.plan : null;

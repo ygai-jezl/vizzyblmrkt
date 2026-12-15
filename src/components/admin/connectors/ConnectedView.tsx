@@ -31,6 +31,7 @@ import {
   accountWords,
   changeWords,
   chooseWords,
+  picksWhatItReads,
   activityOf,
   bannerWords,
   collectedCell,
@@ -509,7 +510,8 @@ function ManageCard({
   // A files connection names its Google account at sign in: no property to pick, no readers to
   // choose, and Google's Picker to try instead.
   const files = c.gives === "files";
-  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access" || c.details?.method === "mcp_oauth");
+  // An MCP sign in only when its connector picks one of several accounts (hooks.accounts): one that names its own has nothing to change.
+  const picks = picksWhatItReads(c);
   const any = busy !== null;
   const lines = collect && acts ? collectedLines(c, { planning, chat }) : [];
   const region = part ? partRegionWords(c) : null;

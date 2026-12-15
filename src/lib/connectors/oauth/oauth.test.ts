@@ -26,7 +26,7 @@ const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import(".
 const { discover } = await import("./discovery");
 const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
-const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, connectorStatus, LISTING_COPY, stateOf } = await import("@/components/admin/connectors/words");
+const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, connectorStatus, LISTING_COPY, picksWhatItReads, stateOf, waitingSignInOf } = await import("@/components/admin/connectors/words");
 const { listingBanner } = await import("@/components/admin/connectors/listingBanner");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
 const { clientMetadataDocument } = await import("./clients");
@@ -385,6 +385,20 @@ describe("the words for an account a sign in picks", () => {
     expect(activityWords({ kind: "account_picked", code: null }, "Acme Sign In", "mcp_oauth", null, false, "company")).toBe("Company chosen for Acme Sign In");
     expect(activityWords({ kind: "failed", code: "signin_again" }, "Acme Sign In", "mcp_oauth")).toBe("Acme Sign In check failed: the sign in ended");
     expect(await pickAccount(A, adminA, view.id, { account: "Cmp_9" }, deps(s))).toMatchObject({ ok: false, message: "That company isn't one this connection can read. Pick one from the list." });
+  });
+
+  it("offer the picker only to a sign in that picks, keep the company's name, and point the Listing at an unfinished pick", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const before = await listForActor(A, adminA, deps(s));
+    if (!before.ok) throw new Error("not listed");
+    const waiting = before.value.connections.find((c) => c.id === "dcn_aaaaaaaaaaaaaaaaaaaa")!;
+    expect(waitingSignInOf(before.value.connections, M.id)?.id).toBe(waiting.id);
+    expect(picksWhatItReads(waiting)).toBe(true);
+    expect(picksWhatItReads({ ...waiting, accountNoun: undefined })).toBe(false);
+    expect(picksWhatItReads({ ...waiting, details: { ...waiting.details!, method: "oauth_pkce" }, accountNoun: undefined })).toBe(true);
+    await pickAccount(A, adminA, waiting.id, { account: "Cmp_2" }, deps(s));
+    expect(await load(A, waiting.id)).toMatchObject({ account: "Cmp_2", label: "Two Ltd" });
   });
 
   it("say the company has gone in plain words, on Check now and on a sign in again", async () => {

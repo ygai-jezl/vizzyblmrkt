@@ -29,7 +29,8 @@ export default async function PickPropertyPage({ params, searchParams }: Params)
   const conn = screen.connections.find((c) => c.id === id && c.connectorId === connectorId && c.status === "connected");
   const method = conn?.details?.method;
   // A files connection has no property to choose, and its account (a Google id) is never shown.
-  if (!conn || !conn.details || conn.gives === "files" || (method !== "oauth_pkce" && method !== "share_access" && method !== "mcp_oauth")) return <p className={NOTE_PLAIN}>{PICKER_COPY.gone}</p>;
+  // An MCP sign in has a picker only when its connector picks one of several accounts (its view names what one is called).
+  if (!conn || !conn.details || conn.gives === "files" || (method !== "oauth_pkce" && method !== "share_access" && method !== "mcp_oauth") || (method === "mcp_oauth" && !conn.accountNoun)) return <p className={NOTE_PLAIN}>{PICKER_COPY.gone}</p>;
 
   const ctx = await requireAdminContext();
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);

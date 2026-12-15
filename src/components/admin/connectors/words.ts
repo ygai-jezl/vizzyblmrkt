@@ -380,9 +380,16 @@ export function waitingShareOf(connections: readonly ConnectionView[], connector
   );
 }
 
-/** A sign in to this connector that hasn't picked its property yet, if any. */
+/** A sign in to this connector (with Google, or to its MCP server) that hasn't picked what it reads yet, if any. */
 export function waitingSignInOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
-  return connections.find((c) => c.connectorId === connectorId && c.status === "connected" && c.needsAccount && c.details?.method === "oauth_pkce") ?? null;
+  return connections.find((c) => c.connectorId === connectorId && c.status === "connected" && c.needsAccount && (c.details?.method === "oauth_pkce" || c.details?.method === "mcp_oauth")) ?? null;
+}
+
+/** Whether a connection can choose, or change, what it reads on the picker: a Google sign in, share access, or an MCP sign in that picks one of several accounts. */
+export function picksWhatItReads(c: Pick<ConnectionView, "details" | "accountNoun" | "part" | "gives">): boolean {
+  if (c.part || c.gives === "files") return false;
+  const method = c.details?.method;
+  return method === "oauth_pkce" || method === "share_access" || (method === "mcp_oauth" && !!c.accountNoun);
 }
 
 /** The token connection a Reconnect replaces: this connector's, connected, by token, turned down. */

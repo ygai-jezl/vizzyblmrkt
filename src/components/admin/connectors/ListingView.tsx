@@ -30,8 +30,10 @@ import {
   chosenAtFirst,
   connectorStatus,
   limitsOf,
+  chooseWords,
   mcpSignInTitle,
   openingProvider,
+  signInWaitingWords,
   listingGivesFiles,
   moreListedWords,
   numbersOf,
@@ -142,7 +144,7 @@ export function ListingView({ listing, connections, isAdmin, chat, banner, repla
           {canShare && organisation ? <ConnectFor brand={organisation.brandName} org={organisation} forOrg={forOrg} onChange={setForOrg} /> : null}
           {ways > 1 ? <h3 className={H3}>{LISTING_COPY.chooseHow}</h3> : null}
           {signIn ? <SignInCard listing={listing} isAdmin={isAdmin} alone={ways === 1} heading={heading} waiting={org ? null : waitingSignInOf(connections, listing.id)} org={org} /> : null}
-          {mcpSignIn ? <McpSignInCard listing={listing} isAdmin={isAdmin} heading={heading} /> : null}
+          {mcpSignIn ? <McpSignInCard listing={listing} isAdmin={isAdmin} heading={heading} waiting={org ? null : waitingSignInOf(connections, listing.id)} /> : null}
           {share ? (
             <ShareCard key={org ? "org" : "brand"} listing={listing} isAdmin={isAdmin} afterSignIn={signIn} heading={heading} waiting={org ? null : waitingShareOf(connections, listing.id)} org={org} />
           ) : null}
@@ -180,7 +182,7 @@ export function ConnectFor({ brand, org, forOrg, onChange }: { brand: string; or
 }
 
 /** Sign in to the vendor's own MCP server (ADR-0046): the browser goes to the vendor's screen next. */
-function McpSignInCard({ listing, isAdmin, heading: Title }: { listing: ConnectorListing; isAdmin: boolean; heading: CardHeading }) {
+function McpSignInCard({ listing, isAdmin, heading: Title, waiting }: { listing: ConnectorListing; isAdmin: boolean; heading: CardHeading; waiting: ConnectionView | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const method = listing.connect.find((c) => c.method === "mcp");
@@ -208,6 +210,14 @@ function McpSignInCard({ listing, isAdmin, heading: Title }: { listing: Connecto
           <li key={step}>{step}</li>
         ))}
       </ol>
+      {waiting && isAdmin ? (
+        <p className={NOTE_WARN}>
+          {signInWaitingWords(waiting.accountNoun)}{" "}
+          <Link href={pickPath(listing.id, waiting.id)} className="font-medium underline underline-offset-2">
+            {chooseWords(waiting.accountNoun)}
+          </Link>
+        </p>
+      ) : null}
       {isAdmin ? (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={BUTTON_PRIMARY} onClick={go} disabled={busy}>

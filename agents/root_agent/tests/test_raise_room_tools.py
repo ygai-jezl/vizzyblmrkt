@@ -258,7 +258,7 @@ def test_who_opened_a_papermark_item_passes_through_and_the_steps_say_how_to_use
     while the copy reads personal data, never an email: the app's own test in
     src/lib/raise/room/papermark.test.ts). Here: the lines reach Vizzy, and the docstring and the
     steps say what they are, that anyone else is only counted, and never to say an email."""
-    item = {**ROOM["items"][0], "where": "Papermark", "opened": ["Opened 7 times by 3 people.", "Ada Example, 2 days ago (4 min) \u00b7 1 more person"]}
+    item = {**ROOM["items"][0], "where": "Papermark", "opened": ["Opened 7 times by 3 people.", "Ada Example, 2 days ago, 4 min \u00b7 1 more person"]}
     _capture(monkeypatch, body={**ROOM, "items": [item]})
     out = rt.get_raise_room(_ctx(ON))
     assert out["items"][0]["opened"] == item["opened"]

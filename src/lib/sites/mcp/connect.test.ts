@@ -7,9 +7,10 @@ import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, T0, type World } from "@/lib/work/testing/world";
-import { USERS_COUNTED } from "./connect";
+import { PROPOSE_LIMIT, USERS_COUNTED } from "./connect";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
-import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./words";
+import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
+import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./words";
 
 // The Products tools (Work task 34): what Base44's AI reads about the brand's Base44 app, on the
 // made up Work world. Nina is an admin of Lumen Notes (US) and Lumen Europe, Sam a member of Lumen Notes.
@@ -180,6 +181,56 @@ describe("check_connection", () => {
     expect(await tool(key, "check_connection", { idea: "fern" })).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
     vi.stubEnv("SITES_PAGES_ENABLED", "");
     expect((await tool(key, "check_connection", { idea: "spring" })).waitlist).toEqual({ idea: "spring", pages: null, off: SITES_WRITE_WORDS.pagesOff });
+  });
+});
+
+describe("propose_catalog", () => {
+  const STEPS = [{ id: "create_project", label: "Make your first project", path: "/projects/new" }, { id: "Invite friend", label: "Invite a friend" }];
+  const FACTS = [{ id: "projects_made", label: "Projects made", source: "Project entity" }];
+
+  it("keeps the proposal for a person to review, from an admin's key, and changes nothing in the catalog", async () => {
+    const { connection } = await connect("Notes app");
+    const before = stored(connection.id);
+    const r = await tool(await base44Key(), "propose_catalog", { summary: "Notes for teams.", steps: STEPS, facts: FACTS });
+    expect(r).toMatchObject({ app: { id: connection.id }, steps: ["create_project", "invite_friend"], facts: ["projects_made"], review: `https://${HOST}/admin/products/${connection.id}?tab=learn`, says: PRODUCTS_WORDS.proposed });
+    const kept = w.us.raw("repo_analyses", r.proposal) as Body;
+    expect(kept).toMatchObject({ tenantId: LUMEN_US, connectionId: connection.id, source: "base44", status: "done", repos: [] });
+    expect(stored(connection.id).catalog).toEqual(before.catalog);
+    const again = await tool(await base44Key(), "propose_catalog", { steps: [STEPS[0]] });
+    expect(again.says).toBe(`${PRODUCTS_WORDS.proposed} ${PRODUCTS_WORDS.replaced}`);
+    expect(w.us.raw("repo_analyses", r.proposal)).toBeFalsy();
+  });
+
+  it("is refused for a member, a Read only key and a key without Products, and writes nothing", async () => {
+    await connect("Notes app");
+    expect(await tool(await base44Key(SAM), "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.adminPropose });
+    expect(await tool(await base44Key(NINA, { access: "read" }), "propose_catalog", { steps: STEPS })).toEqual({ refused: KEY_CALL_MESSAGES.read_only });
+    expect(await tool(await sitesOnlyKey(), "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+    expect(w.us.dump("repo_analyses")).toHaveLength(0);
+  });
+
+  it("says plainly what's wrong with a proposal: nothing, a repeated id, too many, or another brand's app", async () => {
+    await connect("Notes app");
+    const other = await connect("Someone else's app", { tenantId: "ten_other" });
+    const key = await base44Key();
+    expect(await tool(key, "propose_catalog", {})).toEqual({ refused: PRODUCTS_WORDS.nothingProposed });
+    expect(await tool(key, "propose_catalog", { steps: [STEPS[0], { id: "createProject", label: "Again" }] })).toEqual({ refused: PRODUCTS_WORDS.duplicateId });
+    const many = Array.from({ length: 21 }, (_, i) => ({ id: `step_${i}`, label: `Step ${i}` }));
+    expect((await tool(key, "propose_catalog", { steps: many })).refused).toContain(SITES_CALL_WORDS.invalidInput);
+    expect((await tool(key, "propose_catalog", { app: other.connection.id, steps: STEPS })).refused).toContain(PRODUCTS_WORDS.appMissing);
+    expect(w.us.dump("repo_analyses")).toHaveLength(0);
+  });
+
+  it("holds proposals to the brand's limit", async () => {
+    await connect("Notes app");
+    const seen: string[] = [];
+    deps.limit = async (subject, c) => {
+      seen.push(`${c.prefix}:${subject}`);
+      return c.prefix === PROPOSE_LIMIT.prefix;
+    };
+    expect(await tool(await base44Key(), "propose_catalog", { steps: STEPS })).toEqual({ refused: PRODUCTS_WORDS.proposeLimited });
+    expect(seen).toContain(`${PROPOSE_LIMIT.prefix}:${LUMEN_US}`);
+    expect(w.us.dump("repo_analyses")).toHaveLength(0);
   });
 });
 

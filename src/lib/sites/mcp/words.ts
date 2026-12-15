@@ -74,6 +74,13 @@ export const PRODUCTS_WORDS = {
   signUpSeen: "Sign ups reach YouGrow from this app.",
   waitlistLive: "The waitlist is on a live page.",
   waitlistNotYet: "The waitlist isn't on a live page yet. Connect the page with connect_page once it's published.",
+  adminPropose: "Only an admin can propose the catalog. Ask an admin to run this with their own key, or to add the steps on the product's Catalog tab.",
+  proposed: "Proposed. Nothing changes until a person reviews it on the product's Learn from repo tab and adds what they keep to the catalog.",
+  replaced: "It replaces the proposal that was waiting, which no one had reviewed.",
+  nothingProposed: "Propose at least one step or fact.",
+  duplicateId: "Two steps, or two facts, have the same id. Give each its own.",
+  proposeLimited: "That's a lot of proposals in a short time. Wait an hour, then propose again.",
+  dailyCap: "This brand has made 10 product maps today, from Learn from repo and Base44's AI together. Propose again tomorrow.",
 } as const;
 
 /** What any Sites tool can answer when the call itself goes wrong. */

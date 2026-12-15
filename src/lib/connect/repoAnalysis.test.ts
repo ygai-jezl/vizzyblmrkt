@@ -6,7 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { buildProductMapRunRequest } from "@/lib/knowledge/runJob";
 import { createConnection } from "./keys";
 import { SANDBOX_CATALOG } from "./sandbox";
-import { ANALYSES_PER_DAY, acceptProductMap, listRepoAnalyses, parseRepoUrl, startRepoAnalysis } from "./repoAnalysis";
+import { ANALYSES_PER_DAY, acceptProductMap, listRepoAnalyses, parseRepoUrl, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
 import { patchConnection } from "./adminApi";
 import { listCatalogRevisions } from "./catalogHistory";
 
@@ -221,6 +221,91 @@ describe("starting an analysis", () => {
     const r = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "gitlab.com/acme/api" }] }, { db, nowMs: NOW, trigger, prepareGit });
     expect(r.ok).toBe(true);
     expect(triggered).toHaveLength(1);
+  });
+});
+
+describe("a map Base44's AI proposed (Work task 34)", () => {
+  const STEPS = [
+    { id: "Create project", label: "Make your first project", completion: "A Project exists for them", path: "/projects/new" },
+    { id: "invite_friend", label: "Invite a friend" },
+  ];
+  const FACTS = [{ id: "projectsMade", label: "Projects made", source: "Project entity" }];
+
+  it("waits as a finished run with no repos and no evidence, with tidy ids, and changes nothing in the catalog", async () => {
+    const { db, connection } = await world();
+    const before = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    const r = await proposeProductMap(ctx, connection.id, { summary: "Notes for teams.", steps: STEPS, facts: FACTS }, { db, nowMs: NOW });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.replaced).toBe(0);
+    expect(r.value.analysis).toMatchObject({ connectionId: connection.id, productName: "Acme", source: "base44", status: "done", repos: [], createdBy: "jez@acme.test" });
+    const stored = (await listRepoAnalyses(ctx, connection.id, db))[0]!;
+    expect(stored.map?.onboardingSteps.map((x) => [x.id, x.evidence.length, x.confidence])).toEqual([
+      ["create_project", 0, "medium"],
+      ["invite_friend", 0, "medium"],
+    ]);
+    expect(stored.map?.facts.map((f) => [f.id, f.type, f.source])).toEqual([["projects_made", "number", "Project entity"]]);
+    const after = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    expect(after.catalog).toEqual(before.catalog);
+    expect(after.catalogRev ?? 0).toBe(before.catalogRev ?? 0);
+    // A person accepts it the way they accept a map learned from code.
+    const ok = await acceptProductMap(ctx, connection.id, stored.id, { steps: ["create_project"], facts: ["projects_made"] }, { db, nowMs: NOW });
+    expect(ok.ok).toBe(true);
+    const kept = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    expect(kept.catalog.onboardingSteps.map((x) => x.id)).toContain("create_project");
+    expect(kept.catalog.onboardingSteps.map((x) => x.id)).not.toContain("invite_friend");
+  });
+
+  it("refuses nothing, a repeated id, a map that doesn't fit, another brand's product and a revoked one", async () => {
+    const { db, connection } = await world();
+    expect(await proposeProductMap(ctx, connection.id, { steps: [], facts: [] }, { db })).toMatchObject({ ok: false, status: 400, error: "nothing_proposed" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: [STEPS[0]!, { id: "create_project", label: "Again" }], facts: [] }, { db })).toMatchObject({ error: "duplicate_id", detail: "create_project" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: [{ id: "x", label: "y".repeat(200) }], facts: [] }, { db })).toMatchObject({ status: 400, error: "invalid_input" });
+    expect(await proposeProductMap({ ...ctx, tenantId: "ten_B" }, connection.id, { steps: STEPS, facts: [] }, { db })).toMatchObject({ status: 404 });
+    await forTenant(ctx, db).productConnections.update(connection.id, { status: "revoked" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db })).toMatchObject({ status: 404 });
+    expect(db.dump("repo_analyses")).toHaveLength(0);
+  });
+
+  it("replaces the one waiting, keeps one a person accepted, and supersedes its draft", async () => {
+    const { db, connection } = await world();
+    const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const second = await proposeProductMap(ctx, connection.id, { steps: [STEPS[1]!], facts: [] }, { db, nowMs: NOW + 1000 });
+    expect(second.ok && second.value.replaced).toBe(1);
+    const ids = async () => (await forTenant(ctx, db).repoAnalyses.find({ limit: 50 })).map((d) => d.id);
+    expect(await ids()).toEqual([second.ok ? second.value.analysis.id : ""]);
+    await acceptProductMap(ctx, connection.id, second.ok ? second.value.analysis.id : "", { steps: ["invite_friend"] }, { db, nowMs: NOW + 2000 });
+    const third = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: FACTS }, { db, nowMs: NOW + 3000 });
+    expect(third.ok && third.value.replaced).toBe(0);
+    expect((await ids()).sort()).toEqual([second.ok ? second.value.analysis.id : "", third.ok ? third.value.analysis.id : ""].sort());
+    expect(first.ok).toBe(true);
+    // A map learned from code that no one accepted yet stays too.
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", createdAt: new Date(NOW).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 4000 });
+    expect(await ids()).toContain("ra_code");
+  });
+
+  it("shares the brand's daily cap with Learn from repo", async () => {
+    const { db, connection } = await world();
+    for (let i = 0; i < ANALYSES_PER_DAY; i += 1) {
+      db.seed("repo_analyses", `ra_seed_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", status: "done", createdAt: new Date(NOW - 1000).toISOString(), repos: [] });
+    }
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ status: 429, error: "analysis_daily_cap" });
+  });
+
+  it("never makes the product's next learn from its repo count as learning again", async () => {
+    const { db, connection, triggered, trigger } = await world();
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    try {
+      await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+      const first = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+      expect(first.ok).toBe(true);
+      expect(triggered.at(-1)).not.toHaveProperty("creditAction");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

@@ -6,7 +6,7 @@ import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
 import { ConnectionCatalogSchema, type ConnectionCatalog, type ProductConnection } from "@/lib/types/productConnection";
 import type { AnalysisRepo, RepoAnalysis } from "@/lib/types/repoAnalysis";
-import { ProductMapSchema, type ProductMap } from "./productMapSchema";
+import { ProductMapSchema, toCatalogId, type ProductMap } from "./productMapSchema";
 import { zodReason } from "./protocol";
 import { recordCatalogRevision } from "./catalogHistory";
 import { invalidateConnectionCaches } from "./connectionAuth";
@@ -109,7 +109,8 @@ export async function startRepoAnalysis(
   // only, so no composite index.
   const again =
     isAiCreditsEnabled() &&
-    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 1 })).length > 0;
+    // A map Base44's AI proposed is no learn from the repo, so it never makes the next one cost (there's at most one waiting a product).
+    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 20 })).some((a) => a.source !== "base44");
   // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): a product's first learn always runs.
   if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
 
@@ -156,6 +157,87 @@ export async function startRepoAnalysis(
     { db: deps.db, nowMs },
   );
   return { ok: true, value: { analysis } };
+}
+
+/** A step or a fact as Base44's AI proposes it (src/lib/sites/mcp/connect.ts, propose_catalog). */
+export interface ProposedStep {
+  id: string;
+  label: string;
+  completion?: string;
+  path?: string;
+}
+export interface ProposedFact {
+  id: string;
+  label: string;
+  type?: "number" | "string" | "boolean" | "date";
+  unit?: string;
+  description?: string;
+  source?: string;
+  appliesWhen?: string;
+}
+
+/**
+ * A product map Base44's AI proposed for a product built with Base44 (Work task 34): kept as a
+ * finished `repo_analyses` run with `source: "base44"`, no repos and no evidence, so a person
+ * reviews it on the product's Learn from repo tab and accepts what they keep with
+ * acceptProductMap, exactly as a map learned from code. Nothing reaches the catalog here.
+ *
+ * Proposals share the brand's ANALYSES_PER_DAY with Learn from repo. A newer proposal replaces one
+ * of this product's that no one has accepted, so at most one waits a product, and its draft in the
+ * agent record supersedes the last one, as a newer Learn from repo run's does.
+ */
+export async function proposeProductMap(
+  ctx: TenantContext,
+  connectionId: string,
+  input: { summary?: string; steps: readonly ProposedStep[]; facts: readonly ProposedFact[] },
+  deps: { db?: FirestoreLike; nowMs?: number } = {},
+): Promise<Result<{ analysis: RepoAnalysis; replaced: number }>> {
+  const repo = forTenant(ctx, deps.db);
+  const conn = await repo.productConnections.getById(connectionId);
+  if (!conn || conn.status === "revoked" || conn.kind !== "custom") return fail(404, "not_found");
+  if (!input.steps.length && !input.facts.length) return fail(400, "nothing_proposed");
+
+  // Ids are ours to tidy, as the Job does: "Create project" or "createProject" becomes create_project.
+  const steps = input.steps.map((s) => ({ ...s, id: toCatalogId(s.id, "step") || toCatalogId(s.label, "step"), completion: s.completion ?? "", path: s.path ?? null, detection: "reconcile", evidence: [] }));
+  const facts = input.facts.map((f) => ({ ...f, id: toCatalogId(f.id, "fact") || toCatalogId(f.label, "fact"), unit: f.unit ?? null, evidence: [] }));
+  for (const list of [steps, facts]) {
+    const ids = list.map((x) => x.id);
+    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (twice) return fail(400, "duplicate_id", twice);
+  }
+  const parsed = ProductMapSchema.safeParse({ summary: input.summary ?? "", onboardingSteps: steps, facts });
+  if (!parsed.success) return fail(400, "invalid_input", zodReason(parsed.error));
+
+  const nowMs = deps.nowMs ?? Date.now();
+  const now = new Date(nowMs).toISOString();
+  const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
+  const recent = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + 1 });
+  if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
+
+  // The one waiting before is replaced; one a person accepted stays, as the record of what they kept.
+  const waiting = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).filter((a) => a.source === "base44" && !a.acceptedAt);
+  for (const a of waiting) await repo.repoAnalyses.delete(a.id);
+
+  const id = newAnalysisId();
+  const analysis = await repo.repoAnalyses.create(id, {
+    connectionId,
+    productName: conn.name,
+    repos: [],
+    source: "base44",
+    status: "done",
+    map: parsed.data,
+    stats: null,
+    error: null,
+    createdAt: now,
+    finishedAt: now,
+    createdBy: ctx.email ?? ctx.userId ?? null,
+  });
+  await recordDraft(
+    ctx,
+    { action: "product_map.learn", draft: { kind: "repo_map", ref: connectionId }, href: `/admin/products/${connectionId}?tab=learn`, label: conn.name, run: id },
+    { db: deps.db, nowMs },
+  );
+  return { ok: true, value: { analysis, replaced: waiting.length } };
 }
 
 async function defaultTrigger(vars: { analysisId: string; tenantId: string; region: TenantContext["region"]; creditAction?: "repo_learn" }): Promise<void> {

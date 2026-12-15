@@ -11,6 +11,7 @@ import { GitHubRepoChooser } from "./GitHubRepoChooser";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { buildIntegrationTasks } from "@/lib/connect/integrationTasks";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { place } from "@/lib/nav/places";
 
 /**
@@ -81,8 +82,11 @@ const proven = (i: Item, section: SectionId) => i.evidence.some((e) => proves(e,
 /** Only type declarations from code that runs back this fact. */
 const typeOnly = (i: Item) => i.evidence.some((e) => e.verified && e.declaration);
 
-/** Ticked by default: proven by code and not low confidence. */
-const trusted = (i: Item, section: SectionId) => i.confidence !== "low" && proven(i, section);
+/**
+ * Ticked by default: proven by code and not low confidence. A map Base44's AI proposed has no code
+ * to prove it, so there it's what isn't low confidence; nothing is kept until a person adds it.
+ */
+const trusted = (i: Item, section: SectionId, base44 = false) => i.confidence !== "low" && (base44 || proven(i, section));
 
 /** Glossary terms match whatever their case (as adding them does). */
 const matchKey = (section: SectionId, key: string) => (section === "glossary" ? key.toLowerCase() : key);
@@ -150,6 +154,8 @@ export function LearnFromRepo({
     [analyses],
   );
   const map = latest?.map ?? null;
+  /** The latest map came from Base44's AI (propose_catalog), not from reading code. */
+  const fromBase44 = latest?.source === "base44";
   const items = useMemo(() => (map ? itemsOf(map) : null), [map]);
   const existing = useMemo(() => inCatalog(connection.catalog), [connection.catalog]);
   const already = (s: SectionId, key: string) => existing[s].get(matchKey(s, key));
@@ -175,9 +181,9 @@ export function LearnFromRepo({
   // one it has is only replaced when a person ticks it.
   useEffect(() => {
     if (!items) return;
-    const pick = (s: SectionId) => new Set(items[s].filter((i) => trusted(i, s) && !existing[s].has(matchKey(s, i.key))).map((i) => i.key));
+    const pick = (s: SectionId) => new Set(items[s].filter((i) => trusted(i, s, fromBase44) && !existing[s].has(matchKey(s, i.key))).map((i) => i.key));
     setSelected({ entities: pick("entities"), steps: pick("steps"), events: pick("events"), traits: pick("traits"), facts: pick("facts"), glossary: pick("glossary") });
-  }, [items, existing]);
+  }, [items, existing, fromBase44]);
 
   const start = async () => {
     setBusy(true);
@@ -301,7 +307,8 @@ export function LearnFromRepo({
             <Banner tone="info">The analysis ran out of budget before finishing — here&apos;s what it found.</Banner>
           ) : null}
           <p className="text-xs text-neutral-500">
-            {latest.repos.map((r) => r.url.replace("https://", "") + (r.ref ? `@${r.ref}` : "")).join(", ")} · started {timeAgo(latest.createdAt)}
+            {fromBase44 ? `${BASE44_WORDS.learn.from} ${timeAgo(latest.createdAt)}` : null}
+            {fromBase44 ? null : `${latest.repos.map((r) => r.url.replace("https://", "") + (r.ref ? `@${r.ref}` : "")).join(", ")} · started ${timeAgo(latest.createdAt)}`}
             {latest.stats ? ` · ${latest.stats.files} files read · ${latest.stats.verifiedItems}/${latest.stats.items} items backed by code` : ""}
             {latest.stats?.dropped ? ` · ${latest.stats.dropped} left out (not in a form we could use)` : ""}
             {latest.acceptedAt ? ` · added to the catalog ${timeAgo(latest.acceptedAt)}` : ""}
@@ -318,7 +325,9 @@ export function LearnFromRepo({
             </Banner>
           ) : null}
 
-          {items.steps.length === 0 && latest && !RUNNING.has(latest.status) ? (
+          {fromBase44 ? <Banner tone="info">{BASE44_WORDS.learn.note}</Banner> : null}
+
+          {items.steps.length === 0 && latest && !RUNNING.has(latest.status) && !fromBase44 ? (
             <Banner tone="info">
               <span className="font-medium">No onboarding steps found.</span> Your welcome email&apos;s checklist and next-step
               button are built from them. Run it again with the repository that holds your sign-up and setup flow, or add the
@@ -355,7 +364,9 @@ export function LearnFromRepo({
                             {ours !== undefined ? (
                               <Badge tone="amber">in your catalog{ours ? ` as ‘${ours}’` : ""} — ticking replaces it</Badge>
                             ) : null}
-                            {verified === 0 ? (
+                            {verified === 0 && fromBase44 ? (
+                              <Badge>{BASE44_WORDS.learn.badge}</Badge>
+                            ) : verified === 0 ? (
                               <Badge tone="red">no verified code</Badge>
                             ) : proven(it, s.id) ? null : s.id === "facts" && typeOnly(it) ? (
                               <Badge tone="amber">a type, not a value — check where it&apos;s stored</Badge>

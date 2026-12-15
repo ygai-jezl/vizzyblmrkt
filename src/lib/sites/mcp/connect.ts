@@ -2,14 +2,14 @@ import { z } from "zod";
 import { BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { invalidateConnectionCaches } from "@/lib/connect/connectionAuth";
 import { buildIntegrationGuide } from "@/lib/connect/integrationGuide";
-import { listRepoAnalyses } from "@/lib/connect/repoAnalysis";
+import { listRepoAnalyses, proposeProductMap } from "@/lib/connect/repoAnalysis";
 import { docsOrigin, isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { isSitesPagesEnabled } from "../flags";
 import { ideaOf, pageLine, pagesOf } from "./reads";
 import { sitesDone, sitesRefuse, sitesTool, type SitesCall, type SitesRefusal, type SitesTool } from "./tools";
-import { PRODUCTS_WORDS as W, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./words";
+import { PRODUCTS_WORDS as W, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./words";
 
 /**
  * The Products tools (Work task 34, BASE44_MCP_ENABLED): what Base44's AI reads about the brand's
@@ -21,6 +21,9 @@ import { PRODUCTS_WORDS as W, SITES_READ_WORDS, SITES_WRITE_WORDS } from "./word
  *   secret), the function to write and the whole prompt Connect a product gives a person.
  * - check_connection: whether a sign up has reached YouGrow, when the last one came, how many
  *   people the app has sent (counted to 100, never listed), and an idea's pages.
+ * - propose_catalog: the app's getting started steps and facts as a proposal, which a person
+ *   reviews on the product's Learn from repo tab (src/lib/connect/repoAnalysis.ts,
+ *   proposeProductMap). An admin's key only, and nothing reaches the catalog without a person.
  *
  * The X-Base44-App-Id header (SitesCall.base44AppId) only helps choose among the brand's own
  * Base44 apps, and an admin's key that may write stamps it on an app that has none yet. It is never
@@ -176,5 +179,78 @@ const checkConnection = sitesTool({
   },
 });
 
+// propose_catalog -------------------------------------------------------------------------------
+
+/** Proposals, per brand: each is one write, and a person reviews each one. */
+export const PROPOSE_LIMIT: RateLimitConfig = { prefix: "base44_propose", burstLimit: 3, hourlyLimit: 10 };
+
+const CatalogId = z.string().trim().min(1).max(64);
+const ProposedStepIn = z
+  .object({
+    id: CatalogId.describe("A short id in lower case with underscores, such as create_project."),
+    label: z.string().trim().min(1).max(120).describe("What the person does, in the app's own words."),
+    completion: z.string().trim().max(500).optional().describe("How the app knows it's done, in plain words."),
+    path: z.string().trim().max(300).optional().describe("Where in the app it's done, such as /projects/new."),
+  })
+  .strict();
+const ProposedFactIn = z
+  .object({
+    id: CatalogId.describe("A short id in lower case with underscores, such as projects_made."),
+    label: z.string().trim().min(1).max(120).describe("What the number or value is, in plain words."),
+    type: z.enum(["number", "string", "boolean", "date"]).default("number"),
+    unit: z.string().trim().max(20).optional(),
+    description: z.string().trim().max(500).optional(),
+    source: z.string().trim().max(200).optional().describe("Where the app keeps it, such as the Project entity."),
+    appliesWhen: z.string().trim().max(200).optional().describe("Who has it, when only some people do."),
+  })
+  .strict();
+
+const PROPOSE_REFUSALS: Record<string, { status: number; message: string }> = {
+  not_found: { status: 404, message: W.noApp },
+  nothing_proposed: { status: 400, message: W.nothingProposed },
+  duplicate_id: { status: 400, message: W.duplicateId },
+  analysis_daily_cap: { status: 429, message: W.dailyCap },
+};
+
+const proposeCatalog = sitesTool({
+  name: "propose_catalog",
+  title: "Propose the app's steps and facts",
+  description:
+    "Proposes the Base44 app's getting started steps (up to 20) and the facts it keeps about each person (up to 30), so YouGrow's emails can name them. A person reviews the proposal in YouGrow and keeps what's right: nothing changes until they do. An admin's key only.",
+  kind: "write",
+  needs: "products",
+  input: z
+    .object({
+      app: AppRef,
+      summary: z.string().trim().max(1500).optional().describe("What the app is for, in a few sentences."),
+      steps: z.array(ProposedStepIn).max(20).default([]).describe("The steps a new person takes to get going, in order."),
+      facts: z.array(ProposedFactIn).max(30).default([]).describe("Facts the app keeps about each person, such as how many projects they made."),
+    })
+    .strict(),
+  run: async (call, args) => {
+    if (call.ctx.role !== "admin") return sitesRefuse(403, "admin_only", W.adminPropose);
+    if (!args.steps.length && !args.facts.length) return sitesRefuse(400, "nothing_proposed", W.nothingProposed);
+    const app = await openApp(call, args.app);
+    if ("ok" in app) return app;
+    const limit = call.deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: call.deps.controlDb }));
+    if (await limit(call.ctx.tenantId, PROPOSE_LIMIT)) return sitesRefuse(429, "propose_limited", W.proposeLimited);
+    const r = await proposeProductMap(call.ctx, app.id, { summary: args.summary, steps: args.steps, facts: args.facts }, { db: dbOf(call) });
+    if (!r.ok) {
+      const known = PROPOSE_REFUSALS[r.error];
+      if (known) return sitesRefuse(known.status, r.error, known.message);
+      return sitesRefuse(400, r.error, `${SITES_CALL_WORDS.invalidInput}${typeof r.detail === "string" ? ` ${r.detail.slice(0, 300)}` : ""}`);
+    }
+    const map = r.value.analysis.map;
+    return sitesDone({
+      app: appLine(app),
+      proposal: r.value.analysis.id,
+      steps: map?.onboardingSteps.map((s) => s.id) ?? [],
+      facts: map?.facts.map((f) => f.id) ?? [],
+      review: `${call.origin}/admin/products/${app.id}?tab=learn`,
+      says: r.value.replaced ? `${W.proposed} ${W.replaced}` : W.proposed,
+    });
+  },
+});
+
 /** The Products tools, in the order tools/list gives them. */
-export const PRODUCTS_TOOLS: readonly SitesTool[] = [getConnectKit, checkConnection];
+export const PRODUCTS_TOOLS: readonly SitesTool[] = [getConnectKit, checkConnection, proposeCatalog];

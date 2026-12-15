@@ -38,6 +38,13 @@ export const BASE44_WORDS = {
   copied: "Copied",
   preview: "Preview the prompt",
 
+  /** The Learn from repo tab, for a map Base44's AI proposed (propose_catalog, BASE44_MCP_ENABLED). */
+  learn: {
+    from: "Proposed by Base44's AI",
+    badge: "from Base44's AI",
+    note: "Base44's AI proposed these from your app. Nothing changes until you tick what's right and add it to the catalog.",
+  },
+
   /** Home's Base44 card: in the next action card's place until the app sends its first sign up. */
   card: {
     title: "Grow your Base44 app",

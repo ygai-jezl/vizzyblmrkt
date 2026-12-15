@@ -36,7 +36,7 @@ describe("provisionWebRouting", () => {
       db.seed("tenants", "ten_me", tenant());
       db.seed("tenants", "ten_tagged", tenant({ tenantName: "Tagged", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim(NOW)] }));
       const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method }, now: NOW, db, registrar: okRegistrar });
-      expect(res, method).toEqual({ ok: false, reason: "origin_conflict" });
+      expect(res, method).toEqual({ ok: false, reason: "tag_held" });
       expect(db.raw("tenants", "ten_me")?.allowedOrigins, method).toEqual([]);
       expect(db.raw("tenants", "ten_tagged")?.pageTagOrigins, method).toEqual(["https://acme.com"]);
     }

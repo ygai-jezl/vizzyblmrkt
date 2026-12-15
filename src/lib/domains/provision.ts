@@ -33,7 +33,11 @@ export interface ProvisionWebRoutingInput {
 
 export interface ProvisionWebRoutingResult {
   ok: boolean;
-  /** Hard-failure reason: "invalid_host" | "reserved_host" | "origin_conflict". */
+  /**
+   * Hard-failure reason: "invalid_host" | "reserved_host" | "origin_conflict", or "tag_held" when
+   * another brand holds the origin by a fresh tag proof and this proof is not a DNS record: the
+   * caller asks for the DNS record instead (src/app/api/admin/account/domains/web-routing/route.ts).
+   */
   reason?: string;
   origin?: string;
   allowedOriginsAdded?: boolean;
@@ -102,10 +106,11 @@ export async function provisionWebRouting(
   }
   // Only a DNS record with this brand's own token is strong enough to take an origin off a brand
   // that proved it by a tag. An email address on the domain, or a sending domain verified on the
-  // shared email account, is not: while another brand's tag proof is fresh, those wait.
+  // shared email account, is not: while another brand's tag proof is fresh, the caller asks for
+  // the DNS record instead.
   const strong = input.ownership.method === "dns_txt";
   if (!strong && (await liveTagHoldByOther(origin, input.tenantId, input.now, input.db))) {
-    return { ok: false, reason: "origin_conflict" };
+    return { ok: false, reason: "tag_held" };
   }
 
   const { added } = await addAllowedOrigin(input.tenantId, origin, input.db);

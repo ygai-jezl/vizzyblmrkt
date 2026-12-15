@@ -161,8 +161,9 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
               until you put it back and check again.
             </li>
             <li>
-              An address belongs to one brand: the first to prove it. A brand that verifies the address&apos;s own domain takes it over,
-              as that is the stronger proof. Removing it stops sign-ups from pages there within a minute.
+              An address belongs to one brand: the first to prove it. A brand that adds a DNS record on the address&apos;s own domain
+              takes it over, as that is the stronger proof: while another brand holds the address by its tag, turning on serving pages
+              from that domain asks for the record. Removing an address stops sign-ups from pages there within a minute.
             </li>
           </UL>
           <Messages

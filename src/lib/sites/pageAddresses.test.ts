@@ -189,6 +189,48 @@ describe("a proof racing a DNS grant", () => {
   });
 });
 
+describe("two brands' proofs racing", () => {
+  const T1B = "2026-12-15T10:05:05.000Z";
+
+  // Brand B's whole check runs while A's page read is slow: after A's first ask of who holds the
+  // origin, before A's proof is written. B saw no holder, so only A's second ask can settle it.
+  function slowFor(db: FakeFirestore, other: () => Promise<unknown>): FakeFirestore {
+    db.onBeforeCommit = async () => {
+      await other();
+    };
+    return db;
+  }
+
+  const liveHolders = async (db: FakeFirestore, nowMs: number) => {
+    const { liveTagOrigins } = await import("@/lib/types/pageTag");
+    return ["ten_a", "ten_b"].filter((id) => liveTagOrigins(db.raw("tenants", id) as never, nowMs).includes(ORIGIN));
+  };
+
+  it("never leaves two brands holding one address when a later check lands inside an earlier one", async () => {
+    const db = world();
+    const a = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    const b = await addPageAddress(ctxB, ORIGIN, { db, now: T0 });
+    if (!a.ok || !b.ok) throw new Error("not added");
+    const page = withTag(`${a.address.tag}${b.address.tag}`);
+    const slow = slowFor(db, () => checkPageAddress(ctxB, ORIGIN, { db, now: T1B, read: page }));
+    await checkPageAddress(ctxA, ORIGIN, { db: slow, now: T1, read: page });
+    expect(await liveHolders(db, Date.parse(T1B))).toHaveLength(1);
+  });
+
+  it("asks again when a lapsed proof is found again, so it can't come back beside a newer holder", async () => {
+    const db = world();
+    // A proved the address long ago; its tag was last found 20 days before this check.
+    db.seed("tenants", "ten_a", tenant("Fernhill", { pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: "a".repeat(32), state: "proven", addedAt: "2026-11-01T00:00:00.000Z", provenAt: "2026-11-01T00:00:00.000Z", lastCheckAt: "2026-11-25T00:00:00.000Z", lastFoundAt: "2026-11-25T00:00:00.000Z" }] }));
+    const b = await addPageAddress(ctxB, ORIGIN, { db, now: T0 });
+    if (!b.ok) throw new Error("not added");
+    const page = withTag(`<meta name="yougrow-site-verification" content="${"a".repeat(32)}">${b.address.tag}`);
+    const slow = slowFor(db, () => checkPageAddress(ctxB, ORIGIN, { db, now: T1B, read: page }));
+    await checkPageAddress(ctxA, ORIGIN, { db: slow, now: T1, read: page });
+    expect(await liveHolders(db, Date.parse(T1B))).toEqual(["ten_b"]);
+    expect(grants(db).filter((g) => g.tenantId === "ten_a").map((g) => g.action)).toEqual(["revoke"]);
+  });
+});
+
 describe("recheckPageAddress", () => {
   it("drops a proven address after two weekly misses, with a revoke line and no person", async () => {
     const db = world();

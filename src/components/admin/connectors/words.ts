@@ -61,6 +61,8 @@ export const METHOD_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   oauth_pkce: "Sign in with Google",
   share_access: "Share access",
   mcp: "API key",
+  // A sign in to the tool's own MCP server (ADR-0046), kept as its own method.
+  mcp_oauth: "Signed in",
 };
 
 /** The display groups the offered connectors fall in, in the order they first appear: Browse's chips. */
@@ -568,12 +570,14 @@ export const confirmDisconnectWords = (c: Named) =>
     c.gives === "files" ? (c.feedsKnowledge ? `${CONNECTED_COPY.filesConfirmDisconnect} ${CONNECTED_COPY.filesConfirmKnowledge}` : CONNECTED_COPY.filesConfirmDisconnect) : CONNECTED_COPY.confirmDisconnect
   }`;
 
-export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
+export const HOW_LABELS: Readonly<Record<ConnectMethodName | "mcp_oauth", string>> = {
   token_fields: "API token",
   oauth_pkce: "Signed in with Google",
   share_access: "Shared access",
   // Kept as a token connection (ADR-0019), so Connected says API token for an MCP key too.
   mcp: "API key",
+  // A sign in to the tool's own MCP server (ADR-0046), kept as its own method.
+  mcp_oauth: "Signed in",
 };
 
 /** What a connection reads, as people read it: a domain property, a URL, a GA4 property, a zone. */

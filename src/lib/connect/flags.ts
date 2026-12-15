@@ -1,3 +1,4 @@
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { isApiV2Enabled } from "./v2/flags";
 
 /**
@@ -8,4 +9,15 @@ import { isApiV2Enabled } from "./v2/flags";
  */
 export function isBase44ConnectEnabled(): boolean {
   return process.env.BASE44_CONNECT_ENABLED === "true" && isApiV2Enabled();
+}
+
+/**
+ * YouGrow inside Base44's AI (Work task 34, BASE44_MCP_ENABLED): a Work key made for Base44, which
+ * opens Sites and Products; the Base44 page kit; get_connect_kit, check_connection and
+ * propose_catalog on the Sites server; and the second way in Connect your Base44 app. Needs Built
+ * with Base44 (the connections these tools read) and the Sites server (where the tools live). Off: no
+ * Base44 key can be made, no Products tool is listed and Connect your Base44 app is as before.
+ */
+export function isBase44McpEnabled(): boolean {
+  return process.env.BASE44_MCP_ENABLED === "true" && isBase44ConnectEnabled() && isSitesMcpEnabled();
 }

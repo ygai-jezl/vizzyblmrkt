@@ -750,6 +750,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # YouGrow inside Base44's AI: the Base44 key and its Products permission, the Base44 page kit,
+  # the connect tools and catalog proposals on the Sites server, and the second way in Connect your
+  # Base44 app (needs BASE44_CONNECT_ENABLED and SITES_MCP_ENABLED).
+  - variable: BASE44_MCP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The person view, Vizzy reading one person (needs the view), and a plan per person
   # (needs the brief).
   - variable: AUDIENCE_PERSON_VIEW

@@ -218,8 +218,8 @@ export function SetupWizard({
                 BASE44_WORDS.listen
               ) : (
                 <>
-                  Send a user&apos;s state from your product. It appears here within a few seconds —
-                  rejected writes show their reason.
+                  Send a user&apos;s state from your product. It appears here within a few seconds, and a
+                  rejected write shows its reason.
                 </>
               )}
             </p>

@@ -18,6 +18,13 @@ import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
  * the server read it: the connection and file ids, its name, kind and edit date, and the last check
  * (in the trash, gone, or who can open it, by kind only). The ids never leave the server: the tab,
  * Vizzy and the investor page get the name, kind, edit date and check.
+ *
+ * An item whose link is one of the brand's Papermark links (RAISE_ROOM_VIEWS_ENABLED) keeps what
+ * Papermark last said about it (src/lib/raise/room/papermark.ts): the link it was about, its totals
+ * (views, people, seconds), and, while this copy reads personal data from connectors, the brand's own
+ * people who opened it by person id, with their last time, views and seconds. Never an email, a
+ * place or a device; anyone not in the brand is only counted. Names are read when shown, so a person
+ * deleted from the brand is never named.
  */
 
 export const ROOM_KITS = ["investor", "funding"] as const;
@@ -33,7 +40,7 @@ export type RoomWhere = (typeof ROOM_WHERE)[number];
 export const ROOM_GROUPS = ["company", "money", "customers", "team", "legal", "plan", "grant", "other"] as const;
 export type RoomGroup = (typeof ROOM_GROUPS)[number];
 
-export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500, fileName: 200 } as const;
+export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500, fileName: 200, viewers: 20 } as const;
 const L = ROOM_LIMITS;
 
 export const STARTER_ITEM_ID = /^s_[a-z0-9_]{2,40}$/;
@@ -200,6 +207,43 @@ const RoomFileSchema = z.object({
 });
 export type RoomFile = z.infer<typeof RoomFileSchema>;
 
+/**
+ * What Papermark last said about an item's link: read (ok), the link isn't in the connected Papermark
+ * account (not_listed), or no Papermark connection members and Vizzy may read (no_connection).
+ */
+export const ROOM_VIEWS_STATES = ["ok", "not_listed", "no_connection"] as const;
+export type RoomViewsState = (typeof ROOM_VIEWS_STATES)[number];
+
+/** A person's id on the board (ct_ and 40 hex). */
+export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
+
+const RoomViewerSchema = z.object({
+  /** Their person id in this brand: never an email. */
+  person: z.string().regex(ROOM_PERSON_ID),
+  /** When they last opened it. */
+  at: z.string().max(40),
+  views: z.number().int().min(0),
+  /** Seconds on their latest view, when Papermark timed it. */
+  seconds: z.number().min(0).nullable(),
+});
+export type RoomViewer = z.infer<typeof RoomViewerSchema>;
+
+export const RoomViewsSchema = z.object({
+  at: z.string().max(40),
+  /** The link this check was about: it shows only while the item's link is still this one. */
+  link: z.string().max(L.link),
+  state: z.enum(ROOM_VIEWS_STATES),
+  /** Papermark's totals for the link's whole life; null for a data room link, which has none. */
+  views: z.number().int().min(0).nullable(),
+  viewers: z.number().int().min(0).nullable(),
+  seconds: z.number().min(0).nullable(),
+  /** The brand's own people who opened it, newest first; empty while personal data is off. */
+  people: z.array(RoomViewerSchema).max(L.viewers),
+  /** People not in this brand who opened it: counted, never kept. */
+  others: z.number().int().min(0),
+});
+export type RoomViews = z.infer<typeof RoomViewsSchema>;
+
 const ItemStateSchema = z.object({
   status: z.enum(ROOM_STATUSES).optional(),
   link: z.string().max(L.link).optional(),
@@ -208,6 +252,8 @@ const ItemStateSchema = z.object({
   hidden: z.boolean().optional(),
   /** A file picked from Google Drive: its link is the item's link. One that doesn't read is left out, never the room. */
   file: RoomFileSchema.optional().catch(undefined),
+  /** What Papermark last said about its link (RAISE_ROOM_VIEWS_ENABLED). One that doesn't read is left out, never the room. */
+  views: RoomViewsSchema.optional().catch(undefined),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
 });
@@ -228,8 +274,6 @@ export type RoomCustomItem = z.infer<typeof CustomItemSchema>;
  * admin can copy it again; the routing table (src/lib/tenant/roomLinks.ts) keeps only its hash.
  */
 export const ROOM_TOKEN = /^r-[A-Za-z0-9_-]{24}$/;
-/** A person's id on the board (ct_ and 40 hex). */
-export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
 
 const RoomLinkSchema = z.object({
   token: z.string().regex(ROOM_TOKEN),
@@ -267,6 +311,24 @@ export interface RoomFileView {
   check: RoomFileCheck;
 }
 
+/** One of the brand's own people who opened an item's Papermark link, named when shown. */
+export interface RoomViewerView extends RoomViewer {
+  /** Their name now; absent until the server names them (and a person no longer in the brand is dropped). */
+  name?: string;
+}
+
+/** What Papermark last said about an item's link, as the tab and Vizzy see it. */
+export interface RoomViewsView {
+  at: string;
+  state: RoomViewsState;
+  views: number | null;
+  viewers: number | null;
+  seconds: number | null;
+  /** Only while this copy reads personal data from connectors; else empty. */
+  people: RoomViewerView[];
+  others: number;
+}
+
 /** One item as the Room tab shows it. */
 export interface RoomItemView {
   id: string;
@@ -282,6 +344,8 @@ export interface RoomItemView {
   custom: boolean;
   /** The file picked from Google Drive, with Drive on (`files`); null otherwise. */
   file: RoomFileView | null;
+  /** What Papermark last said about its link, with room views on (`views`) and the link still the one checked; null otherwise. */
+  views: RoomViewsView | null;
 }
 
 export interface RoomView {
@@ -327,7 +391,16 @@ export const filledIn = (s: RoomItemState | undefined) => !!s && ((s.status !== 
 
 const fileView = (f: RoomFile): RoomFileView => ({ name: f.name, mimeType: f.mimeType, editedAt: f.modifiedTime, check: f.check });
 
-const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean, files: boolean): RoomItemView => ({
+/** The kept check, as shown: only for a Papermark item whose link is still the one checked, people only with `people`. */
+export function viewsView(s: RoomItemState | undefined, people: boolean): RoomViewsView | null {
+  const v = s?.views;
+  if (!v || s?.where !== "papermark" || !s.link || v.link !== s.link) return null;
+  return { at: v.at, state: v.state, views: v.views, viewers: v.viewers, seconds: v.seconds, people: people ? v.people.map((p) => ({ ...p })) : [], others: people ? v.others : 0 };
+}
+
+type ViewOpts = { files: boolean; views: boolean; people: boolean };
+
+const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean, o: ViewOpts): RoomItemView => ({
   id: base.id,
   name: base.name,
   hint: base.hint ?? null,
@@ -338,7 +411,8 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
   note: s?.note ?? null,
   hidden: !!s?.hidden,
   custom,
-  file: files && s?.file ? fileView(s.file) : null,
+  file: o.files && s?.file ? fileView(s.file) : null,
+  views: o.views ? viewsView(s, o.people) : null,
 });
 
 /**
@@ -346,10 +420,12 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
  * switching the list never hides what was filled in), and the brand's own items, less the hidden
  * ones. A brand with no room yet sees the investor list, all Missing. `files`: Drive is on
  * (isRoomDriveEnabled), so a picked file's name and check show; off, the room reads as it did before
- * Drive. Pure.
+ * Drive. `views`: room views are on (isRoomViewsEnabled), so what Papermark last said about a
+ * Papermark item's link shows; `people`: and personal data too (isRoomViewsPeopleEnabled), so the
+ * brand's own people who opened it are listed (by id: the server names them). Pure.
  */
-export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit, opts: { files?: boolean } = {}): RoomView {
-  const files = opts.files === true;
+export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit, opts: { files?: boolean; views?: boolean; people?: boolean } = {}): RoomView {
+  const files: ViewOpts = { files: opts.files === true, views: opts.views === true, people: opts.views === true && opts.people === true };
   const k = kit ?? doc?.kit ?? "investor";
   const items = doc?.items ?? {};
   const own = STARTER_LISTS[k];

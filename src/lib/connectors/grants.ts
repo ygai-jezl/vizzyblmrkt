@@ -39,9 +39,10 @@ export type ConnectorActor =
 /**
  * The brand's scheduled jobs that read connections (strategy_month: How it went,
  * STRATEGY_RESULTS_ENABLED; raise_deck: a Raise kit deck filling its numbers, RAISE_NUMBERS_ENABLED;
- * publisher_suggest: the pages AI answers cite, for Suggested publishers, PUBLISHER_SUGGEST_ENABLED).
+ * publisher_suggest: the pages AI answers cite, for Suggested publishers, PUBLISHER_SUGGEST_ENABLED;
+ * raise_room: who opened the data room's Papermark links, RAISE_ROOM_VIEWS_ENABLED).
  */
-export type ConnectorJob = "article_review" | "next_up" | "strategy_month" | "raise_deck" | "publisher_suggest";
+export type ConnectorJob = "article_review" | "next_up" | "strategy_month" | "raise_deck" | "publisher_suggest" | "raise_room";
 
 /** The person acting in an admin route. A context with no role is treated as a member. */
 export function humanActor(ctx: TenantContext): ConnectorActor {

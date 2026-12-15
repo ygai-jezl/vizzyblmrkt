@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
-import { RoomDocSchema, carriedFrom, type RoomDoc, type RoomFile } from "./types";
+import { RoomDocSchema, carriedFrom, type RoomDoc, type RoomFile, type RoomViews } from "./types";
 
 /**
  * The data room's store (RAISE_ROOM_ENABLED): the brand's one room doc, kind "room" in raise_docs,
@@ -148,6 +148,55 @@ export async function recordRoomChecks(ctx: TenantContext, writes: readonly Room
         }
         if (!changed.size) return null;
         // Checked against the schema as kept, with the room's own updatedAt.
+        if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
+        wrote = changed.size;
+        return { items } as unknown as Partial<RaiseDoc>;
+      },
+    );
+  } catch (e) {
+    if (e instanceof Stop) return 0;
+    throw e;
+  }
+  return wrote;
+}
+
+/** One item's Papermark check to record: the item, the link it was about, and what Papermark said. */
+export interface RoomViewsWrite {
+  itemId: string;
+  views: RoomViews;
+}
+
+/**
+ * Papermark checks, written in one transaction without changing who edited each item or when, as
+ * recordRoomChecks does for Drive. A check is left out when its item went, when the item is no
+ * longer a Papermark item or its link changed since (views.link), or when it is older than the check
+ * kept. Writes nothing when there is no room, when nothing changed, or when the result wouldn't read
+ * back. Gives how many items' checks it wrote.
+ */
+export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomViewsWrite[], db?: FirestoreLike): Promise<number> {
+  if (!writes.length) return 0;
+  let wrote = 0;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        throw new Stop("refused");
+      },
+      (current) => {
+        wrote = 0;
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) return null;
+        const items = { ...p.data.items };
+        const changed = new Set<string>();
+        for (const w of writes) {
+          const was = items[w.itemId];
+          if (!was || was.where !== "papermark" || was.link !== w.views.link) continue;
+          if (was.views && was.views.link === w.views.link && Date.parse(w.views.at) < Date.parse(was.views.at)) continue;
+          if (same(was.views, w.views)) continue;
+          items[w.itemId] = { ...was, views: w.views };
+          changed.add(w.itemId);
+        }
+        if (!changed.size) return null;
         if (!RoomDocSchema.safeParse({ ...p.data, items }).success) return null;
         wrote = changed.size;
         return { items } as unknown as Partial<RaiseDoc>;

@@ -18,6 +18,8 @@ import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { termsIn } from "@/lib/raise/updates/checks";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
+import { isRaiseIntroKeepEnabled } from "./flags";
+import { keepOffered } from "./kept";
 import { PRIVACY_LINE } from "./words";
 
 /**
@@ -288,7 +290,8 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
 
   let words: { subject: string; body: string } | null = null;
   // What was learned for Vizzy's raise writing (nothing learns it yet, so the prompt is the same).
-  // The draft is never saved: the person copies it and sends it, so its stamp has no record to go on.
+  // With RAISE_INTRO_KEEP_ENABLED the draft is kept on the person's record (./kept.ts) with the words
+  // sent beside it later, but it has no stamp: nothing reads those changes yet.
   await learnedFor(ctx, "raise_write", { promptId: INTRO_PROMPT.id }, { now });
   const prompt = renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
@@ -319,17 +322,22 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const bodyText = channel === "linkedin" ? fitNote(out.body, privacyLine) : out.body;
   // AI credits: a draft with the model's words counts once, like a deck draft; the plain one costs nothing.
   if (words) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
+  const subject = channel === "email" ? out.subject || plainIntro(facts, channel).subject : "";
+  // Keeping intros: the words offered become the person's draft (never throws).
+  const kept = await keepOffered(ctx, personId, { channel, subject, body: bodyText, privacyLine, drafted: Boolean(words) }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {
       channel,
-      subject: channel === "email" ? out.subject || plainIntro(facts, channel).subject : "",
+      subject,
       body: bodyText,
       privacyLine,
       to: channel === "email" && !facts.routeIn ? email : null,
       profile: channel === "linkedin" && !facts.routeIn ? profile : null,
       warm: facts.routeIn || null,
       drafted: Boolean(words),
+      // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
+      ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
     },
   };
 }

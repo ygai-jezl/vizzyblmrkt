@@ -8,6 +8,10 @@ import { valueText } from "./fields";
 import { openFieldSuggestions, vizzyTextView } from "./fieldSuggestions";
 import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
+import { isRaiseIntroKeepEnabled } from "@/lib/raise/said/flags";
+import { keptOf } from "@/lib/raise/said/kept";
+import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import type { Contact } from "@/lib/types/contact";
 
 /**
  * What Vizzy may read about fields (AUDIENCE_VIZZY_FIELDS_ENABLED): the brand's People fields of
@@ -74,6 +78,59 @@ export async function agentFieldList(ctx: TenantContext, db?: FirestoreLike): Pr
   return { status: 200, body: { fields: vizzyFields(list.items, textFields).map((f) => describe(f)), note: valueShapes(textFields) } };
 }
 
+/** An intro's words for Vizzy: enough to suggest new wording for the whole message. */
+export const VIZZY_INTRO_CHARS = 1500;
+/** The newest intros sent that Vizzy reads. */
+export const VIZZY_INTROS_SENT = 5;
+
+/**
+ * Keeping intros (RAISE_INTRO_KEEP_ENABLED): the intro being drafted to them and the newest
+ * intros sent, newest first, each scrubbed of their name and address, and of whoever their Route in
+ * names (a warm intro is written to that person), then cut to VIZZY_INTRO_CHARS (marked `cut`).
+ * Null when nothing is kept or keeping is off. Read for an admin's chat only (agentPersonFields).
+ */
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string) {
+  if (!isRaiseIntroKeepEnabled()) return null;
+  const { draft, sent } = keptOf(contact);
+  if (!draft && !sent.length) return null;
+  const view = (w: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null }) => {
+    const text = scrub(w.privacyLine ? `${w.body.trim()}\n\n${w.privacyLine}` : w.body.trim());
+    return {
+      channel: w.channel,
+      subject: w.subject ? scrub(w.subject) : null,
+      text: text.slice(0, VIZZY_INTRO_CHARS),
+      ...(text.length > VIZZY_INTRO_CHARS ? { cut: true } : {}),
+    };
+  };
+  return {
+    draft: draft ? { ...view(draft), savedAt: draft.at } : null,
+    sent: [...sent]
+      .reverse()
+      .slice(0, VIZZY_INTROS_SENT)
+      .map((s) => ({ ...view(s), day: s.at.slice(0, 10), changedVizzysDraft: s.drafted ? s.edited : null })),
+  };
+}
+
+/** Words in a Route in note that say how, not who. */
+const NOT_A_NAME = new Set(
+  "intro introduction introducer warm via through from our my their his her angel angels investor investors partner partners friend friends colleague colleagues founder cofounder ceo cto board member advisor adviser mentor mutual contact connection former ex the and at of with mr mrs ms dr".split(" "),
+);
+
+/**
+ * The introducer's name in a Route in note, for taking out of a warm intro: every word of it, less
+ * those that say how ("Intro via", "our angel investor") and those in their firm, so the scrubber
+ * takes the person out and leaves "introduce", "investor" or the fund's name alone. Capitals don't
+ * decide it: a name is often typed in small letters beside "YC" or "LinkedIn", and taking out a
+ * company name too is the safer mistake. Pure.
+ */
+export function introducerName(routeIn: string, firm = ""): string {
+  const firmWords = new Set(firm.toLowerCase().match(/[\p{L}\p{M}'’]+/gu) ?? []);
+  return (routeIn.match(/[\p{L}\p{M}'’]+/gu) ?? []).filter((w) => !NOT_A_NAME.has(w.toLowerCase()) && !firmWords.has(w.toLowerCase())).join(" ");
+}
+
+const INTRO_NOTE =
+  ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
+
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
   return identityScrubber({ name: [c.firstName, c.lastName].filter(Boolean).join(" "), email: c.email ?? null });
@@ -106,13 +163,24 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   });
   const shown = new Set(fields.map((f) => f.id));
   const waiting = [...new Set(open.flatMap((a) => a.fieldIds))].filter((id) => shown.has(id));
+  // Intros are for admins, as on the Intro panel. A warm intro greets the introducer Route in names:
+  // their name goes too, whether or not Vizzy may read that field.
+  const rf = raiseFieldsOf(list.items);
+  const text = (preset: "raise.route_in" | "raise.firm") => {
+    const key = rf.byPreset[preset]?.key;
+    return key && typeof values[key] === "string" ? (values[key] as string) : "";
+  };
+  const name = introducerName(text("raise.route_in"), text("raise.firm"));
+  const introducer = name ? identityScrubber({ name }) : null;
+  const intro = ctx.role === "admin" ? vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub) : null;
   return {
     status: 200,
     body: {
       personId,
       fields,
       waiting,
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.`,
+      ...(intro ? { intro } : {}),
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}`,
     },
   };
 }

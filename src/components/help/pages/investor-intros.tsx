@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -14,7 +14,13 @@ import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "
  * quoted from src/lib/raise/said/words.ts and the deck studio's words, so the page says what the
  * screens say. The examples use a made-up app, Acme, a made-up fund and made-up people.
  */
-export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyChatExpiryDays(), deckLooks = isRaiseDeckLooksEnabled(), lookResults = isRaiseLookResultsEnabled() }: HelpBodyProps = {}) {
+export default function InvestorIntrosHelp({
+  ideaWords,
+  vizzyChatDays = vizzyChatExpiryDays(),
+  deckLooks = isRaiseDeckLooksEnabled(),
+  lookResults = isRaiseLookResultsEnabled(),
+  introKeep = isRaiseIntroKeepEnabled(),
+}: HelpBodyProps & { introKeep?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
   return (
@@ -30,7 +36,7 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         before={
           <>
             <li>
-              The <Open href="/help/raise-kit">Raise kit</Open> with at least one investor deck
+              The <Open href="/help/raise-kit">Raise kit</Open>, with an investor deck when you want one to go with the intro
             </li>
             <li>
               The Investors board, set up with <Open href="/help/investors-and-funding">Set up for raising</Open>. Pressing it
@@ -101,6 +107,32 @@ export default function InvestorIntrosHelp({ ideaWords, vizzyChatDays = vizzyCha
         touch to today, and fills Deck sent with the deck, its version and its look. That version of the deck is kept for good, so
         Deck sent always opens what they saw.
       </P>
+      <P>
+        No deck yet? A first LinkedIn note often goes before one. {INTRO_WORDS.sentIt} still moves their Stage and sets Last touch,
+        and Deck sent stays empty until a deck goes with an intro.
+      </P>
+      {introKeep ? (
+        <>
+          <H2 id="kept">Your drafts and what you sent</H2>
+          <UL>
+            <li>
+              Your draft is saved on their record a moment after you stop typing, and <strong>{INTRO_WORDS.saved}</strong> shows
+              when it is. Leave the page and come back: it is still there.
+            </li>
+            <li>
+              After <strong>{INTRO_WORDS.sentIt}</strong>, the message you sent is listed under <strong>{INTRO_WORDS.sentList}</strong>{" "}
+              on their {INTRO_WORDS.title} panel, with whether you changed Vizzy&apos;s draft. Their timeline shows it went, and admins
+              see its words there too. The newest 10 are kept.
+            </li>
+            <li>
+              <strong>{INTRO_WORDS.askVizzy}</strong> lets Vizzy read the draft and the intros you sent, without their name or
+              address, and write new words in the chat for you to paste in. Vizzy can&apos;t change the draft itself.
+            </li>
+            <li>Your drafts and sent intros are part of their record: exporting their data includes them, and erasing them deletes them.</li>
+            <li>Vizzy keeps its own draft beside the words you sent, but it doesn&apos;t learn from your changes yet.</li>
+          </UL>
+        </>
+      ) : null}
 
       <H2 id="replies">What they said</H2>
       <P>

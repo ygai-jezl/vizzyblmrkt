@@ -43,6 +43,14 @@ def test_reads_the_person_in_view_unless_another_is_named(monkeypatch):
     assert calls[-1]["url"].endswith("/people/..%2Ffields/fields")
 
 
+def test_passes_the_kept_intro_through_only_when_the_app_sends_one(monkeypatch):
+    intro = {"draft": {"channel": "linkedin", "subject": None, "text": "Hi [name], we build Acme."}, "sent": []}
+    _capture(monkeypatch, body={"personId": PERSON, "fields": [], "waiting": [], "intro": intro})
+    assert pf.read_person({"ctxToken": "tok", "personId": PERSON}, "")["intro"] == intro
+    _capture(monkeypatch, body={"personId": PERSON, "fields": [], "waiting": []})
+    assert "intro" not in pf.read_person({"ctxToken": "tok", "personId": PERSON}, "")
+
+
 def test_asks_for_a_person_page_when_there_is_none(monkeypatch):
     monkeypatch.setattr(pf, "_request", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no call expected")))
     for out in (pf.read_person({"ctxToken": "tok"}, ""), pf.propose({"ctxToken": "tok", "personId": ""}, {"fld_1": 1}, "why", "")):

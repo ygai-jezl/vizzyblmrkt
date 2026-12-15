@@ -1342,6 +1342,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Keeping intros: the intro an admin drafts on an investor's page is saved on their record as they
+  # type, and I sent it keeps the words sent beside Vizzy's draft, shown under Intro, on the timeline
+  # and to Vizzy (needs RAISE_REASONS_ENABLED). Off, nothing is kept and the draft lives in the tab.
+  - variable: RAISE_INTRO_KEEP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
   # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
   # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED

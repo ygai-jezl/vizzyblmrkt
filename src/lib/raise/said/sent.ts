@@ -13,8 +13,9 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { clearFollowUpsAfterWrite, personValues } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { deckSentValue } from "./deckSent";
-import { isRaiseLookResultsEnabled } from "./flags";
+import { isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled } from "./flags";
 import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
+import { keepSent, SentWordsShape } from "./kept";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
@@ -24,6 +25,11 @@ import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
  * names none (the Intro panel never does, so a deck Vizzy tuned after the page loaded is recorded as
  * it is now). That version is marked sent on the deck first, so it is never trimmed (decision 8).
  * Needs Deck sent on the list (Set up for raising adds it). Nothing is sent from here.
+ *
+ * With no deck named (a first LinkedIn note often goes before any deck), Stage and Last touch
+ * change the same way and Deck sent is left as it was. With RAISE_INTRO_KEEP_ENABLED the words sent
+ * are kept on the person's record beside the words their draft was offered (./kept.ts); a write
+ * that fails there answers `kept: false` and never undoes the rest.
  *
  * With RAISE_LOOK_RESULTS_ENABLED it also keeps the person's first send (`raiseFirstSent`), written
  * once and never changed, so Which looks land counts them under the deck that opened the door while
@@ -37,11 +43,15 @@ export const SENT_LIMIT: RateLimitConfig = { prefix: "raise_sent", burstLimit: 2
 const SentBody = z
   .object({
     personId: z.string().regex(CONTACT_PERSON_ID),
-    docId: z.string().regex(RAISE_DOC_ID),
+    /** Left out: no deck went with it, so Deck sent stays as it was. */
+    docId: z.string().regex(RAISE_DOC_ID).optional(),
     /** Left out: the deck's newest version. */
     n: z.number().int().min(1).optional(),
+    /** The words sent, kept with RAISE_INTRO_KEEP_ENABLED. */
+    ...SentWordsShape,
   })
-  .strict();
+  .strict()
+  .refine((b) => b.n === undefined || b.docId !== undefined, { message: "a version needs its deck" });
 
 /** Where each not-started stage moves: Research to Contacted (raising), Plan to Applied (funding). None moves to Contacted, or Applied on a funding-only list. */
 const FORWARD: Readonly<Record<string, readonly string[]>> = { research: ["contacted"], plan: ["applied"], none: ["contacted", "applied"] };
@@ -63,15 +73,19 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   if (!rf.stage || !lastTouch || !deckSent || lastTouch.type !== "date" || deckSent.type !== "text") return { status: 409, body: { error: "setup_needed" } };
   const values = await personValues(ctx, personId, deps.db);
   if (!values) return { status: 404, body: { error: "not_found" } };
-  const doc = await readRaiseDoc(ctx, docId, deps);
-  if (!doc) return { status: 404, body: { error: "deck_not_found" } };
-  const n = body.data.n ?? doc.version;
-  const version = doc.versions.find((v) => v.n === n);
-  if (!version) return { status: 404, body: { error: "version_not_kept" } };
-  const marked = await markVersionSent(ctx, docId, n, deps);
-  if (!marked.ok) return { status: marked.status, body: { error: marked.error } };
-  // Agent record: sending Vizzy's version, or a later one, keeps it (never throws).
-  await closeDeckDraft(ctx, docId, { kind: "sent", n, version }, { db: deps.db });
+  let deck: { docId: string; n: number; value: string } | null = null;
+  if (docId) {
+    const doc = await readRaiseDoc(ctx, docId, deps);
+    if (!doc) return { status: 404, body: { error: "deck_not_found" } };
+    const n = body.data.n ?? doc.version;
+    const version = doc.versions.find((v) => v.n === n);
+    if (!version) return { status: 404, body: { error: "version_not_kept" } };
+    const marked = await markVersionSent(ctx, docId, n, deps);
+    if (!marked.ok) return { status: marked.status, body: { error: marked.error } };
+    // Agent record: sending Vizzy's version, or a later one, keeps it (never throws).
+    await closeDeckDraft(ctx, docId, { kind: "sent", n, version }, { db: deps.db });
+    deck = { docId, n, value: deckSentValue({ title: version.title, n, lookLabel: lookOf(version.look).label, docId }) };
+  }
 
   const now = deps.now?.() ?? new Date();
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
@@ -84,7 +98,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   const moveStage = role === "open" && !!forward && forward.optionId !== current;
   const changes: Record<string, unknown> = {
     [lastTouch.key]: todayFor(tenant?.timeZone, now),
-    [deckSent.key]: deckSentValue({ title: version.title, n, lookLabel: lookOf(version.look).label, docId }),
+    ...(deck ? { [deckSent.key]: deck.value } : {}),
     ...(moveStage ? { [stageField]: forward!.optionId } : {}),
   };
   const by: EventActor = { type: "member", id: ctx.userId ?? null };
@@ -97,10 +111,26 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   // A new Last touch clears their quiet follow-ups, as on the board (follow-ups on; never throws).
   if (r.changed.length) await clearFollowUpsAfterWrite(ctx, personId, r.changed, by, { db: deps.db, now });
   // Which looks land: the first send, once (a later send never changes it).
-  if (isRaiseLookResultsEnabled()) {
+  if (deck && isRaiseLookResultsEnabled()) {
+    const first = { docId: deck.docId, n: deck.n, at: now.toISOString() };
     await forTenant(ctx, deps.db)
-      .contacts.claim(personId, (c) => (c.raiseFirstSent ? null : { raiseFirstSent: { docId, n, at: now.toISOString() } }))
+      .contacts.claim(personId, (c) => (c.raiseFirstSent ? null : { raiseFirstSent: first }))
       .catch((err) => console.warn(`[raise] first send for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error"));
   }
-  return { status: 200, body: { ok: true, stage: moveStage ? forward!.label : null, lastTouch: changes[lastTouch.key], deckSent: changes[deckSent.key] } };
+  // Keeping intros: the words sent, beside the words offered (never throws).
+  const w = body.data;
+  const intro =
+    w.body !== undefined && w.channel
+      ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
+      : null;
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      stage: moveStage ? forward!.label : null,
+      lastTouch: changes[lastTouch.key],
+      deckSent: deck ? deck.value : null,
+      ...(isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
+    },
+  };
 }

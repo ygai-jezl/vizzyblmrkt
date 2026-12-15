@@ -160,6 +160,47 @@ export const ContactConsentSchema = z.object({
 });
 export type ContactConsent = z.infer<typeof ContactConsentSchema>;
 
+/** Keeping intros (RAISE_INTRO_KEEP_ENABLED): the most of each part kept on a person's record. */
+export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, sent: 10 } as const;
+
+const RaiseIntroWordsSchema = z.object({ subject: z.string().max(RAISE_INTRO_KEEP.subject), body: z.string().max(RAISE_INTRO_KEEP.body) });
+
+/** The words of an intro, as drafted or sent. */
+const RaiseIntroWordsKeptSchema = z.object({
+  channel: z.enum(["email", "linkedin"]),
+  subject: z.string().max(RAISE_INTRO_KEEP.subject),
+  body: z.string().max(RAISE_INTRO_KEEP.body),
+  privacyLine: z.string().max(RAISE_INTRO_KEEP.privacyLine).nullable(),
+  /** The words YouGrow offered for it (Vizzy's, or the short plain start); null when none were. */
+  offered: RaiseIntroWordsSchema.nullable(),
+  /** The words offered were Vizzy's own, not the short plain start. */
+  drafted: z.boolean(),
+  at: z.string(),
+  /** The team member's user id. */
+  by: z.string().nullable(),
+});
+
+/**
+ * The intro an admin is drafting to one person, as last saved. `id` is set when it is drafted, and a
+ * save names it, so a save meant for a draft since replaced or sent is refused. `rev` is the panel's
+ * count for the newest save, so an older save arriving late is refused.
+ */
+export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
+  id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
+  rev: z.number().int().min(0),
+});
+export type RaiseIntroDraft = z.infer<typeof RaiseIntroDraftSchema>;
+
+/** An intro the admin sent themselves and recorded with I sent it. */
+export const RaiseIntroSentSchema = RaiseIntroWordsKeptSchema.extend({
+  /** The words sent differ from the words offered (true when none were offered). */
+  edited: z.boolean(),
+  /** The deck I sent it recorded with it, if any. */
+  docId: z.string().nullable(),
+  n: z.number().int().min(1).nullable(),
+});
+export type RaiseIntroSent = z.infer<typeof RaiseIntroSentSchema>;
+
 export const ContactSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -274,6 +315,18 @@ export const ContactSchema = z.object({
    * about them: in their export (the whole contact, src/lib/audience/personExport.ts) and erased with them.
    */
   raiseFirstSent: z.object({ docId: z.string(), n: z.number().int().min(1), at: z.string() }).optional(),
+  /**
+   * Raise kit (RAISE_INTRO_KEEP_ENABLED): the intro an admin is drafting to them, saved as they type,
+   * and the intros sent (I sent it), oldest first, each with the words YouGrow offered beside the
+   * words sent. Written only by src/lib/raise/said/kept.ts. Internal: never a field on the People
+   * list. Personal data about them: in their export (the whole contact) and erased with them.
+   */
+  raiseIntro: z
+    .object({
+      draft: RaiseIntroDraftSchema.nullable().optional(),
+      sent: z.array(RaiseIntroSentSchema).max(RAISE_INTRO_KEEP.sent).optional(),
+    })
+    .optional(),
   /** A write path owes this person a sync; the lifecycle tick drains these. */
   needsSync: z.boolean().optional(),
 

@@ -7,6 +7,7 @@ import { googleClient, refreshGoogleToken, type GoogleDeps } from "./google";
 import { healthAfterFailure } from "./health";
 import type { ConnectorErrorCode } from "./messages";
 import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "./vault";
+import { forgetRegisteredOnTheSpot } from "./oauth/clients";
 import { refreshTokens } from "./oauth/tokens";
 
 /**
@@ -40,7 +41,9 @@ import { refreshTokens } from "./oauth/tokens";
  * A sign in to an MCP server (ADR-0046) is kept fresh the same way, refreshed at the token endpoint
  * its connection keeps (any issuer), as the client it signed in as. The server ending the sign in
  * (invalid_grant), or no longer knowing the client, marks it broken with signin_again: "Sign in
- * again". A connection without a refresh token is marked the same once its access token runs out.
+ * again". A client registered on the spot that the server no longer knows is forgotten too, so the
+ * next sign in, for any brand, registers again. A connection without a refresh token is marked the
+ * same once its access token runs out.
  *
  * Share access (Connectors 1c) needs no keeper: its tokens are minted for 300 seconds by
  * src/lib/connectors/shareAccess.ts shareAccessToken, held only in the server's memory and never
@@ -65,7 +68,8 @@ const ENDED: ReadonlySet<ConnectorErrorCode> = new Set(["signin_refused", "signi
 /** What a refresh gives back, from Google or any MCP server's authorization server. */
 export type RefreshResult =
   | { ok: true; tokens: { accessToken: string; refreshToken: string | null; expiresAt: string } }
-  | { ok: false; code: ConnectorErrorCode; retryAfterSec: number | null };
+  /** clientRefused: the server no longer knows the client the sign in used (invalid_client, unauthorized_client). */
+  | { ok: false; code: ConnectorErrorCode; retryAfterSec: number | null; clientRefused?: true };
 
 /**
  * Who refreshes a record's sign in: `unconfigured` names the code when this copy can't (no Google
@@ -76,6 +80,8 @@ export interface Refresher {
   unconfigured(): ConnectorErrorCode | null;
   ended: ConnectorErrorCode;
   refresh(refreshToken: string, deps: KeeperDeps): Promise<RefreshResult>;
+  /** The server no longer knows the client: forget it where it is kept, so the next sign in gets another. */
+  clientRefused?(deps: KeeperDeps): Promise<void>;
 }
 
 /** Sign in with Google's refresh. */
@@ -86,16 +92,19 @@ export const googleRefresher: Refresher = {
 };
 
 /** An MCP server's refresh, at the token endpoint the connection keeps, as the client it signed in as. */
-export function mcpRefresher(grant: McpOAuthGrant, secret: string | null): Refresher {
+export function mcpRefresher(connectorId: string, grant: McpOAuthGrant, secret: string | null): Refresher {
   return {
     unconfigured: () => (grant.auth !== "none" && !secret ? "oauth_unconfigured" : null),
     ended: "signin_again",
     refresh: (refreshToken, deps) => refreshTokens(grant, secret, refreshToken, deps),
+    clientRefused: (deps) => forgetRegisteredOnTheSpot(connectorId, grant, { controlDb: deps.controlDb }),
   };
 }
 
 export interface KeeperDeps extends GoogleDeps {
   db?: FirestoreLike;
+  /** The control database, where clients registered on the spot with an MCP server are kept. */
+  controlDb?: FirestoreLike;
   sleep?: (ms: number) => Promise<void>;
   newLeaseId?: () => string;
 }
@@ -307,6 +316,7 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
 
   if (ENDED.has(r.code)) {
     const ended = r.code;
+    if (r.clientRefused) await refresher.clientRefused?.(deps);
     // While the token still works, a sign in with no refresh token is used until it runs out.
     if (refreshToken === null && stillValid) {
       await release(port, leaseId);
@@ -340,11 +350,11 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
  */
 export async function freshMcpAccessToken(
   ctx: TenantContext,
-  conn: Conn & { oauth?: McpOAuthGrant },
+  conn: Conn & { connectorId: string; oauth?: McpOAuthGrant },
   secret: string | null,
   by: string,
   deps: KeeperDeps = {},
 ): Promise<KeeperResult> {
   if (!conn.oauth) return fail("secret_unopenable");
-  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.oauth, secret));
+  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, secret));
 }

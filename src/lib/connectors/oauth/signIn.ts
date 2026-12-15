@@ -62,6 +62,9 @@ function pathOf(url: string): string {
   }
 }
 
+/** A callback's `error` that means the server doesn't know or won't take the client. */
+const CLIENT_REFUSED: ReadonlySet<string> = new Set(["invalid_client", "unauthorized_client"]);
+
 const refused = (status: 400 | 403 | 404 | 409 | 502 | 503, error: string, message?: string): ServiceResult<never> => ({ ok: false, status, error, ...(message ? { message } : {}) });
 
 /** Whether a connector signs in to its MCP server with OAuth, on this copy now. */
@@ -176,7 +179,9 @@ export async function finishMcpSignIn(
   const stateId = stateIdOf(state.n);
   const providerError = input.query.get("error");
   if (providerError) {
-    await consumeConnectionState(ctx, stateId, { connectorId: state.c, uid, organisationId: null }, now, deps.db).catch(() => null);
+    const ended = await consumeConnectionState(ctx, stateId, { connectorId: state.c, uid, organisationId: null }, now, deps.db).catch(() => null);
+    // The server says it doesn't know the client: a client registered on the spot is forgotten, so the next sign in registers again.
+    if (ended?.ok && ended.state.oauth && CLIENT_REFUSED.has(providerError)) await forgetRegisteredOnTheSpot(state.c, ended.state.oauth, deps);
     return fail(providerError === "access_denied" ? "provider_denied" : "provider_stopped");
   }
   const m = getConnector(state.c);
@@ -202,7 +207,7 @@ export async function finishMcpSignIn(
 
   const swapped = await exchangeCode({ grant, secret: registered?.secret ?? null, code, redirectUri, codeVerifier: verifier }, deps);
   if (!swapped.ok) {
-    if (swapped.clientRefused) await forgetRegisteredOnTheSpot(m.id, grant, redirectUri, deps);
+    if (swapped.clientRefused) await forgetRegisteredOnTheSpot(m.id, grant, deps);
     return fail("provider_exchange_failed");
   }
   const tokens = swapped.tokens;

@@ -310,6 +310,26 @@ describe("keeping it fresh", () => {
     expect(CONNECTOR_ERRORS.signin_again).toContain("Sign in again");
   });
 
+  it("forgets a client registered on the spot when a refresh says the server no longer knows it, so the next start registers again", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 30, refreshAnswer: { status: 401, body: { error: "invalid_client" } } });
+    await signIn(A, adminA, s);
+    expect(s.registered).toEqual(["dcr-client-1"]);
+    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: false, error: "signin_again" });
+    expect(control.dump("connector_oauth_clients")).toEqual([]);
+    const again = await startMcpSignIn(B, adminB, M.id, {}, HEADERS, deps(s));
+    expect(s.registered).toHaveLength(2);
+    expect(again.ok && new URL(again.value.url).searchParams.get("client_id")).toBe(s.registered[1]);
+  });
+
+  it("forgets it too when the server sends the person back with invalid_client", async () => {
+    const s = server();
+    const denied = await signIn(A, adminA, s, { approve: { error: "invalid_client" } });
+    expect(denied.done).toMatchObject({ ok: false, reason: "provider_stopped" });
+    expect(control.dump("connector_oauth_clients")).toEqual([]);
+    await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    expect(s.registered).toHaveLength(2);
+  });
+
   it("never opens another brand's sign in", async () => {
     const s = server();
     await signIn(B, adminB, s);

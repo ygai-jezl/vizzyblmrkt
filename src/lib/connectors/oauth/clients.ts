@@ -121,8 +121,12 @@ export async function resolveClient(input: { connectorId: string; oauth: McpOAut
   return { ok: true, client: { clientId: saved.clientId, kind: "dcr", auth: "none" } };
 }
 
-/** Forget a client registered on the spot that the server no longer knows, so the next sign in registers again. */
-export async function forgetRegisteredOnTheSpot(connectorId: string, grant: Pick<McpOAuthGrant, "client" | "issuer" | "clientId">, redirectUri: string, deps: ClientDeps = {}): Promise<void> {
+/**
+ * Forget a client registered on the spot that the server no longer knows, so the next sign in, for
+ * any brand, registers again. Keyed by the redirect address the sign in used (kept on its grant),
+ * never one rebuilt from a request. Only while it is still the client kept; never throws.
+ */
+export async function forgetRegisteredOnTheSpot(connectorId: string, grant: Pick<McpOAuthGrant, "client" | "issuer" | "clientId" | "redirectUri">, deps: ClientDeps = {}): Promise<void> {
   if (grant.client !== "dcr") return;
-  await forgetConnectorOAuthClient(connectorId, grant.issuer, redirectUri, grant.clientId, deps.controlDb).catch(() => undefined);
+  await forgetConnectorOAuthClient(connectorId, grant.issuer, grant.redirectUri, grant.clientId, deps.controlDb).catch(() => undefined);
 }

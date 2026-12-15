@@ -43,6 +43,7 @@ export const papermarkManifest: ConnectorManifestInput = {
   id: "papermark",
   name: "Papermark",
   initials: "PM",
+  icon: { light: "/marks/connectors/papermark/icon.svg", owner: "Papermark" },
   summary: "Your Papermark share links, with how often and how long each was opened, read live when you ask.",
   planNeeded: "Papermark's Business or Data Rooms plan includes it.",
   // Papermark's API needs a paid plan, so nothing here has met a real account yet: the first brand

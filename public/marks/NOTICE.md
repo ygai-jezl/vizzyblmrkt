@@ -6,6 +6,7 @@ Every file under `public/marks/` is a logo, icon or button that belongs to anoth
 - Cloudflare and the Cloudflare logo are trademarks and/or registered trademarks of Cloudflare, Inc. in the United States and other jurisdictions.
 - Vizzybl and its name belong to Vizzybl.
 - Stripe and the Stripe logo belong to Stripe, Inc.
+- Papermark and its mark belong to Papermark.
 
 The Accounts tab (Settings › Connections › Accounts) also draws the GitHub, GitLab, LinkedIn and X marks, from the Simple Icons paths in `src/components/site/BrandIcons.tsx`. They belong to GitHub, Inc., GitLab Inc., LinkedIn Corporation and X Corp.
 
@@ -21,7 +22,7 @@ These marks are not covered by the GNU AGPL version 3, the YouGrow Enterprise Li
 - Cloudflare trademarks: https://www.cloudflare.com/trademark/
 - Stripe brand assets: https://stripe.com/newsroom/brand-assets
 
-To stop showing a connector's marks, delete the `icon` field from its manifest in `src/lib/connectors/manifests/` and its folder here; its screens then show its two letters.
+Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one. If your copy can't show a connector's mark under its owner's terms, leave that connector's switch off rather than showing it without its mark.
 
 ## How YouGrow shows them
 
@@ -31,7 +32,7 @@ To stop showing a connector's marks, delete the `icon` field from its manifest i
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, and the Google Drive icon, on 13 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, and the Papermark icon, on 15 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -43,10 +44,11 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `connectors/cloudflare/icon.png` | The cloud from the Cloudflare logo ("CF-Logo 1.png" in the press kit's Logos.zip), cropped to the cloud with its colours unchanged | Cloudflare, Inc. | https://cf-assets.www.cloudflare.com/dzlvafdwdttg/2Twekn3xyYyd94qDYAl0ed/9ab649caa40958f195166e0d9f5d9a04/Logos.zip | `c3ed0d2bb4e9de7a6c49518d59aa6305235755cd90e80206ea93242f272b5ef2` |
 | `connectors/vizzybl/icon.png` | Vizzybl's eye mark, the icon its own site names in its pages, 1024 by 1024 scaled to 128 by 128, colours unchanged | Vizzybl | https://storage.googleapis.com/vizstor-public/web-assets/Vizzybl.ai-logo-black.png | `5750e4317fedcd2688d4cd474a5655af78d2c3bc4b4f9a68c624210569f9d17a` |
 | `connectors/stripe/icon.svg` | Stripe's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Stripe, Inc. | https://images.stripeassets.com/fzn2n1nzq965/1hgcBNd12BfT9VLgbId7By/01d91920114b124fb4cf6d448f9f06eb/favicon.svg | `7253e3eb4657773723a696a1f4ad9c8f62794191b9f09c1359db74a51d2d3ae5` |
+| `connectors/papermark/icon.svg` | Papermark's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Papermark | https://www.papermark.com/favicon.svg | `cd6ab768ee1f1dffea040c5cff4360000d7bc78aabd2dfdf8830473d61422b69` |
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 
-The Cloudflare icon is a crop. The press kit's Logos.zip holds only the full logo with the word Cloudflare (`CF-Logo 1.png` and `CF Logo 2.jpg`), with no cloud on its own, so the icon is that logo cut to its cloud, colours unchanged. Cloudflare's trademark guidelines say not to modify its marks, so the crop is a change to clear with Cloudflare along with the permission request. Until it is cleared, deleting the `icon` field from `src/lib/connectors/manifests/cloudflare.ts` shows CF instead.
+The Cloudflare icon is a crop. The press kit's Logos.zip holds only the full logo with the word Cloudflare (`CF-Logo 1.png` and `CF Logo 2.jpg`), with no cloud on its own, so the icon is that logo cut to its cloud, colours unchanged. Cloudflare's trademark guidelines say not to modify its marks, so the crop is a change to clear with Cloudflare along with the permission request. If Cloudflare doesn't clear it, replace it with a mark Cloudflare approves: every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on one without.
 
 The Vizzybl icon is the file Vizzybl's own site names as its icon (`<link rel="icon">`), served from Vizzybl's public storage. It is only scaled down, keeping its shape and colours. Deleting the `icon` field from `src/lib/connectors/manifests/vizzybl.ts` shows VZ instead.
 

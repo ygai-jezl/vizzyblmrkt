@@ -130,7 +130,7 @@ export async function runTagRechecks(
     for (const claim of due) {
       if (result.checked >= TAG_CHECKS.PER_TICK || opts.deadlineMs - clock() < TAG_CHECKS.MIN_LEFT_MS) break;
       try {
-        const out = await recheckPageAddress(t.id, claim, { db: deps.db, now: new Date(clock()).toISOString(), ...(deps.readHome ? { read: deps.readHome } : {}) });
+        const out = await recheckPageAddress(t.id, claim, { db: deps.db, clock, ...(deps.readHome ? { read: deps.readHome } : {}) });
         result.checked += 1;
         if (out?.claim.state === "dropped") result.dropped += 1;
       } catch (err) {

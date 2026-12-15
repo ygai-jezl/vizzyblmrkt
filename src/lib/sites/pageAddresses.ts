@@ -27,7 +27,10 @@ import { checkTag, claimableOrigin, newTagToken, tagHtml, type ClaimRefusal, typ
 
 export interface PageAddressDeps {
   db?: FirestoreLike;
+  /** A fixed time for every step (tests). */
   now?: string;
+  /** The clock a check reads after the page is read, when `now` isn't given (the weekly check). */
+  clock?: () => number;
   read?: HomePageReader;
 }
 
@@ -124,9 +127,17 @@ async function runCheck(
   actorUid: string | undefined,
   deps: PageAddressDeps,
 ): Promise<{ claim: PageTagClaim; result: TagResult } | null> {
-  const now = deps.now ?? new Date().toISOString();
-  const nowMs = Date.parse(now);
   let result: TagResult = await checkTag(claim.origin, claim.token, deps.read);
+  // The time is taken after the page is read, which can take seconds, so who holds the origin and
+  // whether a proof has lapsed are judged as they are when this check writes.
+  const now = deps.now ?? new Date((deps.clock ?? Date.now)()).toISOString();
+  const nowMs = Date.parse(now);
+  const audit = async (action: "grant" | "revoke") => {
+    await logDomainGrant(
+      { tenantId, host: new URL(claim.origin).hostname, action, method: "page_tag", ...(actorUid ? { actorUid } : {}), createdAt: now },
+      deps.db,
+    );
+  };
   if (result === "found" && (await heldByOther(claim.origin, tenantId, { db: deps.db, nowMs, mine: claim }))) result = "taken";
   let kept = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
   if (!kept) return null;
@@ -140,22 +151,19 @@ async function runCheck(
     result = "taken";
     const dropped = await setPageTagResult(tenantId, { origin: claim.origin, token: claim.token, result, now }, deps.db);
     if (!dropped) return null;
+    if (!dropped.wasProven) {
+      // A DNS grant dropped it between this check's two writes, and logged that revoke itself: only
+      // this check's own proof, when it was new, still needs its grant line before it.
+      forgetBrandOrigins(tenantId);
+      if (!kept.wasProven) await audit("grant");
+      return { claim: dropped.claim, result };
+    }
     kept = { ...kept, claim: dropped.claim };
   }
   const proven = kept.claim.state === "proven";
   if (proven !== kept.wasProven) {
     forgetBrandOrigins(tenantId);
-    await logDomainGrant(
-      {
-        tenantId,
-        host: new URL(claim.origin).hostname,
-        action: proven ? "grant" : "revoke",
-        method: "page_tag",
-        ...(actorUid ? { actorUid } : {}),
-        createdAt: now,
-      },
-      deps.db,
-    );
+    await audit(proven ? "grant" : "revoke");
   }
   return { claim: kept.claim, result };
 }

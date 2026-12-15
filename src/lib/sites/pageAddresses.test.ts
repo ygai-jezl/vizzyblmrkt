@@ -253,6 +253,64 @@ describe("two brands' proofs racing", () => {
   });
 });
 
+describe("a check's time and its audit lines", () => {
+  const TOKEN_A = "a".repeat(32);
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("judges a proof's lapse after the page read, so a proof that lapses during it can't keep the address", async () => {
+    const db = world();
+    let t = Date.parse(T2);
+    // A's tag was last found 2 seconds short of the 16 day lapse when its weekly check starts.
+    const lastFoundAt = iso(t - 16 * 24 * 60 * 60_000 + 2_000);
+    db.seed("tenants", "ten_a", tenant("Fernhill", { pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_A, state: "proven", addedAt: lastFoundAt, provenAt: lastFoundAt, lastCheckAt: lastFoundAt, lastFoundAt }] }));
+    // B added the address before A's proof could have refused it, and is waiting to check it.
+    const TOKEN_B = "b".repeat(32);
+    db.seed("tenants", "ten_b", tenant("Other", { pageTagOrigins: [], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_B, state: "pending", addedAt: T0 }] }));
+    const page = `<html><head><meta name="yougrow-site-verification" content="${TOKEN_A}"><meta name="yougrow-site-verification" content="${TOKEN_B}"></head></html>`;
+    const claim = (await (await import("@/lib/tenant")).readPageTagClaims("ten_a", db))[0]!;
+    // The page read takes 5 seconds; A's proof lapses during it, and B proves the address meanwhile.
+    const slowRead = async () => {
+      t += 5_000;
+      await checkPageAddress(ctxB, ORIGIN, { db, now: iso(t), read: async () => page });
+      return page;
+    };
+    const out = await recheckPageAddress("ten_a", claim, { db, clock: () => t, read: slowRead });
+    expect(out).toMatchObject({ result: "taken", claim: { state: "dropped" } });
+    expect((db.raw("tenants", "ten_b")?.pageTagOrigins)).toEqual([ORIGIN]);
+  });
+
+  // Brand B's DNS grant is written in two steps around A's check: its origin lands before A's proof
+  // is written, and its release of tag holds (with its own revoke line) just before A gives way.
+  function dnsGrantAround(db: FakeFirestore) {
+    db.onBeforeCommit = async () => {
+      db.seed("tenants", "ten_b", tenant("Other", { allowedOrigins: [ORIGIN] }));
+      db.onBeforeCommit = async () => {
+        const { provisionWebRouting } = await import("@/lib/domains/provision");
+        await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T3, verifiedBy: "u_other", evidence: "dns" }, now: T3, db, registrar: async () => ({ ok: true }) });
+      };
+    };
+  }
+  const linesFor = (db: FakeFirestore, id: string) => grants(db).filter((g) => g.tenantId === id).map((g) => g.action);
+
+  it("pairs a new proof's grant with the revoke a DNS grant wrote while it gave way", async () => {
+    const db = world();
+    const r = await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
+    if (!r.ok) throw new Error("not added");
+    dnsGrantAround(db);
+    expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T2, read: withTag(r.address.tag) })).toMatchObject({ result: "taken", address: { state: "dropped" } });
+    expect(linesFor(db, "ten_a")).toEqual(["grant", "revoke"]);
+  });
+
+  it("writes one revoke, not two, when a DNS grant drops a lapsed proof found again", async () => {
+    const db = world();
+    const old = "2026-11-01T00:00:00.000Z";
+    db.seed("tenants", "ten_a", tenant("Fernhill", { pageTagOrigins: [ORIGIN], pageTagClaims: [{ origin: ORIGIN, token: TOKEN_A, state: "proven", addedAt: old, provenAt: old, lastCheckAt: old, lastFoundAt: old }] }));
+    dnsGrantAround(db);
+    expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T2, read: withTag(`<meta name="yougrow-site-verification" content="${TOKEN_A}">`) })).toMatchObject({ result: "taken" });
+    expect(linesFor(db, "ten_a")).toEqual(["revoke"]);
+  });
+});
+
 describe("recheckPageAddress", () => {
   it("drops a proven address after two weekly misses, with a revoke line and no person", async () => {
     const db = world();

@@ -3249,8 +3249,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "each change to a connection and who made it, by user id; a live read's row also keeps what was asked and the days read, never a number or a page; written with its change, never queried, deleted 90 days on by a time to live on ttlAt",
       ),
       side("data_connection_states", "src/lib/tenant/dataConnectionStates.ts", {
-        note: "a sign in with Google under way: the brand, the admin's user id and the connector, read by id, valid 10 minutes, claimed once and deleted, and removed by a time to live on ttlAt",
+        note: "a sign in under way, with Google or to a vendor's MCP server: the brand, the admin's user id and the connector, and for an MCP server the issuer, endpoints, client and resource found at the start, read by id, valid 10 minutes, claimed once and deleted, and removed by a time to live on ttlAt",
       }),
+      control(
+        "connector_oauth_clients",
+        "src/lib/tenant/connectorOAuthClients.ts",
+        "the public OAuth client this copy registered on the spot with an MCP server's authorization server, one per connector, issuer and redirect address, shared by every brand: no secret and no brand data, read by id, registered again after 90 days",
+      ),
       side("connection_parts", "src/lib/tenant/settingsLog.ts", {
         note: "the parts a brand's organisation gives it (Connectors 3), as its `connections:shared` setting: one document per brand, id from settingsDocId, one item per part (the organisation's connection and its region, the brand record, the part, who gave it by user id), archived when the part ends, never removed; written with its settings version in the same transaction as the brand record, by `src/lib/tenant/organisationConnections.ts` only",
       }),

@@ -4,6 +4,57 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0046 · Signing in to a vendor's MCP server with OAuth: discovery, our own client, refresh and revoke (2026-12-15)
+
+**Status:** accepted, behind `CONNECTOR_MCP_OAUTH_ENABLED` (off). No connector uses it yet.
+
+**Context.** ADR-0019 connects a vendor's own MCP server with a pasted key. Some vendors only offer a
+sign in. The MCP specification says how: the server's protected resource metadata (RFC 9728) names
+its authorization server, whose metadata (RFC 8414) names the endpoints, and a client signs in with
+PKCE. A client also needs an id at that server, and a copy of YouGrow can't register with every
+vendor by hand.
+
+**Decision.**
+
+1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, client?, accounts?,
+   remove }`. Each scope has a shares line. `client` names the environment variables of a client
+   registered ahead (its secret stays in the deployment's Secret Manager). `accounts` names the tool
+   that lists the accounts a sign in can read. `remove` says how to remove YouGrow at the vendor. The
+   method is ready only with the switch on and a sign in address (`CONNECTORS_OAUTH_ORIGIN`, or the
+   request's own outside production).
+2. Discovery (`src/lib/connectors/oauth/discovery.ts`): the 401's `resource_metadata` pointer, then
+   the well-known addresses, all on the MCP server's own origin; then the issuer's metadata. The
+   issuer in the metadata must equal the one named, character for character. PKCE S256 must be
+   listed. Every request (`oauth/http.ts`) is https on 443, through `src/lib/security/ssrf.ts`
+   (public addresses only, checked at connect time), with no redirects, a timeout and a byte cap.
+3. The client, in order (`oauth/clients.ts`): registered ahead when its id is set; else a client
+   metadata document when the server takes one, served by each copy at
+   `/api/connectors/oauth/client` from its configured origin; else registration on the spot, kept in
+   the control database (`connector_oauth_clients`) once per connector, issuer and redirect address
+   for every brand, never once per sign in, and registered again after 90 days or when the server
+   no longer knows it. The last two are public clients with PKCE S256: no new key.
+4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
+   state, the browser cookie (path `/api/admin/connectors/mcp-callback`), the single use state
+   record and PKCE. The state record also keeps what discovery found, so the code is swapped only
+   at the token endpoint the sign in started with, and an `iss` on the way back must match it
+   (RFC 9207). Every token request names the resource (RFC 8707). The scopes asked for must be
+   granted and a refresh token must come back. The connection is stored with its own method,
+   `mcp_oauth`, its tokens sealed with the brand, connection and slot bound in, and its server and
+   client in `oauth` (no secret).
+5. A sign in that can read several accounts takes the only one listed, or waits on the picker; the
+   account is pinned to the connection and filled into every call as `account`.
+6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own
+   token endpoint. A refresh the server refuses (`invalid_grant`, or the client unknown) marks it
+   broken with `signin_again`, whose words end "Sign in again to fix it".
+7. Disconnect revokes the refresh token at the server's revocation endpoint when it lists one
+   (RFC 7009); otherwise, or when that fails, its words are the manifest's `remove`.
+
+**Consequences.** One more connection method and one control database collection. Whether revoking
+one brand's grant also ends another brand's sign in to the same vendor account is the vendor's
+choice, as with Google: RFC 7009 asks only that the grant's own tokens end. A vendor that gives
+public clients no refresh token can't be connected this way yet. Local runs reach no vendor; the
+tests use the made-up server in `src/lib/connectors/testing/oauthServer.ts`.
+
 ## ADR-0045 · What went in: the ids each Vizzy answer and article draft read, kept in the brand's region, with only hashes on Vizzy's stamp (piece 15) (2026-12-11)
 
 Context: Vizzy's stamp (ADR-0037) says which Vizzy answered a turn, and the test set (ADR-0044)

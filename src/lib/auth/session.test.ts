@@ -574,6 +574,25 @@ describe("Sign in again keeps the brand for the same account only", () => {
     expect(c.live.has("brand_kept_for")).toBe(false);
   });
 
+  it("a sign in that fails still ties the kept brand to its account for the next try", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u1" });
+    createSessionCookie.mockRejectedValue(new Error("unavailable"));
+    await expect(createSession("id-token")).rejects.toThrow();
+    expect(c.live.get("active_tenant")).toBe("ten_second");
+    expect(c.live.get("brand_kept_for")).toBe("u1");
+    expect(c.live.has("__session")).toBe(false);
+  });
+
+  it("another account's failed sign in still drops the kept brand", async () => {
+    const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
+    verifyIdToken.mockResolvedValue({ uid: "u2" });
+    createSessionCookie.mockRejectedValue(new Error("unavailable"));
+    await expect(createSession("id-token")).rejects.toThrow();
+    expect(c.live.has("active_tenant")).toBe(false);
+    expect(c.live.has("brand_kept_for")).toBe(false);
+  });
+
   it("an ordinary sign in leaves the brand cookie as it was, and reads no token for it", async () => {
     const c = jar({ active_tenant: "ten_second" });
     createSessionCookie.mockResolvedValue("new-session");

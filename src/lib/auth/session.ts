@@ -270,16 +270,22 @@ export async function createSession(idToken: string): Promise<void> {
   const jar = await cookies();
   const keptFor = jar.get(BRAND_KEPT_FOR_COOKIE)?.value;
   if (keptFor !== undefined) {
-    jar.delete(BRAND_KEPT_FOR_COOKIE);
     const uid = await adminAuth()
       .verifyIdToken(idToken)
       .then((d) => d.uid, () => null);
-    if (uid === null || uid !== keptFor) jar.delete(ACTIVE_TENANT_COOKIE);
+    if (uid === null || uid !== keptFor) {
+      // Not the account that kept it: drop both now, which is safe even if this sign in fails.
+      jar.delete(ACTIVE_TENANT_COOKIE);
+      jar.delete(BRAND_KEPT_FOR_COOKIE);
+    }
   }
   const cookie = await adminAuth().createSessionCookie(idToken, {
     expiresIn: SESSION_TTL_MS,
   });
   jar.set(SESSION_COOKIE, cookie, adminCookieOptions());
+  // The same account is signed in again: the brand is theirs now. Only now, so a sign in that
+  // failed above still ties the kept brand to its account for the next try.
+  if (keptFor !== undefined) jar.delete(BRAND_KEPT_FOR_COOKIE);
 }
 
 /**

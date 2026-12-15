@@ -153,21 +153,21 @@ describe("movePersonMessages", () => {
     const db = world();
     const GONE = deterministicContactId("ten_a", "gone@example.test");
     stored(db, "pm_li1", "ten_a", LI);
-    expect(await movePersonMessages(A, { from: LI, to: GONE }, { db })).toEqual({ moved: 0, erased: 0, skipped: null });
+    expect(await movePersonMessages(A, { from: LI, to: GONE }, { db })).toEqual({ moved: 0, erased: 0, skipped: null, noTarget: true });
     expect(db.raw("person_messages", "pm_li1")).toBeDefined();
     expect(await movePersonMessages(A, { from: LI, to: GONE, eraseIfNobody: true }, { db })).toEqual({ moved: 0, erased: 1, skipped: null });
     expect(db.raw("person_messages", "pm_li1")).toBeUndefined();
     // An old record still there keeps them, whatever the caller asks.
     db.seed("contacts", LI, { tenantId: "ten_a", memberOf: [] });
     stored(db, "pm_li2", "ten_a", LI);
-    expect(await movePersonMessages(A, { from: LI, to: GONE, eraseIfNobody: true }, { db })).toEqual({ moved: 0, erased: 0, skipped: null });
+    expect(await movePersonMessages(A, { from: LI, to: GONE, eraseIfNobody: true }, { db })).toEqual({ moved: 0, erased: 0, skipped: null, noTarget: true });
   });
 
   it("leaves a record that is still someone in People, refuses another brand's record, and needs a target of this brand", async () => {
     const db = world();
     db.seed("contacts", LI, { tenantId: "ten_a", memberOf: ["all"], needsSync: true });
     stored(db, "pm_li1", "ten_a", LI);
-    expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: 0, erased: 0, skipped: "still_a_person", owesSync: true });
+    expect(await movePersonMessages(A, { from: LI, to: SAM }, { db })).toEqual({ moved: 0, erased: 0, skipped: "still_a_person", owesSync: true, holds: true });
     db.seed("contacts", LI, { tenantId: "ten_b", memberOf: [] });
     await expect(movePersonMessages(A, { from: LI, to: SAM }, { db })).rejects.toThrow();
     db.seed("contacts", LI, { tenantId: "ten_a", memberOf: [] });

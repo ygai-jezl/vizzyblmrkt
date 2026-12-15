@@ -225,15 +225,24 @@ export async function processPersonRepointJob(
       // That sync may have taken the old record out of Everyone, or let it go: its list entries
       // follow now (they were skipped before it), so none stay under a person with no record.
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
-    } else if (r.outcome === "unchanged" && r.fromKey && messages.skipped === "still_a_person" && messages.owesSync) {
-      // A record with no values of its own, still owing its sync: make it, so its messages and list
-      // entries follow as values would.
+    } else if (r.outcome === "unchanged" && r.fromKey && messages.skipped === "still_a_person" && messages.owesSync && messages.holds) {
+      // A record with no values of its own but messages, still owing its sync: make it, so its
+      // messages and list entries follow as values would.
       await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
       const again = await movePersonMessages(ctx, { from, to }, { db });
       messagesMoved += again.moved;
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
-      // A sync that failed leaves it in Everyone, still owing: wait for the next try, as values do.
-      waitForSync = again.skipped === "still_a_person" && !!again.owesSync;
+      // A sync that failed leaves it in Everyone, still owing and holding them: wait for the next try, as values do.
+      waitForSync = again.skipped === "still_a_person" && !!again.owesSync && !!again.holds;
+    } else if (r.outcome === "unchanged" && messages.noTarget) {
+      // Messages with no record to go to yet (a sync a product write couldn't make): make it, then
+      // move them, as values do; wait for the next try while it isn't there.
+      const key = await keyOfTarget(to);
+      if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
+      const again = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += again.moved;
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+      waitForSync = !!again.noTarget;
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);

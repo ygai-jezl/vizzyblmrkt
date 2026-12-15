@@ -154,6 +154,10 @@ export interface MovePersonMessagesResult {
   skipped: "still_a_person" | null;
   /** With skipped: that record still owes the sync that would take it out of Everyone. */
   owesSync?: boolean;
+  /** With skipped: messages are still under that record. */
+  holds?: boolean;
+  /** Messages are still under the old record and the person they are now has no record yet. */
+  noTarget?: boolean;
 }
 
 /**
@@ -189,15 +193,16 @@ export async function movePersonMessages(
       const snaps = await Promise.all(refs.map((ref) => txn.get(ref)));
       const old = fromSnap.exists ? (fromSnap.data() ?? {}) : null;
       if (old && old[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${input.from} belongs to another tenant`);
-      if (old && Array.isArray(old.memberOf) && (old.memberOf as unknown[]).includes("all")) return { moved: 0, erased: 0, skipped: "still_a_person" as const, owesSync: old.needsSync === true };
       const mine = snaps
         .map((snap, i) => ({ snap, ref: refs[i]! }))
         .filter(({ snap }) => snap.exists && (snap.data() ?? {})[TENANT_FIELD] === ctx.tenantId && (snap.data() ?? {}).personId === input.from);
+      if (old && Array.isArray(old.memberOf) && (old.memberOf as unknown[]).includes("all"))
+        return { moved: 0, erased: 0, skipped: "still_a_person" as const, owesSync: old.needsSync === true, holds: mine.length > 0 };
       const target = toSnap.exists ? (toSnap.data() ?? {}) : null;
       if (target && target[TENANT_FIELD] !== ctx.tenantId) return { moved: 0, erased: 0, skipped: null };
       if (!target) {
         // Nobody to move to: only when their old record is gone too, and the caller says so, do they go.
-        if (old || !input.eraseIfNobody) return { moved: 0, erased: 0, skipped: null };
+        if (old || !input.eraseIfNobody) return { moved: 0, erased: 0, skipped: null, ...(mine.length ? { noTarget: true } : {}) };
         for (const m of mine) txn.delete(m.ref);
         return { moved: 0, erased: mine.length, skipped: null };
       }
@@ -219,7 +224,8 @@ export async function movePersonMessages(
     });
     out.moved += r.moved;
     out.erased += r.erased;
-    if (r.skipped) return { ...out, skipped: r.skipped, owesSync: r.owesSync };
+    if (r.skipped) return { ...out, skipped: r.skipped, owesSync: r.owesSync, holds: r.holds };
+    if (r.noTarget) return { ...out, noTarget: true };
     if (ids.length < MESSAGES_MOVED_AT_ONCE) break;
   }
   return out;

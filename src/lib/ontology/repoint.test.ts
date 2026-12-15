@@ -618,6 +618,33 @@ describe("processPersonRepointJob and an investor's message history on a raising
     expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
 
+  it("never waits on a failed sync of a record holding nothing, so its history still moves on the first run", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: OLD, repoint: "pending", kind: "record.merged", createdAt: new Date(T).toISOString() });
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", OLD, { tenantId: "ten_demo", contactKey: "pu:pu_1", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], needsSync: true, fields: {} });
+    await appendEvents(ctx, [fieldChangedEvent({ subject: { type: "person", id: OLD }, personId: OLD as ContactPersonId, fieldId: "fld_00000001", object: "person", before: null, after: 5, source: "editor", actor: { type: "member", id: "uid_1" }, at: AT, nonce: () => "set" })], { db });
+    failingSync.key = "pu:pu_1";
+    try {
+      expect(await run(db)).toBe("drop");
+    } finally {
+      failingSync.key = null;
+    }
+    expect(db.dump("ontology_events").filter((e) => e.kind === "record.field_changed").map((e) => e.personId)).toEqual([NEW]);
+  });
+
+  it("makes the record of the person they are now when it isn't there yet, then moves the messages of a record with no values", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", FORMER, former(false, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    await run(db);
+    expect(db.raw("contacts", NEW)).toBeDefined();
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+
   it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {
     const db = new FakeFirestore();
     productUser(db);

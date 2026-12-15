@@ -244,6 +244,9 @@ vi.hoisted(() => {
   process.env.KNOWLEDGE_GOOGLE_DRIVE_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
+  // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
+  process.env.API_V2_ENABLED = "true";
+  process.env.BASE44_CONNECT_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.

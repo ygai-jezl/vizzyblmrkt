@@ -717,6 +717,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Built with Base44 in Connect a product: the prompt for Base44's AI, the guide at
+  # /developers/base44 and the Base44 card on Home (needs API_V2_ENABLED).
+  - variable: BASE44_CONNECT_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The person view, Vizzy reading one person (needs the view), and a plan per person
   # (needs the brief).
   - variable: AUDIENCE_PERSON_VIEW

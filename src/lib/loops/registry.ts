@@ -59,6 +59,7 @@ export const RULE_DECISIONS = {
   spintax_variant: { label: "Recurring post variant", file: "src/lib/distribute/spintax.ts" },
   auto_plug: { label: "Auto plug comment", file: "src/lib/distribute/autoPlug.ts" },
   next_action_order: { label: "Your next action order", file: "src/lib/onboarding/homeOrder.ts" },
+  built_with: { label: "App builder recognised", file: "src/lib/connect/builtWith.ts" },
   sidebar_fit: { label: "Sidebar sections that wait", file: "src/lib/onboarding/sidebarFit.ts" },
   work_check_due: { label: "Work check due", file: "src/lib/work/service.ts" },
   work_ready: { label: "Ready to start", file: "src/lib/work/service.ts" },
@@ -355,6 +356,7 @@ export const LOOPS = {
   spintax_variant: gap("A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.", POSTS_BY),
   auto_plug: none("The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set."),
   next_action_order: gap("When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.", "2027-02-26"),
+  built_with: none("Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says."),
   sidebar_fit: none("A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept."),
   work_check_due: none(
     "A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.",

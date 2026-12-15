@@ -690,7 +690,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "A product connected to the brand: its keys, endpoints, catalog and what has arrived from it so far.",
     place: "product",
     status: "built",
-    madeBy: [],
+    madeBy: ["built_with"],
     home: "brand",
     personal: "none",
     stores: [

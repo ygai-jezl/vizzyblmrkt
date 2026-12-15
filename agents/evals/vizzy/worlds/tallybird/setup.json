@@ -529,6 +529,12 @@
             "url": "https://app.example.test/help/connect-your-product"
           },
           {
+            "page": "grow-your-base44-app",
+            "title": "Grow your Base44 app",
+            "summary": "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
+            "url": "https://app.example.test/help/grow-your-base44-app"
+          },
+          {
             "page": "invite-your-waitlist",
             "title": "Invite your waitlist",
             "summary": "Bring the people on your waitlist into your product, in waves.",

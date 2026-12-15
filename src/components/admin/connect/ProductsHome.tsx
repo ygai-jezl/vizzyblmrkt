@@ -56,7 +56,14 @@ function ProductCard({ group, onConnect }: { group: ProductGroup<PublicConnectio
 }
 
 /** Products: the tenant's connected products and sandboxes. */
-export function ProductsHome({ canEdit }: { canEdit: boolean }) {
+export function ProductsHome({
+  canEdit,
+  base44 = null,
+}: {
+  canEdit: boolean;
+  /** Set while BASE44_CONNECT_ENABLED is on: Connect a product asks how the app is built. */
+  base44?: { guideUrl: string | null } | null;
+}) {
   const [connections, setConnections] = useState<PublicConnection[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<"custom" | "sandbox" | null>(null);
@@ -177,6 +184,7 @@ export function ProductsHome({ canEdit }: { canEdit: boolean }) {
         open={wizard !== null}
         kind={wizard ?? "custom"}
         preset={preset}
+        base44={base44}
         onClose={() => {
           setWizard(null);
           setPreset(null);

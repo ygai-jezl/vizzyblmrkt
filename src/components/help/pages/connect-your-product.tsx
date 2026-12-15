@@ -10,6 +10,8 @@ import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
@@ -99,6 +101,13 @@ export default function ConnectYourProductHelp({
           <strong>Learn from my repo</strong>.
         </li>
       </Steps>
+      {isBase44ConnectEnabled() ? (
+        <P>
+          Built your app with Base44? Choose <strong>{BASE44_WORDS.builtBase44}</strong> under{" "}
+          <strong>{BASE44_WORDS.builtLabel}</strong>, and Base44&apos;s AI does the coding: the steps are in{" "}
+          <Open href="/help/grow-your-base44-app">Grow your Base44 app</Open>.
+        </P>
+      ) : null}
 
       <H2 id="learn">Learn your steps from your repo</H2>
       <P>

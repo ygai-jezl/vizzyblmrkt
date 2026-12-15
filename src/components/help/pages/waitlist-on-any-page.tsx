@@ -1,4 +1,5 @@
 import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -36,6 +37,8 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const looks = isSitesLooksEnabled();
   // Build in Antigravity on the same tab (SITES_EDITOR_DOOR_ENABLED); read on the server only.
   const editor = isSitesEditorDoorEnabled();
+  // Grow your Base44 app (BASE44_CONNECT_ENABLED); read on the server only.
+  const base44 = isBase44ConnectEnabled();
   return (
     <article>
       <H1>Put your waitlist on any page</H1>
@@ -109,6 +112,12 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
         <P>
           Building the page with an AI editor? Press <strong>{EDITOR_DOOR_WORDS.button}</strong> on the same tab: the steps are in{" "}
           <Open href="/help/build-in-antigravity">Build your page in Antigravity</Open>.
+        </P>
+      ) : null}
+      {base44 ? (
+        <P>
+          Built your app with Base44? Its AI puts the snippet in the page&apos;s body for you: the steps are in{" "}
+          <Open href="/help/grow-your-base44-app#waitlist">Grow your Base44 app</Open>.
         </P>
       ) : null}
 

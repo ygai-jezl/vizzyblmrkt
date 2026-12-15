@@ -88,15 +88,15 @@ export interface SentMessageInput {
 
 /**
  * I sent it: one message for the person, with words when the panel had a draft, and that draft
- * cleared. The message and whether their history is whole (so the oldest is their first message),
- * or null when the switch is off, they aren't this brand's, or the write failed (never throws:
- * Stage and Last touch are already saved).
+ * cleared. The message, whether their history is whole (so the oldest is their first message) and
+ * whether this one is their first, or null when the switch is off, they aren't this brand's, or the
+ * write failed (never throws: Stage and Last touch are already saved).
  */
-export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<{ message: PersonMessage; complete: boolean } | null> {
+export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<{ message: PersonMessage; complete: boolean; first: boolean } | null> {
   if (!isRaiseMessageHistoryEnabled()) return null;
   const words = w.body.trim().length > 0;
   // Set inside the transaction, which may run more than once: the last run's decision stands.
-  const out: { paired: RaiseIntroDraft | null; complete: boolean } = { paired: null, complete: false };
+  const out: { paired: RaiseIntroDraft | null; complete: boolean; first: boolean } = { paired: null, complete: false, first: false };
   try {
     const message = await recordPersonMessage(
       ctx,
@@ -111,6 +111,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
         const start = c.raiseMessages ? null : { since: deps.nowIso, complete: !w.touchedBefore && kept.sent.length === 0 };
         out.paired = paired;
         out.complete = (c.raiseMessages ?? start)!.complete;
+        out.first = !!start?.complete;
         const made = keptMade(paired?.made);
         return {
           message: {
@@ -145,7 +146,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
       const email = w.channel === "email";
       await countDraftOutcome(ctx, d.made, { draft: email ? `${d.offered.subject}\n${d.offered.body}` : d.offered.body, final: email ? `${message.subject}\n${w.body}` : w.body }, { db: deps.db, now: new Date(deps.nowIso) });
     }
-    return { message, complete: out.complete };
+    return { message, complete: out.complete, first: out.first };
   } catch (err) {
     console.warn(`[raise] message for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return null;

@@ -143,7 +143,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
       ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
       : null;
   const shown: SentMessageView | null = message
-    ? { id: message.id, channel: message.channel, subject: message.subject, body: message.body, privacyLine: message.privacyLine, drafted: message.drafted, edited: message.edited, at: message.at, first: false }
+    ? { id: message.id, channel: message.channel, subject: message.subject, body: message.body, privacyLine: message.privacyLine, drafted: message.drafted, edited: message.edited, at: message.at, first: !!kept?.first }
     : null;
   return {
     status: 200,

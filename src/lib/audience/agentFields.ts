@@ -158,7 +158,7 @@ const INTRO_NOTE =
   ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
 /** With messages to a person on: what the extra parts mean. */
 const MESSAGES_NOTE =
-  ' Every message the admin recorded with I sent it since keptSince is there and messagesKept counts them; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
+  ' sent holds the newest of the messages the admin recorded with I sent it since keptSince, and messagesKept counts them all; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
 
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {

@@ -1,5 +1,5 @@
 import { TENANT_FIELD } from "./repository";
-import { TenantValidationError } from "./errors";
+import { TenantIsolationError, TenantValidationError } from "./errors";
 import type { FirestoreLike, TenantContext } from "./types";
 import { regionalStoreFor } from "./ontologyEvents";
 import { isContactPersonId } from "@/lib/ontology/person";
@@ -53,4 +53,79 @@ export async function recordPersonMessage(
     }
     return { id, ...doc } as unknown as PersonMessage;
   });
+}
+
+/** Where a person's kept messages start, on their contact, and whether nothing went before. */
+export interface MessagesStart {
+  since: string;
+  complete: boolean;
+}
+
+const startOf = (v: unknown): MessagesStart | null =>
+  v && typeof v === "object" && typeof (v as MessagesStart).since === "string" ? { since: (v as MessagesStart).since, complete: (v as MessagesStart).complete === true } : null;
+
+/**
+ * Two people's starts as one: the earlier, whole only when both were whole (a side with no start
+ * may have had contact nobody kept). Idempotent, so a move run again changes nothing more. Pure.
+ */
+export function joinedStart(to: MessagesStart | null, from: MessagesStart | null, at: string): MessagesStart {
+  const since = [to?.since, from?.since, at].filter((s): s is string => !!s).sort()[0]!;
+  return { since, complete: !!to?.complete && !!from?.complete };
+}
+
+/** The most messages of one person a move reads at once (a run again moves the rest). */
+const MOVE_READ = 500;
+
+export interface MovePersonMessagesResult {
+  moved: number;
+  /** Skipped: the old record is still someone in People, so its messages are its own. */
+  skipped: "still_a_person" | null;
+}
+
+/**
+ * A person's messages follow them to the person they are now, whatever any switch says: a LinkedIn
+ * only record joined into the one with their email (Paste keeps everything), or a record a product
+ * user's move left behind (the person_repoint job). Each message moves to `to` in one transaction
+ * with `to`'s start (joinedStart), so their first message is never claimed from half a history.
+ * `fromStart` is `from`'s start when its record has already gone (the join deletes it first); a
+ * record still there gives its own. Only off a record the move left behind, as list entries: one
+ * still in Everyone keeps its own. Idempotent: a moved message is no longer `from`'s.
+ */
+export async function movePersonMessages(
+  ctx: TenantContext,
+  input: { from: string; to: string; fromStart?: unknown },
+  opts: { db?: FirestoreLike } = {},
+): Promise<MovePersonMessagesResult> {
+  if (!isContactPersonId(input.from) || !isContactPersonId(input.to)) throw new TenantValidationError("movePersonMessages takes two person ids");
+  const out: MovePersonMessagesResult = { moved: 0, skipped: null };
+  if (input.from === input.to) return out;
+  const store = regionalStoreFor(ctx, opts.db);
+  let fromStart = startOf(input.fromStart);
+  const fromSnap = await store.collection("contacts").doc(input.from).get();
+  if (fromSnap.exists) {
+    const old = fromSnap.data() ?? {};
+    if (old[TENANT_FIELD] !== ctx.tenantId) throw new TenantIsolationError(`contacts/${input.from} belongs to another tenant`);
+    if (Array.isArray(old.memberOf) && (old.memberOf as unknown[]).includes("all")) return { ...out, skipped: "still_a_person" };
+    fromStart = startOf(old.raiseMessages) ?? fromStart;
+  }
+  const snap = await store.collection("person_messages").where(TENANT_FIELD, "==", ctx.tenantId).where("personId", "==", input.from).limit(MOVE_READ).get();
+  for (const doc of snap.docs) {
+    const moved = await store.runTransaction(async (txn) => {
+      const ref = store.collection("person_messages").doc(doc.id);
+      const toRef = store.collection("contacts").doc(input.to);
+      const m = await txn.get(ref);
+      const t = await txn.get(toRef);
+      const message = m.exists ? (m.data() ?? {}) : null;
+      if (!message || message[TENANT_FIELD] !== ctx.tenantId || message.personId !== input.from) return false;
+      const target = t.exists ? (t.data() ?? {}) : null;
+      if (!target || target[TENANT_FIELD] !== ctx.tenantId) return false;
+      const before = startOf(target.raiseMessages);
+      const next = joinedStart(before, fromStart, typeof message.at === "string" ? message.at : new Date(0).toISOString());
+      txn.update(ref, { personId: input.to });
+      if (!before || before.since !== next.since || before.complete !== next.complete) txn.update(toRef, { raiseMessages: next });
+      return true;
+    });
+    if (moved) out.moved += 1;
+  }
+  return out;
 }

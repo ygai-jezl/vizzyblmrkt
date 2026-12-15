@@ -1111,7 +1111,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "person_messages",
-        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; the intros kept on the contact before stay there and are read beside these",
+        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved only by movePersonMessages, when a paste joins a LinkedIn only record into the one with their email or the person_repoint job moves a record left behind, each in one transaction with the new record's raiseMessages; a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these",
       ),
     ],
     links: [
@@ -1127,7 +1127,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       ],
       gaps: [
         "a message keeps the team member's user id (`by`), and a team member's erase leaves it there until the person's erase",
-        "a message on a record left behind when a product user's address changed stays with that record rather than moving to the person they are now, and goes when that record goes",
+        "a message on a record left behind that is still someone in People (in Everyone) stays with that record, as its list entries do, rather than moving to the person they are now, and goes with that record's erase",
         "Vizzy's reads of the person are kept in that Vizzy chat's history, which goes VIZZY_CHAT_DAYS days on (180 by default) like any chat, not with the person's erase",
       ],
     },

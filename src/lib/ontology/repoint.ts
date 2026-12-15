@@ -1,4 +1,4 @@
-import { forTenant, moveListEntries, moveProductConsents, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
+import { forTenant, moveListEntries, movePersonMessages, moveProductConsents, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
 import { personIdOf, personKeyOf, syncPersonSafe } from "@/lib/audience/personSync";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -193,6 +193,8 @@ export async function processPersonRepointJob(
       try {
         // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+        // And the messages the team recorded to them (person_messages), on the same terms.
+        await movePersonMessages(ctx, { from, to }, { db });
         // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
         await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
         if (!(await moveFieldValuesFrom(from, to, at))) left.add(from);
@@ -211,6 +213,7 @@ export async function processPersonRepointJob(
   async function moveFieldValuesFrom(from: ContactPersonId, to: ContactPersonId, at: string): Promise<boolean> {
     let r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
     let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
+    let messagesMoved = 0;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
@@ -219,12 +222,13 @@ export async function processPersonRepointJob(
       // That sync may have taken the old record out of Everyone, or let it go: its list entries
       // follow now (they were skipped before it), so none stay under a person with no record.
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+      messagesMoved = (await movePersonMessages(ctx, { from, to }, { db })).moved;
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);
     if (r.outcome === "moved" && r.emptied) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
-    // Entries that moved only now leave a record a sync keeps for them: one more sync lets it go.
-    else if (entries && entries.moved + entries.merged > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries or messages that moved only now leave a record a sync keeps for them: one more sync lets it go.
+    else if (entries && entries.moved + entries.merged + messagesMoved > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
     // Entries still kept by a record that owes its sync wait with the values for the next try.
     if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;

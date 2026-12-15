@@ -5,9 +5,10 @@ import { RAISE_INTRO_KEEP } from "./contact";
 /**
  * A message the team sent one person themselves, recorded with I sent it on their page
  * (RAISE_MESSAGE_HISTORY_ENABLED, src/lib/raise/said/messages.ts). One document per message in the
- * brand's region (`person_messages`), beside the person: the person's oldest is their first message
- * and the rest are follow-ups, worked out when read, so an erase or a move never leaves a wrong
- * label behind. YouGrow never sends one.
+ * brand's region (`person_messages`), beside the person. Their oldest is called their first message,
+ * and the rest follow-ups, only when their contact's `raiseMessages` says nothing went before it;
+ * worked out when read, with a join of two records making that whole only when both were
+ * (movePersonMessages in src/lib/tenant/personMessages.ts). YouGrow never sends one.
  *
  * Words are optional: I sent it with no draft keeps that a message went, how and with which deck.
  * With words, `offered` holds the words YouGrow offered for them (Vizzy's, or the short plain start),

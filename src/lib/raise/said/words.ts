@@ -65,7 +65,7 @@ export const INTRO_WORDS = {
     `First message ${day}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}${followUps ? `, then ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}` : ""}.`,
   /** Their record shows a touch before the first message kept, so none is called the first. */
   summaryPartial: (day: string, count: number) =>
-    `${count} ${count === 1 ? "message" : "messages"} kept since ${day}. Their record shows contact before then, so none is marked as the first.`,
+    `${count} ${count === 1 ? "message" : "messages"} kept since ${day}. Earlier contact may not be kept here, so none is marked as the first.`,
   /** I sent it with no draft: the channel it records, which Send by sets. */
   recordedAs: (channel: "email" | "linkedin") => `I sent it records this as sent ${channel === "email" ? "by email" : "on LinkedIn"}. Change Send by if it went the other way.`,
   /** The timeline: a message I sent it kept, as the first, a follow-up, or one of a history that starts later. */

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addListEntries, appendEvents, commitSettingsChanges, forTenant, joinIntoContact, moveListEntries, repointHistoryPage, type TenantContext } from "@/lib/tenant";
+import { addListEntries, appendEvents, commitSettingsChanges, forTenant, joinIntoContact, moveListEntries, movePersonMessages, repointHistoryPage, type TenantContext } from "@/lib/tenant";
 import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { applyFieldListChange, readFieldList, type FieldListChange, type StoredFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
@@ -529,6 +529,11 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // list still waiting names the person they are now, and their history is re-filed.
       await twice(() => moveListEntries(ctx, { from: liId, to: f.personId, nowIso }, { db: deps.db })).catch((err) =>
         console.warn(`[paste] list entries didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
+      );
+      // The messages the team recorded to them too (person_messages), whatever any switch says, with
+      // where their history started as their record had it before the join took it.
+      await twice(() => movePersonMessages(ctx, { from: liId, to: f.personId, fromStart: before?.raiseMessages ?? null }, { db: deps.db })).catch((err) =>
+        console.warn(`[paste] messages didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
       await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);
       await refileHistory(ctx, liId, f.personId, deps.db);

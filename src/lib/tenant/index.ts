@@ -210,8 +210,8 @@ export type {
 // Consent (piece F): the one writer of a person's consent record and its proof.
 export { forgetProductConsents, moveProductConsents, recordConsent } from "./consent";
 // Messages to a person: the one writer of a message and its contact change, together.
-export { recordPersonMessage } from "./personMessages";
-export type { PersonMessagePlan } from "./personMessages";
+export { joinedStart, movePersonMessages, recordPersonMessage } from "./personMessages";
+export type { MessagesStart, MovePersonMessagesResult, PersonMessagePlan } from "./personMessages";
 export type { RecordConsentOptions, RecordConsentResult } from "./consent";
 // Consent (piece F2): what a send reads to ask the record, one getAll per 100 people.
 export { CONSENT_READ_BATCH, readConsentDocs } from "./consentReads";

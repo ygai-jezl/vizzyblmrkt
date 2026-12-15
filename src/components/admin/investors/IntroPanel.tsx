@@ -227,7 +227,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       if (r.data.intro) {
         const intro = r.data.intro;
         dropPending();
-        const whole = initial.history && (r.data.complete ?? complete);
+        // Whole only where this panel can show it: this send was their first, or the panel already
+        // held their whole list. A list loaded before someone else's first send waits for a reload.
+        const known = "first" in intro && intro.first ? true : complete && sent.length > 0;
+        const whole = initial.history && !!(r.data.complete ?? complete) && known;
         if (initial.history) setComplete(whole);
         setSent((cur) => sentViews([intro, ...cur], whole));
         // The server cleared the draft when words went, or when the send named it.

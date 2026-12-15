@@ -43,7 +43,7 @@ export function SitePageCard({
     setProblem(null);
     const res = await fetch(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/site-page`, { method: "POST" }).catch(() => null);
     if (res && (res.status === 201 || res.status === 409)) {
-      router.push(editHref);
+      router.push(`${editHref}?edit=1`);
       return;
     }
     const body = (await res?.json().catch(() => null)) as { error?: string } | null;
@@ -58,7 +58,7 @@ export function SitePageCard({
       actions={
         page ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={editHref} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
+            <Link href={canEdit ? `${editHref}?edit=1` : editHref} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
               {SITE_PAGE_WORDS.edit}
             </Link>
             {page.liveVersion ? (

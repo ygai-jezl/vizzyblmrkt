@@ -7,7 +7,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { sitePageVersionId, type PageCheck, type SitePage, type SitePageVersion } from "@/lib/types/sitePage";
 import { firstDraft } from "../blocks/firstDraft";
 import { indexPageAfterPublish } from "./search";
-import type { PageDraft } from "../blocks/schema";
+import { PageDraftSchema, type PageDraft } from "../blocks/schema";
 
 /**
  * An idea's page made from blocks (SITES_PUBLISH_ENABLED): make it from the idea's own words,
@@ -117,6 +117,79 @@ export async function makeSitePage(ctx: TenantContext, campaignId: string, deps:
   }
 }
 
+/** A value as JSON with its keys sorted, so two drafts compare the same however they were stored. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** Whether two drafts hold the same blocks, words and look. */
+export function sameDraft(a: PageDraft, b: PageDraft): boolean {
+  return stableJson(a) === stableJson(b);
+}
+
+/** Where a draft that won't save goes wrong: the field's path and what is wrong with it. */
+export type DraftIssue = { path: string; problem: string };
+
+/** What the editor needs back after a save: no words, just when, what the checks found, and whether it differs from live. */
+export interface SavedDraft {
+  updatedAt: string;
+  draftChecks: PageCheck[];
+  draftChanged: boolean;
+}
+
+/**
+ * Save the draft the editor holds (SITES_EDITOR_ENABLED): its words, which blocks show, and its
+ * look. Every field is cleaned and held to its limit by the schema, so nothing a brand types is
+ * kept as markup. `expectUpdatedAt` is the draft the person last saw: checked inside the write, so
+ * a draft changed since, by another tab, another person or a publish, answers 409 draft_changed and
+ * nothing is written. The blocks keep their ids. The checks run on every save.
+ */
+export async function saveSitePageDraft(
+  ctx: TenantContext,
+  campaignId: string,
+  input: unknown,
+  deps: PageDeps & { expectUpdatedAt: string },
+): Promise<ServiceResult<SavedDraft>> {
+  const parsed = PageDraftSchema.safeParse(input);
+  if (!parsed.success) {
+    const issues: DraftIssue[] = parsed.error.issues.slice(0, 20).map((i) => ({ path: i.path.join("."), problem: i.code === "custom" ? i.message : i.code }));
+    return fail(400, "invalid_draft", issues);
+  }
+  const draft = parsed.data;
+  const loaded = await loadCampaign(ctx, campaignId, deps.db);
+  if (!loaded.ok) return loaded;
+  const page = await getSitePage(ctx, campaignId, deps);
+  if (!page) return fail(404, "no_page");
+  if (draft.blocks.some((b, i) => b.id !== page.draft.blocks[i]?.id)) return fail(400, "invalid_draft", [{ path: "blocks", problem: "block_ids_changed" }]);
+
+  const tenant = await tenantOf(ctx, deps);
+  const draftChecks = await checksFor(draft, loaded.value, tenant, deps);
+  const live = page.liveVersion ? await getSitePageVersion(ctx, campaignId, page.liveVersion, deps) : null;
+  const draftChanged = !live || !sameDraft(live.draft, draft);
+  const updatedAt = new Date(deps.nowMs ?? Date.now()).toISOString();
+
+  let changed = false;
+  const saved = await forTenant(ctx, deps.db).sitePages.claim(campaignId, (current) => {
+    // A retried transaction runs this again on the fresher page.
+    changed = false;
+    // Saved since by someone else, or published or restored since (which changes the live version
+    // draftChanged was worked out against): either way the person's view is out of date.
+    if (current.updatedAt !== deps.expectUpdatedAt || (current.liveVersion ?? null) !== (page.liveVersion ?? null)) {
+      changed = true;
+      return null;
+    }
+    return { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx) };
+  });
+  if (changed) return fail(409, "draft_changed");
+  if (!saved) return fail(404, "no_page");
+  return ok({ updatedAt, draftChecks, draftChanged });
+}
+
 export interface Published {
   page: SitePage;
   version: SitePageVersion;
@@ -124,13 +197,22 @@ export interface Published {
   movedToTesting: boolean;
 }
 
+/** What the person saw when they pressed Publish or Restore. */
+export interface GoLiveExpect {
+  /** The live version they saw (0 for none): someone published since is 409 publish_conflict. */
+  expectVersion?: number;
+  /** The draft they saw (its updatedAt): someone saved, published or restored since is 409 draft_changed. */
+  expectUpdatedAt?: string;
+}
+
 /**
  * Publish the draft as the next version and make it live. `expectVersion` is the live version the
  * person saw (0 for none): if someone published since, it is 409 publish_conflict, as it is when
- * two publishes race for the same number. A check that stops Publish is 422 checks_failed, with
- * the checks. An exploring idea moves to Testing once it is live.
+ * two publishes race for the same number. `expectUpdatedAt` is the draft they saw: if it changed
+ * since, it is 409 draft_changed, so nobody publishes words they haven't seen. A check that stops
+ * Publish is 422 checks_failed, with the checks. An exploring idea moves to Testing once it is live.
  */
-export async function publishSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps & { expectVersion?: number } = {}): Promise<ServiceResult<Published>> {
+export async function publishSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps & GoLiveExpect = {}): Promise<ServiceResult<Published>> {
   const loaded = await loadCampaign(ctx, campaignId, deps.db);
   if (!loaded.ok) return loaded;
   const campaign = loaded.value;
@@ -144,7 +226,7 @@ export async function publishSitePage(ctx: TenantContext, campaignId: string, de
  * since the live version are lost, which the Restore dialog says first. The checks run again, since
  * the brand's privacy link or consent words may have changed since.
  */
-export async function restoreSitePage(ctx: TenantContext, campaignId: string, number: number, deps: PageDeps & { expectVersion?: number } = {}): Promise<ServiceResult<Published>> {
+export async function restoreSitePage(ctx: TenantContext, campaignId: string, number: number, deps: PageDeps & GoLiveExpect = {}): Promise<ServiceResult<Published>> {
   const loaded = await loadCampaign(ctx, campaignId, deps.db);
   if (!loaded.ok) return loaded;
   const page = await getSitePage(ctx, campaignId, deps);
@@ -161,10 +243,11 @@ async function goLive(
   page: SitePage,
   draft: PageDraft,
   restoredFrom: number | null,
-  deps: PageDeps & { expectVersion?: number },
+  deps: PageDeps & GoLiveExpect,
 ): Promise<ServiceResult<Published>> {
   const live = page.liveVersion ?? 0;
   if (deps.expectVersion !== undefined && deps.expectVersion !== live) return fail(409, "publish_conflict");
+  if (deps.expectUpdatedAt !== undefined && deps.expectUpdatedAt !== page.updatedAt) return fail(409, "draft_changed");
   // A page taken down after a report stays down until the people who run the copy restore it.
   if (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) return fail(409, "taken_down");
   const tenant = await tenantOf(ctx, deps);
@@ -190,16 +273,19 @@ async function goLive(
     if (err instanceof TenantIsolationError) return fail(409, "publish_conflict");
     throw err;
   }
-  const patch = {
-    draft,
-    draftChecks: checks,
-    draftChanged: false,
-    liveVersion: number,
-    liveSince: page.liveSince ?? now,
-    updatedAt: now,
-    updatedBy: userOf(ctx),
-  };
-  await repo.sitePages.update(campaign.id, patch);
+  // The version is kept; now point the page at it. A draft saved since this read (another tab,
+  // mid publish) stays the draft, and differs from live; a restore always makes its words the draft.
+  const updated = await repo.sitePages.claim(campaign.id, (current) => {
+    const keepNewer = restoredFrom === null && current.updatedAt !== page.updatedAt;
+    return {
+      ...(keepNewer ? { draftChanged: true } : { draft, draftChecks: checks, draftChanged: false }),
+      liveVersion: number,
+      liveSince: current.liveSince ?? now,
+      updatedAt: now,
+      updatedBy: userOf(ctx),
+    };
+  });
+  if (!updated) return fail(404, "no_page");
 
   let movedToTesting = false;
   if (campaign.idea?.status === "exploring") {
@@ -211,5 +297,5 @@ async function goLive(
   }
   // The live words in brand search, after the response (SITES_BLOCKS_ENABLED and the index).
   indexPageAfterPublish(ctx, version);
-  return ok({ page: { ...page, ...patch }, version, movedToTesting });
+  return ok({ page: updated, version, movedToTesting });
 }

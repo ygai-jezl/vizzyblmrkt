@@ -156,7 +156,8 @@ export function LookCard({
 }
 
 /** A small page in the look: a heading, a line, a field and a button, drawn with its own tokens. */
-function LookSample({ choice }: { choice: LookChoiceView }) {
+/** A look drawn small in the brand's colour and fonts: Brand › Look's cards and the page editor's look picker. */
+export function LookSample({ choice }: { choice: Pick<LookChoiceView, "key" | "preview"> }) {
   const t = choice.preview;
   const bold = choice.key === "bold";
   return (

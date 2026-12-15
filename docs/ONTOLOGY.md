@@ -539,6 +539,7 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
 - Export: none. The brand's own settings.
 - Search: none. Found on the Connections screen; its product map is searched as repo_map.
 - Numbers: gap. People counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`).
+- Made by: `built_with` (see Learning)
 
 ### Catalog (`catalog`)
 
@@ -2542,11 +2543,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-138 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 63 none.
+139 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 64 none.
 
-184 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 87 none.
+185 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 88 none.
 
-Not learning: 142 of 184 call sites, under gap and none lines.
+Not learning: 143 of 185 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2880,6 +2881,8 @@ No line says this yet.
   - `src/lib/waitlist/scoring.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
+- `built_with` (rule, App builder recognised). Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says.
+  - `src/lib/connect/builtWith.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.
   - `src/lib/onboarding/sidebarFit.ts`
 - `work_check_due` (rule, Work check due). A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.

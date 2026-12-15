@@ -132,6 +132,10 @@ export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRo
  * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
  * hold at maxRows a page, up to maxListRows; any other stream maxRows.
  */
+/** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them. */
+export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> } }) =>
+  !stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
+
 export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined): number {
   const pages = stream?.mcp?.cursor?.maxPages;
   return pages ? Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows) : LIVE_LIMITS.maxRows;

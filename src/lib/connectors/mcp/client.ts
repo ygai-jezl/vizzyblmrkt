@@ -114,17 +114,41 @@ function mcpCode(code: ConnectorErrorCode, status: number | null): ConnectorErro
  * reason's code is read; the provider's words are never kept.
  */
 export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[]): ConnectorErrorCode {
-  const rules = manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined;
+  const rules = rulesOf(manifest);
   if (!rules) return "query_refused";
-  const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
-  const reason = block ? valueAt(jsonIn(block.text), rules.code) : undefined;
+  const reason = reasonIn(rules, content);
   if (typeof reason !== "string") return "query_refused";
+  return codeOf(rules, reason) ?? "query_refused";
+}
+
+const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined);
+
+/** The reason a tool's text names where the manifest says, from its first text block's JSON. */
+function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): unknown {
+  if (structured !== undefined && typeof valueAt(structured, rules.code) === "string") return valueAt(structured, rules.code);
+  const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
+  return block ? valueAt(jsonIn(block.text), rules.code) : undefined;
+}
+
+/**
+ * A refusal a server sent as an ordinary result (no isError): only a reason the manifest lists
+ * counts, so a row that happens to hold the same path never does. Null for any other result.
+ */
+export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[], structured?: unknown): ConnectorErrorCode | null {
+  const rules = rulesOf(manifest);
+  if (!rules) return null;
+  const reason = reasonIn(rules, content, structured);
+  return typeof reason === "string" ? codeOf(rules, reason) : null;
+}
+
+/** The code for a reason the manifest lists, or null. */
+function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string): ConnectorErrorCode | null {
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
   if (rules.missing?.includes(reason)) return "item_not_found";
   if (rules.server?.includes(reason)) return "provider_error";
-  return "query_refused";
+  return null;
 }
 
 /** One MCP session: opened with `openMcpSession`, used for a few calls, then closed. */
@@ -173,10 +197,10 @@ export class McpSession {
     if (!r.ok) return r;
     const body = r.result as { content?: unknown; structuredContent?: unknown; isError?: unknown } | null;
     if (!body || typeof body !== "object") return failed("bad_response");
-    if (body.isError === true) {
-      const code = toolRefusal(this.target.manifest, Array.isArray(body.content) ? body.content : []);
-      return failed(code, code === "rate_limited" ? TOOL_RATE_WAIT_SEC : null);
-    }
+    const content = Array.isArray(body.content) ? body.content : [];
+    // A refusal sent as an ordinary result, naming a reason the manifest lists, is one all the same.
+    const code = body.isError === true ? toolRefusal(this.target.manifest, content) : silentRefusal(this.target.manifest, content, body.structuredContent);
+    if (code) return failed(code, code === "rate_limited" ? TOOL_RATE_WAIT_SEC : null);
     return { ok: true, result: { content: Array.isArray(body.content) ? body.content : [], ...(body.structuredContent !== undefined ? { structuredContent: body.structuredContent } : {}), isError: false } };
   }
 

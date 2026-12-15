@@ -26,7 +26,7 @@ import type { ConnectorManifestInput } from "../manifest";
  * - A view names its viewer by email where the link asked for one, or none. The email is matched to
  *   a person already in the brand on the server and dropped (src/lib/connectors/people.ts); anyone
  *   else is only counted. Answers to a link's own form (custom_field_responses), locations and
- *   devices are never read.
+ *   devices come in Papermark's answers but are never mapped to a row, kept or shown.
  * - Limits: under Papermark's 60 calls a minute, and its analytics tools have a tighter limit of
  *   their own. A list is 3 requests and one more for each further page; time on a view costs one
  *   call per view, so only each person's latest view is timed, up to 10 a read.
@@ -115,7 +115,7 @@ export const papermarkManifest: ConnectorManifestInput = {
     {
       what: "Never creates, changes, shares or deletes anything in Papermark, and never emails your visitors",
       direction: "never",
-      where: "YouGrow calls only Papermark's read tools, and never reads what visitors typed into a link's form.",
+      where: "YouGrow calls only Papermark's read tools, and never keeps or shows what visitors typed into a link's form, or where they were or on what device.",
     },
   ],
   produces: [

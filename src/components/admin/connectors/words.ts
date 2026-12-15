@@ -336,11 +336,12 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
-  const rows = Math.max(LIVE_LIMITS.maxRows, ...(listing.produces ?? []).map((p) => p.rows ?? 0));
-  const reads =
-    chat && listing.uses?.includes("vizzy.read")
-      ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${rows} rows at a time.`
-      : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${rows} rows.`;
+  const produces = listing.produces ?? [];
+  const rows = Math.max(LIVE_LIMITS.maxRows, ...produces.map((p) => p.rows ?? 0));
+  // Days only where some stream is read for days; a list as it stands now has none.
+  const dated = !produces.length || produces.some((p) => p.dated !== false);
+  const span = dated ? `up to ${LIVE_LIMITS.maxDays} days and ${rows} rows` : `up to ${rows} rows`;
+  const reads = chat && listing.uses?.includes("vizzy.read") ? `Vizzy reads ${span} at a time.` : dated ? `Each read covers ${span}.` : `Each read gives ${span}.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 

@@ -15,7 +15,7 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
@@ -210,6 +210,8 @@ export interface ConnectorListing {
     collect: string | null;
     /** The most rows one read gives (a list in pages gives more). */
     rows: number;
+    /** True when a read covers days; false for a list as it stands now. */
+    dated: boolean;
   }>;
   uses: ConnectorManifest["uses"];
   disconnect: string;
@@ -230,6 +232,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
     produces: m.produces.map((p) => ({
       stream: p.stream,
       rows: rowsCapOf(p),
+      dated: takesDaysOf(p),
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),

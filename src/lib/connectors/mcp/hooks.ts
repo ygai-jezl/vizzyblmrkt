@@ -86,7 +86,8 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
     const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
-    // No path: the provider names no account, so the connector's own id stands for it.
+    // No path: the provider names no account, so the connector's own id stands for it, once the tool answered with something.
+    if (!method.verify.account && (data === null || typeof data !== "object")) return failed("bad_response");
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
     // Check now on a saved connection: the key must still read the account it was connected for.

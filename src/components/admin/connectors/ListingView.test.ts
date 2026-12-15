@@ -320,8 +320,8 @@ describe("the Listing's words", () => {
     expect(youNeedOf(listingFor("search-console", ["oauth_pkce"]))).toBe("A Google account that can see the site or property in Google Search Console.");
     expect(limitsOf(CF, true)).toEqual(["Vizzy reads up to 93 days and 100 rows at a time."]);
     expect(limitsOf(SC, false)).toEqual(["Each read covers up to 93 days and 100 rows.", LISTING_COPY.googleLimit]);
-    // Vizzy's generic reads don't take Papermark's (no vizzy.read), and its list of links gives up to 500 rows.
-    expect(limitsOf(listingFor("papermark", ["mcp"]), true)).toEqual(["Each read covers up to 93 days and 500 rows."]);
+    // Vizzy's generic reads don't take Papermark's (no vizzy.read); its reads cover no days, and its list of links gives up to 500 rows.
+    expect(limitsOf(listingFor("papermark", ["mcp"]), true)).toEqual(["Each read gives up to 500 rows."]);
     expect(readsOf(CF).never).toEqual(["Nothing is ever written to Cloudflare."]);
   });
 

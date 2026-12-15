@@ -352,6 +352,12 @@ describe("Papermark through the MCP engine", () => {
     }
     // Papermark's slow down names no wait in a field: calls wait a minute, not the 15 for a server with no Retry-After.
     expect(await live(fakeMcpServer({ tools: refuse("rate_limit_exceeded") }), { stream: "link_totals", by: "link", id: "lnk_1" })).toEqual({ ok: false, code: "rate_limited", retryAfterSec: 60 });
+    // A refusal sent as an ordinary result is one all the same: a check never saves on it.
+    const silent = (code: string) => tools({ list_links: () => ({ error: { code, message: "Made-up words." } }) });
+    expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: silent("unauthorized") })))).toMatchObject({ ok: false, code: "token_refused" });
+    expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: silent("plan_restriction") })))).toMatchObject({ ok: false, code: "plan_refused" });
+    // A check answered with nothing at all isn't a working token.
+    expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools({ list_links: () => "" }) })))).toMatchObject({ ok: false, code: "bad_response" });
     // The same codes when the server answers the whole request with a status.
     expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools(), status: 401 })))).toMatchObject({ ok: false, code: "token_refused" });
     expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools(), status: 403 })))).toMatchObject({ ok: false, code: "token_refused" });

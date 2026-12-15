@@ -330,6 +330,13 @@ export const ContactSchema = z.object({
       sent: z.array(RaiseIntroSentSchema).max(RAISE_INTRO_KEEP.sent).optional(),
     })
     .optional(),
+  /**
+   * Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): when the first message in their store was
+   * kept, and whether nothing went to them before it, as far as their record shows (no Last touch,
+   * Deck sent, stage past the first or intro kept). Only then is the oldest called their first
+   * message. Written once, with that message, by src/lib/raise/said/messages.ts.
+   */
+  raiseMessages: z.object({ since: z.string(), complete: z.boolean() }).optional(),
   /** A write path owes this person a sync; the lifecycle tick drains these. */
   needsSync: z.boolean().optional(),
 

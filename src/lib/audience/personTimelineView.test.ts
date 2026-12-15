@@ -101,7 +101,7 @@ describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
     expect((await loadPersonTimeline(ctx, id, { db, lookup }))!.entries.some((e) => e.kind === "intro")).toBe(false);
   });
 
-  it("with messages to a person on, names the first message and each follow-up, from their store and the intros not yet moved", async () => {
+  it("with messages to a person on, lists their store and the intros on their contact, naming the first only when their record shows none before", async () => {
     for (const k of ["AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED", "RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED"]) vi.stubEnv(k, "true");
     const { db, id } = await world();
     keep(db, id);
@@ -123,13 +123,24 @@ describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
       at: iso(T0 + 8 * DAY),
       by: "usr_1",
     });
-    const page = (await loadPersonTimeline(ctx, id, { db, lookup, introWords: true }))!;
-    const messages = page.entries.filter((e) => e.kind === "intro");
-    expect(messages.map((e) => [e.text, e.detail?.slice(0, 14) ?? null])).toEqual([
+    const shown = async () => (await loadPersonTimeline(ctx, id, { db, lookup, introWords: true }))!.entries.filter((e) => e.kind === "intro").map((e) => [e.text, e.detail?.slice(0, 14) ?? null]);
+    // No mark of where their history starts: none is called the first.
+    expect(await shown()).toEqual([
+      ["Message sent on LinkedIn", null],
+      ["Message sent by email", "Acme. Hi Priya"],
+      ["Message sent on LinkedIn", "Hi Priya, we b"],
+    ]);
+    // Kept from before their first intro, with nothing before it: the first and its follow-ups.
+    const mark = (since: string) => db.seed("contacts", id, { ...(db.raw("contacts", id) as object), raiseMessages: { since, complete: true } });
+    mark(iso(T0 + 6 * DAY));
+    expect(await shown()).toEqual([
       ["Follow-up sent on LinkedIn", null],
       ["Follow-up sent by email", "Acme. Hi Priya"],
       ["First message sent on LinkedIn", "Hi Priya, we b"],
     ]);
+    // An intro kept on the contact before the store started means something went before.
+    mark(iso(T0 + 7 * DAY));
+    expect((await shown()).map(([text]) => text)).toEqual(["Message sent on LinkedIn", "Message sent by email", "Message sent on LinkedIn"]);
     const team = (await loadPersonTimeline(ctx, id, { db, lookup }))!.entries.filter((e) => e.kind === "intro");
     expect(team.every((e) => e.detail === null)).toBe(true);
     vi.stubEnv("RAISE_MESSAGE_HISTORY_ENABLED", "false");

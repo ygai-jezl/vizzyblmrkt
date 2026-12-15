@@ -125,8 +125,9 @@ export default function InvestorIntrosHelp({
                 Every <strong>{INTRO_WORDS.sentIt}</strong> is kept under <strong>{INTRO_WORDS.sentList}</strong> on their{" "}
                 {INTRO_WORDS.title} panel, so you build up a history of what went to each person. The oldest is their{" "}
                 <strong>{INTRO_WORDS.firstMessage}</strong> and each one after it a <strong>{INTRO_WORDS.followUp}</strong>, with the day,
-                email or LinkedIn, and whether you changed Vizzy&apos;s draft. With no draft on the panel only that it went is kept. Their
-                timeline shows each one, and admins see its words there too.
+                email or LinkedIn, and whether you changed Vizzy&apos;s draft. With no draft on the panel only that it went is kept, sent
+                the way Send by says. If their record already showed contact before the first one kept, such as a Last touch or a stage
+                past Research, none is marked as the first. Their timeline shows each one, and admins see its words there too.
               </li>
             ) : (
               <li>

@@ -8,7 +8,7 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keptOf } from "./kept";
-import { listMessages } from "./messages";
+import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
 import { linkedInProfileUrl } from "./links";
 
@@ -40,8 +40,10 @@ export interface IntroContext {
   canMakeDeck: boolean;
   /** Keeping intros is on: the panel saves the draft as the admin types. */
   keep: boolean;
-  /** Messages to a person is on: every I sent it is kept, words or not, as the first message or a follow-up. */
+  /** Messages to a person is on: every I sent it is kept, words or not. */
   history: boolean;
+  /** Their history is whole: the oldest is their first message and the rest follow-ups. */
+  complete: boolean;
   /** The draft kept for them (null when none, or keeping is off). */
   draft: Omit<RaiseIntroDraft, "made"> | null;
   /** The messages sent to them, newest first (none while keeping is off). */
@@ -73,9 +75,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const keep = isRaiseIntroKeepEnabled();
   const history = isRaiseMessageHistoryEnabled();
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
-  const sent = history
-    ? sentViews(await listMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro"> }).catch(() => []), true)
-    : sentViews([...kept.sent].reverse(), false);
+  const read = history ? await readMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro" | "raiseMessages"> }).catch(() => null) : null;
+  const sent = read ? sentViews(read.messages, read.complete) : sentViews([...kept.sent].reverse(), false);
   // The draft's loop stamp stays on the server.
   const draft = kept.draft ? (({ made: _made, ...d }) => d)(kept.draft) : null;
   return {
@@ -94,6 +95,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     canMakeDeck: ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks,
     keep,
     history,
+    complete: read?.complete ?? false,
     draft,
     sent,
   };

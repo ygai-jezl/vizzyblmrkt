@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { countDraftOutcome } from "@/lib/loops/count";
-import { forTenant, TenantIsolationError, type TenantContext } from "@/lib/tenant";
+import { keptMade } from "@/lib/loops/made";
+import { forTenant, recordPersonMessage, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { Contact, RaiseIntroSent } from "@/lib/types/contact";
+import type { Contact, RaiseIntroDraft, RaiseIntroSent } from "@/lib/types/contact";
 import { PERSON_MESSAGES_READ, type PersonMessage } from "@/lib/types/personMessage";
 import { isRaiseMessageHistoryEnabled } from "./flags";
 import { keptOf, wasEdited } from "./kept";
@@ -13,18 +14,25 @@ import { keptOf, wasEdited } from "./kept";
  * beside the person and never anywhere else. YouGrow never sends one.
  *
  * - With words (the draft on the Intro panel): the words sent beside the words their draft was
- *   offered and whether they differ, and the draft is cleared, as keeping intros did on the contact.
- * - Without words (I sent it with no draft): that a message went, how, with which deck and when.
- * - Their oldest is the first message and the rest are follow-ups, worked out when read.
- * - A Vizzy intro's loop stamp, kept on the draft, goes on the message, and the send counts it kept
- *   or edited (countDraftOutcome, LOOPS_ENABLED), so the learning loops can tell how often the team
- *   changes Vizzy's intros (raise_write in src/lib/loops/registry.ts).
- * - Intros kept on the contact before (`raiseIntro.sent`, at most 10) move into the store on that
- *   person's next send, under ids made from them, so a retry never copies one twice; until then they
- *   are read beside the store, so the person's page shows one list.
+ *   offered and whether they differ. Without words (I sent it with no draft): that a message went,
+ *   how, with which deck and when.
+ * - One transaction writes the message and clears the draft it came from (recordPersonMessage), so
+ *   two sends never pair with one draft and a draft never goes without its message. Any I sent it
+ *   with words, or naming the kept draft, clears it, as keeping intros did.
+ * - Their first message: the first message kept also marks on the contact where their history
+ *   starts (`raiseMessages`), and whether nothing went to them before, as far as their record shows:
+ *   no Last touch, Deck sent, stage past the first, or intro kept on the contact. Only then is the
+ *   oldest called their first message and the rest follow-ups; otherwise the list says it starts
+ *   when it was first kept.
+ * - A Vizzy intro's loop stamp, kept on the draft, goes on the message (LOOPS_ENABLED), and the send
+ *   counts it kept or edited, once, for the send that paired with it (countDraftOutcome), so the
+ *   learning loops can tell how often the team changes Vizzy's intros (raise_write).
+ * - Intros kept on the contact before (`raiseIntro.sent`, at most 10) stay there, so turning the
+ *   switch off shows them as before, and are read beside the store under ids made from them.
  *
- * Personal data about them: in their export and erased with them (eraseMessages). Switch off,
- * nothing is written here and nothing is shown; messages already kept stay until their erase.
+ * Personal data about them: in their export and erased with them (eraseMessages, from the person's
+ * erase and the erase of a record a product user leaves). Switch off, nothing is written here and
+ * nothing is shown; messages already kept stay until their erase.
  */
 
 export interface MessageDeps {
@@ -35,15 +43,15 @@ export interface MessageDeps {
 
 const newMessageId = () => `pm_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
 
-/** The id an intro kept on the contact moves under: the same for the same intro, so moving it twice writes it once. Pure. */
-export function movedMessageId(personId: string, s: Pick<RaiseIntroSent, "at" | "channel" | "body">): string {
+/** The id an intro kept on the contact is read under: the same for the same intro. Pure. */
+export function keptIntroId(personId: string, s: Pick<RaiseIntroSent, "at" | "channel" | "body">): string {
   return `pm_l${createHash("sha256").update(JSON.stringify([personId, s.at, s.channel, s.body])).digest("hex").slice(0, 20)}`;
 }
 
-/** An intro kept on the contact as a message. Pure. */
+/** An intro kept on the contact, read as a message. Pure. */
 export function messageFromKept(tenantId: string, personId: string, s: RaiseIntroSent): PersonMessage {
   return {
-    id: movedMessageId(personId, s),
+    id: keptIntroId(personId, s),
     tenantId,
     personId,
     direction: "out",
@@ -74,109 +82,110 @@ export interface SentMessageInput {
   draftId: string | null;
   docId: string | null;
   n: number | null;
+  /** Their record showed a touch before this send (Last touch, Deck sent, or a stage past the first), read before I sent it wrote. */
+  touchedBefore: boolean;
 }
 
 /**
- * I sent it: one message for the person, with words when the panel had a draft, and the draft
- * cleared. Their intros kept on the contact move into the store first. The message, or null when the
- * switch is off, they aren't this brand's, or the write failed (never throws: Stage and Last touch
- * are already saved).
+ * I sent it: one message for the person, with words when the panel had a draft, and that draft
+ * cleared. The message and whether their history is whole (so the oldest is their first message),
+ * or null when the switch is off, they aren't this brand's, or the write failed (never throws:
+ * Stage and Last touch are already saved).
  */
-export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<PersonMessage | null> {
+export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<{ message: PersonMessage; complete: boolean } | null> {
   if (!isRaiseMessageHistoryEnabled()) return null;
-  const repo = forTenant(ctx, deps.db);
-  const made: string[] = [];
+  const words = w.body.trim().length > 0;
+  // Set inside the transaction, which may run more than once: the last run's decision stands.
+  const out: { paired: RaiseIntroDraft | null; complete: boolean } = { paired: null, complete: false };
   try {
-    const contact = await repo.contacts.getById(personId);
-    if (!contact) return null;
-    const kept = keptOf(contact);
-    const words = w.body.trim().length > 0;
-    const draft = words && kept.draft && w.draftId && kept.draft.id === w.draftId && kept.draft.channel === w.channel ? kept.draft : null;
-    const offered = draft?.offered ?? null;
-    const subject = words && w.channel === "email" ? w.subject : "";
-    const message: PersonMessage = {
-      id: (deps.newId ?? newMessageId)(),
-      tenantId: ctx.tenantId,
+    const message = await recordPersonMessage(
+      ctx,
       personId,
-      direction: "out",
-      channel: w.channel,
-      subject,
-      body: words ? w.body : "",
-      privacyLine: words ? w.privacyLine : null,
-      offered,
-      drafted: draft?.drafted ?? false,
-      edited: words ? wasEdited(offered, { subject: w.channel === "email" ? subject : (offered?.subject ?? ""), body: w.body }) : null,
-      docId: w.docId,
-      n: w.n,
-      ...(draft?.made ? { made: draft.made } : {}),
-      source: "i_sent_it",
-      at: deps.nowIso,
-      by: ctx.userId ?? null,
-    };
-    // Intros kept on the contact first, so the store holds the whole story before the new one.
-    for (const s of kept.sent) {
-      const moved = messageFromKept(ctx.tenantId, personId, s);
-      try {
-        const { id, tenantId: _t, ...data } = moved;
-        await repo.personMessages.create(id, data);
-        made.push(id);
-      } catch (err) {
-        // Moved by an earlier try: the same intro has the same id.
-        if (!(err instanceof TenantIsolationError)) throw err;
-      }
-    }
-    const movedAts = new Set(kept.sent.map((s) => s.at));
-    const { id, tenantId: _t, ...data } = message;
-    await repo.personMessages.create(id, data);
-    made.push(id);
-    // The draft goes once sent, and the intros moved leave the contact. Set inside the transaction,
-    // which may run more than once: the last run's plan stands.
-    const plan = { change: false };
-    const written = await repo.contacts.claim(personId, (c) => {
-      const now = keptOf(c);
-      const clearDraft = !!draft && now.draft?.id === draft.id;
-      const left = now.sent.filter((s) => !movedAts.has(s.at));
-      plan.change = clearDraft || left.length !== now.sent.length;
-      if (!plan.change) return null;
-      return { raiseIntro: { draft: clearDraft ? null : now.draft, sent: left } };
-    });
-    if (plan.change ? written === null : !(await repo.contacts.getById(personId))) {
-      // Erased while this ran: nothing of theirs stays behind.
-      await Promise.all(made.map((m) => repo.personMessages.delete(m).catch(() => undefined)));
-      return null;
-    }
-    // The learning loops: how the team answered Vizzy's intro, by the words they could change (never throws).
-    if (draft?.made && offered) {
+      (deps.newId ?? newMessageId)(),
+      (c) => {
+        const kept = keptOf(c);
+        const paired = words && kept.draft && w.draftId && kept.draft.id === w.draftId && kept.draft.channel === w.channel ? kept.draft : null;
+        const clear = !!kept.draft && (words || (!!w.draftId && kept.draft.id === w.draftId));
+        const offered = paired?.offered ?? null;
+        const subject = words && w.channel === "email" ? w.subject : "";
+        const start = c.raiseMessages ? null : { since: deps.nowIso, complete: !w.touchedBefore && kept.sent.length === 0 };
+        out.paired = paired;
+        out.complete = (c.raiseMessages ?? start)!.complete;
+        const made = keptMade(paired?.made);
+        return {
+          message: {
+            direction: "out",
+            channel: w.channel,
+            subject,
+            body: words ? w.body : "",
+            privacyLine: words ? w.privacyLine : null,
+            offered,
+            drafted: paired?.drafted ?? false,
+            edited: words ? wasEdited(offered, { subject: w.channel === "email" ? subject : (offered?.subject ?? ""), body: w.body }) : null,
+            docId: w.docId,
+            n: w.n,
+            ...(made ? { made } : {}),
+            source: "i_sent_it",
+            at: deps.nowIso,
+            by: ctx.userId ?? null,
+          },
+          contact: {
+            ...(clear ? { raiseIntro: { ...(c.raiseIntro ?? {}), draft: null } } : {}),
+            ...(start ? { raiseMessages: start } : {}),
+          },
+        };
+      },
+      { db: deps.db },
+    );
+    if (!message) return null;
+    // The learning loops: how the team answered Vizzy's intro, by the words they could change, once
+    // for the send that paired with it (never throws).
+    const d = out.paired;
+    if (d?.made && d.offered && words) {
       const email = w.channel === "email";
-      await countDraftOutcome(ctx, draft.made, { draft: email ? `${offered.subject}\n${offered.body}` : offered.body, final: email ? `${subject}\n${w.body}` : w.body }, { db: deps.db });
+      await countDraftOutcome(ctx, d.made, { draft: email ? `${d.offered.subject}\n${d.offered.body}` : d.offered.body, final: email ? `${message.subject}\n${w.body}` : w.body }, { db: deps.db, now: new Date(deps.nowIso) });
     }
-    return message;
+    return { message, complete: out.complete };
   } catch (err) {
     console.warn(`[raise] message for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return null;
   }
 }
 
+/** A person's messages, newest first, and whether the oldest is their first message. */
+export interface MessageHistory {
+  messages: PersonMessage[];
+  /** Nothing went to them before the oldest, as far as their record shows, and none is past the read. */
+  complete: boolean;
+  /** When the store started keeping theirs (null before any was kept there). */
+  since: string | null;
+}
+
 /**
- * The person's messages, newest first: the store, and any intros still kept on their contact. None
- * with the switch off. `contact` saves a read when the caller has it.
+ * The person's messages, newest first: the store, and the intros kept on their contact. Empty with
+ * the switch off. `contact` saves a read when the caller has it.
  */
-export async function listMessages(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike; contact?: Pick<Contact, "raiseIntro"> | null } = {}): Promise<PersonMessage[]> {
-  if (!isRaiseMessageHistoryEnabled()) return [];
+export async function readMessages(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike; contact?: Pick<Contact, "raiseIntro" | "raiseMessages"> | null } = {}): Promise<MessageHistory> {
+  if (!isRaiseMessageHistoryEnabled()) return { messages: [], complete: false, since: null };
   const repo = forTenant(ctx, deps.db);
   const [stored, contact] = await Promise.all([
     repo.personMessages.find({ where: [["personId", "==", personId]], limit: PERSON_MESSAGES_READ }),
     deps.contact !== undefined ? Promise.resolve(deps.contact) : repo.contacts.getById(personId),
   ]);
   const byId = new Map(stored.map((m) => [m.id, m]));
-  for (const s of keptOf(contact).sent) {
+  const kept = keptOf(contact).sent;
+  for (const s of kept) {
     const m = messageFromKept(ctx.tenantId, personId, s);
     if (!byId.has(m.id)) byId.set(m.id, m);
   }
-  return [...byId.values()].sort(newestFirst);
+  const start = contact?.raiseMessages ?? null;
+  // A read that reached its limit may have left the oldest out, and an intro kept before the store
+  // started means something went before it.
+  const complete = !!start?.complete && stored.length < PERSON_MESSAGES_READ && kept.every((s) => s.at >= start.since);
+  return { messages: [...byId.values()].sort(newestFirst), complete, since: start?.since ?? null };
 }
 
-/** Erase a person's messages, whatever the switch says (processContactEraseJob). The count deleted. */
+/** Erase a person's messages, whatever the switch says (the person's erase, and a record a product user left). The count deleted. */
 export async function eraseMessages(ctx: TenantContext, personId: string, deps: { db?: FirestoreLike } = {}): Promise<number> {
   return forTenant(ctx, deps.db).personMessages.deleteWhere([["personId", "==", personId]]);
 }

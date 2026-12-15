@@ -63,9 +63,14 @@ export const INTRO_WORDS = {
   noWords: "Only that it went was kept: there was no draft on this panel.",
   summary: (day: string, channel: "email" | "linkedin" | null, followUps: number) =>
     `First message ${day}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}${followUps ? `, then ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}` : ""}.`,
-  /** The timeline: a message I sent it kept, first or a follow-up. */
-  messageTimeline: (first: boolean, channel: "email" | "linkedin" | null) =>
-    `${first ? "First message sent" : "Follow-up sent"}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}`,
+  /** Their record shows a touch before the first message kept, so none is called the first. */
+  summaryPartial: (day: string, count: number) =>
+    `${count} ${count === 1 ? "message" : "messages"} kept since ${day}. Their record shows contact before then, so none is marked as the first.`,
+  /** I sent it with no draft: the channel it records, which Send by sets. */
+  recordedAs: (channel: "email" | "linkedin") => `I sent it records this as sent ${channel === "email" ? "by email" : "on LinkedIn"}. Change Send by if it went the other way.`,
+  /** The timeline: a message I sent it kept, as the first, a follow-up, or one of a history that starts later. */
+  messageTimeline: (kind: "first" | "followUp" | "sent", channel: "email" | "linkedin" | null) =>
+    `${kind === "first" ? "First message sent" : kind === "followUp" ? "Follow-up sent" : "Message sent"}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}`,
   warm: (who: string) => `Route in names ${who}, so this draft asks them for the intro.`,
   never: "YouGrow never sends this. You send it yourself, so replies come to you.",
   deckSentNow: "Deck sent",

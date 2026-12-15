@@ -329,7 +329,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const subject = channel === "email" ? out.subject || plainIntro(facts, channel).subject : "";
   // Messages to a person: a draft in Vizzy's words is counted made against its stamp, kept on the draft.
   const stamp = words && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
-  if (stamp) await countMade(ctx, "raise_write", stamp, { type: "person_message", db: deps.db, now });
+  if (stamp) await countMade(ctx, "raise_write", stamp, { db: deps.db, now });
   // Keeping intros: the words offered become the person's draft (never throws).
   const kept = await keepOffered(ctx, personId, { channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), made: keptMade(stamp) }, { db: deps.db, now: () => now });
   return {

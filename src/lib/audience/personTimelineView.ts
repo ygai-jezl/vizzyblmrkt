@@ -31,7 +31,7 @@ import { LIST_STAGE_FIELD } from "@/lib/ontology/events";
 import type { ListDefinition } from "@/lib/types/list";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
-import { listMessages } from "@/lib/raise/said/messages";
+import { readMessages } from "@/lib/raise/said/messages";
 import { withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
 
@@ -447,9 +447,11 @@ async function besideEntries(ctx: TenantContext, contact: Contact, names: Names,
     return words.length > INTRO_DETAIL_MAX ? `${words.slice(0, INTRO_DETAIL_MAX - 1).trimEnd()}…` : words || null;
   };
   if (isRaiseMessageHistoryEnabled()) {
-    const messages = await listMessages(ctx, contact.id, { db, contact }).catch(() => []);
+    // The first and the follow-ups only when their history is whole; otherwise each is a message sent.
+    const { messages, complete } = await readMessages(ctx, contact.id, { db, contact }).catch(() => ({ messages: [], complete: false }));
     for (const [i, m] of messages.slice(0, BESIDE_MAX).entries()) {
-      out.push({ id: `message:${m.id}`, at: m.at, kind: "intro", text: INTRO_WORDS.messageTimeline(i === messages.length - 1, m.channel), detail: m.body.trim() ? wordsOf(m) : null });
+      const kind = !complete ? "sent" : i === messages.length - 1 ? "first" : "followUp";
+      out.push({ id: `message:${m.id}`, at: m.at, kind: "intro", text: INTRO_WORDS.messageTimeline(kind, m.channel), detail: m.body.trim() ? wordsOf(m) : null });
     }
   } else if (isRaiseIntroKeepEnabled()) {
     for (const [i, s] of keptOf(contact).sent.entries()) {

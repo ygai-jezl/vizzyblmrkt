@@ -920,7 +920,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "contacts",
-        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED), until RAISE_MESSAGE_HISTORY_ENABLED moves them to person_messages on the person's next send, in their export and erased with them",
+        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
       ),
     ],
     links: [
@@ -1102,7 +1102,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "person_message",
     name: "Person message",
     description:
-      "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. The person's oldest is their first message and the rest are follow-ups, worked out when read. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
+      "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. When their record showed nothing sent before the first one kept (no Last touch, Deck sent, stage past the first or intro kept on the contact, marked on the contact as raiseMessages), the oldest is their first message and the rest are follow-ups, worked out when read; otherwise none is called the first. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
     place: "customers",
     status: "built",
     madeBy: ["raise_write"],
@@ -1111,7 +1111,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "person_messages",
-        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; the intros kept on the contact before move here under ids made from them, so a retry never copies one twice",
+        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; the intros kept on the contact before stay there and are read beside these",
       ),
     ],
     links: [
@@ -1121,10 +1121,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     personFields: [{ field: "personId", stampedAtWrite: true }],
     erase: {
-      paths: [CONTACT_ERASE],
+      paths: [
+        CONTACT_ERASE,
+        { fn: "forgetGonePersonHistory", file: "src/lib/ontology/erase.ts", trigger: "product_user", when: "the person goes with their last product user, or a record they left behind goes: their messages go with their history" },
+      ],
       gaps: [
         "a message keeps the team member's user id (`by`), and a team member's erase leaves it there until the person's erase",
-        "a message on a record left behind when a product user's address changed stays with that record, like the intros kept on the contact, until that record is erased",
+        "a message on a record left behind when a product user's address changed stays with that record rather than moving to the person they are now, and goes when that record goes",
         "Vizzy's reads of the person are kept in that Vizzy chat's history, which goes VIZZY_CHAT_DAYS days on (180 by default) like any chat, not with the person's erase",
       ],
     },

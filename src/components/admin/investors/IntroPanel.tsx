@@ -87,6 +87,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
   const [draft, setDraft] = useState<Draft | null>(kept);
   const [sent, setSent] = useState<SentMessageView[]>(initial.sent);
+  // Messages to a person: whether the oldest is their first message (the server says after each send).
+  const [complete, setComplete] = useState(initial.complete);
   const [save, setSave] = useState<Save>(kept?.id ? "saved" : null);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
@@ -212,7 +214,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ? { channel }
           : {};
     // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
-    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | SentMessageView | null }>("/api/admin/raise/said/sent", {
+    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | SentMessageView | null; complete?: boolean | null }>("/api/admin/raise/said/sent", {
       personId: ctx.personId,
       ...(deck ? { docId: deck.id } : {}),
       ...words,
@@ -225,8 +227,11 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       if (r.data.intro) {
         const intro = r.data.intro;
         dropPending();
-        setSent((cur) => sentViews([intro, ...cur], initial.history));
-        if (draft) {
+        const whole = initial.history && (r.data.complete ?? complete);
+        if (initial.history) setComplete(whole);
+        setSent((cur) => sentViews([intro, ...cur], whole));
+        // The server cleared the draft when words went, or when the send named it.
+        if (draft && (!initial.history || hasWords(intro) || draft.id)) {
           setDraft(null);
           setSave(null);
         }
@@ -237,8 +242,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   }
 
   const count = full.length;
-  // Messages to a person: their first message and the follow-ups since, from the whole list.
-  const summary = initial.history ? messageSummary(sent) : null;
+  // Messages to a person: their first message and the follow-ups since, or since when they were kept.
+  const summary = initial.history ? messageSummary(sent, complete) : null;
   return (
     <section id="intro" aria-labelledby="intro-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 id="intro-h" className="text-sm font-semibold">
@@ -370,16 +375,21 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
         ) : null}
         {!ctx.setUp ? <span className="text-xs text-neutral-500">{saidMessage("setup_needed")}</span> : null}
       </div>
+      {initial.history && !draft && ctx.setUp ? <p className="text-xs text-neutral-500">{W.recordedAs(channel)}</p> : null}
       {sent.length ? (
         <div className="space-y-1">
           <h3 className="text-xs font-semibold text-neutral-500">{W.sentList}</h3>
-          {summary ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.summary(day(summary.first.at), summary.first.channel, summary.followUps)}</p> : null}
+          {summary ? (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              {summary.complete ? W.summary(day(summary.first.at), summary.first.channel, summary.followUps) : W.summaryPartial(day(summary.since), summary.count)}
+            </p>
+          ) : null}
           <ul className="space-y-1">
             {sent.map((s) => (
               <li key={s.id}>
                 <details>
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
-                    {initial.history ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
+                    {initial.history && complete ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
                     {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
                   </summary>

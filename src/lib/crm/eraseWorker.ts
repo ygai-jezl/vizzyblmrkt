@@ -56,7 +56,7 @@ export async function processContactEraseJob(
   // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
   let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
   // The messages the team recorded to them (person_messages), whatever any switch says.
-  await eraseMessages(ctx, contactId, { db });
+  let personMessages = await eraseMessages(ctx, contactId, { db });
   const contact = await repo.contacts.getById(contactId);
   if (!contact) return "done"; // already erased — idempotent
 
@@ -149,7 +149,7 @@ export async function processContactEraseJob(
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
   // Once more by their id, for rows written while the job ran.
-  await eraseMessages(ctx, contactId, { db });
+  personMessages += await eraseMessages(ctx, contactId, { db });
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;
   history.agentActions += late.agentActions;
@@ -174,7 +174,7 @@ export async function processContactEraseJob(
 
   // 7. PII-free audit (counts only).
   console.info(
-    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} listEntriesDeleted=${listEntries} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
+    `[crm] contact_erase done tenant=${ctx.tenantId} region=${ctx.region} contact=${contactId} signupsDeleted=${signupsDeleted} listEntriesDeleted=${listEntries} productUsersErased=${productUsersErased} messagesDeleted=${messagesDeleted} personMessagesDeleted=${personMessages} eventsDeleted=${history.events} agentActionsDeleted=${history.agentActions} companyId=${companyId ?? "-"}`,
   );
   return "done";
 }

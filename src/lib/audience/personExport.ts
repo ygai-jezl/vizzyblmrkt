@@ -264,6 +264,12 @@ export async function exportWholePerson(
   if (messages.length >= limit("messages")) full.push("messages");
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
+  // The intro draft's loop stamp is YouGrow's own working mark, as on the messages.
+  const intro = person.raiseIntro as { draft?: Record<string, unknown> | null } | undefined;
+  if (intro?.draft && "made" in intro.draft) {
+    const { made: _made, ...draft } = intro.draft;
+    person.raiseIntro = { ...intro, draft };
+  }
   return {
     found: true,
     document: {

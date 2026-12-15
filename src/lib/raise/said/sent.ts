@@ -126,9 +126,18 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   const w = body.data;
   const history = isRaiseMessageHistoryEnabled();
   // Messages to a person: one message for every I sent it, words or not (never throws).
-  const message = history
-    ? await keepMessage(ctx, personId, { channel: w.channel ?? null, subject: w.subject ?? "", body: w.body ?? "", privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
+  // What their record showed before this send: a touch, a deck or a stage past the first means a
+  // message may have gone before, so the oldest kept is not called their first.
+  const touchedBefore = !!values[lastTouch.key] || !!values[deckSent.key] || role !== "open";
+  const kept = history
+    ? await keepMessage(
+        ctx,
+        personId,
+        { channel: w.channel ?? null, subject: w.subject ?? "", body: w.body ?? "", privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null, touchedBefore },
+        { db: deps.db, nowIso: now.toISOString() },
+      )
     : null;
+  const message = kept?.message ?? null;
   const intro =
     !history && w.body !== undefined && w.channel
       ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
@@ -143,7 +152,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
       stage: moveStage ? forward!.label : null,
       lastTouch: changes[lastTouch.key],
       deckSent: deck ? deck.value : null,
-      ...(history ? { kept: !!message, intro: shown } : isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
+      ...(history ? { kept: !!message, intro: shown, complete: kept?.complete ?? null } : isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
     },
   };
 }

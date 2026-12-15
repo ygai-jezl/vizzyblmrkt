@@ -1,8 +1,8 @@
 /**
  * Messages to a person as the Intro panel, the timeline and Vizzy show them (pure and client safe).
- * The list is newest first. With RAISE_MESSAGE_HISTORY_ENABLED the oldest is their first message and
- * the rest are follow-ups; without it only the newest 10 intros with words were kept, so none is
- * called the first.
+ * The list is newest first. With RAISE_MESSAGE_HISTORY_ENABLED and a whole history (nothing went to
+ * them before the oldest, as far as their record shows) the oldest is their first message and the
+ * rest are follow-ups; otherwise none is called the first, and the list says when it starts.
  */
 
 export type MessageChannel = "email" | "linkedin";
@@ -30,15 +30,15 @@ export interface SentMessageView {
   /** Changed from the words offered; null when no words were kept. */
   edited: boolean | null;
   at: string;
-  /** Their first message: the oldest kept, with the history on. */
+  /** Their first message: the oldest, when their history is whole. */
   first: boolean;
 }
 
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
 
-/** The list as the panel shows it, newest first, the oldest marked first when the history is on. Pure. */
-export function sentViews(newestFirst: readonly MessageLike[], history: boolean): SentMessageView[] {
+/** The list as the panel shows it, newest first, the oldest marked first when the history is whole. Pure. */
+export function sentViews(newestFirst: readonly MessageLike[], complete: boolean): SentMessageView[] {
   const last = newestFirst.length - 1;
   return newestFirst.map((m, i) => ({
     id: m.id ?? `at:${m.at}:${i}`,
@@ -49,14 +49,29 @@ export function sentViews(newestFirst: readonly MessageLike[], history: boolean)
     drafted: m.drafted,
     edited: m.edited,
     at: m.at,
-    first: history && i === last,
+    first: complete && i === last,
   }));
 }
 
-/** Their first message and how many follow-ups came after it, or null with none. Needs the whole list, newest first. Pure. */
-export function messageSummary(newestFirst: readonly Pick<MessageLike, "channel" | "at">[]): { first: { at: string; channel: MessageChannel | null }; followUps: number; last: { at: string; channel: MessageChannel | null } } | null {
+/** One end of the list: when, and how it went. */
+export interface MessageEnd {
+  at: string;
+  channel: MessageChannel | null;
+}
+
+/**
+ * The list in a line's worth: with a whole history, their first message and the follow-ups after
+ * it; otherwise how many were kept and since when. Null with none. Needs the whole list, newest
+ * first. Pure.
+ */
+export function messageSummary(
+  newestFirst: readonly Pick<MessageLike, "channel" | "at">[],
+  complete: boolean,
+): ({ complete: true; first: MessageEnd; followUps: number } | { complete: false; since: string; count: number }) & { last: MessageEnd } | null {
   if (!newestFirst.length) return null;
-  const first = newestFirst[newestFirst.length - 1]!;
-  const last = newestFirst[0]!;
-  return { first: { at: first.at, channel: first.channel }, followUps: newestFirst.length - 1, last: { at: last.at, channel: last.channel } };
+  const oldest = newestFirst[newestFirst.length - 1]!;
+  const last = { at: newestFirst[0]!.at, channel: newestFirst[0]!.channel };
+  return complete
+    ? { complete: true, first: { at: oldest.at, channel: oldest.channel }, followUps: newestFirst.length - 1, last }
+    : { complete: false, since: oldest.at, count: newestFirst.length, last };
 }

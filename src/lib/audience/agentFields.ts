@@ -10,9 +10,8 @@ import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
-import { listMessages } from "@/lib/raise/said/messages";
+import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
 import { hasWords } from "@/lib/raise/said/messageView";
-import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact } from "@/lib/types/contact";
 
@@ -92,16 +91,17 @@ export const VIZZY_INTROS_SENT = 5;
  * names (a warm intro is written to that person), then cut to VIZZY_INTRO_CHARS (marked `cut`).
  * Null when nothing is kept or keeping is off. Read for an admin's chat only (agentPersonFields).
  *
- * With RAISE_MESSAGE_HISTORY_ENABLED `messages` is every message recorded with I sent it, newest
- * first: the newest VIZZY_INTROS_SENT are read (one with no words kept has `text` null), each says
- * whether it was their first, and `firstMessage` and `messagesSent` say when the first went, how, and
- * how many went in all.
+ * With RAISE_MESSAGE_HISTORY_ENABLED `history` is every message recorded with I sent it, newest
+ * first: the newest VIZZY_INTROS_SENT are read (one with no words kept has `text` null) and
+ * `messagesKept` counts them all. Only when their history is whole (nothing went before the oldest,
+ * as far as their record shows) does `firstMessage` say when their first went and how, and does
+ * `first` mark it; otherwise `keptSince` says when keeping started and `firstMessage` is null.
  */
-export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, messages: readonly PersonMessage[] | null = null) {
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, history: MessageHistory | null = null) {
   if (!isRaiseIntroKeepEnabled()) return null;
   const { draft, sent } = keptOf(contact);
-  const history = messages !== null && isRaiseMessageHistoryEnabled();
-  if (!draft && !(history ? messages.length : sent.length)) return null;
+  const on = history !== null && isRaiseMessageHistoryEnabled();
+  if (!draft && !(on ? history.messages.length : sent.length)) return null;
   const view = (w: { channel: "email" | "linkedin" | null; subject: string; body: string; privacyLine: string | null }) => {
     const text = scrub(w.privacyLine ? `${w.body.trim()}\n\n${w.privacyLine}` : w.body.trim());
     return {
@@ -112,18 +112,20 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
     };
   };
   const draftView = draft ? { ...view(draft), savedAt: draft.at } : null;
-  if (history) {
-    const first = messages[messages.length - 1];
+  if (on) {
+    const { messages, complete } = history;
+    const oldest = messages[messages.length - 1];
     return {
       draft: draftView,
       sent: messages.slice(0, VIZZY_INTROS_SENT).map((m, i) => ({
         ...(hasWords(m) ? view(m) : { channel: m.channel, subject: null, text: null }),
         day: m.at.slice(0, 10),
-        first: i === messages.length - 1,
+        first: complete && i === messages.length - 1,
         changedVizzysDraft: m.drafted && m.edited !== null ? m.edited : null,
       })),
-      firstMessage: first ? { day: first.at.slice(0, 10), channel: first.channel } : null,
-      messagesSent: messages.length,
+      firstMessage: complete && oldest ? { day: oldest.at.slice(0, 10), channel: oldest.channel } : null,
+      keptSince: oldest ? oldest.at.slice(0, 10) : null,
+      messagesKept: messages.length,
     };
   }
   return {
@@ -156,7 +158,7 @@ const INTRO_NOTE =
   ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
 /** With messages to a person on: what the extra parts mean. */
 const MESSAGES_NOTE =
-  ' Every message the admin recorded with I sent it is there, so firstMessage is when their first message went and how, messagesSent counts them all, first marks the first one, and a message with text null went with no words kept.';
+  ' Every message the admin recorded with I sent it since keptSince is there and messagesKept counts them; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
 
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
@@ -199,7 +201,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   };
   const name = introducerName(text("raise.route_in"), text("raise.firm"));
   const introducer = name ? identityScrubber({ name }) : null;
-  const messages = ctx.role === "admin" && isRaiseMessageHistoryEnabled() ? await listMessages(ctx, personId, { db, contact }).catch(() => []) : null;
+  const messages = ctx.role === "admin" && isRaiseMessageHistoryEnabled() ? await readMessages(ctx, personId, { db, contact }).catch(() => null) : null;
   const intro = ctx.role === "admin" ? vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub, messages) : null;
   return {
     status: 200,

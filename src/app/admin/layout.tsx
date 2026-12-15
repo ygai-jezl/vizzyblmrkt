@@ -30,7 +30,7 @@ import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/l
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
@@ -260,6 +260,7 @@ export default async function AdminLayout({
               roomVizzy={isRaiseRoomVizzyEnabled()}
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
+              roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}

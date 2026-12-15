@@ -84,6 +84,8 @@ export interface HelpBodyProps {
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links, on each item, a person's page and for Vizzy (isRoomViewsEnabled()). */
   roomViews?: boolean;
+  /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
+  roomViewsPerson?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */

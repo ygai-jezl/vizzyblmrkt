@@ -45,6 +45,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     roomVizzy: shell?.roomVizzy ?? false,
     roomDrive: shell?.roomDrive ?? false,
     roomViews: shell?.roomViews ?? false,
+    roomViewsPerson: shell?.roomViewsPerson ?? false,
     knowledgeDrive: shell?.knowledgeDrive ?? false,
     applicationsVizzy: shell?.applicationsVizzy ?? false,
     timeline: shell?.timeline ?? false,

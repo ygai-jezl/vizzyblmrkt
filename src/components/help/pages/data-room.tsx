@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
@@ -12,9 +12,18 @@ import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROO
  * app, Acme. With RAISE_ROOM_VIZZY_ENABLED (`roomVizzy`), a section on asking Vizzy about the room.
  * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), how to pick a file from Google Drive, what
  * the room keeps and checks about it, and its lines and messages. With RAISE_ROOM_VIEWS_ENABLED
- * (`roomViews`, isRoomViewsEnabled), who opened an item's Papermark link and what is kept about them.
+ * (`roomViews`, isRoomViewsEnabled), who opened an item's Papermark link and what is kept about them;
+ * with data room links and names from connected tools too (`roomViewsPerson`), that an admin sees
+ * on the page of a person on the Investors board the items they opened.
  */
-export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled() }: HelpBodyProps = {}) {
+export default function DataRoomHelp({
+  ideaWords,
+  roomChat = isRoomChatEnabled(),
+  roomVizzy = isRaiseRoomVizzyEnabled(),
+  roomDrive = isRoomDriveEnabled(),
+  roomViews = isRoomViewsEnabled(),
+  roomViewsPerson = isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled(),
+}: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
   const VW = ROOM_VIEWS_WORDS;
   return (
@@ -176,31 +185,49 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           <UL>
             <li>
               YouGrow reads it from a Papermark connection on Settings › Connections › Connected that has both{" "}
-              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, and finds the item by its exact
-              link.
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked. It finds the item by its link:
+              capitals in the address, a leading www., a slash at the end and anything after a ? or # make no difference, and a link
+              ending in /view/ and its id is found by that id too.
             </li>
             <li>
               It checks when someone opens the Room tab, for up to 3 items not checked for an hour, and when an admin presses{" "}
-              <strong>{VW.checkAgain}</strong>.
+              <strong>{VW.checkAgain}</strong>. An item with no check yet shows &quot;{VW.notChecked}&quot;. A check that couldn&apos;t finish
+              keeps the last one and waits an hour too, so the other items get their turn.
             </li>
             <li>
               Only people already in your People are named. Anyone else who opened the link is only counted, as &quot;{VW.more(1)}&quot;,
               or &quot;{VW.outside(1)}&quot; when no one is named: YouGrow keeps no email address or name for them.
             </li>
             <li>
-              A person is kept as a link to their page in People, and their name is read from there each time. Delete someone from
-              People and they drop off the item.
+              Names come from the email a visitor types into Papermark. Papermark checks that the email is theirs only when Verify email
+              is on for the link, so without it, someone could type another person&apos;s email.
             </li>
-            <li>A person&apos;s page shows the items they opened, for example &quot;{VW.personOpened(VW.personItem("Pitch deck", "2 days ago", "4 min"))}&quot;.</li>
+            <li>
+              A person is kept as a link to their page in People, and their name is read from there each time. Delete someone from
+              People and they drop off the item, counted with everyone else.
+            </li>
+            <li>One check reads a link&apos;s newest 500 views. When there are more, a line says the list may go on.</li>
+            {roomViewsPerson ? (
+              <li>
+                On the page of a person on your Investors board, an admin sees the items they opened, for example &quot;
+                {VW.personOpened(VW.personItem("Pitch deck", "2 days ago", "4 min"))}&quot;.
+              </li>
+            ) : null}
             <li>A data room link in Papermark has no totals, so the first line says so. The people who opened it are still named.</li>
-            <li>Pasting another link on the item, or choosing another place for where it lives, drops the last check.</li>
+            <li>
+              Pasting another link on the item{roomDrive ? ", choosing another place for where it lives, or picking a file from Drive" : ", or choosing another place for where it lives,"} drops
+              the last check.
+            </li>
           </UL>
           <Messages
             rows={[
-              [VW.needsEmail, "Papermark only knows who someone is when they type their email. Turn on Require email on that link in Papermark."],
+              [VW.needsEmail, "Papermark only knows who someone is from the email they type. Turn on Require email on that link in Papermark, and Verify email so Papermark checks it."],
               [VW.noTotals, "Papermark counts views for a document link only. Who opened it is still shown when your YouGrow names people."],
               [VW.notListed, "Check the item has the link Papermark gives you for sharing, from the account you connected."],
               [VW.noConnection, `Connect Papermark from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [VW.peopleMore, "One check reads a link's newest 500 views, so people who only opened it before those aren't listed."],
+              [VW.cutShort, "YouGrow reads up to 500 of your Papermark links in one check. Check the item has the link Papermark gives you for sharing."],
+              [VW.failed, `Press ${VW.checkAgain} to see why. The last check that finished still shows.`],
             ]}
           />
         </>
@@ -288,7 +315,11 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           ...(roomViews
             ? ([
                 [ROOM_MESSAGES.no_papermark_link!, "Someone changed the item's link, or where it lives, since the page loaded."],
-                [ROOM_MESSAGES.views_later!, "Papermark allows only so many calls a minute. Nothing was changed."],
+                [ROOM_MESSAGES.views_later!, "Papermark allows only so many calls a minute, and YouGrow has its own limit too. Nothing was changed."],
+                [ROOM_MESSAGES.views_slow!, "Nothing was changed. The last check that finished still shows."],
+                [ROOM_MESSAGES.views_paused!, "An admin paused it, or YouGrow paused it for a while after Papermark asked it to slow down. An admin can resume it there."],
+                [ROOM_MESSAGES.views_people!, "Nothing about anyone was shown or kept."],
+                [ROOM_MESSAGES.views_failed!, "The connection's row says if Papermark turned the token down or your plan has no API."],
               ] as Array<[string, string]>)
             : []),
         ]}

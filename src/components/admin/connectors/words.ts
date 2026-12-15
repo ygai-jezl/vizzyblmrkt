@@ -1,4 +1,4 @@
-import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
+import { LIVE_LIMITS, mcpAccountNoun, mcpOAuthOf, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
 import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
@@ -330,7 +330,15 @@ export const shareMethodOf = (listing: Pick<ConnectorListing, "connect">) => lis
 /** "A and B", or "A, B and C". */
 const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
-/** The "You need" line: the token's permissions, or access to the property for Google. */
+/**
+ * What a connector that signs in to its MCP server (ADR-0046) calls the account a sign in reads:
+ * its accounts noun, or "account" when it names its own. Null for every other connector.
+ */
+export function signInNounOf(listing: Pick<ConnectorListing, "connect">): string | null {
+  return mcpOAuthOf(listing) ? (mcpAccountNoun(listing) ?? "account") : null;
+}
+
+/** The "You need" line: the token's permissions, a login at the tool for an MCP sign in, or access to the property for Google. */
 export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
   if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
@@ -339,6 +347,8 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
     const what = token.method === "mcp" ? "API keys, and a key" : "API tokens, and a token";
     return `A ${listing.name} account that can make ${what} with ${which}: ${andList(token.permissions)}.`;
   }
+  const signIn = listing.ready.includes("mcp") ? signInNounOf(listing) : null;
+  if (signIn) return `A ${listing.name} login that can see the ${signIn} this brand uses.`;
   const share = listing.ready.includes("share_access");
   return share
     ? `Access to the site or property in ${listing.name}. To share access, someone who can add users to it.`
@@ -735,7 +745,7 @@ export const failedWords = (iso: string) => `Collecting failed on ${dayWords(iso
  * collected to a day, with a hint when a day is late or the provider listed nothing.
  */
 export function collectedCell(
-  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount" | "part">,
+  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>,
 ): { main: string; hint: string | null; progress: { value: number; max: number } | null } | null {
   // A part that reads nothing shows nothing it collected, only why.
   const quiet = c.part ? partCellWords(c.part.reads) : null;
@@ -746,7 +756,8 @@ export function collectedCell(
   if (c.details?.pausedAt) return { main: `Paused on ${dayWords(c.details.pausedAt.slice(0, 10))}`, hint: to, progress: null };
   const stopped = stoppedOn(c);
   if (stopped) return { main: `Stopped on ${dayWords(stopped.slice(0, 10))}`, hint: to, progress: null };
-  if (c.needsAccount || !k.lastDay) return { main: c.needsAccount ? "Waits for a property" : COLLECTED_COPY.startsSoon, hint: null, progress: null };
+  // An MCP sign in waits for its own word for an account; Google's waits for a property.
+  if (c.needsAccount || !k.lastDay) return { main: c.needsAccount ? `Waits for ${withArticle(c.accountNoun ?? "property")}` : COLLECTED_COPY.startsSoon, hint: null, progress: null };
   if (!k.filled) return { main: `Filling ${k.keepDays} days: ${k.days} of ${k.keepDays}`, hint: null, progress: { value: k.days, max: k.keepDays } };
   const final = k.finalThrough && k.finalThrough < k.lastDay ? ` (final to ${dayWords(k.finalThrough)})` : "";
   const hint = k.failedOn ? failedWords(k.failedOn) : k.waitingFor ? waitingWords(productOf(c), k.waitingFor) : k.holdReason === "no_data" ? `${productOf(c)} listed no data in the last 10 days.` : null;
@@ -767,7 +778,7 @@ export interface CollectedLine {
  * collected numbers suggest articles (`planning`), whether this connection is used for planning.
  */
 export function collectedLines(
-  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount">,
+  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount"> & Partial<Pick<ConnectionView, "accountNoun">>,
   opts: { planning?: boolean; chat?: boolean } = {},
 ): CollectedLine[] {
   const k = c.details?.collect;
@@ -791,7 +802,7 @@ export function collectedLines(
     if (k.waitingFor) H(waitingWords(productOf(c), k.waitingFor));
     if (k.holdReason === "no_data") H(`${productOf(c)} listed no data in the last 10 days.`);
   } else {
-    L(c.needsAccount ? "Nothing is collected until a property is chosen." : COLLECTED_COPY.nothingYet);
+    L(c.needsAccount ? `Nothing is collected until ${withArticle(c.accountNoun ?? "property")} is chosen.` : COLLECTED_COPY.nothingYet);
   }
   if (k.lastDay && k.keptFrom) {
     L(k.filled ? `Kept: ${dayWords(k.keptFrom)} to ${dayWords(k.lastDay)} (${k.days} days).` : `Kept: ${dayWords(k.keptFrom)} to ${dayWords(k.lastDay)} so far (${k.days} of ${k.keepDays} days).`, k.filled ? {} : { progress: { value: k.days, max: k.keepDays } });

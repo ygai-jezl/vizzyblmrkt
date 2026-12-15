@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ScreenUnavailable } from "@/components/admin/connectors/Notices";
 import { PropertyPicker } from "@/components/admin/connectors/PropertyPicker";
-import { NOTE_PLAIN, PICKER_COPY, listedNoteOf } from "@/components/admin/connectors/words";
+import { NOTE_PLAIN, PICKER_COPY, accountPickerWords, listedNoteOf, signInNounOf } from "@/components/admin/connectors/words";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import { loadConnectionsScreen } from "@/lib/connectors/screenLoader";
@@ -30,7 +30,11 @@ export default async function PickPropertyPage({ params, searchParams }: Params)
   const method = conn?.details?.method;
   // A files connection has no property to choose, and its account (a Google id) is never shown.
   // An MCP sign in has a picker only when its connector picks one of several accounts (its view names what one is called).
-  if (!conn || !conn.details || conn.gives === "files" || (method !== "oauth_pkce" && method !== "share_access" && method !== "mcp_oauth") || (method === "mcp_oauth" && !conn.accountNoun)) return <p className={NOTE_PLAIN}>{PICKER_COPY.gone}</p>;
+  if (!conn || !conn.details || conn.gives === "files" || (method !== "oauth_pkce" && method !== "share_access" && method !== "mcp_oauth") || (method === "mcp_oauth" && !conn.accountNoun)) {
+    // A connector that signs in to its MCP server says it in its own word for an account.
+    const noun = signInNounOf(listing);
+    return <p className={NOTE_PLAIN}>{noun ? accountPickerWords(noun, listing.name).gone : PICKER_COPY.gone}</p>;
+  }
 
   const ctx = await requireAdminContext();
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);

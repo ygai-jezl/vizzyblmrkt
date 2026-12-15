@@ -106,7 +106,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * it may 409; this copy missing a key, a Google
  * client or its identities project, or that project being full, 503; the rest 502.
  */
-export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean; plan?: string | null }): ServiceResult<never> {
+export function providerRefusal(code: ConnectorErrorCode, about?: Parameters<typeof connectorMessage>[1]): ServiceResult<never> {
   const status = code === "busy" ? 429 : code === "item_not_found" ? 404 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
@@ -127,7 +127,16 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
 const aboutOf = (connectorId: string) => {
   const known = knownConnector(connectorId);
-  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known), plan: known?.planNeeded ?? null, signedInAccount: known ? mcpAccountNoun(known) : null };
+  // An MCP sign in's words name what it reads: its accounts noun, or "account" when its connector names its own.
+  const signedIn = !!known && mcpOAuthOf(known) !== null;
+  return {
+    name: known?.name ?? connectorId,
+    chat: isConnectorsChatEnabled(),
+    files: !!known && givesFiles(known),
+    plan: known?.planNeeded ?? null,
+    signedInAccount: signedIn ? (mcpAccountNoun(known) ?? "account") : null,
+    signedInPicks: signedIn && mcpAccountNoun(known) !== null,
+  };
 };
 
 /**
@@ -909,7 +918,7 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
   if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };
   const now = nowOf(deps);
   if (isCallPaused(conn, now)) return { ok: false, result: providerRefusal("paused") };
-  if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed") };
+  if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed", aboutOf(conn.connectorId)) };
   const kept = await connectionToken(ctx, conn, manifest, byOf(actor), deps);
   if (kept.ok) return { ok: true, conn, manifest, token: kept.token };
   if (!kept.recorded) {

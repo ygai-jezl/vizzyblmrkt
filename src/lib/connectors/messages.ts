@@ -119,9 +119,12 @@ export function otherAccountKeyMessage(name: string): string {
  * account_refused on a sign in to an MCP server that picked one of several accounts (ADR-0046): the
  * account it reads is no longer one its sign in lists. In the vendor's word for one (company).
  */
-export function signedInAccountGoneMessage(name: string, noun: string): string {
-  return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can, or choose another ${noun}.`;
+export function signedInAccountGoneMessage(name: string, noun: string, picks = true): string {
+  return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can${picks ? `, or choose another ${noun}` : ""}.`;
 }
+
+/** A live read on a sign in to an MCP server that hasn't chosen what it reads yet (account_needed), in the tool's word for it. */
+export const signedInAccountNeededMessage = (noun: string) => `Choose which ${noun} this connection reads first.`;
 
 /**
  * A key whose plan with the provider has no API (an MCP tool refusing for the plan, toolErrors):
@@ -183,9 +186,13 @@ export const FILES_ERRORS = {
 
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null }): string {
+export function connectorMessage(
+  code: string | null | undefined,
+  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
+): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
-  if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount);
+  if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
+  if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);

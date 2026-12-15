@@ -253,3 +253,27 @@ export const otherMcpOAuthManifest = {
   api: { ...testMcpOAuthManifest.api, hosts: ["mcp2.example.test"] },
   verify: { ...testMcpOAuthManifest.verify, url: OTHER_MCP_URL },
 } satisfies ConnectorManifestInput;
+
+/** A made-up vendor whose sign in reads one account it names itself (its team), with nothing to pick. */
+export const soloMcpOAuthManifest = {
+  ...testMcpManifest,
+  id: "solo-signin",
+  name: "Solo Sign In",
+  switch: "CONNECTOR_ACME_ANSWERS_ENABLED",
+  connect: [
+    {
+      method: "mcp",
+      url: MCP_TEST_URL,
+      auth: {
+        kind: "oauth",
+        scopes: ["read"],
+        remove: "In Solo, open Settings, then Apps, and remove YouGrow.",
+      },
+      verify: { tool: "who_am_i", account: "team", label: "team" },
+      permissions: ["Read only"],
+      steps: ["Press Sign in, then allow YouGrow on Solo's screen."],
+    },
+  ],
+  shares: testMcpOAuthManifest.shares,
+  disconnect: "Disconnecting deletes the sign in YouGrow keeps.",
+} satisfies ConnectorManifestInput;

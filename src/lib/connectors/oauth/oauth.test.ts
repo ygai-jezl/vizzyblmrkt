@@ -3,8 +3,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
-import { CONNECTOR_ERRORS, mcpKeptMessage, signedInAccountGoneMessage, SIGNIN_REASONS } from "../messages";
-import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
+import { CONNECTOR_ERRORS, mcpKeptMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, SIGNIN_REASONS } from "../messages";
+import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, soloMcpOAuthManifest, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
 import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "../vault";
@@ -13,8 +13,8 @@ import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "../vau
 vi.mock("../registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../registry")>();
   const { parseManifest: parse } = await import("../manifest");
-  const { testMcpOAuthManifest: one, otherMcpOAuthManifest: two } = await import("../testing/oauthServer");
-  const made = new Map([one, two].map((input) => [input.id, parse(input)] as const));
+  const { testMcpOAuthManifest: one, otherMcpOAuthManifest: two, soloMcpOAuthManifest: three } = await import("../testing/oauthServer");
+  const made = new Map([one, two, three].map((input) => [input.id, parse(input)] as const));
   return {
     ...actual,
     getConnector: (id: string) => made.get(id) ?? actual.getConnector(id),
@@ -26,7 +26,7 @@ const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import(".
 const { discover } = await import("./discovery");
 const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
-const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, connectorStatus, LISTING_COPY, picksWhatItReads, stateOf, waitingSignInOf } = await import("@/components/admin/connectors/words");
+const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, collectedCell, collectedLines, connectorStatus, LISTING_COPY, picksWhatItReads, PICKER_COPY, signInNounOf, stateOf, waitingSignInOf, youNeedOf } = await import("@/components/admin/connectors/words");
 const { listingBanner } = await import("@/components/admin/connectors/listingBanner");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
 const { clientMetadataDocument } = await import("./clients");
@@ -460,6 +460,43 @@ describe("the words for an account a sign in picks", () => {
     expect(picksWhatItReads({ ...waiting, details: { ...waiting.details!, method: "oauth_pkce" }, accountNoun: undefined })).toBe(true);
     await pickAccount(A, adminA, waiting.id, { account: "Cmp_2" }, deps(s));
     expect(await load(A, waiting.id)).toMatchObject({ account: "Cmp_2", label: "Two Ltd" });
+  });
+
+  it("never say Google, site or property to an MCP sign in, and leave Google's words as they were", async () => {
+    const SOLO = parseManifest(soloMcpOAuthManifest);
+    const listing = (m: typeof M) => ({ name: m.name, connect: m.connect, ready: ["mcp" as const] });
+    expect(youNeedOf(listing(M))).toBe("A Acme Sign In login that can see the company this brand uses.");
+    expect(youNeedOf(listing(SOLO))).toBe("A Solo Sign In login that can see the account this brand uses.");
+    expect(youNeedOf({ name: "Search Console", connect: [], ready: ["oauth_pkce"] })).toBe("A Google account that can see the site or property in Search Console.");
+    expect(signInNounOf(M)).toBe("company");
+    expect(signInNounOf(SOLO)).toBe("account");
+    expect(accountPickerWords(signInNounOf(M)!, M.name).gone).toBe("This connection isn't waiting for a company. Start again from Browse.");
+    expect(PICKER_COPY.gone).toBe("This connection isn't waiting for a property. Start again from Browse.");
+
+    const waiting = { connectorName: "Acme Sign In", health: { state: "ok" }, needsAccount: true, part: null, details: { collect: { lastDay: null } } } as unknown as Parameters<typeof collectedCell>[0];
+    expect(collectedCell({ ...waiting, accountNoun: "company" })?.main).toBe("Waits for a company");
+    expect(collectedCell(waiting)?.main).toBe("Waits for a property");
+    expect(collectedLines({ ...waiting, accountNoun: "company" }).map((l) => l.text)).toContain("Nothing is collected until a company is chosen.");
+    expect(collectedLines(waiting).map((l) => l.text)).toContain("Nothing is collected until a property is chosen.");
+
+    // A live read before a company is chosen says so in the tool's word.
+    const s = server();
+    await signIn(A, adminA, s);
+    expect(await readLiveFor(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { stream: "daily", period: "last_7_days" }, deps(s))).toMatchObject({ ok: false, error: "account_needed", message: signedInAccountNeededMessage("company") });
+    expect(CONNECTOR_ERRORS.account_needed).toBe("Pick which site or property this connection reads first.");
+  });
+
+  it("say a sign in that names its own account can't see it any more, never the key words", async () => {
+    let team = "Made-up team";
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), who_am_i: () => ({ team }) } }, registration: "ok" });
+    expect((await signIn(A, adminA, s, { connectorId: "solo-signin" })).done).toMatchObject({ ok: true });
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    expect(await load(A, id)).toMatchObject({ account: "made-up team" });
+    team = "Another team";
+    const r = await check(A, adminA, id, deps(s));
+    const message = signedInAccountGoneMessage("Solo Sign In", "account", false);
+    expect(message).toBe("This sign in can't see the account this connection reads any more. Sign in to Solo Sign In again with the login that can.");
+    expect(r).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message } } });
   });
 
   it("say the company has gone in plain words, on Check now and on a sign in again", async () => {

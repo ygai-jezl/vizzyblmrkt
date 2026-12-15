@@ -10,6 +10,7 @@ import {
   isSitesLooksEnabled,
   isSitesPanelEnabled,
   isSitesPublishEnabled,
+  isSitesTagVerifyEnabled,
   isSitesTestSignupsEnabled,
   isSitesVisitsEnabled,
 } from "./flags";
@@ -50,6 +51,19 @@ describe("test sign-ups", () => {
     for (const v of NOT_ON) {
       vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", v);
       expect(isSitesTestSignupsEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("page addresses proven by a tag", () => {
+  it("need page keys on too, since those pages still name their launch with a page key", () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    expect(isSitesTagVerifyEnabled()).toBe(false);
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    expect(isSitesTagVerifyEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_TAG_VERIFY_ENABLED", v);
+      expect(isSitesTagVerifyEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });

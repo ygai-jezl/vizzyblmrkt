@@ -6,6 +6,7 @@ import { FlaskConical, Plug, Plus } from "lucide-react";
 import { ENVIRONMENT_LABEL, groupProducts, type ProductGroup } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { api, errorText, timeAgo, type PublicConnection } from "./api";
+import type { Base44Ai } from "./Base44AiKey";
 import { SetupWizard } from "./SetupWizard";
 import { Badge, Banner, Button } from "./ui";
 
@@ -62,7 +63,7 @@ export function ProductsHome({
 }: {
   canEdit: boolean;
   /** Set while BASE44_CONNECT_ENABLED is on: Connect a product asks how the app is built. */
-  base44?: { guideUrl: string | null } | null;
+  base44?: { guideUrl: string | null; ai?: Base44Ai | null } | null;
 }) {
   const [connections, setConnections] = useState<PublicConnection[] | null>(null);
   const [error, setError] = useState<string | null>(null);

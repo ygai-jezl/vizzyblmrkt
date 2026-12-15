@@ -38,6 +38,31 @@ export const BASE44_WORDS = {
   copied: "Copied",
   preview: "Preview the prompt",
 
+  /**
+   * Route 2 (BASE44_MCP_ENABLED): Base44's AI calls YouGrow itself with a key of its own. In Connect a
+   * product, a second tab beside the prompt; on a product's Integration guide, its own section.
+   */
+  ai: {
+    tabPrompt: "Paste a prompt",
+    tabAi: "Connect Base44's AI",
+    title: "Connect Base44's AI to YouGrow",
+    intro: "Base44's AI calls YouGrow itself: it gets the function to write and the name of the secret to ask you for, checks your first sign up arrives, and can propose your app's steps for you to review.",
+    keyTitle: "Make a key for Base44's AI",
+    keyText: "The key opens Sites and Products for this brand, and nothing in Work. YouGrow shows it once.",
+    makeKey: "Make key",
+    making: "Making the key",
+    shownOnce: "Copy it now: YouGrow shows it once. Paste it only into Base44's settings, never into the AI chat or your app's code.",
+    signInNote: `Your product is saved, and after you sign in you come back to its Integration guide to make the key. Keep the secret you copied: Base44's AI asks for ${BASE44_SECRET}.`,
+    signIn: "Sign in again",
+    addTitle: "Add YouGrow in Base44",
+    addWait: "Make the key first. Then these are the settings to fill in.",
+    askTitle: "Ask Base44's AI",
+    prompt: "Use YouGrow to send my app's sign ups to YouGrow, and check the first one arrives.",
+    askText: `When it asks for ${BASE44_SECRET} with a Set secrets request, enter the secret in that form, never in the chat. Then publish the app and sign in with a test account.`,
+    copy: "Copy",
+    copied: "Copied",
+  },
+
   /** The Learn from repo tab, for a map Base44's AI proposed (propose_catalog, BASE44_MCP_ENABLED). */
   learn: {
     from: "Proposed by Base44's AI",

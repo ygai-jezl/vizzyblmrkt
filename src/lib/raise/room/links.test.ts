@@ -18,7 +18,7 @@ import { ROOM_PAGE_HEADERS, roomGoneHtml } from "./pageHtml";
 import { roomPage, type RoomPageDeps } from "./public";
 import { roomGapReviewItems } from "./review";
 import { roomLinkRequest, roomSendContext, roomSentRequest } from "./sendApi";
-import { readRoom, roomDocId } from "./store";
+import { readRoom, recordRoomViews, roomDocId } from "./store";
 import { ROOM_TOKEN, roomView } from "./types";
 import { ALL_ROOM_STRINGS, ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_WORDS } from "./words";
 
@@ -269,6 +269,33 @@ describe("the investor's room page with a file picked from Drive", () => {
     expect(page.html).toContain(ROOM_PAGE_WORDS.title("Acme"));
     expect(page.html).toMatch(new RegExp(`>${send.ready} of ${send.counted} ready<`));
     expect(ROOM_SEND_WORDS.body(send.firstName, send.link!, send.gaps)).toMatch(/Still on their way: [^\n]*Cap table/);
+  });
+
+  it("Send the room names the Papermark items this person opened, only with views and personal data both on", async () => {
+    const change = (body: unknown) => roomAdminChange(ACME, body, { db, now: () => NOW, granted: yes, log: () => {} });
+    const deck = "https://papermark.com/view/lnk_deck";
+    const bios = "https://papermark.com/view/lnk_bios";
+    expect((await change({ op: "item", id: "s_cap_table", where: "papermark", link: deck })).status).toBe(200);
+    expect((await change({ op: "item", id: "s_founder_bios", where: "papermark", link: bios })).status).toBe(200);
+    const kept = (link: string, at: string, seconds: number | null) => ({ at: NOW.toISOString(), link, state: "ok" as const, views: 2, viewers: 2, seconds: null, people: [{ person: jo, at, views: 1, seconds }], others: 1 });
+    await recordRoomViews(ACME, [{ itemId: "s_cap_table", views: kept(deck, "2026-11-20T09:00:00.000Z", 240) }, { itemId: "s_founder_bios", views: kept(bios, "2026-11-24T09:00:00.000Z", null) }], db);
+    expect((await roomSendContext(ACME, jo, sendDeps()))!.opened).toEqual([]);
+    for (const k of ["CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_PAPERMARK_ENABLED", "RAISE_ROOM_VIEWS_ENABLED"]) vi.stubEnv(k, "true");
+    // Views on, personal data off: the totals are on the Room tab, but no person is named here.
+    expect((await roomSendContext(ACME, jo, sendDeps()))!.opened).toEqual([]);
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    const send = (await roomSendContext(ACME, jo, sendDeps()))!;
+    expect(send.opened).toEqual([
+      { item: "Founder bios", at: "2026-11-24T09:00:00.000Z", seconds: null },
+      { item: "Cap table", at: "2026-11-20T09:00:00.000Z", seconds: 240 },
+    ]);
+    expect(send.now).toBe(NOW.toISOString());
+    // Someone else on the board opened nothing.
+    const sam = await w.add({ email: "sam@harbour.example.test", first: "Sam", last: "Sample", stage: "diligence" });
+    expect((await roomSendContext(ACME, sam, sendDeps()))!.opened).toEqual([]);
+    // The item's link changed: the old check no longer counts.
+    expect((await change({ op: "item", id: "s_cap_table", where: "papermark", link: "https://papermark.com/view/lnk_new" })).status).toBe(200);
+    expect((await roomSendContext(ACME, jo, sendDeps()))!.opened.map((o) => o.item)).toEqual(["Founder bios"]);
   });
 
   it("the panel's words beside the count say on its way, true for a Missing item and a Ready one whose file can't be opened", async () => {

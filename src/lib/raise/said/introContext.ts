@@ -5,9 +5,11 @@ import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import type { Contact, RaiseIntroDraft, RaiseIntroSent } from "@/lib/types/contact";
-import { isRaiseIntroKeepEnabled } from "./flags";
+import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keptOf } from "./kept";
+import { listMessages } from "./messages";
+import { sentViews, type SentMessageView } from "./messageView";
 import { linkedInProfileUrl } from "./links";
 
 /**
@@ -15,7 +17,8 @@ import { linkedInProfileUrl } from "./links";
  * how they can be reached (an email, a LinkedIn profile, or both), whether they came from a pasted
  * list (the privacy line starts on), their firm and Route in, the brand's investor decks with fund
  * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
- * them and the intros sent, newest first. Null for someone who isn't this brand's.
+ * them and the intros sent, newest first; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
+ * with I sent it, the oldest marked as their first. Null for someone who isn't this brand's.
  */
 
 export interface IntroContext {
@@ -37,10 +40,12 @@ export interface IntroContext {
   canMakeDeck: boolean;
   /** Keeping intros is on: the panel saves the draft as the admin types. */
   keep: boolean;
+  /** Messages to a person is on: every I sent it is kept, words or not, as the first message or a follow-up. */
+  history: boolean;
   /** The draft kept for them (null when none, or keeping is off). */
-  draft: RaiseIntroDraft | null;
-  /** The intros sent to them, newest first (none while keeping is off). */
-  sent: RaiseIntroSent[];
+  draft: Omit<RaiseIntroDraft, "made"> | null;
+  /** The messages sent to them, newest first (none while keeping is off). */
+  sent: SentMessageView[];
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -66,7 +71,13 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
   const addedBy = person.addedBy as { via?: unknown } | undefined;
   const keep = isRaiseIntroKeepEnabled();
+  const history = isRaiseMessageHistoryEnabled();
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
+  const sent = history
+    ? sentViews(await listMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro"> }).catch(() => []), true)
+    : sentViews([...kept.sent].reverse(), false);
+  // The draft's loop stamp stays on the server.
+  const draft = kept.draft ? (({ made: _made, ...d }) => d)(kept.draft) : null;
   return {
     personId,
     firstName: str(person.firstName),
@@ -82,7 +93,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     onBoard: !!rf.stage && !!str(values[rf.stage.field.key]),
     canMakeDeck: ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks,
     keep,
-    draft: kept.draft,
-    sent: [...kept.sent].reverse(),
+    history,
+    draft,
+    sent,
   };
 }

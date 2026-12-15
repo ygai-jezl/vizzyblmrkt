@@ -6,6 +6,7 @@ import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
+import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 
@@ -16,7 +17,9 @@ import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
  * YouGrow never sends it. I sent it records Stage, Last touch and Deck sent (with no deck, Stage and
  * Last touch only). With RAISE_INTRO_KEEP_ENABLED (`initial.keep`) the draft is saved on the person's
  * record a moment after each change, one save at a time, and once more when the page is left, so a
- * reload brings it back; I sent it keeps the words sent and lists them under Sent. Admins only.
+ * reload brings it back; I sent it keeps the words sent and lists them under Sent. With
+ * RAISE_MESSAGE_HISTORY_ENABLED (`initial.history`) every I sent it is kept, with the channel even
+ * when there is no draft, and the list names their first message and each follow-up. Admins only.
  */
 
 type Channel = "email" | "linkedin";
@@ -49,7 +52,7 @@ async function post<T>(path: string, body: unknown, method: "POST" | "PUT" = "PO
 }
 
 /** A kept draft as the panel shows it; null when its channel can't be used any more. */
-function fromKept(k: RaiseIntroDraft | null, c: IntroContext, can: (ch: Channel) => boolean): Draft | null {
+function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can: (ch: Channel) => boolean): Draft | null {
   if (!k || !can(k.channel)) return null;
   const warm = c.routeIn;
   return {
@@ -83,7 +86,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
   const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
   const [draft, setDraft] = useState<Draft | null>(kept);
-  const [sent, setSent] = useState<RaiseIntroSent[]>(initial.sent);
+  const [sent, setSent] = useState<SentMessageView[]>(initial.sent);
   const [save, setSave] = useState<Save>(kept?.id ? "saved" : null);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
@@ -201,12 +204,15 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     // Words still waiting are saved first, so they are kept if I sent it fails; the server refuses any
     // save for this draft once I sent it has cleared it.
     await flush();
+    // Messages to a person: how it went is kept even with no draft on the panel.
     const words =
       initial.keep && draft
         ? { channel, subject: channel === "email" ? draft.subject : "", body: draft.body, privacyLine: draft.privacyLine, ...(draft.id ? { draftId: draft.id } : {}) }
-        : {};
+        : initial.history
+          ? { channel }
+          : {};
     // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
-    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | null }>("/api/admin/raise/said/sent", {
+    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | SentMessageView | null }>("/api/admin/raise/said/sent", {
       personId: ctx.personId,
       ...(deck ? { docId: deck.id } : {}),
       ...words,
@@ -219,9 +225,11 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       if (r.data.intro) {
         const intro = r.data.intro;
         dropPending();
-        setSent((cur) => [intro, ...cur]);
-        setDraft(null);
-        setSave(null);
+        setSent((cur) => sentViews([intro, ...cur], initial.history));
+        if (draft) {
+          setDraft(null);
+          setSave(null);
+        }
       }
       setNote(r.data.kept === false ? { tone: "error", text: `${said} ${W.notKept}` } : { tone: "ok", text: said });
       refresh?.();
@@ -229,6 +237,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   }
 
   const count = full.length;
+  // Messages to a person: their first message and the follow-ups since, from the whole list.
+  const summary = initial.history ? messageSummary(sent) : null;
   return (
     <section id="intro" aria-labelledby="intro-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 id="intro-h" className="text-sm font-semibold">
@@ -363,17 +373,25 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       {sent.length ? (
         <div className="space-y-1">
           <h3 className="text-xs font-semibold text-neutral-500">{W.sentList}</h3>
+          {summary ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.summary(day(summary.first.at), summary.first.channel, summary.followUps)}</p> : null}
           <ul className="space-y-1">
             {sent.map((s) => (
-              <li key={s.at}>
+              <li key={s.id}>
                 <details>
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
+                    {initial.history ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
-                    {s.drafted ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
+                    {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
                   </summary>
                   <div className="mt-1 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900">
-                    {s.subject ? `${s.subject}\n\n` : ""}
-                    {withPrivacy(s.body, s.privacyLine)}
+                    {hasWords(s) ? (
+                      <>
+                        {s.subject ? `${s.subject}\n\n` : ""}
+                        {withPrivacy(s.body, s.privacyLine)}
+                      </>
+                    ) : (
+                      W.noWords
+                    )}
                   </div>
                 </details>
               </li>

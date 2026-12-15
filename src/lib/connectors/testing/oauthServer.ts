@@ -45,6 +45,8 @@ export interface FakeOAuthOptions {
   refreshRefused?: boolean;
   /** A refresh is answered with this status and body instead. */
   refreshAnswer?: { status: number; body: unknown };
+  /** The code swap is answered with this status and body instead. */
+  exchangeAnswer?: { status: number; body: unknown };
   /** Seconds an access token lasts; null leaves expires_in out. */
   expiresIn?: number | null;
   /** The code swap gives no refresh token. */
@@ -142,6 +144,7 @@ export function fakeOAuthServer(opts: FakeOAuthOptions) {
     }
     if (u.pathname === "/token" && init.method === "POST") {
       if (form.grant_type === "authorization_code") {
+        if (opts.exchangeAnswer) return json(opts.exchangeAnswer.body, opts.exchangeAnswer.status);
         const issued = codes.get(form.code ?? "");
         codes.delete(form.code ?? "");
         if (!issued || issued.clientId !== form.client_id || issued.redirectUri !== form.redirect_uri) return json({ error: "invalid_grant" }, 400);

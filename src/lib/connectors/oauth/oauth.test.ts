@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
-import { CONNECTOR_ERRORS, mcpKeptMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, SIGNIN_REASONS } from "../messages";
+import { CONNECTOR_ERRORS, MCP_SIGN_IN_BUSY, mcpKeptMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, SIGNIN_REASONS } from "../messages";
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, soloMcpOAuthManifest, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
@@ -22,7 +22,7 @@ vi.mock("../registry", async (importOriginal) => {
   };
 });
 
-const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import("./signIn");
+const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER, MCP_SIGN_IN_LIMIT } = await import("./signIn");
 const { discover } = await import("./discovery");
 const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
@@ -548,13 +548,44 @@ describe("keeping it fresh", () => {
     expect(again.ok && new URL(again.value.url).searchParams.get("client_id")).toBe(s.registered[1]);
   });
 
-  it("forgets it too when the server sends the person back with invalid_client", async () => {
+  it("never forgets it for an error on the way back, which anyone can type, only for the token endpoint's own refusal", async () => {
     const s = server();
-    const denied = await signIn(A, adminA, s, { approve: { error: "invalid_client" } });
-    expect(denied.done).toMatchObject({ ok: false, reason: "provider_stopped" });
-    expect(control.dump("connector_oauth_clients")).toEqual([]);
+    for (const error of ["invalid_client", "unauthorized_client"]) {
+      const denied = await signIn(A, adminA, s, { approve: { error } });
+      expect(denied.done).toMatchObject({ ok: false, reason: "provider_stopped" });
+    }
+    expect(control.dump("connector_oauth_clients")).toHaveLength(1);
     await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
-    expect(s.registered).toHaveLength(2);
+    expect(s.registered).toHaveLength(1);
+  });
+
+  it("forgets it when the token endpoint refuses the client while swapping the code", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", exchangeAnswer: { status: 401, body: { error: "invalid_client" } } });
+    expect((await signIn(A, adminA, s)).done).toMatchObject({ ok: false, reason: "provider_exchange_failed" });
+    expect(control.dump("connector_oauth_clients")).toEqual([]);
+  });
+
+  it("limits how many sign ins one brand starts, with plain words, before anything is found or registered", async () => {
+    const s = server();
+    const asked: Array<[string, unknown]> = [];
+    const busy = { ...deps(s), limit: async (subject: string, config: unknown) => (asked.push([subject, config]), true) };
+    expect(await startMcpSignIn(A, adminA, M.id, {}, HEADERS, busy)).toMatchObject({ ok: false, status: 429, error: "rate_limited", message: MCP_SIGN_IN_BUSY });
+    expect(asked).toEqual([["tenant:ten_a", MCP_SIGN_IN_LIMIT]]);
+    expect(MCP_SIGN_IN_LIMIT).toMatchObject({ burstLimit: 5, hourlyLimit: 30 });
+    expect(s.seen).toEqual([]);
+    expect(s.registered).toEqual([]);
+    expect(db.dump("data_connection_states")).toEqual([]);
+  });
+
+  it("checks the switch on the way back before anything else, an error from the server included", async () => {
+    const s = server();
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    if (!started.ok) throw new Error("not started");
+    const query = s.approve(started.value.url, { error: "access_denied" });
+    vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
+    const cookieHeader = `${started.value.cookie.name}=${started.value.cookie.value}`;
+    expect(await finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader }, deps(s))).toMatchObject({ ok: false, reason: "connector_off" });
+    expect(db.dump("data_connection_states")).toHaveLength(1);
   });
 
   it("refreshes at once and tries again when the MCP server refuses a token that hasn't run out", async () => {

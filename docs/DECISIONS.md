@@ -36,8 +36,12 @@ vendor by hand.
    `/api/connectors/oauth/client/<connector>` from its configured origin, one per connector; else
    registration on the spot, kept in
    the control database (`connector_oauth_clients`) once per connector, issuer and redirect address
-   for every brand, never once per sign in, and registered again after 90 days or when the server
-   no longer knows it. The last two are public clients with PKCE S256: no new key.
+   for every brand, never once per sign in, and registered again after 90 days or when the server's
+   token endpoint says it no longer knows it (on the code swap or a refresh). An `error` on the way
+   back never forgets it: a server must not send people back for a client it doesn't know, and
+   anyone can type that address, so it would let one brand's admin make the copy register again and
+   again. A brand starts at most 5 sign ins a minute and 30 an hour (`MCP_SIGN_IN_LIMIT`). The last
+   two are public clients with PKCE S256: no new key.
 4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
    state, the browser cookie, the single use state record and PKCE. The state record also keeps
    what discovery found and the redirect address it used, so the code is swapped only at the token

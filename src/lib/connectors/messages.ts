@@ -123,6 +123,9 @@ export function signedInAccountGoneMessage(name: string, noun: string, picks = t
   return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can${picks ? `, or choose another ${noun}` : ""}.`;
 }
 
+/** A sign in to an MCP server refused at its start: this brand started too many just now (ADR-0046). */
+export const MCP_SIGN_IN_BUSY = "Too many sign ins were started for this brand just now. Wait a few minutes, then start again.";
+
 /** A live read on a sign in to an MCP server that hasn't chosen what it reads yet (account_needed), in the tool's word for it. */
 export const signedInAccountNeededMessage = (noun: string) => `Choose which ${noun} this connection reads first.`;
 

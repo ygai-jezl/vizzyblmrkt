@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { changeDataConnection, consumeConnectionState, createConnectionState, createDataConnection, forTenant, STATE_VALID_MS, type TenantContext } from "@/lib/tenant";
+import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { generatePkce } from "@/lib/social/x/oauth";
 import type { DataConnection, McpOAuthGrant } from "@/lib/types/dataConnection";
@@ -8,7 +9,7 @@ import { can, type ConnectorActor } from "../grants";
 import { VERIFY_HOOKS } from "../handlers";
 import { healthyAt } from "../health";
 import { mcpOAuthOf, type McpOAuth } from "../manifest";
-import { connectorMessage, SIGNIN_REASONS, type SignInReason } from "../messages";
+import { connectorMessage, MCP_SIGN_IN_BUSY, SIGNIN_REASONS, type SignInReason } from "../messages";
 import { getConnector, knownConnector } from "../registry";
 import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
@@ -68,10 +69,14 @@ function pathOf(url: string): string {
 /** The start's words when this copy's own client for the connector was registered with another server than the one found. */
 export const CLIENT_OTHER_SERVER = "This copy of YouGrow has its own app for this tool, set up for another sign in server than the one the tool names now, so nothing was started. Ask whoever runs it to check.";
 
-/** A callback's `error` that means the server doesn't know or won't take the client. */
-const CLIENT_REFUSED: ReadonlySet<string> = new Set(["invalid_client", "unauthorized_client"]);
+/**
+ * How many sign ins one brand may start, across its MCP connectors: a few a minute, and enough an
+ * hour for a team signing in to several tools. Each start may register a client at the vendor, so
+ * a loop of starts can't turn into a flood of registrations there.
+ */
+export const MCP_SIGN_IN_LIMIT: RateLimitConfig = { prefix: "connector_mcp_signin", burstLimit: 5, hourlyLimit: 30 };
 
-const refused = (status: 400 | 403 | 404 | 409 | 502 | 503, error: string, message?: string): ServiceResult<never> => ({ ok: false, status, error, ...(message ? { message } : {}) });
+const refused = (status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, message?: string): ServiceResult<never> => ({ ok: false, status, error, ...(message ? { message } : {}) });
 
 /** Whether a connector signs in to its MCP server with OAuth, on this copy now. */
 export function isMcpSignInConnector(connectorId: string): boolean {
@@ -86,6 +91,8 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   if (actor.kind !== "human" || !actor.uid || !can(actor, "connect")) return refused(403, "forbidden");
   const method = mcpOAuthOf(m);
   if (!method || !isMcpOAuthEnabled()) return refused(400, "method_not_supported");
+  const limit = deps.limit ?? ((subject: string, config: RateLimitConfig) => isRateLimited(subject, config));
+  if (await limit(`tenant:${ctx.tenantId}`, MCP_SIGN_IN_LIMIT)) return refused(429, "rate_limited", MCP_SIGN_IN_BUSY);
   const parsed = StartBodySchema.safeParse(body ?? {});
   if (!parsed.success) return refused(400, "invalid_input");
   if (!isVaultConfigured()) return refused(503, "vault_unconfigured", connectorMessage("vault_unconfigured"));
@@ -184,11 +191,13 @@ export async function finishMcpSignIn(
   if (!verifier || !sameText(cookieNonce, state.n)) return fail("wrong_browser");
 
   const stateId = stateIdOf(state.n);
+  if (!isMcpOAuthEnabled()) return fail("connector_off");
   const providerError = input.query.get("error");
   if (providerError) {
-    const ended = await consumeConnectionState(ctx, stateId, { connectorId: state.c, uid, organisationId: null }, now, deps.db).catch(() => null);
-    // The server says it doesn't know the client: a client registered on the spot is forgotten, so the next sign in registers again.
-    if (ended?.ok && ended.state.oauth && CLIENT_REFUSED.has(providerError)) await forgetRegisteredOnTheSpot(state.c, ended.state.oauth, deps);
+    // The state is used up. An `error` here is never taken as the server refusing the client (a
+    // server must not send people back for a client it doesn't know, and anyone can type this
+    // address): only the token endpoint's own refusal forgets a client registered on the spot.
+    await consumeConnectionState(ctx, stateId, { connectorId: state.c, uid, organisationId: null }, now, deps.db).catch(() => null);
     return fail(providerError === "access_denied" ? "provider_denied" : "provider_stopped");
   }
   const m = getConnector(state.c);

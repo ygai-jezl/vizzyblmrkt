@@ -278,6 +278,28 @@ describe("switches, brands and erase", () => {
   });
 });
 
+describe("two records of one investor joined", () => {
+  it("stays whole only when the record joined in shows no contact before, by the same rule as I sent it", async () => {
+    const { joinIntoContact } = await import("@/lib/tenant");
+    const { w, jo, deps } = await world();
+    await sentRequest(w.ctx, { personId: jo, channel: "linkedin" }, deps());
+    const quiet = await w.add({ email: "jo.quiet@example.test", stage: "research" });
+    expect(await joinIntoContact(w.ctx, { from: quiet, to: jo }, { db })).toMatchObject({ outcome: "joined" });
+    expect((await readMessages(w.ctx, jo, { db })).complete).toBe(true);
+    const touched = await w.add({ email: "jo.other@example.test", lastTouch: "2026-10-01" });
+    expect(await joinIntoContact(w.ctx, { from: touched, to: jo }, { db })).toMatchObject({ outcome: "joined" });
+    const after = await readMessages(w.ctx, jo, { db });
+    expect([after.complete, after.messages.length]).toEqual([false, 1]);
+  });
+
+  it("is never whole when a message is older than where the history says it starts", async () => {
+    const { w, jo, deps } = await world();
+    await sentRequest(w.ctx, { personId: jo, channel: "linkedin" }, deps());
+    db.seed("contacts", jo, { ...(db.raw("contacts", jo) as object), raiseMessages: { since: LATER.toISOString(), complete: true } });
+    expect((await readMessages(w.ctx, jo, { db })).complete).toBe(false);
+  });
+});
+
 describe("Vizzy's read of the person", () => {
   type Intro = { sent: Array<{ channel: string; text: string | null; first: boolean; changedVizzysDraft: boolean | null }>; firstMessage: unknown; keptSince: string | null; messagesKept: number };
 

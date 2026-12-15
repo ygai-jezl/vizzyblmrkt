@@ -477,3 +477,55 @@ describe("processPersonRepointJob and the team's field values", () => {
     expect(w.db.dump("ontology_events").filter((e) => e.tenantId === "ten_demo" && e.personId === FORMER)).toHaveLength(0);
   });
 });
+
+describe("processPersonRepointJob and the messages the team recorded", () => {
+  const FORMER = personIdForAddress("ten_demo", "ada@old.example.com")!;
+  const BY = { type: "member" as const, id: "uid_1" };
+  const AT = "2026-11-20T09:00:00.000Z";
+  const PLAN = "fld_000000000001";
+
+  async function messagesWorld(a: { values: boolean; owesSync: boolean }) {
+    const db = new FakeFirestore();
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_demo", kind: "custom", status: "active" });
+    db.seed("product_users", "pu_1", { tenantId: "ten_demo", connectionId: "pcn_1", status: "active", emailNormalized: "ada@new.example.com" });
+    let o = 0;
+    const change: FieldListChange = { op: "add", label: "Plan", type: "select", options: ["Starter", "Pro"] };
+    const r = await saveFieldListChange(ctx, "person", { baseRev: 0, change, by: BY, nowIso: AT, newFieldId: () => PLAN, newOptionId: () => `opt_${String((o += 1)).padStart(8, "0")}` }, db);
+    if (!r.ok) throw new Error(r.error);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, {
+      tenantId: "ten_demo",
+      contactKey: "ada@old.example.com",
+      consentStatus: "none",
+      campaigns: [],
+      memberOf: a.owesSync ? ["all", "product:any", "product:pcn_1"] : [],
+      ...(a.owesSync ? { needsSync: true } : {}),
+      fields: a.values ? { [PLAN]: "opt_00000002" } : {},
+      raiseMessages: { since: AT, complete: true },
+    });
+    db.seed("person_messages", "pm_former000000000001", { tenantId: "ten_demo", personId: FORMER, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "uid_1" });
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: FORMER as ContactPersonId, repoint: "pending", kind: "record.repointed", createdAt: new Date(T).toISOString() });
+    db.seed("email_jobs", "pr_1", { tenantId: "ten_demo", type: "person_repoint", status: "processing", payload: { productUserId: "pu_1" } });
+    return db;
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    [true, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ])("move to the person they are now and let the record left behind go (values %s, owes its sync %s)", async (values, owesSync) => {
+    const db = await messagesWorld({ values, owesSync });
+    const job = (await forTenant(ctx, db).emailJobs.getById("pr_1")) as EmailJob;
+    await processPersonRepointJob(ctx, job, db, { now: () => T });
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+    expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: true });
+  });
+});

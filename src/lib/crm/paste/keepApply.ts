@@ -530,9 +530,10 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       await twice(() => moveListEntries(ctx, { from: liId, to: f.personId, nowIso }, { db: deps.db })).catch((err) =>
         console.warn(`[paste] list entries didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
-      // The messages the team recorded to them too (person_messages), whatever any switch says, with
-      // where their history started as their record had it before the join took it.
-      await twice(() => movePersonMessages(ctx, { from: liId, to: f.personId, fromStart: before?.raiseMessages ?? null }, { db: deps.db })).catch((err) =>
+      // The join moved the messages the team recorded to them (person_messages) with it. Any written
+      // as it ran follow now, judged by their record as it was; if the person was erased meanwhile,
+      // they go too.
+      await twice(() => movePersonMessages(ctx, { from: liId, to: f.personId, fromRecord: (before as unknown as Record<string, unknown> | null) ?? null, eraseIfNobody: true }, { db: deps.db })).catch((err) =>
         console.warn(`[paste] messages didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
       await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);

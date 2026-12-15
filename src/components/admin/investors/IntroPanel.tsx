@@ -214,7 +214,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ? { channel }
           : {};
     // No version: the server records the deck as it is now, also when Vizzy tuned it after this page loaded.
-    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | SentMessageView | null; complete?: boolean | null }>("/api/admin/raise/said/sent", {
+    const r = await post<{ stage?: string | null; deckSent?: string | null; kept?: boolean; intro?: RaiseIntroSent | SentMessageView | null; complete?: boolean | null; since?: string | null }>("/api/admin/raise/said/sent", {
       personId: ctx.personId,
       ...(deck ? { docId: deck.id } : {}),
       ...words,
@@ -227,12 +227,13 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       if (r.data.intro) {
         const intro = r.data.intro;
         dropPending();
-        // Whole only where this panel can show it: this send was their first, or the panel already
-        // held their whole list. A list loaded before someone else's first send waits for a reload.
-        const known = "first" in intro && intro.first ? true : complete && sent.length > 0;
-        const whole = initial.history && !!(r.data.complete ?? complete) && known;
+        // Whole only where this panel holds their first message: a whole history starts at it, so the
+        // oldest here must be from that moment. A list loaded before someone else's send, or before
+        // a join brought older messages, marks none until a reload.
+        const list = [intro, ...sent];
+        const whole = initial.history && !!r.data.complete && !!r.data.since && list[list.length - 1]!.at === r.data.since;
         if (initial.history) setComplete(whole);
-        setSent((cur) => sentViews([intro, ...cur], whole));
+        setSent(sentViews(list, whole));
         // The server cleared the draft when words went, or when the send named it.
         if (draft && (!initial.history || hasWords(intro) || draft.id)) {
           setDraft(null);

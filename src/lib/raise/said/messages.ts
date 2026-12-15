@@ -92,11 +92,11 @@ export interface SentMessageInput {
  * whether this one is their first, or null when the switch is off, they aren't this brand's, or the
  * write failed (never throws: Stage and Last touch are already saved).
  */
-export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<{ message: PersonMessage; complete: boolean; first: boolean } | null> {
+export async function keepMessage(ctx: TenantContext, personId: string, w: SentMessageInput, deps: MessageDeps): Promise<{ message: PersonMessage; complete: boolean; first: boolean; since: string } | null> {
   if (!isRaiseMessageHistoryEnabled()) return null;
   const words = w.body.trim().length > 0;
   // Set inside the transaction, which may run more than once: the last run's decision stands.
-  const out: { paired: RaiseIntroDraft | null; complete: boolean; first: boolean } = { paired: null, complete: false, first: false };
+  const out: { paired: RaiseIntroDraft | null; complete: boolean; first: boolean; since: string } = { paired: null, complete: false, first: false, since: deps.nowIso };
   try {
     const message = await recordPersonMessage(
       ctx,
@@ -111,6 +111,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
         const start = c.raiseMessages ? null : { since: deps.nowIso, complete: !w.touchedBefore && kept.sent.length === 0 };
         out.paired = paired;
         out.complete = (c.raiseMessages ?? start)!.complete;
+        out.since = (c.raiseMessages ?? start)!.since;
         out.first = !!start?.complete;
         const made = keptMade(paired?.made);
         return {
@@ -146,7 +147,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
       const email = w.channel === "email";
       await countDraftOutcome(ctx, d.made, { draft: email ? `${d.offered.subject}\n${d.offered.body}` : d.offered.body, final: email ? `${message.subject}\n${w.body}` : w.body }, { db: deps.db, now: new Date(deps.nowIso) });
     }
-    return { message, complete: out.complete, first: out.first };
+    return { message, complete: out.complete, first: out.first, since: out.since };
   } catch (err) {
     console.warn(`[raise] message for ${ctx.tenantId} not kept:`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return null;
@@ -180,10 +181,12 @@ export async function readMessages(ctx: TenantContext, personId: string, deps: {
     if (!byId.has(m.id)) byId.set(m.id, m);
   }
   const start = contact?.raiseMessages ?? null;
-  // A read that reached its limit may have left the oldest out, and an intro kept before the store
-  // started means something went before it.
-  const complete = !!start?.complete && stored.length < PERSON_MESSAGES_READ && kept.every((s) => s.at >= start.since);
-  return { messages: [...byId.values()].sort(newestFirst), complete, since: start?.since ?? null };
+  // A read that reached its limit may have left the oldest out, an intro kept before the store
+  // started means something went before it, and a whole history starts with its first message.
+  const messages = [...byId.values()].sort(newestFirst);
+  const oldest = messages[messages.length - 1];
+  const complete = !!start?.complete && stored.length < PERSON_MESSAGES_READ && kept.every((s) => s.at >= start.since) && (!oldest || oldest.at === start.since);
+  return { messages, complete, since: start?.since ?? null };
 }
 
 /** Erase a person's messages, whatever the switch says (the person's erase, and a record a product user left). The count deleted. */

@@ -18,6 +18,7 @@ import { closeDeckDraft } from "@/lib/agentRecord/deckDrafts";
 import { keepSent, SentWordsShape } from "./kept";
 import { keepMessage } from "./messages";
 import type { SentMessageView } from "./messageView";
+import { touchedOn } from "./touched";
 
 /**
  * I sent it (RAISE_REASONS_ENABLED, decision 5): the admin sent the intro themselves, so in one write
@@ -128,7 +129,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   // Messages to a person: one message for every I sent it, words or not (never throws).
   // What their record showed before this send: a touch, a deck or a stage past the first means a
   // message may have gone before, so the oldest kept is not called their first.
-  const touchedBefore = !!values[lastTouch.key] || !!values[deckSent.key] || role !== "open";
+  const touchedBefore = touchedOn(rf, values);
   const kept = history
     ? await keepMessage(
         ctx,
@@ -152,7 +153,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
       stage: moveStage ? forward!.label : null,
       lastTouch: changes[lastTouch.key],
       deckSent: deck ? deck.value : null,
-      ...(history ? { kept: !!message, intro: shown, complete: kept?.complete ?? null } : isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
+      ...(history ? { kept: !!message, intro: shown, complete: kept?.complete ?? null, since: kept?.since ?? null } : isRaiseIntroKeepEnabled() && w.body?.trim() ? { kept: !!intro, intro } : {}),
     },
   };
 }

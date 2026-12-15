@@ -187,7 +187,7 @@ describe("page addresses proven by a tag", () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
     const w = await tagged();
     expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toMatchObject({ ok: true });
-    await w.db.collection("tenants").doc("ten_A").update({ pageTagOrigins: [] });
+    w.db.seed("tenants", "ten_A", { ...w.db.raw("tenants", "ten_A"), pageTagOrigins: [] });
     expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toMatchObject({ ok: true });
     forgetBrandOrigins("ten_A");
     expect(await checkPageRequest(pageReq(w.keyId, TAGGED), { campaignId: "spring", db: w.db, nowMs: NOW })).toEqual({ ok: false, error: "origin_not_verified" });

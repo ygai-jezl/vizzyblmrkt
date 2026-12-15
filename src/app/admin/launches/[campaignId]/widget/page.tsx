@@ -7,7 +7,7 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageAddress } from "@/lib/sites/pages/admin";
@@ -100,7 +100,7 @@ export default async function LaunchWidgetPage({
         ]}
         initialCampaignId={campaign.id}
         siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
-        anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), ...(editor ? { editor } : {}) } : undefined}
+        anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
         languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
       />
     </div>

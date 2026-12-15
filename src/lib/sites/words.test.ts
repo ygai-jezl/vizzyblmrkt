@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { MAX_TAG_ADDRESSES, TAG_DROP_REASONS, TAG_RESULTS } from "@/lib/types/pageTag";
+import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
 function allWords(): Array<[string, string]> {
   return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(SITE_PAGE_WORDS).map(([k, v]): [string, string] => [`site page ${k}`, v]), ...Object.entries(SITE_PAGE_ERRORS).map(([k, v]): [string, string] => [`site page error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x])))];
 }
+
+/** Every string in a nested words object, with where it sits. */
+function nested(prefix: string, words: object): Array<[string, string]> {
+  return Object.entries(words).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`${prefix} ${k}`, v]] : nested(`${prefix} ${k}`, v as object)));
+}
+
+describe("Page addresses' words", () => {
+  it("use no dashes as punctuation and none of the AI tells", () => {
+    for (const [where, text] of [...nested("page address", PAGE_ADDRESS_WORDS), ...nested("page address error", PAGE_ADDRESS_ERRORS)]) {
+      expect(dashesIn(text), where).toEqual([]);
+      expect(aiTellsIn(text), where).toEqual([]);
+    }
+  });
+
+  it("say what every check found and why every address stopped", () => {
+    for (const r of TAG_RESULTS) expect(PAGE_ADDRESS_WORDS.results[r], r).toMatch(/\.$/);
+    for (const r of TAG_DROP_REASONS) expect(PAGE_ADDRESS_WORDS.dropped[r], r).toMatch(/\.$/);
+  });
+
+  it("name the real limit on addresses", () => {
+    expect(PAGE_ADDRESS_ERRORS.too_many).toContain(String(MAX_TAG_ADDRESSES));
+  });
+});
 
 describe("the waitlist on any page's words", () => {
   it("use no dashes as punctuation and none of the AI tells", () => {

@@ -11,7 +11,6 @@ import {
   recheckPageAddress,
   removePageAddress,
 } from "./pageAddresses";
-import { tagHtml } from "./tagVerify";
 
 // A brand's page addresses proven by a tag: add, check, remove, and the audit line for each change.
 
@@ -52,9 +51,8 @@ function world() {
 
 const withTag = (tag: string) => async () => `<html><head>${tag}</head><body></body></html>`;
 
-async function grants(db: FakeFirestore) {
-  const snap = await db.collection("domain_grants").get();
-  return snap.docs.map((d) => d.data()).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+function grants(db: FakeFirestore) {
+  return db.dump("domain_grants").sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
 }
 
 describe("addPageAddress", () => {
@@ -102,8 +100,8 @@ describe("checkPageAddress", () => {
     const r = await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read });
     expect(r).toMatchObject({ ok: true, result: "found", address: { state: "proven", provenAt: T1 } });
     expect(read).toHaveBeenCalledWith(ORIGIN);
-    expect(await grants(db)).toEqual([{ tenantId: "ten_a", host: "fernhill.base44.app", action: "grant", method: "page_tag", actorUid: "u_admin", createdAt: T1 }]);
-    const brand = (await db.collection("tenants").doc("ten_a").get()).data();
+    expect(grants(db)).toEqual([{ tenantId: "ten_a", host: "fernhill.base44.app", action: "grant", method: "page_tag", actorUid: "u_admin", createdAt: T1 }]);
+    const brand = db.raw("tenants", "ten_a");
     expect(brand?.pageTagOrigins).toEqual([ORIGIN]);
     expect(brand?.allowedOrigins).toEqual(["https://fernhill.example"]);
   });
@@ -113,7 +111,7 @@ describe("checkPageAddress", () => {
     expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: async () => `<head></head><body>${tag}</body>` })).toMatchObject({ result: "not_in_head", address: { state: "pending" } });
     expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: withTag("") })).toMatchObject({ result: "missing", address: { state: "pending" } });
     expect(await checkPageAddress(ctxA, ORIGIN, { db, now: T1, read: async () => null })).toMatchObject({ result: "unreachable", address: { state: "pending" } });
-    expect(await grants(db)).toEqual([]);
+    expect(grants(db)).toEqual([]);
   });
 
   it("never proves it with another brand's tag", async () => {
@@ -130,7 +128,7 @@ describe("checkPageAddress", () => {
     await checkPageAddress(ctxB, ORIGIN, { db, now: T1, read: withTag(b!.tag) });
     const r = await checkPageAddress(ctxA, ORIGIN, { db, now: T2, read: withTag(`${tag}${b!.tag}`) });
     expect(r).toMatchObject({ result: "taken", address: { state: "dropped", droppedWhy: "taken" } });
-    expect((await db.collection("tenants").doc("ten_a").get()).data()?.pageTagOrigins).toEqual([]);
+    expect(db.raw("tenants", "ten_a")?.pageTagOrigins).toEqual([]);
   });
 
   it("checks only the brand's own addresses", async () => {
@@ -150,7 +148,7 @@ describe("recheckPageAddress", () => {
     const claim = async () => (await import("@/lib/tenant")).readPageTagClaims("ten_a", db).then((c) => c[0]!);
     expect((await recheckPageAddress("ten_a", await claim(), { db, now: T2, read: withTag("") }))?.claim).toMatchObject({ state: "proven", misses: 1 });
     expect((await recheckPageAddress("ten_a", await claim(), { db, now: T3, read: withTag("") }))?.claim).toMatchObject({ state: "dropped", droppedWhy: "tag_gone" });
-    expect((await grants(db)).map((g) => [g.action, g.actorUid ?? null])).toEqual([["grant", "u_admin"], ["revoke", null]]);
+    expect((grants(db)).map((g) => [g.action, g.actorUid ?? null])).toEqual([["grant", "u_admin"], ["revoke", null]]);
   });
 });
 
@@ -163,14 +161,14 @@ describe("removePageAddress", () => {
     expect(await removePageAddress(ctxB, ORIGIN, { db, now: T2 })).toEqual({ ok: false, error: "not_found" });
     expect(await removePageAddress(ctxA, ORIGIN, { db, now: T2 })).toEqual({ ok: true });
     expect(await listPageAddresses(ctxA, { db })).toEqual([]);
-    expect((await grants(db)).map((g) => g.action)).toEqual(["grant", "revoke"]);
+    expect((grants(db)).map((g) => g.action)).toEqual(["grant", "revoke"]);
   });
 
   it("removes a pending address with no grant line", async () => {
     const db = world();
     await addPageAddress(ctxA, ORIGIN, { db, now: T0 });
     expect(await removePageAddress(ctxA, ORIGIN, { db, now: T1 })).toEqual({ ok: true });
-    expect(await grants(db)).toEqual([]);
+    expect(grants(db)).toEqual([]);
   });
 });
 

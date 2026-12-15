@@ -190,6 +190,27 @@ export const ConnectionSourceSchema = z
   .strict();
 export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
 
+/**
+ * How a connection signed in to an MCP server with OAuth (ADR-0046) refreshes and revokes: the
+ * authorization server found when it signed in (its issuer, compared exactly, and its token and
+ * revocation endpoints), the client YouGrow signed in as (registered ahead, a client metadata
+ * document, or registered on the spot) and how that client proves itself, and the MCP server the
+ * tokens are for (the resource). None of it is secret: the tokens are sealed in `secrets`, and a
+ * registered client's secret stays in the deployment's Secret Manager.
+ */
+export const McpOAuthGrantSchema = z
+  .object({
+    issuer: z.string().url().max(500),
+    tokenEndpoint: z.string().url().max(500),
+    revocationEndpoint: z.string().url().max(500).nullable(),
+    clientId: z.string().min(1).max(1000),
+    client: z.enum(["registered", "cimd", "dcr"]),
+    auth: z.enum(["none", "client_secret_post", "client_secret_basic"]),
+    resource: z.string().url().max(500),
+  })
+  .strict();
+export type McpOAuthGrant = z.infer<typeof McpOAuthGrantSchema>;
+
 export const DataConnectionSchema = z.object({
   id: z.string().regex(DATA_CONNECTION_ID_RE),
   tenantId: z.string(),
@@ -220,6 +241,8 @@ export const DataConnectionSchema = z.object({
   refresh: RefreshLeaseSchema.optional(),
   /** A shared connection's Google address. Unset for the other methods. It holds no secret. */
   serviceAccount: ServiceAccountSchema.nullable().optional(),
+  /** An MCP server's OAuth sign in (ADR-0046): where it refreshes and revokes. Unset for the other methods. */
+  oauth: McpOAuthGrantSchema.optional(),
   health: ConnectionHealthSchema,
   /** Set while an admin has paused it. */
   pausedAt: z.string().nullable(),
@@ -292,6 +315,8 @@ export interface DataConnectionState {
   organisationId?: string | null;
   /** The organisation's connection being signed in again (`ocn_`), or null. */
   sourceId?: string | null;
+  /** For a sign in to an MCP server (ADR-0046): the server, issuer and client found when it started. */
+  oauth?: McpOAuthGrant;
   createdAt: string;
   expiresAt: string;
   usedAt: string | null;

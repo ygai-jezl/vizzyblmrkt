@@ -428,6 +428,8 @@ export type { BrandMoveCheck, BrandMoveRefusal, OrganisationContext, VerifiedPer
 // Connected data sign in states: made at Sign in, claimed once by the callback, then deleted.
 export { createConnectionState, consumeConnectionState, STATE_VALID_MS } from "./dataConnectionStates";
 export type { NewConnectionState, StoredConnectionState, ConsumeOutcome } from "./dataConnectionStates";
+export { CONNECTOR_OAUTH_CLIENTS, CLIENT_KEEP_DAYS, getConnectorOAuthClient, keepConnectorOAuthClient, forgetConnectorOAuthClient } from "./connectorOAuthClients";
+export type { ConnectorOAuthClient } from "./connectorOAuthClients";
 // Emailed codes and links for password sign-in: one hashed code and one hashed link per account,
 // each checked in a transaction.
 export {

@@ -1994,6 +1994,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Sign in to a vendor's MCP server with OAuth instead of a pasted key: discovery, a client of
+  # our own (pre-registered, client metadata document or registration), refresh and revoke
+  # (ADR-0046; needs CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED). No connector uses it yet.
+  - variable: CONNECTOR_MCP_OAUTH_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Vizzybl, an AI answers tool, read from its MCP server with an API key: AI share of voice,
   # monitored prompts and the pages AI answers cite (needs CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED).
   - variable: CONNECTOR_VIZZYBL_ENABLED

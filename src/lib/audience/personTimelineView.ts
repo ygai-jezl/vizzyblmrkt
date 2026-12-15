@@ -29,8 +29,9 @@ import { readListsSetting } from "@/lib/lists/definitions";
 import { LIST_TIMELINE } from "@/lib/lists/words";
 import { LIST_STAGE_FIELD } from "@/lib/ontology/events";
 import type { ListDefinition } from "@/lib/types/list";
-import { isRaiseIntroKeepEnabled } from "@/lib/raise/said/flags";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
+import { listMessages } from "@/lib/raise/said/messages";
 import { withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
 
@@ -38,7 +39,7 @@ import { INTRO_WORDS } from "@/lib/raise/said/words";
  * One person's timeline (AUDIENCE_TIMELINE_ENABLED), newest first, a page at a time: what their
  * event history holds (being added, consent, field changes, their stage, product, launch and
  * quiet moves, Vizzy's suggestions, the investor board's follow-ups) beside their sign-ups, the emails their launches sent,
- * their voice chats and the intros sent to them (RAISE_INTRO_KEEP_ENABLED), which stay in their own stores. Each product's own story (what they did in
+ * their voice chats and the intros sent to them (RAISE_INTRO_KEEP_ENABLED; every message recorded with I sent it, as the first message or a follow-up, with RAISE_MESSAGE_HISTORY_ENABLED), which stay in their own stores. Each product's own story (what they did in
  * it, its journeys and emails) stays on that product's part of the page, so it isn't repeated.
  *
  * Paging follows the event history: a page is its next events, plus whatever else falls between
@@ -439,11 +440,20 @@ async function besideEntries(ctx: TenantContext, contact: Contact, names: Names,
     if (e) out.push(e);
   }
   // Intros the team sent them, kept on their record by I sent it (RAISE_INTRO_KEEP_ENABLED). Their
-  // words are for admins, as on the Intro panel; the rest of the team sees that one went.
-  if (isRaiseIntroKeepEnabled()) {
+  // words are for admins, as on the Intro panel; the rest of the team sees that one went. With
+  // RAISE_MESSAGE_HISTORY_ENABLED, every message from their own store, the oldest as their first.
+  const wordsOf = (s: { subject: string; body: string; privacyLine: string | null }) => {
+    const words = introWords ? `${s.subject ? `${s.subject}. ` : ""}${withPrivacy(s.body, s.privacyLine)}`.replace(/\s+/g, " ").trim() : "";
+    return words.length > INTRO_DETAIL_MAX ? `${words.slice(0, INTRO_DETAIL_MAX - 1).trimEnd()}…` : words || null;
+  };
+  if (isRaiseMessageHistoryEnabled()) {
+    const messages = await listMessages(ctx, contact.id, { db, contact }).catch(() => []);
+    for (const [i, m] of messages.slice(0, BESIDE_MAX).entries()) {
+      out.push({ id: `message:${m.id}`, at: m.at, kind: "intro", text: INTRO_WORDS.messageTimeline(i === messages.length - 1, m.channel), detail: m.body.trim() ? wordsOf(m) : null });
+    }
+  } else if (isRaiseIntroKeepEnabled()) {
     for (const [i, s] of keptOf(contact).sent.entries()) {
-      const words = introWords ? `${s.subject ? `${s.subject}. ` : ""}${withPrivacy(s.body, s.privacyLine)}`.replace(/\s+/g, " ").trim() : "";
-      out.push({ id: `intro:${i}:${s.at}`, at: s.at, kind: "intro", text: INTRO_WORDS.sentTimeline(s.channel), detail: words.length > INTRO_DETAIL_MAX ? `${words.slice(0, INTRO_DETAIL_MAX - 1).trimEnd()}…` : words || null });
+      out.push({ id: `intro:${i}:${s.at}`, at: s.at, kind: "intro", text: INTRO_WORDS.sentTimeline(s.channel), detail: wordsOf(s) });
     }
   }
   // One form of time, so they order with the event history's.

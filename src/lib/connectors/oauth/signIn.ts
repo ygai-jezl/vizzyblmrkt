@@ -53,6 +53,9 @@ export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
   controlDb?: FirestoreLike;
 }
 
+/** A scope name as RFC 6749 section 3.3 allows it, short enough for a log line. */
+const SCOPE_NAME = /^[\x21\x23-\x5B\x5D-\x7E]{1,100}$/;
+
 /** A URL's path, or "" when it isn't one. */
 function pathOf(url: string): string {
   try {
@@ -229,6 +232,10 @@ export async function finishMcpSignIn(
     return fail(reason);
   };
   if (tokens.scopes && !method.auth.scopes.every((s) => tokens.scopes!.includes(s))) return dropped("provider_scope_not_granted");
+  // A wider grant than the scopes asked for is the server's own choice and is kept; the extra scope
+  // names are logged (plain scope names only, at most 10), never a token.
+  const extra = method.auth.scopes.length ? (tokens.scopes ?? []).filter((s) => !method.auth.scopes.includes(s) && SCOPE_NAME.test(s)).slice(0, 10) : [];
+  if (extra.length) (deps.log ?? ((line: string) => console.warn(line)))(`[connectors] oauth ${new URL(grant.issuer).hostname} wider_grant ${m.id} ${extra.join(" ")}`);
   if (!tokens.refreshToken) return dropped("provider_no_refresh");
   const refreshToken = tokens.refreshToken;
 

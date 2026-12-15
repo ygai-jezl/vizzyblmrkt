@@ -236,6 +236,18 @@ describe("signing in", () => {
     expect((call.params.arguments as Record<string, unknown>).company).toBe(77);
   });
 
+  it("keeps a wider grant than it asked for, and logs only the extra scope names", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", grantedScope: "read write admin" });
+    const lines: string[] = [];
+    const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    if (!started.ok) throw new Error("not started");
+    const query = s.approve(started.value.url);
+    const done = await finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` }, { ...deps(s), log: (l: string) => lines.push(l) });
+    expect(done).toMatchObject({ ok: true });
+    expect(lines).toEqual(["[connectors] oauth auth.example.test wider_grant acme-signin write admin"]);
+    expect(lines.join(" ")).not.toMatch(/made-up-(access|refresh)/);
+  });
+
   it("takes the only company by itself", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
     await signIn(A, adminA, s);

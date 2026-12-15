@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
-import { CONNECTOR_ERRORS, signedInAccountGoneMessage, SIGNIN_REASONS } from "../messages";
+import { CONNECTOR_ERRORS, mcpKeptMessage, signedInAccountGoneMessage, SIGNIN_REASONS } from "../messages";
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
-import { openConnectorSecret, VaultOpenError } from "../vault";
+import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "../vault";
 
 // The made-up connectors that sign in to their MCP servers, offered as if their switches were on.
 vi.mock("../registry", async (importOriginal) => {
@@ -33,7 +33,7 @@ const { clientMetadataDocument } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
 const { collectConnection } = await import("../collect/run");
-const { purgeConnections } = await import("../purge");
+const { purgeConnections, purgeLines } = await import("../purge");
 
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const B: TenantContext = { tenantId: "ten_b", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
@@ -410,6 +410,21 @@ describe("signing in again", () => {
   });
 });
 
+describe("signing in again while another connection uses the old client", () => {
+  it("leaves the old refresh token alone while another connection of the brand still signs in as that client", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    const s = server();
+    const { first, second } = await twoOnOneClient(s);
+    expect(first.oauth).toMatchObject({ client: "registered" });
+    // The registered client taken away: the first signs in again on the spot, the second still uses the old client.
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "");
+    expect((await signIn(A, adminA, s, { body: { connectionId: first.id } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect((await load(A, first.id)).oauth).toMatchObject({ client: "dcr" });
+    expect(s.revoked).toEqual([]);
+    expect((await load(A, second.id)).oauth).toMatchObject({ client: "registered" });
+  });
+});
+
 describe("the words for an account a sign in picks", () => {
   it("say the vendor's word for one, and leave Google's words as they were", async () => {
     const s = server();
@@ -657,7 +672,34 @@ describe("the token endpoint's refusals", () => {
   });
 });
 
+/** Two connections of brand A to the made-up connector, one per company, signed in as the same client. */
+async function twoOnOneClient(s: ReturnType<typeof server>) {
+  await signIn(A, adminA, s);
+  await pickAccount(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { account: "Cmp_1" }, deps(s));
+  await signIn(A, adminA, s);
+  await pickAccount(A, adminA, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "Cmp_2" }, deps(s));
+  const first = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+  const second = await load(A, "dcn_bbbbbbbbbbbbbbbbbbbb");
+  expect(first).toMatchObject({ account: "Cmp_1", status: "connected" });
+  expect(second).toMatchObject({ account: "Cmp_2", status: "connected" });
+  expect(second.oauth?.clientId).toBe(first.oauth?.clientId);
+  return { first, second, refreshOf: (c: typeof first) => openConnectorSecret("ten_a", c.id, REFRESH_SLOT, c.secrets[REFRESH_SLOT]!) };
+}
+
 describe("disconnecting", () => {
+  it("keeps the access at the vendor while another connection of the brand signs in as the same client, and ends it with the last", async () => {
+    const s = server();
+    const { first, second, refreshOf } = await twoOnOneClient(s);
+    // Disconnect on the first (Cancel on the picker is the same call): kept, in plain words.
+    expect(await disconnect(A, adminA, first.id, deps(s))).toMatchObject({ ok: true, value: { revoked: false, message: mcpKeptMessage("Acme Sign In") } });
+    expect(s.revoked).toEqual([]);
+    expect(await load(A, first.id)).toMatchObject({ status: "disconnected", secrets: {} });
+    expect(await check(A, adminA, second.id, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    const last = await load(A, second.id);
+    expect(await disconnect(A, adminA, second.id, deps(s))).toMatchObject({ ok: true, value: { revoked: true, message: mcpRevokedMessage("Acme Sign In") } });
+    expect(s.revoked).toEqual([refreshOf(last)]);
+  });
+
   it("revokes the refresh token at the source, and leaves another brand's connection alone", async () => {
     const s = server();
     await signIn(A, adminA, s);
@@ -694,6 +736,41 @@ describe("disconnecting", () => {
     const r = await purgeConnections(A, { connectionId: ours.id, apply: true, by: "ops", now: NOW, db, transport: s.transport, log: () => {} });
     expect(r.removed).toMatchObject([{ connectionId: ours.id, revoked: true }]);
     expect(s.revoked).toEqual([ourRefresh]);
+  });
+
+  it("keeps the access when one connection is purged alone while another signs in as the same client", async () => {
+    const s = server();
+    const { first, second, refreshOf } = await twoOnOneClient(s);
+    const purge = (connectionId: string) => purgeConnections(A, { connectionId, apply: true, by: "ops", now: NOW, db, transport: s.transport, log: () => {} });
+    const alone = await purge(first.id);
+    expect(alone.removed).toMatchObject([{ connectionId: first.id, revoked: false, atVendor: true, keptForOther: true }]);
+    expect(s.revoked).toEqual([]);
+    expect(purgeLines(alone).join("\n")).toContain("sign in NOT revoked at the vendor (another connection of this brand signs in there as the same client)");
+    // The last one purged alone ends it.
+    const last = await purge(second.id);
+    expect(last.removed).toMatchObject([{ connectionId: second.id, revoked: true, atVendor: true }]);
+    expect(s.revoked).toEqual([refreshOf(second)]);
+    expect(purgeLines(last).join("\n")).toContain("sign in revoked at the vendor");
+  });
+
+  it("revokes every one in a whole brand's purge, each with the refresh token it holds when it is stopped", async () => {
+    const s = server();
+    const { first, second, refreshOf } = await twoOnOneClient(s);
+    // While the first is revoked, the second's refresh token rotates (a refresh by another caller).
+    const newer = "made-up-refresh-newer";
+    const transport: Transport = async (url, init, limits) => {
+      if (url.endsWith("/revoke") && !s.revoked.length) {
+        await changeDataConnection(A, second.id, (cur) => ({ patch: { secrets: { ...cur.secrets, [REFRESH_SLOT]: sealConnectorSecret("ten_a", second.id, REFRESH_SLOT, newer, NOW) } }, activity: [] }), db);
+      }
+      return s.transport(url, init, limits);
+    };
+    const r = await purgeConnections(A, { apply: true, by: "ops", now: NOW, db, transport, log: () => {} });
+    expect(r.removed).toMatchObject([
+      { connectionId: first.id, revoked: true },
+      { connectionId: second.id, revoked: true },
+    ]);
+    expect(r.removed.some((x) => x.keptForOther)).toBe(false);
+    expect(s.revoked).toEqual([refreshOf(first), newer]);
   });
 
   it("says how to remove YouGrow there when the server can't revoke", async () => {

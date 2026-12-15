@@ -77,9 +77,13 @@ vendor by hand.
    or when that fails, its words are the manifest's `remove`, pressed again too. The operator purge
    revokes the same way. Tokens a refused sign in throws away after the swap (scope, no refresh
    token, the first check, the account taken, the save) are revoked too, and so is an old sign in's
-   refresh token after a sign in again for another client or server. Never while this brand keeps a
-   connection signed in as the same client at the same server: a vendor that ends a whole grant on
-   revoke would end that one too.
+   refresh token after a sign in again for another client or server. None of these revokes while
+   this brand keeps another connection to the same connector signed in as the same client at the
+   same server (`sameGrantKept`, which counts a failed check as one): a vendor that ends a whole
+   grant on revoke would end that one too. Disconnect then says the access was kept for the other
+   connection and that disconnecting the last one ends it, and a purge of that one connection says
+   it wasn't revoked. A purge of the whole brand, where every connection goes, revokes each one,
+   with the tokens its record holds when it is stopped.
 
 **Consequences.** One more connection method and one control database collection. Whether revoking
 one brand's grant also ends another brand's sign in to the same vendor account is the vendor's

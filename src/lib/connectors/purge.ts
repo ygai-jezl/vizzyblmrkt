@@ -25,7 +25,7 @@ import { eraseConnectionData, pendingWith, type SearchIndexOf } from "./erase";
 import { isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken, type GoogleDeps } from "./google";
 import { mcpOAuthOf } from "./manifest";
-import { mcpClientProof } from "./oauth/clients";
+import { mcpClientProof, sameGrantKept } from "./oauth/clients";
 import { revokeAtSource } from "./oauth/tokens";
 import { knownConnector } from "./registry";
 import { searchTextRef } from "./keys";
@@ -110,6 +110,10 @@ export interface PurgeReport {
       revoked: boolean;
       /** Revoke was on but skipped: the brand's organisation has a shared Google sign in made by the same person. */
       revokeSkipped?: true;
+      /** The sign in was to an MCP server (ADR-0046), so `revoked` is about that vendor, not Google. */
+      atVendor?: true;
+      /** An MCP sign in not revoked: purged alone, while another connection of this brand signs in there as the same client. */
+      keptForOther?: true;
       addressDeleted: boolean | null;
       snapshotsDeleted: number;
       /** Its data_signals rows deleted, its open suggestions declined as stale, and undecided questions it proposed withdrawn. */
@@ -272,7 +276,6 @@ export async function purgeConnections(
       continue;
     }
     let signIn = c.source ? null : toRevoke(ctx, c);
-    const mcpSignIn = c.source ? null : mcpToRevoke(ctx, c);
     // Google's revoke ends every grant of that account: not while the organisation's shared sign in may be that account's.
     const revokeSkipped = signIn !== null && (await organisationSignInMayShareAccount(ctx, [c.ownerUid], { db: opts.db, regionDb: opts.regionDb }));
     if (revokeSkipped) signIn = null;
@@ -300,6 +303,13 @@ export async function purgeConnections(
     // is purged whatever wrote to it meanwhile.
     const forget = forgetSigner(c);
     const since = stopped.ok ? stopped.connection : c;
+    // An MCP sign in's tokens are opened from the record as the stop left it, so a refresh since the
+    // purge began is the one revoked. Purged alone, it keeps the grant while another connection of
+    // this brand signs in there as the same client; a whole brand's purge ends them all.
+    const atVendor = !c.source && c.method === "mcp_oauth";
+    const mcpFound = atVendor ? mcpToRevoke(ctx, since) : null;
+    const keptForOther = mcpFound !== null && opts.connectionId !== undefined && (await sameGrantKept(repo.dataConnections, c.connectorId, mcpFound.grant, c.id).catch(() => true));
+    const mcpSignIn = keptForOther ? null : mcpFound;
     const counts = await purgeDataConnection(ctx, c.id, by, at, opts.db, { forget, since: forget ? { status: since.status, account: since.account } : undefined });
     const erasedCounts = { snapshotsDeleted, signalsDeleted: erased.signals, suggestionsDeclined: erased.declined, questionsWithdrawn: erased.withdrawn, searchRemoved };
     if (counts.changed) {
@@ -312,7 +322,7 @@ export async function purgeConnections(
         ? await revokeAtSource(mcpSignIn.grant, mcpSignIn.secret, mcpSignIn.tokens, { transport: opts.transport, log: opts.log })
         : false;
     const addressDeleted = sa ? await deleteConnectionAddress(ctx, c.id, sa, by, { db: opts.db, ...share }) : null;
-    report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), addressDeleted, ...erasedCounts });
+    report.removed.push({ connectionId: c.id, ...counts, revoked, ...(revokeSkipped ? { revokeSkipped: true as const } : {}), ...(atVendor ? { atVendor: true as const } : {}), ...(keptForOther ? { keptForOther: true as const } : {}), addressDeleted, ...erasedCounts });
   }
   if (!("skipped" in found)) {
     report.orphans = [];
@@ -339,7 +349,7 @@ export function purgeLines(r: PurgeReport): string[] {
     const searches = x.searchRemoved === false ? ", Google searches NOT removed from brand search (run again)" : x.searchRemoved && hadSearches !== false ? ", Google searches removed from brand search" : "";
     if (r.addressesOnly) lines.push(`${r.tenantId}: ${x.connectionId}${address}`);
     else if (x.changed) lines.push(`${r.tenantId}: ${x.connectionId} skipped: changed while purging; run the purge again${x.activityDeleted || x.snapshotsDeleted || x.signalsDeleted ? ` (${x.activityDeleted} activity rows, ${x.snapshotsDeleted} collected snapshots and ${x.signalsDeleted} suggestions were removed first)` : ""}`);
-    else lines.push(`${r.tenantId}: ${x.connectionId} purged: ${x.secretsDeleted} secrets, ${x.recentDeleted} recent, ${x.activityDeleted} activity rows, ${x.snapshotsDeleted} collected snapshots and ${x.signalsDeleted} suggestions removed${x.suggestionsDeclined ? ` (${x.suggestionsDeclined} open, declined)` : ""}${x.questionsWithdrawn ? `, ${x.questionsWithdrawn} proposed brand map questions withdrawn` : ""}${searches}${x.revoked ? ", sign in revoked at Google" : x.revokeSkipped ? ", sign in NOT revoked at Google (its organisation's shared sign in may use the same Google account)" : ""}${address}`);
+    else lines.push(`${r.tenantId}: ${x.connectionId} purged: ${x.secretsDeleted} secrets, ${x.recentDeleted} recent, ${x.activityDeleted} activity rows, ${x.snapshotsDeleted} collected snapshots and ${x.signalsDeleted} suggestions removed${x.suggestionsDeclined ? ` (${x.suggestionsDeclined} open, declined)` : ""}${x.questionsWithdrawn ? `, ${x.questionsWithdrawn} proposed brand map questions withdrawn` : ""}${searches}${x.revoked ? (x.atVendor ? ", sign in revoked at the vendor" : ", sign in revoked at Google") : x.revokeSkipped ? ", sign in NOT revoked at Google (its organisation's shared sign in may use the same Google account)" : x.keptForOther ? ", sign in NOT revoked at the vendor (another connection of this brand signs in there as the same client)" : ""}${address}`);
   }
   for (const o of r.orphans) {
     const what = o.deleted === null ? "no live connection owns it" : o.deleted ? "deleted" : "NOT deleted; run again";

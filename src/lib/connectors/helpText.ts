@@ -212,7 +212,8 @@ export const MCP_SIGN_IN_HELP = {
   what: "Some tools let you sign in on their own screen instead of pasting a key. YouGrow asks only for what that tool's section lists, and keeps the sign in sealed for this brand and this connection.",
   pick: "When your sign in can see more than one account in the tool, choose the one this brand uses. Every number is read from that account only. Until you do, Connected asks you to choose one, in the tool's own word for it, such as Choose a company.",
   refresh: "YouGrow keeps the sign in working by itself. When the tool ends it, the connection says Sign in again: press Reconnect on Connected.",
-  disconnect: "Disconnect ends YouGrow's access at the tool too when the tool allows it. When it doesn't, the message says where to remove YouGrow in the tool.",
+  disconnect:
+    "Disconnect ends YouGrow's access at the tool too when the tool allows it. When it doesn't, the message says where to remove YouGrow in the tool. While another connection to the same tool in this brand still signs in the same way, the access stays for it, and disconnecting the last one ends it.",
 } as const;
 
 /**

@@ -14,7 +14,7 @@ import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../se
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError } from "../vault";
-import { forgetRegisteredOnTheSpot, mcpClientProof, resolveClient } from "./clients";
+import { forgetRegisteredOnTheSpot, mcpClientProof, resolveClient, sameGrantKept } from "./clients";
 import { discover } from "./discovery";
 import { type OAuthDeps } from "./http";
 import { mcpCallbackPath } from "./paths";
@@ -307,28 +307,18 @@ export async function finishMcpSignIn(
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
 }
 
-/** Whether this brand keeps a connection to this connector signed in as the same client at the same server. */
-async function sameGrantKept(conns: ReturnType<typeof forTenant>["dataConnections"], connectorId: string, grant: McpOAuthGrant): Promise<boolean> {
-  const rows = await conns.find({
-    where: [
-      ["connectorId", "==", connectorId],
-      ["status", "==", "connected"],
-    ],
-    limit: 50,
-  });
-  return rows.some((c) => c.method === "mcp_oauth" && c.oauth?.issuer === grant.issuer && c.oauth.clientId === grant.clientId);
-}
-
 /**
  * After a sign in again: the old sign in's refresh token, which nothing keeps any more, is revoked
  * at its own server, best effort, when it was for another client or another server than the new
- * one. Not when it was the same client at the same server: a vendor that ends a whole grant on
- * revoke would end the sign in just made.
+ * one. Not when it was the same client at the same server, nor while another connection of this
+ * brand still signs in as the old client there: a vendor that ends a whole grant on revoke would
+ * end the sign in just made, or that other connection.
  */
 async function endOldGrant(ctx: TenantContext, old: DataConnection, grant: McpOAuthGrant, newRefresh: string, auth: McpOAuth, deps: McpSignInDeps): Promise<void> {
   const before = old.oauth;
   const sealed = old.secrets[REFRESH_SLOT];
   if (!before || !sealed || (before.issuer === grant.issuer && before.clientId === grant.clientId)) return;
+  if (await sameGrantKept(forTenant(ctx, deps.db).dataConnections, old.connectorId, before, old.id).catch(() => true)) return;
   let refreshToken: string;
   try {
     refreshToken = openConnectorSecret(ctx.tenantId, old.id, REFRESH_SLOT, sealed);

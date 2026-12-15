@@ -1,6 +1,6 @@
 import { forgetConnectorOAuthClient, getConnectorOAuthClient, keepConnectorOAuthClient } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { McpOAuthGrant } from "@/lib/types/dataConnection";
+import type { DataConnection, McpOAuthGrant } from "@/lib/types/dataConnection";
 import { checkedConnectorsOrigin, pinnedConnectorsOrigin } from "../google";
 import type { McpOAuth } from "../manifest";
 import type { AuthServer } from "./discovery";
@@ -156,4 +156,25 @@ export async function resolveClient(input: { connectorId: string; oauth: McpOAut
 export async function forgetRegisteredOnTheSpot(connectorId: string, grant: Pick<McpOAuthGrant, "client" | "issuer" | "clientId" | "redirectUri">, deps: ClientDeps = {}): Promise<void> {
   if (grant.client !== "dcr") return;
   await forgetConnectorOAuthClient(connectorId, grant.issuer, grant.redirectUri, grant.clientId, deps.controlDb).catch(() => undefined);
+}
+
+/** What the same client check reads: a brand's connections, by connector and status. */
+export interface SameClientConnections {
+  find(q: { where: Array<[string, "==", string]>; limit: number }): Promise<DataConnection[]>;
+}
+
+/**
+ * Whether this brand keeps another connection to this connector signed in as the same client at
+ * the same server (any connection but `exceptId`). While it does, nothing of this grant is revoked:
+ * a vendor that ends a whole grant on revoke, as Google does, would end that connection too.
+ */
+export async function sameGrantKept(conns: SameClientConnections, connectorId: string, grant: Pick<McpOAuthGrant, "issuer" | "clientId">, exceptId: string | null = null): Promise<boolean> {
+  const rows = await conns.find({
+    where: [
+      ["connectorId", "==", connectorId],
+      ["status", "==", "connected"],
+    ],
+    limit: 50,
+  });
+  return rows.some((c) => c.id !== exceptId && c.method === "mcp_oauth" && c.oauth?.issuer === grant.issuer && c.oauth.clientId === grant.clientId);
 }

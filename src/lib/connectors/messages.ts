@@ -75,6 +75,14 @@ export const PEOPLE_UNAVAILABLE = "YouGrow couldn't check who is in this brand j
 export const KEPT_AT_GOOGLE_MESSAGE =
   "Disconnected. YouGrow didn't remove its access at Google, because your organisation's shared connection may use the same Google account and would stop for every brand. Its saved sign in is deleted here.";
 
+/**
+ * What Disconnect on a sign in to an MCP server says when YouGrow didn't end its access at the
+ * vendor, because another connection of this brand still signs in there as the same client, and a
+ * vendor that ends a whole grant would stop that one too (ADR-0046). The last of them ends it.
+ */
+export const mcpKeptMessage = (name: string) =>
+  `Disconnected. YouGrow didn't end its access at ${name}, because another ${name} connection in this brand still signs in the same way and would stop too. Its saved sign in is deleted here. Disconnecting the last one ends the access at ${name}.`;
+
 export function isConnectorErrorCode(code: unknown): code is ConnectorErrorCode {
   return typeof code === "string" && Object.prototype.hasOwnProperty.call(CONNECTOR_ERRORS, code);
 }

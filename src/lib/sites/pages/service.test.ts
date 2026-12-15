@@ -29,7 +29,7 @@ function world(extra: Record<string, unknown> = {}): FakeFirestore {
   return db;
 }
 
-const deps = (db: FakeFirestore, more: Record<string, unknown> = {}) => ({ db: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
+const deps = (db: FakeFirestore, more: Record<string, unknown> = {}) => ({ db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant: brand, ...more });
 
 describe("makeSitePage", () => {
   it("makes the page from the idea's words in the brand's look, with no live version", async () => {
@@ -107,6 +107,16 @@ describe("publishSitePage", () => {
     const r = await publishSitePage(A, "sensor", deps(db, { check: async () => [stop] }));
     expect(r).toMatchObject({ ok: false, status: 422, error: "checks_failed", detail: [stop] });
     expect(db.raw("site_page_versions", "sensor_v1")).toBeUndefined();
+  });
+
+  it("refuses to publish or restore while the page is taken down after a report", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    await publishSitePage(A, "sensor", deps(db));
+    db.seed("page_takedowns", "ten_fern~sensor", { tenantId: "ten_fern", campaignId: "sensor", reason: "scam", takenDownAt: "2026-12-15T11:00:00Z", takenDownBy: "u_op" });
+    expect(await publishSitePage(A, "sensor", deps(db))).toMatchObject({ ok: false, status: 409, error: "taken_down" });
+    expect(await restoreSitePage(A, "sensor", 1, deps(db, { expectVersion: 1 }))).toMatchObject({ ok: false, status: 409 });
+    expect(db.raw("site_page_versions", "sensor_v2")).toBeUndefined();
   });
 
   it("moves an exploring idea to Testing once it is live", async () => {

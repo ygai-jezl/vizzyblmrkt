@@ -344,6 +344,60 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { none: NO_NUMBERS },
   },
   {
+    id: "page_report",
+    name: "Page report",
+    description:
+      "What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLISH_ENABLED, src/lib/sites/reports/service.ts): the brand, the idea, one of five reasons, what they saw in up to 1,000 characters, and whether the people who run the copy dismissed it, took the page down for it or restored the page. Never the visitor's name, address, IP or browser, and the form asks them to leave out anyone's personal details. Not a kind of signal or event: a visitor's message to the people who run the copy, read across every brand.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "page_reports",
+        "src/lib/tenant/pageReports.ts",
+        "one document per report, with a random id; read by id, by equality on state for the lists, and by equality on brand and idea, sorted in code",
+        "every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place",
+      ),
+    ],
+    links: [{ to: "idea", via: "page_reports.tenantId and campaignId", many: false }],
+    events: [],
+    states: ["open", "dismissed", "taken_down", "restored"],
+    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")] },
+    export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
+    search: { none: "read only by the people who run the copy, on Page reports" },
+    numbers: { none: "Review counts the open ones for the people who run the copy; never a number for a brand" },
+  },
+  {
+    id: "page_takedown",
+    name: "Page take down",
+    description:
+      "An idea's page taken down by the people who run this copy after a report (SITES_PUBLISH_ENABLED): while it stands the idea's address says the page isn't available, its sign-ups and reports answer 410, and Publish and Restore are refused. Keeps the reason, the report it came from, when, and who took it down (a user id). Not a state of the idea page: the brand can't change it, and the public address reads it before anything else.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "page_takedowns",
+        "src/lib/tenant/pageTakedowns.ts",
+        "one document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server",
+        "every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region",
+      ),
+    ],
+    links: [
+      { to: "idea", via: "page_takedowns.tenantId and campaignId", many: false },
+      { to: "page_report", via: "page_takedowns.reportId", many: false },
+    ],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("liftPageTakedown", "src/lib/tenant/pageTakedowns.ts")] },
+    export: { none: "a decision by the people who run the copy, with no one's personal data" },
+    search: { none: "a decision, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "signup",
     name: "Sign-up",
     description:

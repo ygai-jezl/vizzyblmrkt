@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   waves: [] as Array<Record<string, unknown>>,
   product: null as Record<string, unknown> | null,
   resolved: [] as unknown[],
+  takenDown: false,
 }));
+vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: async () => h.takenDown }));
 vi.mock("next/headers", () => ({
   headers: async () => ({ get: (k: string) => ({ host: "acme.example", "x-forwarded-proto": "https" })[k.toLowerCase()] ?? null }),
   cookies: async () => ({ get: () => undefined }),
@@ -115,6 +117,7 @@ beforeEach(() => {
   h.waves = [];
   h.product = null;
   h.resolved = [];
+  h.takenDown = false;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -212,3 +215,37 @@ describe("by the idea's status", () => {
     expect(html).not.toContain("<form");
   });
 });
+
+describe("Report this page and take downs (SITES_PUBLISH_ENABLED)", () => {
+  const publishOn = () => {
+    blocksOn();
+    vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
+  };
+
+  it("puts Report this page on the block page and on today's page, keeping ?t=", async () => {
+    publishOn();
+    expect(await render()).toContain('href="/report?idea=camp1" rel="nofollow"');
+    h.live = null;
+    const today = await render({ t: "ten_A" });
+    expect(isBlockPage(today)).toBe(false);
+    expect(today).toContain('href="/report?idea=camp1&amp;t=ten_A"');
+  });
+
+  it("has no report link with the switch off", async () => {
+    blocksOn();
+    expect(await render()).not.toContain("/report?idea=");
+    h.live = null;
+    expect(await render()).not.toContain("/report?idea=");
+  });
+
+  it("is not found once taken down, on the block page, today's page and a language address, and kept out of search", async () => {
+    publishOn();
+    h.takenDown = true;
+    await expect(render()).rejects.toThrow("NOT_FOUND");
+    h.live = null;
+    await expect(render()).rejects.toThrow("NOT_FOUND");
+    await expect(render({}, "fr")).rejects.toThrow("NOT_FOUND");
+    expect(await hostedMetadata("camp1", {}, null)).toEqual({ robots: { index: false, follow: false } });
+  });
+});
+

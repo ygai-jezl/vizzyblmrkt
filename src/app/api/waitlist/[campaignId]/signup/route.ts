@@ -39,6 +39,7 @@ import { isSitesPageKeysEnabled, isSitesPublishEnabled } from "@/lib/sites/flags
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isOwnAddress, previewPath } from "@/lib/sites/pages/preview";
+import { isTakenDown } from "@/lib/sites/reports/takedowns";
 import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
 import { isPageLimited } from "@/lib/sites/limits";
 import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";
@@ -132,6 +133,11 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
   // Nor does it have a page from blocks, so it has no preview.
   if (!campaign || ((page || preview) && campaign.linkOnly)) {
     return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
+  }
+  // A page taken down after a report (SITES_PUBLISH_ENABLED) takes no sign-ups from its address.
+  // A part on the brand's own page has a page key and is not this page, so it goes on.
+  if (!page && (await isTakenDown(ctx.tenantId, campaign.id))) {
+    return NextResponse.json({ error: "page_taken_down" }, { status: 410 });
   }
   // Archived launches are closed to NEW signups (data preserved, just no intake).
   if (isClosed(campaign)) {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { appendTenantParam } from "@/lib/http/tenantParam";
-import { forTenant, getTenantById } from "@/lib/tenant";
+import { forTenant, getPageTakedown, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
@@ -22,6 +22,7 @@ import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, resto
 
 export interface PageAdminDeps {
   db?: FirestoreLike;
+  controlDb?: FirestoreLike;
   nowMs?: number;
   tenant?: Tenant | null;
   check?: PageDeps["check"];
@@ -66,10 +67,13 @@ export interface SitePageView {
   versions: VersionLine[];
   /** An exploring idea moves to Testing when its page is first published. */
   exploring: boolean;
+  /** Taken down after a report by the people who run this copy: Publish and Restore are refused. */
+  takenDown: boolean;
 }
 
 /** The page as the screens show it. */
-export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db"> = {}): Promise<SitePageView> {
+export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db" | "controlDb"> = {}): Promise<SitePageView> {
+  const takedown = await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null);
   return {
     campaignId: campaign.id,
     look: page.draft.look,
@@ -80,12 +84,14 @@ export async function sitePageView(ctx: TenantContext, campaign: Campaign, page:
     liveSince: page.liveSince,
     versions: await listSitePageVersions(ctx, campaign.id, deps),
     exploring: campaign.idea?.status === "exploring",
+    takenDown: takedown !== null,
   };
 }
 
 function pageDeps(ctx: TenantContext, deps: PageAdminDeps): PageDeps {
   return {
     db: deps.db,
+    controlDb: deps.controlDb,
     nowMs: deps.nowMs,
     tenant: deps.tenant,
     check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant)),

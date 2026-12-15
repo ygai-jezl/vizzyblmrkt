@@ -254,6 +254,7 @@ const ACCOUNT_TABS: Record<string, string> = {
   connections: "Connections",
   billing: "Billing",
   history: "History",
+  "page-reports": "Page reports",
 };
 
 /** Single-page areas: the crumb is just the page's name. People renames crm (opts.people). */
@@ -285,6 +286,7 @@ const ACCOUNT_TABS_V3: Record<string, string> = {
   connections: "Connections",
   billing: "Billing",
   history: "History",
+  "page-reports": "Page reports",
 };
 
 /** Nav v2 phase 4: the Insights hub's tabs. */

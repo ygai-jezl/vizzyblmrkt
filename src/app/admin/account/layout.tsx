@@ -8,6 +8,7 @@ import { loadOrganisationPageOwner } from "@/lib/connectors/organisationPage";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isLoopsOperator } from "@/lib/loops/operators";
+import { seesPageReports } from "@/lib/sites/reports/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export const dynamic = "force-dynamic";
  * on the server while sharing or the join is on (Connectors 3), so flipping either needs no new build.
  * History shows to the whole team while SETTINGS_HISTORY_ENABLED is on, after the other tabs.
  * Loops shows last, while LOOPS_ENABLED or the weekly retro's LOOPS_RETRO_ENABLED is on, only to the
- * people LOOPS_OPERATOR_EMAILS names.
+ * people LOOPS_OPERATOR_EMAILS names; Page reports after it, for the same people, while
+ * SITES_PUBLISH_ENABLED is on.
  */
 export default async function AccountLayout({
   children,
@@ -39,7 +41,7 @@ export default async function AccountLayout({
           Global settings for your account, reused across all of your {ideaWord(isIdeaWordsEnabled()).many}.
         </p>
       </div>
-      <AccountTabs dataModel={isFieldsEnabled()} organisation={organisation} history={isSettingsHistoryEnabled()} loops={loops} />
+      <AccountTabs dataModel={isFieldsEnabled()} organisation={organisation} history={isSettingsHistoryEnabled()} loops={loops} pageReports={seesPageReports(ctx)} />
       <div>{children}</div>
     </div>
   );

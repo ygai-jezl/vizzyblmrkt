@@ -76,6 +76,9 @@ import { learnedReviewItems } from "@/lib/loops/cards";
 import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { isLoopsOperator } from "@/lib/loops/operators";
+import { isSitesPublishEnabled } from "@/lib/sites/flags";
+import { pageReportReviewItems } from "@/lib/sites/reports/review";
+import { PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
@@ -124,6 +127,7 @@ export type ReviewKind =
   | "work_ready"
   | "work_suggestion"
   | "work_retro"
+  | "page_report"
   | "work_agent"
   | "raise_followup"
   | "raise_three_alike"
@@ -302,6 +306,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     // LOOPS_RETRO_ENABLED, learning loops step 6: up to 3 a week, shown only to the people LOOPS_OPERATOR_EMAILS names.
     from: ["retro_pick", "retro_measure"],
   },
+  page_report: {
+    title: PAGE_REPORT_WORDS.title,
+    description: "What visitors sent with Report this page on the pages this copy hosts, for the people who run it. A page comes down only when one of them takes it down.",
+    // SITES_PUBLISH_ENABLED: a report a visitor sent, not a choice YouGrow made; shown only to the people LOOPS_OPERATOR_EMAILS names.
+    from: null,
+  },
   work_agent: {
     title: WORK_REVIEW_COPY.fromYourAgents,
     description:
@@ -391,6 +401,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "content_refresh",
   "work_suggestion",
   "work_retro",
+  "page_report",
   "agent_draft",
   "translation_check",
   "page_translation",
@@ -1286,6 +1297,8 @@ export async function loadReview(
   const work = isWorkEnabled()
     ? await soft("work", workReviewItems(ctx, { ...(db ? { controlDb: db, regionDb: () => db } : {}), count: opts.workCount !== false }), [] as ReviewItem[])
     : [];
+  // Page reports (SITES_PUBLISH_ENABLED): one row for the people who run the copy, across every brand.
+  const pageReports = isSitesPublishEnabled() ? await soft("page reports", pageReportReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
   const liveConnections = connections.filter((c) => c.kind === "custom" && c.status !== "revoked");
   const latestRuns = await Promise.all(
     liveConnections.map((c) => soft("repo analyses", listRepoAnalyses(ctx, c.id, db), [] as RepoAnalysis[])),
@@ -1306,6 +1319,7 @@ export async function loadReview(
     ...agentWaves.map((w) => agentInviteWaveItem(w, launchNames.get(w.campaignId))),
     ...personSuggestions,
     ...work,
+    ...pageReports,
     ...raiseFollowUps,
     ...threeAlike,
     ...roomGaps,
@@ -1370,8 +1384,8 @@ export async function countReview(
   const owner = await ownerFlag(ctx, db);
   // Who the person is couldn't be read: count fresh, and keep it for no one else.
   const person = isWorkKeysEnabled() ? ctx.userId : undefined;
-  // The weekly retro's cards count for the people who run the copy only.
-  const operator = isWorkEnabled() && isLoopsRetroOn() && isLoopsOperator(ctx);
+  // The weekly retro's cards and the page reports count for the people who run the copy only.
+  const operator = ((isWorkEnabled() && isLoopsRetroOn()) || isSitesPublishEnabled()) && isLoopsOperator(ctx);
   const key = owner === "unread" ? null : countKey(ctx.tenantId, ctx.role, owner, person, operator);
   const hit = key ? countCache.get(key) : undefined;
   if (hit && now - hit.at < COUNT_TTL_MS) return hit.total;

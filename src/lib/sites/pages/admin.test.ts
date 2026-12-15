@@ -30,7 +30,7 @@ function world(checks: PageCheck[] = []) {
   db.seed("campaigns", "sensor", { tenantId: "ten_A", waitlistName: "Fernhill Sensor", ...base, idea: { status: "exploring" } });
   db.seed("campaigns", "updates", { tenantId: "ten_A", waitlistName: "Investor updates", linkOnly: true, ...base });
   db.seed("campaigns", "theirs", { tenantId: "ten_B", waitlistName: "Theirs", ...base });
-  return { db, deps: { db: db as unknown as FirestoreLike, nowMs: NOW, tenant, check: async () => checks } };
+  return { db, deps: { db: db as unknown as FirestoreLike, controlDb: db as unknown as FirestoreLike, nowMs: NOW, tenant, check: async () => checks } };
 }
 
 const on = () => {

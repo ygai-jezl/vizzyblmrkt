@@ -10,7 +10,7 @@ import { isPlansUiEnabled } from "@/lib/plans/flags";
  * "border pill" style. Domains lives at the base route (exact match); Billing
  * (Plan and usage with NEXT_PUBLIC_PLANS_ENABLED) is a child route matched by prefix.
  */
-export function AccountTabs({ dataModel = false, organisation = false, history = false, loops = false }: {
+export function AccountTabs({ dataModel = false, organisation = false, history = false, loops = false, pageReports = false }: {
   /** Settings › Data model (AUDIENCE_FIELDS_ENABLED, a server switch): worked out by the layout. */
   dataModel?: boolean;
   /** Settings › History (SETTINGS_HISTORY_ENABLED, a server switch): worked out by the layout. */
@@ -26,6 +26,11 @@ export function AccountTabs({ dataModel = false, organisation = false, history =
    * LOOPS_OPERATOR_EMAILS names only, worked out by the layout on the server.
    */
   loops?: boolean;
+  /**
+   * Settings › Page reports (SITES_PUBLISH_ENABLED): after Loops, for the same people only, worked
+   * out by the layout on the server.
+   */
+  pageReports?: boolean;
 } = {}) {
   const pathname = usePathname();
   // Nav v2 phase 3: General first; the guidelines moved to Brand; Billing stays
@@ -43,6 +48,7 @@ export function AccountTabs({ dataModel = false, organisation = false, history =
         ...(organisation ? [{ href: "/admin/account/organisation", label: "Organisation", exact: false }] : []),
         ...(history ? [{ href: "/admin/account/history", label: "History", exact: false }] : []),
         ...(loops ? [{ href: "/admin/account/loops", label: "Loops", exact: false }] : []),
+        ...(pageReports ? [{ href: "/admin/account/page-reports", label: "Page reports", exact: false }] : []),
       ]
     : [
         { href: "/admin/account", label: "Domains", exact: true },
@@ -54,6 +60,7 @@ export function AccountTabs({ dataModel = false, organisation = false, history =
         ...(organisation ? [{ href: "/admin/account/organisation", label: "Organisation", exact: false }] : []),
         ...(history ? [{ href: "/admin/account/history", label: "History", exact: false }] : []),
         ...(loops ? [{ href: "/admin/account/loops", label: "Loops", exact: false }] : []),
+        ...(pageReports ? [{ href: "/admin/account/page-reports", label: "Page reports", exact: false }] : []),
       ];
 
   return (

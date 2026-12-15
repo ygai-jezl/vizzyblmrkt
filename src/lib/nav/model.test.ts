@@ -254,6 +254,7 @@ describe("phase 3", () => {
   it("names Settings › History (SETTINGS_HISTORY_ENABLED) in both navigations", () => {
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "History"]);
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: false }).map((c) => c.label)).toEqual(["Settings", "History"]);
+    expect(breadcrumbsFor("/admin/account/page-reports", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "Page reports"]);
   });
 
   it("names the billing tab Plan and usage only with plans on", () => {

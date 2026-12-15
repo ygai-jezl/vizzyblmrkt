@@ -1,6 +1,6 @@
 import { setIdea } from "@/lib/ideas/service";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
-import { forTenant, getTenantById, TenantIsolationError } from "@/lib/tenant";
+import { forTenant, getPageTakedown, getTenantById, TenantIsolationError } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
@@ -21,6 +21,8 @@ const fail = (status: number, error: string, detail?: unknown): ServiceResult<ne
 
 export interface PageDeps {
   db?: FirestoreLike;
+  /** The control plane database, for take downs (tests). */
+  controlDb?: FirestoreLike;
   nowMs?: number;
   /** The brand's record; read when not given. */
   tenant?: Tenant | null;
@@ -162,6 +164,8 @@ async function goLive(
 ): Promise<ServiceResult<Published>> {
   const live = page.liveVersion ?? 0;
   if (deps.expectVersion !== undefined && deps.expectVersion !== live) return fail(409, "publish_conflict");
+  // A page taken down after a report stays down until the people who run the copy restore it.
+  if (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) return fail(409, "taken_down");
   const tenant = await tenantOf(ctx, deps);
   const checks = await checksFor(draft, campaign, tenant, deps);
   if (checks.some((c) => c.stops)) return fail(422, "checks_failed", checks);

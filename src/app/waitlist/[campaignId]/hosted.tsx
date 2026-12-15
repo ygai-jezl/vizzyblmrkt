@@ -29,7 +29,9 @@ import { resolveFooterBrand } from "@/lib/email/sender";
 import { UPDATE_WORDS } from "@/lib/raise/updates/words";
 import type { Tenant } from "@/lib/types/tenant";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
-import { isSitesBlocksEnabled, isSitesVisitsEnabled } from "@/lib/sites/flags";
+import { isTakenDown } from "@/lib/sites/reports/takedowns";
+import { reportPath } from "@/lib/sites/reports/paths";
+import { isSitesBlocksEnabled, isSitesPublishEnabled, isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { liveSitePageVersion } from "@/lib/sites/pages/service";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { addressState, blockMetadata, renderBlockPage } from "@/components/sites/blocks/renderBlockPage";
@@ -63,8 +65,10 @@ const loadHosted = cache(async (campaignId: string, tenantParam: string | undefi
     : null;
   // The idea's published page made from blocks (SITES_BLOCKS_ENABLED); a link only list has none.
   const live = isSitesBlocksEnabled() && !campaign.linkOnly ? await liveSitePageVersion(ctx, campaign.id).catch(() => null) : null;
+  // Taken down by the people who run this copy after a report (SITES_PUBLISH_ENABLED): not available.
+  const takenDown = !campaign.linkOnly && (await isTakenDown(ctx.tenantId, campaign.id));
   // The voice chat only where the brand's plan includes it (AI credits on, decision 34).
-  return { ctx, campaign: await withVoiceChatAsOffered(ctx, campaign, tenant), tenant, languages, live };
+  return { ctx, campaign: await withVoiceChatAsOffered(ctx, campaign, tenant), tenant, languages, live, takenDown };
 });
 
 /** A language's page path, keeping ?t= on the shared host. */
@@ -77,6 +81,8 @@ function pagePath(ctx: TenantContext, campaign: Pick<Campaign, "id">, lang: stri
 export async function hostedMetadata(campaignId: string, sp: Search, pathLang: string | null): Promise<Metadata> {
   const origin = originFromHeaders(await headers());
   const loaded = await loadHosted(campaignId, typeof sp.t === "string" ? sp.t : undefined, origin);
+  // A page taken down: its not found page, kept out of search.
+  if (loaded?.takenDown) return { robots: { index: false, follow: false } };
   // A link only list (an updates list): kept out of search, and sends no Referer anywhere.
   if (loaded?.campaign.linkOnly) return { title: loaded.campaign.waitlistName, robots: { index: false, follow: false }, referrer: "no-referrer" };
   // The idea's own address draws its live page made from blocks, so its title and description come from the Hero.
@@ -125,7 +131,7 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
   const hdrs = await headers();
   const origin = originFromHeaders(hdrs);
   const loaded = await loadHosted(campaignId, tenantId, origin);
-  if (!loaded) notFound();
+  if (!loaded || loaded.takenDown) notFound();
   const { ctx, campaign, tenant, languages } = loaded;
   // A link only list has one page, in its own words, with no counts, leaderboard or status check.
   if (campaign.linkOnly) {
@@ -225,6 +231,9 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
   const autoOpenVoiceOk =
     autoOpenVoice && !closed && verified?.voiceCompleted !== true;
 
+  // Report this page (SITES_PUBLISH_ENABLED), on both kinds of page, with ?t= on the shared address.
+  const reportHref = isSitesPublishEnabled() ? reportPath(campaign.id, ctx.source === "tenant_param" ? ctx.tenantId : undefined) : null;
+
   // The idea's live page made from blocks (SITES_BLOCKS_ENABLED), when its status shows it: the
   // address people already shared, with ?ref=, ?verified=1&rt= and ?t= working as before. Language
   // addresses keep today's page: block pages come in one language for now.
@@ -245,7 +254,7 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
         autoOpenVoice: autoOpenVoiceOk,
         aiConversation,
         consent,
-        reportHref: null,
+        reportHref,
         before: countsVisits(campaign) ? <VisitBeacon campaignId={campaign.id} /> : null,
       });
     }
@@ -367,6 +376,13 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
             ))}
           </ol>
         </section>
+      ) : null}
+      {reportHref ? (
+        <footer className="text-center text-xs text-neutral-500">
+          <a href={reportHref} rel="nofollow" className="underline">
+            {t("page.footer.report")}
+          </a>
+        </footer>
       ) : null}
     </main>
   );

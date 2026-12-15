@@ -11,6 +11,8 @@ import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
+import { deletePageReportsFor } from "./pageReports";
+import { liftPageTakedown } from "./pageTakedowns";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -152,6 +154,10 @@ export async function deleteLaunch(
       await repo.sitePages.delete(campaignId);
       deleted.sitePages = 1;
     }
+    // What visitors reported about its page, and a take down (control plane), with it.
+    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+    if (pageReports) deleted.pageReports = pageReports;
+    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));

@@ -53,6 +53,7 @@ export function SitePageView({
   const [notice, setNotice] = useState<string | null>(null);
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const stops = view.checks.some((c) => c.stops);
+  const locked = busy || view.takenDown;
   const next = (view.liveVersion ?? 0) + 1;
 
   async function send(path: string, body: unknown, done: (n: number) => string) {
@@ -89,7 +90,7 @@ export function SitePageView({
             {SITE_PAGE_WORDS.preview}
           </a>
           {canEdit ? (
-            <Button tone="primary" disabled={busy || stops} onClick={() => setDialog({ kind: "publish" })}>
+            <Button tone="primary" disabled={locked || stops} onClick={() => setDialog({ kind: "publish" })}>
               {SITE_PAGE_WORDS.publish}
             </Button>
           ) : null}
@@ -97,6 +98,7 @@ export function SitePageView({
       </div>
 
       {!canEdit ? <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.memberNote}</p> : null}
+      {view.takenDown ? <Banner tone="err">{SITE_PAGE_WORDS.takenDown}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       {problem ? <Banner tone="err">{problem}</Banner> : null}
 
@@ -147,7 +149,7 @@ export function SitePageView({
                 {v.number === view.liveVersion ? (
                   <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>
                 ) : canEdit ? (
-                  <Button disabled={busy} onClick={() => setDialog({ kind: "restore", version: v.number })}>
+                  <Button disabled={locked} onClick={() => setDialog({ kind: "restore", version: v.number })}>
                     {SITE_PAGE_WORDS.restore}
                   </Button>
                 ) : null}

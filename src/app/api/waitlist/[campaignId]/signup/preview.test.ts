@@ -33,7 +33,9 @@ const m = vi.hoisted(() => ({
   resolveTenantForRequest: vi.fn(),
   isTeamAddress: vi.fn(async () => true),
   forTenantCtx: [] as unknown[],
+  takenDown: false,
 }));
+vi.mock("@/lib/sites/reports/takedowns", () => ({ isTakenDown: vi.fn(async () => m.takenDown) }));
 vi.mock("@/lib/auth/session", () => ({ getAdminContext: vi.fn(async () => m.admin) }));
 vi.mock("@/lib/sites/testSignups", async (orig) => {
   const actual = await orig<typeof import("@/lib/sites/testSignups")>();
@@ -95,6 +97,7 @@ beforeEach(() => {
   m.admin = ADMIN;
   m.campaign = undefined;
   m.forTenantCtx = [];
+  m.takenDown = false;
   m.createTestSignup.mockResolvedValue(test());
   m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: { id: "sig_1", email: "x@example.com", status: "unverified", verificationToken: "tok", referralToken: "R" }, totalSignups: 1 });
   m.sendEmail.mockResolvedValue({ sent: true });
@@ -151,3 +154,17 @@ describe("a sign-up from the preview", () => {
     expect(m.resolveTenantForRequest).toHaveBeenCalled();
   });
 });
+
+describe("a page taken down after a report", () => {
+  it("answers 410 to a sign-up from its address, the preview's included, and keeps nothing", async () => {
+    m.takenDown = true;
+    m.resolveTenantForRequest.mockResolvedValue({ tenantId: "ten_A", region: "us", source: "tenant_param" });
+    const plain = await POST(previewRequest({ email: "someone@example.com" }, APP, "?t=ten_A"), params);
+    expect(plain.status).toBe(410);
+    expect(await plain.json()).toEqual({ error: "page_taken_down" });
+    expect((await POST(previewRequest({ email: "someone@example.com" }), params)).status).toBe(410);
+    expect(m.createSignup).not.toHaveBeenCalled();
+    expect(m.createTestSignup).not.toHaveBeenCalled();
+  });
+});
+

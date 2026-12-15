@@ -275,6 +275,7 @@ export const SITE_PAGE_WORDS = {
   restored: "Version {n} is live again.",
   previewBar: "Preview: only your team can open this page. Sign-ups here are tests: never counted, gone in a day, and the confirm email goes only to you.",
   memberNote: "Only admins can make, publish or restore a page.",
+  takenDown: "This page was taken down after a report. Visitors see that it isn't available, and nobody can join from it until it's restored.",
 } as const;
 
 /** What a refused change on an idea's page says, by the API's reason. */
@@ -294,3 +295,43 @@ export const SITE_PAGE_ERRORS = {
 export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string }): string {
   return text.replace(/\{(n|one|address)\}/g, (all, k: "n" | "one" | "address") => (names[k] === undefined ? all : String(names[k])));
 }
+
+/** Page reports, for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS). */
+export const PAGE_REPORT_WORDS = {
+  title: "Page reports",
+  intro: "What visitors sent with Report this page, from every brand in this copy. Take a page down when it breaks the terms: its address then says it isn't available, and nobody can join from it until you restore it.",
+  open: "To look at",
+  down: "Taken down",
+  none: "No reports to look at.",
+  noneDown: "No pages taken down.",
+  view: "View the page",
+  takeDown: "Take the page down",
+  takeDownConfirm: "Take down {idea} for {brand}? Its address says the page isn't available and nobody can join from it until you restore it.",
+  dismiss: "Dismiss",
+  restore: "Restore the page",
+  restoreConfirm: "Put {idea} for {brand} back? Its address shows the page again and people can join.",
+  cancel: "Cancel",
+  noDetails: "No details given.",
+  sent: "Sent {when}",
+  takenDownOn: "Taken down {when}",
+  reviewOne: "1 page report to look at",
+  reviewMany: "{n} page reports to look at",
+  reviewDetail: "From Report this page, across every brand in this copy",
+  reasons: {
+    impersonation: "Pretends to be someone else",
+    scam: "A scam, or asks for passwords or payment",
+    illegal: "Something illegal",
+    spam: "Spam",
+    other: "Something else",
+  },
+} as const;
+
+/** What a refused decision on a page report says, by the API's reason. */
+export const PAGE_REPORT_ERRORS = {
+  not_open: "Someone already decided on this report. Reload to see it.",
+  already_taken_down: "This page is already taken down. Reload to see it.",
+  not_taken_down: "This page isn't taken down any more. Reload to see it.",
+  not_found: "That report isn't there any more. Reload to see the list.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+

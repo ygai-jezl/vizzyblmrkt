@@ -1,0 +1,112 @@
+import { randomBytes } from "node:crypto";
+import { getDb } from "./firestore";
+import type { FirestoreLike } from "./types";
+import type { Region } from "@/lib/types/tenant";
+
+/**
+ * Reports visitors send from Report this page on a page we host (SITES_PUBLISH_ENABLED). Control
+ * plane, `page_reports/{id}`: the people who run this copy (LOOPS_OPERATOR_EMAILS) read them across
+ * every brand, so they can't live in one brand's region. A report keeps the brand, the idea, the
+ * reason, the visitor's words, its state and times. Never the visitor's name, address, IP or
+ * browser: the form asks them to leave personal details out. Erased with the idea.
+ */
+
+const COLLECTION = "page_reports";
+
+/** Why a visitor reported a page. */
+export const PAGE_REPORT_REASONS = ["impersonation", "scam", "illegal", "spam", "other"] as const;
+export type PageReportReason = (typeof PAGE_REPORT_REASONS)[number];
+
+/** open: waiting; dismissed: nothing to do; taken_down: the page came down for it; restored: it came down, then back. */
+export const PAGE_REPORT_STATES = ["open", "dismissed", "taken_down", "restored"] as const;
+export type PageReportState = (typeof PAGE_REPORT_STATES)[number];
+
+/** The most reports a list reads: a few hundred at most, sorted in code. */
+export const PAGE_REPORTS_LISTED = 300;
+
+export interface PageReportRecord {
+  id: string;
+  tenantId: string;
+  region: Region;
+  campaignId: string;
+  reason: PageReportReason;
+  details: string;
+  state: PageReportState;
+  createdAt: string;
+  /** When someone who runs the copy decided, and their user id. */
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+function defaultDb(): FirestoreLike {
+  return getDb() as unknown as FirestoreLike;
+}
+
+function read(id: string, d: Record<string, unknown> | undefined): PageReportRecord | null {
+  if (!d || typeof d.tenantId !== "string" || typeof d.campaignId !== "string" || typeof d.region !== "string") return null;
+  const reason = (PAGE_REPORT_REASONS as readonly string[]).includes(d.reason as string) ? (d.reason as PageReportReason) : "other";
+  const state = (PAGE_REPORT_STATES as readonly string[]).includes(d.state as string) ? (d.state as PageReportState) : "open";
+  return {
+    id,
+    tenantId: d.tenantId,
+    region: d.region as Region,
+    campaignId: d.campaignId,
+    reason,
+    details: typeof d.details === "string" ? d.details : "",
+    state,
+    createdAt: typeof d.createdAt === "string" ? d.createdAt : "",
+    decidedAt: typeof d.decidedAt === "string" ? d.decidedAt : null,
+    decidedBy: typeof d.decidedBy === "string" ? d.decidedBy : null,
+  };
+}
+
+/** Keep a new report, open. The id is random, so nobody can guess another's. */
+export async function addPageReport(
+  rec: Pick<PageReportRecord, "tenantId" | "region" | "campaignId" | "reason" | "details" | "createdAt">,
+  db: FirestoreLike = defaultDb(),
+): Promise<PageReportRecord> {
+  const id = `prp_${randomBytes(12).toString("hex")}`;
+  const row: PageReportRecord = { id, ...rec, state: "open", decidedAt: null, decidedBy: null };
+  await db.collection(COLLECTION).doc(id).create({ ...row });
+  return row;
+}
+
+export async function getPageReport(id: string, db: FirestoreLike = defaultDb()): Promise<PageReportRecord | null> {
+  if (!id) return null;
+  const snap = await db.collection(COLLECTION).doc(id).get();
+  return snap.exists ? read(id, snap.data()) : null;
+}
+
+/** Reports in one state, newest first. */
+export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
+  const snap = await db.collection(COLLECTION).where("state", "==", state).limit(PAGE_REPORTS_LISTED).get();
+  return snap.docs
+    .map((d) => read(d.id, d.data()))
+    .filter((r): r is PageReportRecord => r !== null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** One idea's reports, newest first. */
+export async function listPageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
+  const snap = await db.collection(COLLECTION).where("tenantId", "==", tenantId).where("campaignId", "==", campaignId).limit(PAGE_REPORTS_LISTED).get();
+  return snap.docs
+    .map((d) => read(d.id, d.data()))
+    .filter((r): r is PageReportRecord => r !== null && r.tenantId === tenantId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Record a decision on a report. */
+export async function setPageReportState(
+  id: string,
+  change: { state: PageReportState; decidedAt: string; decidedBy: string },
+  db: FirestoreLike = defaultDb(),
+): Promise<void> {
+  await db.collection(COLLECTION).doc(id).update({ ...change });
+}
+
+/** Erase an idea's reports, with the idea. Returns how many went. */
+export async function deletePageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<number> {
+  const rows = await listPageReportsFor(tenantId, campaignId, db);
+  await Promise.all(rows.map((r) => db.collection(COLLECTION).doc(r.id).delete()));
+  return rows.length;
+}

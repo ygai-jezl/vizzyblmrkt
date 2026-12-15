@@ -55,6 +55,9 @@ export interface LaunchDeletionCounts {
   /** Its page made from blocks and that page's versions (SITES_PUBLISH_ENABLED); only when present. */
   sitePages?: number;
   sitePageVersions?: number;
+  /** What visitors reported about its page, and a take down (SITES_PUBLISH_ENABLED); only when present. */
+  pageReports?: number;
+  pageTakedowns?: number;
   /** The idea's event history and the agent actions about it; only when present. */
   events?: number;
   agentActions?: number;

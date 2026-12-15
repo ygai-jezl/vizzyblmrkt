@@ -214,6 +214,7 @@ export async function processPersonRepointJob(
     let r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
     let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
     let messagesMoved = messages.moved;
+    let waitForSync = false;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
@@ -228,8 +229,11 @@ export async function processPersonRepointJob(
       // A record with no values of its own, still owing its sync: make it, so its messages and list
       // entries follow as values would.
       await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
-      messagesMoved += (await movePersonMessages(ctx, { from, to }, { db })).moved;
+      const again = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += again.moved;
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+      // A sync that failed leaves it in Everyone, still owing: wait for the next try, as values do.
+      waitForSync = again.skipped === "still_a_person" && !!again.owesSync;
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);
@@ -238,6 +242,7 @@ export async function processPersonRepointJob(
     else if ((entries?.moved ?? 0) + (entries?.merged ?? 0) + messagesMoved > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
     // Entries still kept by a record that owes its sync wait with the values for the next try.
     if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
+    if (waitForSync) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;

@@ -18,6 +18,17 @@ import { reasonsOn } from "@/lib/raise/said/testing/env";
 // The external audience is out of scope for the erase checks below.
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
 
+// A sync of one address that fails (syncPersonSafe flags it for the sweep), for the cases that say so.
+const failingSync = { key: null as string | null };
+vi.mock("@/lib/audience/personSync", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/audience/personSync")>();
+  return {
+    ...real,
+    syncPersonSafe: async (c: TenantContext, key: string | null | undefined, deps: Parameters<typeof real.syncPersonSafe>[2]) =>
+      failingSync.key && key === failingSync.key ? real.markNeedsSync(c, key, deps?.db) : real.syncPersonSafe(c, key, deps),
+  };
+});
+
 const ctx: TenantContext = { tenantId: "ten_demo", region: "us", source: "system" };
 const T = Date.parse("2026-11-20T10:00:00Z");
 const OLD = personIdOf("ten_demo", "pu:pu_1");
@@ -586,6 +597,25 @@ describe("processPersonRepointJob and an investor's message history on a raising
     db.seed("contacts", FORMER, former(owesSync, { fields: { [w.rf.byPreset["raise.deck_sent"]!.key]: "Acme seed deck v1" } }));
     await run(db);
     expect((db.raw("contacts", NEW) as { raiseMessages?: unknown }).raiseMessages).toEqual({ since: AT, complete: false });
+  });
+
+  it("waits, as values do, when the sync a record with no values owed fails, then moves its messages on the next try", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    failingSync.key = "ada@old.example.com";
+    try {
+      expect(await run(db)).toBe("again");
+      expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "pending" });
+      expect(db.dump("person_messages").map((m) => m.personId)).toEqual([FORMER]);
+    } finally {
+      failingSync.key = null;
+    }
+    await run(db);
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
 
   it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {

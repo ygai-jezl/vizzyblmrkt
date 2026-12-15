@@ -108,7 +108,7 @@ export default function BuildInAntigravityHelp({ ideaWords = isIdeaWordsEnabled(
       </UL>
       <P>
         The key shows on <Open href="/help/work-keys">Work keys</Open> with your other keys. Revoke it there when you stop using that
-        computer. If you signed in a while ago, the sheet asks you to sign in again first, and opens again once you have.
+        computer. If you signed in a while ago, the sheet asks you to sign in again first, and opens again once you have, in the same brand.
       </P>
       <Warning>{WORK_KEY_LINES.keepItOut}</Warning>
 

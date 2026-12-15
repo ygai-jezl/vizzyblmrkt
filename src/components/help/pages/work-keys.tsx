@@ -134,7 +134,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         <li>
           Press <strong>{KEYS_PAGE_COPY.makeIt}</strong>. If you signed in more than {n(WORK_KEY_LIMITS.freshSignInMs / 60_000)}{" "}
           minutes ago, Work asks you to sign in again first, because a key can last a year: press{" "}
-          <strong>{KEYS_PAGE_COPY.signIn}</strong>. Once you&apos;ve signed in, Work keys opens again with this dialog open.
+          <strong>{KEYS_PAGE_COPY.signIn}</strong>. Once you&apos;ve signed in, Work keys opens again with this dialog open, in the same brand.
         </li>
         <li>
           The key shows once, under <strong>{KEYS_PAGE_COPY.shownTitle}</strong>. Run its lines to connect your app (

@@ -178,11 +178,13 @@ export function RoomView({
     setBusy(false);
     // What waits comes back with every answer, a refusal too, so a line set aside goes at once.
     if (r.suggestions) setSuggestions(r.suggestions);
-    if (r.ok && r.room) {
+    // So does the room, with some refusals (a Check again that couldn't finish keeps its try): shown
+    // with the refusal's message under it.
+    if (r.room) {
       setRoom(r.room);
       setNowMs(Date.now());
-      return true;
     }
+    if (r.ok && r.room) return true;
     setError({ text: roomMessage(r.error), itemId });
     return false;
   }

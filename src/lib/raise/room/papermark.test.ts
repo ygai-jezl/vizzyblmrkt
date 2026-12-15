@@ -498,8 +498,13 @@ describe("Check again, and a person's erase", () => {
     vi.stubEnv("RAISE_ROOM_VIEWS_ENABLED", "true");
     expect(await again("s_cap_table")).toEqual({ status: 409, body: { error: "no_papermark_link" } });
     answers.list = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "rate_limited" }] };
-    expect(await again("s_key_numbers")).toEqual({ status: 503, body: { error: "views_later" } });
+    const later = await again("s_key_numbers");
+    expect(later).toMatchObject({ status: 503, body: { error: "views_later", granted: true } });
     expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
+    // The refusal comes with the room as it is now, so the tab shows the try it kept under the item.
+    const triedItem = itemOf((later.body as RoomRead).room, "s_key_numbers");
+    expect(triedItem.viewsTried).toEqual({ at: NOW.toISOString(), state: "failed" });
+    expect(viewsItemLines(triedItem, NOW.getTime(), false)).toEqual({ lines: [ROOM_VIEWS_WORDS.failed], when: [ROOM_VIEWS_WORDS.notChecked, ROOM_VIEWS_WORDS.tried("just now")] });
     answers.list = LISTED;
     const r = await again("s_key_numbers");
     expect(r.status).toBe(200);
@@ -815,7 +820,10 @@ describe("a check that can't finish", () => {
     for (const id of ["s_key_numbers", "s_cap_table", "s_forecast"]) expect(after.items[id]!.viewsTried, id).toBeUndefined();
     expect(staleViews(after, new Date(NOW.getTime() + 60_000))).toEqual(["s_key_numbers", "s_cap_table", "s_forecast"]);
     // Check again says to try in a minute.
-    expect(await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps())).toEqual({ status: 503, body: { error: "views_later" } });
+    const busy = await roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps());
+    expect(busy).toMatchObject({ status: 503, body: { error: "views_later" } });
+    // The room comes with it, with no try under the item.
+    expect(itemOf((busy.body as RoomRead).room, "s_key_numbers").viewsTried).toBeNull();
   });
 
   it("keeps no try when YouGrow's own lookup of who is in the brand fails: the last check stays and the item stays due", async () => {
@@ -836,13 +844,20 @@ describe("a check that can't finish", () => {
 
   it("Check again says what happened: too many requests, slow, paused, people, a list cut short, or another refusal", async () => {
     const again = () => roomAdminChange(ACME, { op: "views", id: "s_key_numbers" }, deps());
+    const triedOf = (r: { body: unknown }) => itemOf((r.body as RoomRead).room, "s_key_numbers").viewsTried?.state;
     answers.list = { reads: [readOf([], { more: true })], failed: [] };
-    expect(await again()).toEqual({ status: 409, body: { error: "views_cut_short" } });
+    const cut = await again();
+    expect(cut).toMatchObject({ status: 409, body: { error: "views_cut_short" } });
+    expect(triedOf(cut)).toBe("cut_short");
     answers.list = LISTED;
     answers.totals = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "token_refused" }] };
-    expect(await again()).toEqual({ status: 502, body: { error: "views_failed" } });
+    const refused = await again();
+    expect(refused).toMatchObject({ status: 502, body: { error: "views_failed" } });
+    expect(triedOf(refused)).toBe("failed");
     answers.totals = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "timeout" }] };
-    expect(await again()).toEqual({ status: 503, body: { error: "views_slow" } });
+    const slow = await again();
+    expect(slow).toMatchObject({ status: 503, body: { error: "views_slow" } });
+    expect(triedOf(slow)).toBe("failed");
     expect(viewsRefusal({ state: "failed", code: "busy" })).toEqual({ status: 503, body: { error: "views_later" } });
     expect(viewsRefusal({ state: "failed", code: "paused" })).toEqual({ status: 409, body: { error: "views_paused" } });
     expect(viewsRefusal({ state: "failed", code: "people_unavailable" })).toEqual({ status: 503, body: { error: "views_people" } });

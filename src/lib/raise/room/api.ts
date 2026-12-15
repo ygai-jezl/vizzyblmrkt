@@ -387,7 +387,11 @@ export function viewsRefusal(f: Pick<RoomViewsFailure, "state" | "code">): ApiRe
   return { status: 502, body: { error: "views_failed" } };
 }
 
-/** Check who opened one Papermark item's link again, now: any admin. A check that couldn't finish says why. */
+/**
+ * Check who opened one Papermark item's link again, now: any admin. A check that couldn't finish says
+ * why, with the room as it is now, so the tab shows the try it kept under the item (none when the room
+ * doesn't read, so the tab keeps what it shows).
+ */
 async function checkViewsAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): Promise<ApiResult> {
   const room = await readRoomChecked(ctx, deps.db);
   if (!room.ok) return { status: 409, body: { error: "room_unreadable" } };
@@ -395,6 +399,10 @@ async function checkViewsAgain(ctx: TenantContext, itemId: string, deps: RoomDep
   const round = await checkRoomViews(ctx, [itemId], viewsDeps(deps));
   if (round.stopped === "off") return { status: 404, body: { error: "not_found" } };
   const failure = round.failures.find((f) => f.itemId === itemId);
-  if (failure) return viewsRefusal(failure);
+  if (failure) {
+    const refused = viewsRefusal(failure);
+    const now = await readRoomChecked(ctx, deps.db).catch(() => null);
+    return now?.ok ? { status: refused.status, body: { ...(refused.body as Record<string, unknown>), room: await tabView(ctx, now.room, deps), granted: true } } : refused;
+  }
   return roomRead(ctx, deps);
 }

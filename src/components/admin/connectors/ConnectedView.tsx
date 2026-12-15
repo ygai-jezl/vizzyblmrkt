@@ -29,6 +29,8 @@ import {
   PART_COPY,
   accountIsConnector,
   accountWords,
+  changeWords,
+  chooseWords,
   activityOf,
   bannerWords,
   collectedCell,
@@ -392,7 +394,7 @@ function ReconnectAction({ c, busy, onReconnect, onCheckAccess }: { c: Connectio
   if (c.needsAccount) {
     return (
       <Link href={pickPath(c.connectorId, c.id)} className={BUTTON_PRIMARY}>
-        Choose a property
+        {chooseWords(c.accountNoun)}
       </Link>
     );
   }
@@ -519,7 +521,7 @@ function ManageCard({
         <Tile c={c} />
         <span>
           {c.connectorName}
-          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
+          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("", c.accountNoun)}`}
         </span>
         {c.connectorBeta ? <BetaTag /> : null}
       </h3>
@@ -590,7 +592,7 @@ function ManageCard({
               </button>
               {picks ? (
                 <Link href={pickPath(c.connectorId, c.id)} className={BUTTON}>
-                  {c.needsAccount ? "Choose a property" : "Change property"}
+                  {c.needsAccount ? chooseWords(c.accountNoun) : changeWords(c.accountNoun)}
                 </Link>
               ) : null}
             </>

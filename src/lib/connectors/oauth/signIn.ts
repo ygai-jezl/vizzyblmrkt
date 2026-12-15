@@ -240,7 +240,7 @@ export async function finishMcpSignIn(
   const verify = VERIFY_HOOKS[m.verify.hook];
   if (!verify) return dropped("connector_off");
   const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account: again?.account ?? "", token: tokens.accessToken }, deps);
-  if (!checked.ok) return dropped(checked.code === "account_refused" && again?.account ? "site_not_visible" : "check_failed");
+  if (!checked.ok) return dropped(checked.code === "account_refused" && again?.account ? "account_gone" : "check_failed");
   const at = now.toISOString();
   const signedIn = {
     secrets: {

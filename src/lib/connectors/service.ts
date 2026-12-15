@@ -15,7 +15,7 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
@@ -127,7 +127,7 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
 const aboutOf = (connectorId: string) => {
   const known = knownConnector(connectorId);
-  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known), plan: known?.planNeeded ?? null };
+  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known), plan: known?.planNeeded ?? null, signedInAccount: known ? mcpAccountNoun(known) : null };
 };
 
 /**
@@ -341,6 +341,12 @@ export interface ConnectionView {
   health: { state: ReturnType<typeof shownState>; lastOkAt: string | null; lastCheckedAt: string | null; message: string | null; pausedUntil: string | null; since?: string | null };
   /** True after a sign in until an admin picks the site or property it reads; never for files. */
   needsAccount: boolean;
+  /**
+   * For a sign in to an MCP server that picks one of several accounts (ADR-0046): what the vendor
+   * calls one (the manifest's noun, else account), so its words say "Choose a company" where
+   * Google's say "Choose a property". Unset for every other connection.
+   */
+  accountNoun?: string;
   canReadLive: boolean;
   /** The last day collected, for anyone who may read it, while collected numbers are on; else null. */
   collectedTo: string | null;
@@ -459,6 +465,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
       since: conn.health.since ?? null,
     },
     needsAccount: !files && conn.status === "connected" && !conn.account,
+    ...(conn.method === "mcp_oauth" && known && mcpAccountNoun(known) ? { accountNoun: mcpAccountNoun(known)! } : {}),
     canReadLive: !files && live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
     collectedTo: null,
   };
@@ -1142,7 +1149,10 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   if (!verify) return refuse(503, "connector_unavailable");
   const checked = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account, token }, deps));
   if (!checked.ok) {
-    if (checked.code === "account_refused") return refuse(400, "account_refused", "That site or property isn't one this connection can read. Pick one from the list.");
+    if (checked.code === "account_refused") {
+      const noun = u.conn.method === "mcp_oauth" ? mcpAccountNoun(u.manifest) : null;
+      return refuse(400, "account_refused", `That ${noun ?? "site or property"} isn't one this connection can read. Pick one from the list.`);
+    }
     return connectionRefusal(u.conn, codeFor(u.conn, checked.code));
   }
   const existing = await forTenant(ctx, deps.db).dataConnections.find({

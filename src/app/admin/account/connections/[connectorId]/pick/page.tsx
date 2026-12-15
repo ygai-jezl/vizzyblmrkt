@@ -45,6 +45,7 @@ export default async function PickPropertyPage({ params, searchParams }: Params)
       current={conn.details.account}
       rootDomain={tenant?.rootDomain?.trim() || null}
       listedNote={listedNoteOf(listing)}
+      accountNoun={conn.accountNoun ?? null}
     />
   );
 }

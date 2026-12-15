@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
-import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "../messages";
+import { CONNECTOR_ERRORS, signedInAccountGoneMessage, SIGNIN_REASONS } from "../messages";
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
@@ -25,7 +25,9 @@ vi.mock("../registry", async (importOriginal) => {
 const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import("./signIn");
 const { discover } = await import("./discovery");
 const { refreshTokens, tokenFailureCode } = await import("./tokens");
-const { check, disconnect, listAccounts, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
+const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
+const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, connectorStatus, LISTING_COPY, stateOf } = await import("@/components/admin/connectors/words");
+const { listingBanner } = await import("@/components/admin/connectors/listingBanner");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
 const { clientMetadataDocument } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
@@ -359,6 +361,44 @@ describe("signing in again", () => {
     expect((await signIn(A, adminA, s, { body: { connectionId: before.id } })).done).toMatchObject({ ok: true, reconnected: true });
     expect(s.revoked).toEqual([midRefresh]);
     expect((await load(A, before.id)).oauth).toMatchObject({ client: "dcr" });
+  });
+});
+
+describe("the words for an account a sign in picks", () => {
+  it("say the vendor's word for one, and leave Google's words as they were", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const listed = await listForActor(A, adminA, deps(s));
+    if (!listed.ok) throw new Error("not listed");
+    const view = listed.value.connections.find((c) => c.id === "dcn_aaaaaaaaaaaaaaaaaaaa")!;
+    expect(view).toMatchObject({ needsAccount: true, accountNoun: "company" });
+    expect(stateOf(view).label).toBe("Choose a company");
+    expect(connectorStatus(M.id, [view]).label).toBe("Choose a company");
+    expect(bannerWords(view)).toBe("Acme Sign In is connected, but reads nothing until a company is chosen.");
+    expect(accountWords("", view.accountNoun)).toBe("No company chosen yet");
+    expect(chooseWords(null)).toBe("Choose a property");
+    expect(chooseWords("account")).toBe("Choose an account");
+    expect(changeWords(view.accountNoun)).toBe("Change company");
+    expect(accountPickerWords("company", "Acme Sign In")).toMatchObject({ title: "Which company is this brand's?", connect: "Connect this company", legend: "Company" });
+    expect(listingBanner({ status: "connected", reason: null, reconnected: true, noun: "company" })?.text).toBe("Signed in again. The company it reads, who can read it and its history all stay.");
+    expect(listingBanner({ status: "connected", reason: null, reconnected: true })?.text).toBe(LISTING_COPY.reconnectedBanner);
+    expect(activityWords({ kind: "account_picked", code: null }, "Acme Sign In", "mcp_oauth", null, false, "company")).toBe("Company chosen for Acme Sign In");
+    expect(activityWords({ kind: "failed", code: "signin_again" }, "Acme Sign In", "mcp_oauth")).toBe("Acme Sign In check failed: the sign in ended");
+    expect(await pickAccount(A, adminA, view.id, { account: "Cmp_9" }, deps(s))).toMatchObject({ ok: false, message: "That company isn't one this connection can read. Pick one from the list." });
+  });
+
+  it("say the company has gone in plain words, on Check now and on a sign in again", async () => {
+    const companies = [...TWO];
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), list_companies: () => ({ companies }) } }, registration: "ok" });
+    await signIn(A, adminA, s);
+    await pickAccount(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { account: "Cmp_2" }, deps(s));
+    companies.pop();
+    const r = await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s));
+    expect(r).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message: signedInAccountGoneMessage("Acme Sign In", "company") } } });
+    expect(signedInAccountGoneMessage("Acme Sign In", "company")).not.toMatch(/token|pasted/);
+    const again = await signIn(A, adminA, s, { body: { connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa" } });
+    expect(again.done).toMatchObject({ ok: false, reason: "account_gone" });
+    expect(SIGNIN_REASONS.account_gone).not.toMatch(/Google|site/);
   });
 });
 

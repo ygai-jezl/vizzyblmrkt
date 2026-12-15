@@ -383,7 +383,8 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  *   issuer it was registered with. Used first when its id is set and discovery finds that issuer;
  *   else a client metadata document, else registration on the spot.
  * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
- *   lists them, where its rows are and each one's id and name. With one, it is picked by itself;
+ *   lists them, where its rows are, each one's id and name, and what the vendor calls one (`noun`,
+ *   lower case, such as company; account when left out), for the screens' words. With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
  *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
  *   connector has no detail calls (they send only the row's key).
@@ -396,7 +397,10 @@ const McpOAuthSchema = z
     scopes: z.array(OAuthScope).max(20),
     issuer: HttpsUrl.optional(),
     client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
-    accounts: z.object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional() }).strict().optional(),
+    accounts: z
+      .object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional(), noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional() })
+      .strict()
+      .optional(),
     remove: Copy(200),
   })
   .strict();
@@ -1016,6 +1020,15 @@ export function mcpOAuthOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & 
 }
 
 /** The mcp method of a manifest when it connects with a pasted key; else null. */
+/**
+ * What one account a sign in to an MCP server picks is called (ADR-0046): the manifest's noun, else
+ * "account". Null for a connector whose sign in picks none, and for every other connector.
+ */
+export function mcpAccountNoun(m: Pick<ConnectorManifest, "connect">): string | null {
+  const accounts = mcpOAuthOf(m)?.auth.accounts;
+  return accounts ? (accounts.noun ?? "account") : null;
+}
+
 export function mcpKeyOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) | null {
   const mcp = mcpMethod(m);
   return mcp && mcp.auth.kind === "bearer" ? (mcp as McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) : null;

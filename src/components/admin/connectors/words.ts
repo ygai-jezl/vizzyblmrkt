@@ -93,7 +93,8 @@ export function connectorStatus(connectorId: string, connections: readonly Conne
   const mine = connections.filter((c) => c.connectorId === connectorId && c.status === "connected");
   if (!mine.length) return { label: "Ready", tone: "plain" };
   if (mine.some((c) => c.health.state === "broken" || c.health.state === "check")) return { label: "Needs attention", tone: "warn" };
-  if (mine.some((c) => c.needsAccount)) return { label: "Choose a property", tone: "warn" };
+  const waiting = mine.find((c) => c.needsAccount);
+  if (waiting) return { label: chooseWords(waiting.accountNoun), tone: "warn" };
   if (mine.every((c) => c.health.state === "paused")) return { label: "Paused", tone: "muted" };
   return { label: "Connected", tone: "ok" };
 }
@@ -399,11 +400,37 @@ export const openingProvider = (name: string) => `Opening ${name}…`;
 /** The picker's line for an MCP sign in. */
 export const signedInTo = (name: string) => `Signed in to ${name}`;
 
+/** "a property", "an account": a noun with its article. */
+const withArticle = (noun: string) => `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Choosing what a connection reads: a property for Google and share access, and for a sign in to
+ * an MCP server that picks one of several accounts (ADR-0046), the vendor's word for one (its
+ * ConnectionView's accountNoun: company, or account). Without a noun the words are Google's.
+ */
+export const chooseWords = (noun?: string | null) => `Choose ${withArticle(noun ?? "property")}`;
+export const changeWords = (noun?: string | null) => `Change ${noun ?? "property"}`;
+/** The Listing's line for a sign in that hasn't chosen what it reads. */
+export const signInWaitingWords = (noun?: string | null) => `You signed in, but haven't chosen which ${noun ?? "property"} it reads yet. Nothing is read until you do.`;
+/** The Listing's banner after signing in again. */
+export const reconnectedWords = (noun?: string | null) => `Signed in again. The ${noun ?? "property"} it reads, who can read it and its history all stay.`;
+
+/** The picker's words for a sign in to an MCP server that picks one of several accounts, in the vendor's word for one. */
+export function accountPickerWords(noun: string, name: string) {
+  return {
+    title: `Which ${noun} is this brand's?`,
+    lead: `This sign in can see these in ${name}.`,
+    legend: capital(noun),
+    connect: `Connect this ${noun}`,
+    change: `Read this ${noun}`,
+    none: `This sign in can't see ${withArticle(noun)} here. Sign in again with the login that can.`,
+    gone: `This connection isn't waiting for ${withArticle(noun)}. Start again from Browse.`,
+  };
+}
+
 export const PICKER_COPY = {
   title: "Which property is this brand's?",
-  /** A sign in to a vendor's MCP server that can read several accounts (ADR-0046). */
-  accountTitle: "Which account is this brand's?",
-  noneAccounts: "This sign in can't see any accounts here. Sign in again with the one that can.",
   signedIn: "Signed in with Google",
   connect: "Connect this property",
   change: "Read this property",
@@ -578,9 +605,9 @@ export const HOW_LABELS: Readonly<Record<ConnectMethodName | "mcp_oauth", string
   mcp_oauth: "Signed in",
 };
 
-/** What a connection reads, as people read it: a domain property, a URL, a GA4 property, a zone. */
-export function accountWords(account: string): string {
-  if (!account) return "No property chosen yet";
+/** What a connection reads, as people read it: a domain property, a URL, a GA4 property, a zone; `noun` names an MCP sign in's account. */
+export function accountWords(account: string, noun?: string | null): string {
+  if (!account) return `No ${noun ?? "property"} chosen yet`;
   if (account.startsWith("sc-domain:")) return `${account.slice("sc-domain:".length)} (whole domain)`;
   const property = /^properties\/(\d+)$/.exec(account);
   if (property) return `Property ${property[1]}`;
@@ -589,7 +616,7 @@ export function accountWords(account: string): string {
 }
 
 /** A connection's state in the table and on Browse's Connected tab. */
-export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "needsAccount" | "health" | "part">): { label: string; tone: Tone } {
+export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "needsAccount" | "health" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>): { label: string; tone: Tone } {
   if (c.status === "disconnected") return { label: "Disconnected", tone: "muted" };
   if (!c.connectorOn) return { label: "Turned off here", tone: "muted" };
   if (c.part) {
@@ -604,7 +631,7 @@ export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "need
     if (c.health.state === "paused") return { label: "Paused", tone: "muted" };
     if (c.health.state === "broken") return { label: needsWords(c.part.organisation), tone: "warn" };
   }
-  if (c.needsAccount) return { label: "Choose a property", tone: "warn" };
+  if (c.needsAccount) return { label: chooseWords(c.accountNoun), tone: "warn" };
   if (c.health.state === "ok") return { label: "Working", tone: "ok" };
   if (c.health.state === "paused") return { label: "Paused", tone: "muted" };
   if (c.health.state === "check") return { label: "Check failed", tone: "warn" };
@@ -625,11 +652,11 @@ export const STATE_LABELS = ["Working", "Check failed", "Needs attention", "Paus
  * which ("Cloudflare for acme.example turned the token down.").
  */
 export function bannerWords(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part">,
+  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">> = [],
 ): string {
   const name = nameAmong(c, among);
-  if (c.needsAccount) return `${name} is connected, but reads nothing until a property is chosen.`;
+  if (c.needsAccount) return `${name} is connected, but reads nothing until ${withArticle(c.accountNoun ?? "property")} is chosen.`;
   // A part's problem names its organisation; one with its sign in names the tool itself.
   if (c.part && c.part.reads === "source") return partSourceWords(c.connectorName, c.part.organisation);
   if (c.part) return `${name}: ${partCantReadWords(c)}`;
@@ -862,6 +889,7 @@ const SHORT: Readonly<Record<string, string>> = {
   signin_refused: "Google ended the sign in",
   share_not_visible: "the address can't see the property",
   share_access_lost: "YouGrow lost access to the property",
+  signin_again: "the sign in ended",
   share_pending: "Google is still setting up the address",
   rate_limited: "the provider asked YouGrow to slow down",
   provider_error: "the provider had a problem",
@@ -898,6 +926,7 @@ export function activityWords(
   method: ConnectMethodName | "mcp_oauth" | undefined,
   part?: Pick<NonNullable<ConnectionView["part"]>, "organisation" | "brand"> | null,
   files = false,
+  noun: string | null = null,
 ): string {
   const org = orgOf(part?.organisation);
   switch (e.kind) {
@@ -917,7 +946,7 @@ export function activityWords(
       return `${GRANT_WORDS[e.code ?? "none"] ?? GRANT_WORDS.none} ${name}`;
     case "account_picked":
       if (e.code === "part_changed") return `${name} changed by ${org}`;
-      return `Property chosen for ${name}`;
+      return noun ? `${capital(noun)} chosen for ${name}` : `Property chosen for ${name}`;
     case "shared":
       return `Google address made for ${name}`;
     case "access_checked":
@@ -952,7 +981,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
     .flatMap((c) =>
       (c.details?.recent ?? []).map((e, i) => ({
         at: e.at,
-        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files"),
+        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files", c.accountNoun ?? null),
         by: e.kind === "purged" ? "operator" : e.by,
         key: `${c.id}:${i}`,
       })),

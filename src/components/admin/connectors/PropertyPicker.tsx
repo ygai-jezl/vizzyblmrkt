@@ -8,7 +8,7 @@ import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
 import type { ConnectorIcon } from "@/lib/connectors/manifest";
 import { callApi, ROUTES } from "./api";
 import { ConnectorTile } from "./ConnectorTile";
-import { BUTTON, BUTTON_PRIMARY, CARD, CONNECTED_PATH, HINT, NOTE_ERR, NOTE_WARN, PICKER_COPY, domainNote, listingPath, preselected, signedInTo } from "./words";
+import { BUTTON, BUTTON_PRIMARY, CARD, CONNECTED_PATH, HINT, NOTE_ERR, NOTE_WARN, PICKER_COPY, accountPickerWords, domainNote, listingPath, preselected, signedInTo } from "./words";
 
 export interface PickerProps {
   connectorId: string;
@@ -26,6 +26,8 @@ export interface PickerProps {
   rootDomain: string | null;
   /** The manifest's line about which ones the list leaves out. */
   listedNote: string | null;
+  /** For a sign in to an MCP server (ADR-0046): what the vendor calls one account (company, account). */
+  accountNoun?: string | null;
 }
 
 type Loaded = { accounts: ConnectorAccount[]; more: boolean; current: string };
@@ -114,6 +116,7 @@ export function PickerForm({
   current,
   rootDomain,
   listedNote,
+  accountNoun,
   loaded,
   loadError,
   chosen,
@@ -134,6 +137,8 @@ export function PickerForm({
 }) {
   const isNew = !current;
   const empty = loaded !== null && loaded.accounts.length === 0;
+  // An MCP sign in's accounts, in the vendor's word for one; Google's and share access's properties otherwise.
+  const mcp = method === "mcp_oauth" ? accountPickerWords(accountNoun ?? "account", connectorName) : null;
   return (
     <form aria-labelledby="pick-title" onSubmit={onSubmit} className={`${CARD} mx-auto w-full max-w-xl space-y-4`}>
       <p className="flex items-center gap-2 text-sm font-medium">
@@ -142,10 +147,10 @@ export function PickerForm({
       </p>
       <p className="text-sm text-green-700 dark:text-green-400">{method === "share_access" && sharedWith ? `Shared with ${sharedWith}` : method === "mcp_oauth" ? signedInTo(connectorName) : PICKER_COPY.signedIn}</p>
       <h2 id="pick-title" className="text-lg font-semibold">
-        {method === "mcp_oauth" ? PICKER_COPY.accountTitle : PICKER_COPY.title}
+        {mcp ? mcp.title : PICKER_COPY.title}
       </h2>
       <p className={HINT}>
-        {method === "mcp_oauth" ? `These are the ${connectorName} accounts this sign in can see.` : `These are the ${connectorName} properties ${method === "share_access" ? "the address" : "this Google account"} can see.`}
+        {mcp ? mcp.lead : `These are the ${connectorName} properties ${method === "share_access" ? "the address" : "this Google account"} can see.`}
         {listedNote ? ` ${listedNote}` : ""}
       </p>
       {loadError ? (
@@ -155,10 +160,10 @@ export function PickerForm({
       ) : loaded === null ? (
         <p className={HINT}>{PICKER_COPY.loading}</p>
       ) : empty ? (
-        <p className={NOTE_WARN}>{method === "share_access" ? CONNECTOR_ERRORS.share_not_visible : method === "mcp_oauth" ? PICKER_COPY.noneAccounts : PICKER_COPY.noneSignedIn}</p>
+        <p className={NOTE_WARN}>{method === "share_access" ? CONNECTOR_ERRORS.share_not_visible : mcp ? mcp.none : PICKER_COPY.noneSignedIn}</p>
       ) : (
         <fieldset className="space-y-2">
-          <legend className="sr-only">Property</legend>
+          <legend className="sr-only">{mcp ? mcp.legend : "Property"}</legend>
           {loaded.accounts.map((a) => {
             const note = domainNote(a, rootDomain);
             const on = chosen === a.id;
@@ -188,7 +193,7 @@ export function PickerForm({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={BUTTON_PRIMARY} disabled={!chosen || busy !== null || !loaded || empty}>
-          {busy === "save" ? "Checking…" : isNew ? PICKER_COPY.connect : PICKER_COPY.change}
+          {busy === "save" ? "Checking…" : isNew ? (mcp ? mcp.connect : PICKER_COPY.connect) : mcp ? mcp.change : PICKER_COPY.change}
         </button>
         {isNew ? (
           <button type="button" className={BUTTON} onClick={onCancel} disabled={busy !== null}>

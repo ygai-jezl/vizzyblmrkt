@@ -108,6 +108,14 @@ export function otherAccountKeyMessage(name: string): string {
 }
 
 /**
+ * account_refused on a sign in to an MCP server that picked one of several accounts (ADR-0046): the
+ * account it reads is no longer one its sign in lists. In the vendor's word for one (company).
+ */
+export function signedInAccountGoneMessage(name: string, noun: string): string {
+  return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can, or choose another ${noun}.`;
+}
+
+/**
  * A key whose plan with the provider has no API (an MCP tool refusing for the plan, toolErrors):
  * which tool, and which of its plans include it, in the manifest's words (planNeeded).
  */
@@ -167,8 +175,9 @@ export const FILES_ERRORS = {
 
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null }): string {
+export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
@@ -217,6 +226,7 @@ export const SIGNIN_REASONS = {
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
   account_taken: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
   oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
+  account_gone: "This sign in can't see the account this connection reads any more, so nothing was changed. Sign in with the login that can see it.",
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

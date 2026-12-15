@@ -232,8 +232,9 @@ export async function processPersonRepointJob(
       const again = await movePersonMessages(ctx, { from, to }, { db });
       messagesMoved += again.moved;
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
-      // A sync that failed leaves it in Everyone, still owing and holding them: wait for the next try, as values do.
-      waitForSync = again.skipped === "still_a_person" && !!again.owesSync && !!again.holds;
+      // A sync that failed leaves it in Everyone, still owing and holding them; or they have no record
+      // to go to yet, which the next try makes: wait for it, as values do.
+      waitForSync = (again.skipped === "still_a_person" && !!again.owesSync && !!again.holds) || !!again.noTarget;
     } else if (r.outcome === "unchanged" && messages.noTarget) {
       // Messages with no record to go to yet (a sync a product write couldn't make): make it, then
       // move them, as values do; wait for the next try while it isn't there.

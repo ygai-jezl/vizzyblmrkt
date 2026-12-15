@@ -645,6 +645,19 @@ describe("processPersonRepointJob and an investor's message history on a raising
     expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
 
+  it("waits when a record with no values owed its sync and the person they are now has no record yet, then makes it and moves the messages", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", FORMER, former(true, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    db.seed("person_messages", "pm_former000000000001", message(FORMER));
+    expect(await run(db)).toBe("again");
+    expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "pending" });
+    await run(db);
+    expect(db.raw("contacts", NEW)).toBeDefined();
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+
   it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {
     const db = new FakeFirestore();
     productUser(db);

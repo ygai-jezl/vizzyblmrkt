@@ -84,17 +84,25 @@ describe("DELETE /api/auth/session", () => {
     expect(session.revokeAllSessions).not.toHaveBeenCalled();
   });
 
-  it("keeps the brand chosen for Sign in again", async () => {
+  it("keeps the brand chosen for Sign in again, for the account signing out", async () => {
+    session.getHomeAdminContext.mockResolvedValue(home);
     const res = await DELETE(del("?keep=brand"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(session.destroySession).toHaveBeenCalledTimes(1);
-    expect(session.destroySession).toHaveBeenCalledWith({ keepBrand: true });
+    expect(session.destroySession).toHaveBeenCalledWith({ keepBrandFor: "u1" });
     expect(session.revokeAllSessions).not.toHaveBeenCalled();
   });
 
-  it("400s any other keep, or keep with a scope, and signs nothing out", async () => {
-    for (const query of ["?keep=everything", "?keep=", "?keep=brand&scope=everywhere"]) {
+  it("with no valid session, keep=brand is a plain sign out", async () => {
+    session.getHomeAdminContext.mockResolvedValue(null);
+    const res = await DELETE(del("?keep=brand"));
+    expect(res.status).toBe(200);
+    expect(session.destroySession).toHaveBeenCalledWith({});
+  });
+
+  it("400s any other keep, a repeated keep, or keep with a scope, and signs nothing out", async () => {
+    for (const query of ["?keep=everything", "?keep=", "?keep=brand&keep=brand", "?keep=brand&keep=x", "?keep=brand&scope=everywhere"]) {
       const res = await DELETE(del(query, { origin: "http://localhost", "sec-fetch-site": "same-origin" }));
       expect(res.status, query).toBe(400);
       expect(await res.json(), query).toEqual({ error: "invalid_keep" });

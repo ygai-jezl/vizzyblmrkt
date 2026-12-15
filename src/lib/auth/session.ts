@@ -39,6 +39,8 @@ import {
  */
 const SESSION_COOKIE = "__session";
 const ACTIVE_TENANT_COOKIE = "active_tenant";
+/** Whose brand a Sign in again kept: the account id that signed out. See destroySession. */
+const BRAND_KEPT_FOR_COOKIE = "brand_kept_for";
 const SESSION_TTL_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
 
 export type AdminAccess =
@@ -248,31 +250,56 @@ export async function revokeAllSessions(uid: string): Promise<void> {
   await adminAuth().revokeRefreshTokens(uid);
 }
 
-/** Exchange a freshly-minted ID token for a long-lived session cookie. */
+/** The flags every admin cookie carries, the session cookie's. */
+function adminCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    maxAge: SESSION_TTL_MS / 1000,
+    path: "/",
+  };
+}
+
+/**
+ * Exchange a freshly-minted ID token for a long-lived session cookie. A brand a Sign in again
+ * kept (destroySession) stays only when the same account signs back in; anyone else, or a token
+ * whose account can't be read, starts at home.
+ */
 export async function createSession(idToken: string): Promise<void> {
+  const jar = await cookies();
+  const keptFor = jar.get(BRAND_KEPT_FOR_COOKIE)?.value;
+  if (keptFor !== undefined) {
+    jar.delete(BRAND_KEPT_FOR_COOKIE);
+    const uid = await adminAuth()
+      .verifyIdToken(idToken)
+      .then((d) => d.uid, () => null);
+    if (uid === null || uid !== keptFor) jar.delete(ACTIVE_TENANT_COOKIE);
+  }
   const cookie = await adminAuth().createSessionCookie(idToken, {
     expiresIn: SESSION_TTL_MS,
   });
-  const jar = await cookies();
-  jar.set(SESSION_COOKIE, cookie, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: SESSION_TTL_MS / 1000,
-    path: "/",
-  });
+  jar.set(SESSION_COOKIE, cookie, adminCookieOptions());
 }
 
 /**
  * Sign this browser out. The brand chosen resets too, so the next session starts at home, unless
- * `keepBrand`: Sign in again (a fresh sign in to make a key) comes back to the brand it left. The
- * kept cookie stays only a candidate: getAdminContext re-authorizes it against the memberships of
- * whoever signs in next, and falls back to their home brand.
+ * `keepBrandFor` names the account signing out: Sign in again (a fresh sign in to make a key) then
+ * keeps the brand for that account only, and createSession drops it if anyone else signs in. Even
+ * kept, the cookie stays a candidate that getAdminContext re-authorizes on every request.
  */
-export async function destroySession(o: { keepBrand?: boolean } = {}): Promise<void> {
+export async function destroySession(o: { keepBrandFor?: string } = {}): Promise<void> {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
-  if (!o.keepBrand) jar.delete(ACTIVE_TENANT_COOKIE);
+  const active = jar.get(ACTIVE_TENANT_COOKIE)?.value;
+  if (o.keepBrandFor && active) {
+    // A fresh life for both, so the brand can't lapse between signing out and back in.
+    jar.set(ACTIVE_TENANT_COOKIE, active, adminCookieOptions());
+    jar.set(BRAND_KEPT_FOR_COOKIE, o.keepBrandFor, adminCookieOptions());
+    return;
+  }
+  jar.delete(ACTIVE_TENANT_COOKIE);
+  jar.delete(BRAND_KEPT_FOR_COOKIE);
 }
 
 /**
@@ -283,13 +310,7 @@ export async function destroySession(o: { keepBrand?: boolean } = {}): Promise<v
  */
 export async function setActiveTenantCookie(tenantId: string): Promise<void> {
   const jar = await cookies();
-  jar.set(ACTIVE_TENANT_COOKIE, tenantId, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: SESSION_TTL_MS / 1000,
-    path: "/",
-  });
+  jar.set(ACTIVE_TENANT_COOKIE, tenantId, adminCookieOptions());
 }
 
 export async function clearActiveTenantCookie(): Promise<void> {

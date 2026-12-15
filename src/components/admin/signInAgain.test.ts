@@ -27,6 +27,7 @@ vi.mock("@/components/admin/LogoutButton", async (orig) => {
 });
 
 const { signOutUrl, useSignInAgain, useSignOut } = await import("@/components/admin/LogoutButton");
+const { signOut: firebaseSignOut } = await import("firebase/auth");
 const { BuildInAntigravity } = await import("./BuildInAntigravity");
 const { MakeKeyDialog } = await import("./work/keys/MakeKeyDialog");
 const { MAKE_KEY_AFTER_SIGN_IN, workKeyUrls } = await import("@/lib/work/keys/screenWords");
@@ -62,10 +63,14 @@ describe("the sign out address", () => {
 describe("Sign in again", () => {
   const back = "/admin/launches/fernhill-trial/widget?build=antigravity";
 
-  it("signs out keeping the brand, then sends the fresh sign in back to the page", async () => {
+  it("signs out keeping the brand, then Firebase, then sends the fresh sign in back to the page", async () => {
+    const order: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url) => (order.push(`server ${String(url)}`), new Response("{}")));
+    vi.mocked(firebaseSignOut).mockImplementation(async () => void order.push("firebase"));
+    router.push.mockImplementation((path: string) => void order.push(`go ${path}`));
+    router.refresh.mockImplementation(() => void order.push("refresh"));
     await fromHook(() => useSignInAgain(back))();
-    expect(fetchCalls).toEqual([{ url: "/api/auth/session?keep=brand", method: "DELETE" }]);
-    expect(router.push).toHaveBeenCalledWith(`/login?next=${encodeURIComponent(back)}`);
+    expect(order).toEqual(["server /api/auth/session?keep=brand", "firebase", `go /login?next=${encodeURIComponent(back)}`, "refresh"]);
   });
 
   it("a plain sign out resets the brand, as before", async () => {

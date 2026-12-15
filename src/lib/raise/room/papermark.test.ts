@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFile } from "node:fs/promises";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
@@ -7,7 +8,7 @@ import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { roomAdminChange, roomRead, type RoomRead } from "./api";
 import { ROOM_VIEWS_BATCH, UNNAMED_PERSON, checkRoomViews, checkViewsInBackground, staleViews, viewersOf, withViewerNames } from "./papermark";
-import { readRoom, recordRoomViews, roomDocId } from "./store";
+import { eraseRoomViews, readRoom, recordRoomViews, roomDocId } from "./store";
 import { roomView, type RoomItemView, type RoomViews } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
 import { ROOM_VIEWS_WORDS } from "./words";
@@ -298,5 +299,47 @@ describe("Vizzy's read of the room", () => {
     vi.stubEnv("RAISE_ROOM_VIEWS_ENABLED", "false");
     room = await vizzy();
     expect(room.items.find((i) => i.id === "s_key_numbers")!.opened).toBeNull();
+  });
+});
+
+describe("Check again, and a person's erase", () => {
+  const again = (id: string, extra: Record<string, unknown> = {}) => roomAdminChange(ACME, { op: "views", id }, deps(extra));
+
+  it("checks one item now: off, not on Papermark, Papermark refusing, then the room as the tab shows it", async () => {
+    vi.stubEnv("RAISE_ROOM_VIEWS_ENABLED", "false");
+    expect((await again("s_key_numbers")).status).toBe(404);
+    vi.stubEnv("RAISE_ROOM_VIEWS_ENABLED", "true");
+    expect(await again("s_cap_table")).toEqual({ status: 409, body: { error: "no_papermark_link" } });
+    answers.list = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "rate_limited" }] };
+    expect(await again("s_key_numbers")).toEqual({ status: 503, body: { error: "views_later" } });
+    expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
+    answers.list = LISTED;
+    const r = await again("s_key_numbers");
+    expect(r.status).toBe(200);
+    expect(itemOf((r.body as RoomRead).room, "s_key_numbers").views).toMatchObject({ state: "ok", views: 7, viewers: 3 });
+  });
+
+  it("a person's erase takes their id off every item, keeps the totals and who edited it, and leaves another brand alone", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await setItem("s_forecast", "https://papermark.com/view/lnk_deck");
+    await checkRoomViews(ACME, ["s_key_numbers", "s_forecast"], deps());
+    await setItem("s_key_numbers", LINK, "papermark", FERNHILL);
+    await checkRoomViews(FERNHILL, ["s_key_numbers"], deps());
+    const before = await stored();
+    expect(await eraseRoomViews(ACME, ada, db)).toBe(2);
+    const after = await stored();
+    for (const id of ["s_key_numbers", "s_forecast"]) {
+      expect(after.items[id]!.views!.people.map((p) => p.person)).toEqual([ben]);
+      expect(after.items[id]!.views).toMatchObject({ views: 7, viewers: 3, others: 1 });
+      expect(after.items[id]!.at).toBe(before.items[id]!.at);
+    }
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(JSON.stringify(after)).not.toContain(ada);
+    expect(JSON.stringify(await stored(FERNHILL))).toContain(ada);
+    expect(await eraseRoomViews(ACME, ada, db)).toBe(0);
+  });
+
+  it("is called by the erase job", async () => {
+    expect(await readFile("src/lib/crm/eraseWorker.ts", "utf8")).toContain("await eraseRoomViews(ctx, contactId, db);");
   });
 });

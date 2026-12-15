@@ -12,6 +12,7 @@ import { removeFromSentUpdates } from "@/lib/raise/updates/store";
 import { forgetInPastedLists } from "@/lib/crm/paste/review";
 import { eraseRoomLinks } from "@/lib/raise/room/links";
 import { eraseRoomChatPerson } from "@/lib/raise/room/chat/store";
+import { eraseRoomViews } from "@/lib/raise/room/store";
 
 /**
  * Process a `contact_erase` job — the GDPR Art.17 cascade (§H2). Idempotent and
@@ -136,9 +137,11 @@ export async function processContactEraseJob(
   await forgetInPastedLists(ctx, contactId, { db });
   // Their data room link (RAISE_ROOM_LINKS_ENABLED), whatever any switch says: it stops working first,
   // then leaves the brand's room. Then their Ask the room questions and their place on its off list
-  // (ROOM_CHAT_ENABLED), so none is kept after their link has gone.
+  // (ROOM_CHAT_ENABLED), so none is kept after their link has gone. And their id off the last check of
+  // each Papermark item they opened (RAISE_ROOM_VIEWS_ENABLED).
   await eraseRoomLinks(ctx, contactId, { db });
   await eraseRoomChatPerson(ctx, contactId, { db });
+  await eraseRoomViews(ctx, contactId, db);
 
   // 5. Hard-delete the contact record (true erasure — a later signup re-creates
   //    a fresh contact with new consent). A person who only used products may

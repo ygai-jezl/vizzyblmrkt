@@ -208,3 +208,36 @@ export async function recordRoomViews(ctx: TenantContext, writes: readonly RoomV
   }
   return wrote;
 }
+
+/**
+ * A person's erase: their id comes off every item's last Papermark check, whatever any switch says.
+ * The link's totals stay (they never named anyone). Never changes an item's `at` or `by`, or the
+ * room's `updatedAt`. Never throws: returns how many items changed.
+ */
+export async function eraseRoomViews(ctx: TenantContext, personId: string, db?: FirestoreLike): Promise<number> {
+  let wrote = 0;
+  try {
+    await repoOf(ctx, db).upsert(
+      roomDocId(ctx.tenantId),
+      () => {
+        throw new Stop("refused");
+      },
+      (current) => {
+        wrote = 0;
+        const p = RoomDocSchema.safeParse(current);
+        if (!p.success) return null;
+        const items = { ...p.data.items };
+        for (const [id, was] of Object.entries(items)) {
+          if (!was?.views?.people.some((v) => v.person === personId)) continue;
+          items[id] = { ...was, views: { ...was.views, people: was.views.people.filter((v) => v.person !== personId) } };
+          wrote++;
+        }
+        return wrote ? ({ items } as unknown as Partial<RaiseDoc>) : null;
+      },
+    );
+  } catch (e) {
+    if (!(e instanceof Stop)) console.warn("[raise-room] views erase failed:", e instanceof Error ? e.message : "error");
+    return 0;
+  }
+  return wrote;
+}

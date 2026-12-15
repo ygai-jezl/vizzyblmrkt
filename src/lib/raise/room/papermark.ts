@@ -75,9 +75,9 @@ const str = (v: unknown): string | null => (typeof v === "string" && v ? v : nul
 /**
  * Each of the brand's people who opened a link, from the view rows (newest first): their views, last
  * time, and the seconds on their latest view. Rows that don't name a person id are left out.
- * Newest first, up to 20.
+ * Newest first, up to `max` (20).
  */
-export function viewersOf(rows: UseResult["reads"][number]["rows"]): RoomViewer[] {
+export function viewersOf(rows: UseResult["reads"][number]["rows"], max: number = L.viewers): RoomViewer[] {
   const by = new Map<string, RoomViewer>();
   for (const row of rows) {
     const person = str(row.keys.person);
@@ -96,7 +96,7 @@ export function viewersOf(rows: UseResult["reads"][number]["rows"]): RoomViewer[
       was.seconds = seconds;
     } else if (was.seconds === null && Date.parse(at) === Date.parse(was.at)) was.seconds = seconds;
   }
-  return [...by.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, L.viewers);
+  return [...by.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, max);
 }
 
 /**
@@ -167,8 +167,10 @@ export async function checkRoomViews(ctx: TenantContext, itemIds: readonly strin
         round.failed += 1;
         continue;
       }
-      viewers = viewersOf(r.rows);
-      others = r.unmatchedPeople ?? 0;
+      // Past the 20 kept, the brand's own people are counted with everyone else.
+      const all = viewersOf(r.rows, Number.POSITIVE_INFINITY);
+      viewers = all.slice(0, L.viewers);
+      others = (r.unmatchedPeople ?? 0) + all.length - viewers.length;
     }
     writes.push({ itemId, views: { at: at(), link: s.link, state: "ok", ...totals, people: viewers, others } });
   }

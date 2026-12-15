@@ -258,6 +258,17 @@ describe("viewersOf", () => {
     ];
     expect(viewersOf(rows)).toEqual([{ person: ben, at: "2026-11-20T09:00:00.000Z", views: 2, seconds: 30 }]);
   });
+
+  it("keeps the newest 20 of the brand's people and counts the rest with everyone else", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    const many = Array.from({ length: 25 }, (_, n) => ({ keys: { view: `v${n}`, person: deterministicContactId("ten_acme", `p${n}@example.test`), viewedAt: new Date(Date.UTC(2026, 10, 1 + n)).toISOString() }, m: {} }));
+    answers.people = { reads: [readOf(many, { stream: "link_views", unmatchedPeople: 2 })], failed: [] };
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    const kept = (await stored()).items.s_key_numbers!.views!;
+    expect(kept.people).toHaveLength(20);
+    expect(kept.people[0]!.at).toBe(new Date(Date.UTC(2026, 10, 25)).toISOString());
+    expect(kept.others).toBe(7);
+  });
 });
 
 describe("the view's options", () => {
@@ -337,6 +348,29 @@ describe("Check again, and a person's erase", () => {
     expect(JSON.stringify(after)).not.toContain(ada);
     expect(JSON.stringify(await stored(FERNHILL))).toContain(ada);
     expect(await eraseRoomViews(ACME, ada, db)).toBe(0);
+  });
+
+  it("another link, another tool, or clearing where it lives drops the kept check and the people in it", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    const check = async () => {
+      clock = new Date(clock.getTime() + 2 * HOUR);
+      await checkRoomViews(ACME, ["s_key_numbers"], deps());
+      expect((await stored()).items.s_key_numbers!.views!.people).toHaveLength(2);
+    };
+    await check();
+    // A note or status change keeps it.
+    await roomAdminChange(ACME, { op: "item", id: "s_key_numbers", note: "Sent to two funds" }, deps());
+    expect((await stored()).items.s_key_numbers!.views).toBeDefined();
+    await setItem("s_key_numbers", "https://papermark.com/view/lnk_other");
+    expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
+    await setItem("s_key_numbers", LINK);
+    await check();
+    await roomAdminChange(ACME, { op: "item", id: "s_key_numbers", where: "dropbox" }, deps());
+    expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
+    await setItem("s_key_numbers", LINK);
+    await check();
+    await roomAdminChange(ACME, { op: "item", id: "s_key_numbers", where: null }, deps());
+    expect((await stored()).items.s_key_numbers!.views).toBeUndefined();
   });
 
   it("is called by the erase job", async () => {

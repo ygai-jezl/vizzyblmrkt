@@ -256,9 +256,13 @@ export async function roomAdminChange(ctx: TenantContext, raw: unknown, deps: Ro
           // the link. Only clearing where it lives keeps it, with its link, its checks and the investor
           // page's trash rule.
           const dropFile = !!was.file && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (!!body.where && body.where !== "google_drive"));
+          // The same for the last Papermark check, and clearing where it lives drops it too: who opened
+          // a link is kept only while the item is that Papermark link.
+          const dropViews = !!was.views && ((body.link !== undefined && (link ?? "") !== (was.link ?? "")) || (body.where !== undefined && body.where !== "papermark"));
           const next: RoomItemState = {
             ...was,
             ...(dropFile ? { file: undefined } : {}),
+            ...(dropViews ? { views: undefined } : {}),
             ...(body.status ? { status: body.status } : {}),
             ...(body.link !== undefined ? { link: link ?? "" } : {}),
             ...(body.where !== undefined ? { where: body.where ?? undefined } : {}),

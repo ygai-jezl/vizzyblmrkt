@@ -11,7 +11,9 @@ import { clientMetadataPath, mcpCallbackPath } from "./paths";
  * The client YouGrow signs in to an MCP server's authorization server as (ADR-0046), in this order:
  *
  * 1. Registered ahead: the manifest names the environment variables holding the client's id and,
- *    when it has one, its secret (a deployment's Secret Manager). Used whenever its id is set.
+ *    when it has one, its secret (a deployment's Secret Manager), and the issuer it was registered
+ *    with. Used whenever its id is set and discovery found that issuer; when it found another, the
+ *    sign in doesn't start (a client registered with one server is never offered to another).
  * 2. A client metadata document: when the server says it takes one
  *    (client_id_metadata_document_supported), the client id is the URL of this copy's document for
  *    this connector, served from CONNECTORS_OAUTH_ORIGIN (never the request's address, never written
@@ -33,7 +35,7 @@ export interface OAuthClient {
   auth: ClientAuth;
 }
 
-export type ClientResult = { ok: true; client: OAuthClient } | { ok: false; why: "registration_refused" | "no_client" };
+export type ClientResult = { ok: true; client: OAuthClient } | { ok: false; why: "registration_refused" | "no_client" | "client_other_server" };
 
 export interface ClientDeps extends OAuthDeps {
   /** The control database, where clients registered on the spot are kept. */
@@ -85,7 +87,10 @@ function secretAuth(server: Pick<AuthServer, "authMethods">): ClientAuth {
 /** The client to sign in as, for this connector at this server, coming back to `redirectUri`. */
 export async function resolveClient(input: { connectorId: string; oauth: McpOAuth; server: AuthServer; redirectUri: string }, deps: ClientDeps = {}): Promise<ClientResult> {
   const registered = registeredClient(input.oauth);
-  if (registered) return { ok: true, client: { clientId: registered.clientId, kind: "registered", auth: registered.secret ? secretAuth(input.server) : "none" } };
+  if (registered) {
+    if (input.server.issuer !== input.oauth.client?.issuer) return { ok: false, why: "client_other_server" };
+    return { ok: true, client: { clientId: registered.clientId, kind: "registered", auth: registered.secret ? secretAuth(input.server) : "none" } };
+  }
 
   const cimd = clientMetadataUrl(input.connectorId);
   // The document lists one redirect address, this connector's on its own origin: only a sign in coming back there may use it.

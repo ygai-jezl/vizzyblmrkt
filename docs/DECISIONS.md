@@ -19,7 +19,9 @@ vendor by hand.
 1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, issuer?, client?,
    accounts?, remove }`. Each scope has a shares line. `issuer` pins the vendor's authorization
    server: discovery that finds another is refused. `client` names the environment variables of a client
-   registered ahead (its secret stays in the deployment's Secret Manager). `accounts` names the tool
+   registered ahead, named for the connector (`CONNECTOR_<ID>_OAUTH_CLIENT_ID` and `_SECRET`; the
+   secret stays in the deployment's Secret Manager), and the issuer it was registered with: it is
+   used only when discovery finds that issuer, and otherwise the sign in doesn't start. `accounts` names the tool
    that lists the accounts a sign in can read. `remove` says how to remove YouGrow at the vendor. The
    method is ready only with the switch on and a sign in address (`CONNECTORS_OAUTH_ORIGIN`, or the
    request's own outside production).

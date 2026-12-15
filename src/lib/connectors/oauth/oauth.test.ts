@@ -22,7 +22,7 @@ vi.mock("../registry", async (importOriginal) => {
   };
 });
 
-const { startMcpSignIn, finishMcpSignIn } = await import("./signIn");
+const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER } = await import("./signIn");
 const { discover } = await import("./discovery");
 const { check, disconnect, listAccounts, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
@@ -82,8 +82,8 @@ beforeEach(() => {
   vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
   vi.stubEnv("CONNECTORS_VAULT_KEY", "mcp-oauth-test-vault-root-0123456789abcd");
   vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", ORIGIN);
-  vi.stubEnv("CONNECTOR_ACME_OAUTH_CLIENT_ID", "");
-  vi.stubEnv("CONNECTOR_ACME_OAUTH_CLIENT_SECRET", "");
+  vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "");
+  vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", "");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -118,8 +118,8 @@ describe("the client, in order: registered ahead, client metadata document, regi
   });
 
   it("uses a client registered ahead first, with its secret in the form", async () => {
-    vi.stubEnv("CONNECTOR_ACME_OAUTH_CLIENT_ID", "made-up-registered");
-    vi.stubEnv("CONNECTOR_ACME_OAUTH_CLIENT_SECRET", "made-up-registered-secret");
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", "made-up-registered-secret");
     const s = server({ cimd: true });
     const { started, done } = await signIn(A, adminA, s);
     expect(started.ok && new URL(started.value.url).searchParams.get("client_id")).toBe("made-up-registered");
@@ -128,6 +128,15 @@ describe("the client, in order: registered ahead, client metadata document, regi
     const exchange = s.seen.find((x) => x.form.grant_type === "authorization_code")!;
     expect(exchange.form).toMatchObject({ client_id: "made-up-registered", client_secret: "made-up-registered-secret", resource: "https://mcp.example.test/v1/mcp" });
     expect(s.registered).toEqual([]);
+  });
+
+  it("doesn't start with a client registered ahead with another server than the one found", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, issuer: OTHER_ISSUER, registration: "ok" });
+    const r = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    expect(r).toMatchObject({ ok: false, status: 503, error: "oauth_unconfigured", message: CLIENT_OTHER_SERVER });
+    expect(s.registered).toEqual([]);
+    expect(db.dump("data_connection_states")).toEqual([]);
   });
 
   it("uses this copy's client metadata document when the server takes one", async () => {
@@ -369,6 +378,15 @@ describe("the manifest", () => {
     expect(() => parseManifest({ ...input, hooks: { ...input.hooks, accounts: undefined } })).toThrow(/mcp.accounts/);
     const connect = (testMcpOAuthManifest.connect[0] as { auth: object }).auth;
     expect(() => parseManifest({ ...input, connect: [{ ...input.connect[0], auth: { ...connect, scopes: ["write"] } }] } as ConnectorManifestInput)).toThrow(/scope write has no shares line/);
+  });
+
+  it("ties a registered client's variables to the connector, and needs its issuer", () => {
+    const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const withClient = (client: object) => ({ ...input, connect: [{ ...input.connect[0], auth: { ...(input.connect[0] as { auth: object }).auth, client } }] }) as ConnectorManifestInput;
+    expect(() => parseManifest(withClient({ idEnv: "CONNECTOR_OTHER_OAUTH_CLIENT_ID", issuer: OAUTH_ISSUER }))).toThrow(/CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID/);
+    expect(() => parseManifest(withClient({ idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", secretEnv: "CONNECTOR_OTHER_OAUTH_CLIENT_SECRET", issuer: OAUTH_ISSUER }))).toThrow(/CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET/);
+    expect(() => parseManifest(withClient({ idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID" }))).toThrow();
+    expect(() => parseManifest({ ...withClient({ idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", issuer: OAUTH_ISSUER }) })).not.toThrow();
   });
 
   it("refuses a stream whose call doesn't fill the account picked, and a detail call, on a sign in that picks one", () => {

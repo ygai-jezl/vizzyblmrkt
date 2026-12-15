@@ -378,8 +378,10 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  * - `issuer`: the vendor's authorization server, pinned: discovery that finds another is refused.
  *   Without it, the issuer is the one the MCP server's own metadata names.
  * - `client`: a client this copy registered with the vendor ahead, by the names of the environment
- *   variables that hold its id and, when it has one, its secret (from Secret Manager). Used first
- *   when its id is set; else a client metadata document, else registration on the spot.
+ *   variables that hold its id and, when it has one, its secret (from Secret Manager), named for
+ *   the connector (CONNECTOR_<ID>_OAUTH_CLIENT_ID and CONNECTOR_<ID>_OAUTH_CLIENT_SECRET), and the
+ *   issuer it was registered with. Used first when its id is set and discovery finds that issuer;
+ *   else a client metadata document, else registration on the spot.
  * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
  *   lists them, where its rows are and each one's id and name. With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
@@ -393,7 +395,7 @@ const McpOAuthSchema = z
     kind: z.literal("oauth"),
     scopes: z.array(OAuthScope).max(20),
     issuer: HttpsUrl.optional(),
-    client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional() }).strict().optional(),
+    client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
     accounts: z.object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional() }).strict().optional(),
     remove: Copy(200),
   })
@@ -847,7 +849,14 @@ export const ConnectorManifestSchema = z
         }
         for (const sc of mcp.auth.scopes) if (!needs.has(sc)) ctx.addIssue({ code: "custom", message: `the scope ${sc} has no shares line` });
         if (new Set(mcp.auth.scopes).size !== mcp.auth.scopes.length) ctx.addIssue({ code: "custom", message: "a scope is listed twice" });
-        if (mcp.auth.client?.secretEnv && mcp.auth.client.secretEnv === mcp.auth.client.idEnv) ctx.addIssue({ code: "custom", message: "a registered client's id and secret are two variables" });
+        // A registered client's variables are named for this connector, so one connector never signs in as another's client.
+        const client = mcp.auth.client;
+        if (client) {
+          const name = `CONNECTOR_${m.id.toUpperCase().replace(/-/g, "_")}_OAUTH_CLIENT`;
+          if (client.idEnv !== `${name}_ID`) ctx.addIssue({ code: "custom", message: `a registered client's id is in ${name}_ID` });
+          if (client.secretEnv && client.secretEnv !== `${name}_SECRET`) ctx.addIssue({ code: "custom", message: `a registered client's secret is in ${name}_SECRET` });
+          if (mcp.auth.issuer && mcp.auth.issuer !== client.issuer) ctx.addIssue({ code: "custom", message: "a registered client's issuer is the one the sign in pins" });
+        }
       }
       for (const p of mcp.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });

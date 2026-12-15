@@ -209,7 +209,7 @@ export const testMcpOAuthManifest = {
       auth: {
         kind: "oauth",
         scopes: ["read"],
-        client: { idEnv: "CONNECTOR_ACME_OAUTH_CLIENT_ID", secretEnv: "CONNECTOR_ACME_OAUTH_CLIENT_SECRET" },
+        client: { idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", secretEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", issuer: OAUTH_ISSUER },
         accounts: { tool: "list_companies", rows: "companies", id: "id", label: "name" },
         remove: "In Acme, open Settings, then Apps, and remove YouGrow.",
       },

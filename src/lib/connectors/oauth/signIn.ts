@@ -62,6 +62,9 @@ function pathOf(url: string): string {
   }
 }
 
+/** The start's words when this copy's own client for the connector was registered with another server than the one found. */
+export const CLIENT_OTHER_SERVER = "This copy of YouGrow has its own app for this tool, set up for another sign in server than the one the tool names now, so nothing was started. Ask whoever runs it to check.";
+
 /** A callback's `error` that means the server doesn't know or won't take the client. */
 const CLIENT_REFUSED: ReadonlySet<string> = new Set(["invalid_client", "unauthorized_client"]);
 
@@ -99,6 +102,7 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   const callbackPath = mcpCallbackPath(m.id);
   const redirectUri = `${origin}${callbackPath}`;
   const client = await resolveClient({ connectorId: m.id, oauth: method.auth, server: found.value.server, redirectUri }, deps);
+  if (!client.ok && client.why === "client_other_server") return refused(503, "oauth_unconfigured", CLIENT_OTHER_SERVER);
   if (!client.ok) return refused(502, "registration_refused", SIGNIN_REASONS.registration_refused);
   const grant: McpOAuthGrant = {
     issuer: found.value.server.issuer,

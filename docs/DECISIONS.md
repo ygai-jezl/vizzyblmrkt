@@ -50,13 +50,17 @@ vendor by hand.
    refused before the state is claimed. An `iss` on the way back must match (RFC 9207), and a server
    that said it always sends one must have. A client registered ahead lists its connector's own
    callback. Every token request names the resource (RFC 8707). The scopes asked for must be
-   granted and a refresh token must come back. The connection is stored with its own method,
+   granted (a wider grant is kept, and its extra scope names logged) and a refresh token must come
+   back. The connection is stored with its own method,
    `mcp_oauth`, its tokens sealed with the brand, connection and slot bound in, and its server and
    client in `oauth` (no secret).
 5. A sign in that can read several accounts takes the only one listed, or waits on the picker; the
-   account is pinned to the connection and filled into every call as `account`. The manifest makes
-   sure of it: every stream's call must fill `account`, and such a connector has no detail calls,
-   which send only the row's key and would read the vendor's default account.
+   account is pinned to the connection and filled into every call as `account`, as a number when
+   the accounts tool listed it as one. The manifest makes sure of it: every stream's call must fill
+   `account`, and such a connector has no detail calls, which send only the row's key and would
+   read the vendor's default account. The screens call an account by the manifest's
+   `accounts.noun` (a company, say), never Google's site or property, and offer the picker only to
+   a connector that lists accounts.
 6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own
    token endpoint. A refresh the server refuses with `invalid_grant`, `invalid_scope` or
    `invalid_target`, or with `invalid_client` or `unauthorized_client` (the client unknown, which

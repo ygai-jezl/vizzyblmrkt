@@ -84,8 +84,8 @@ export function productsToolsOn(): boolean {
   return isBase44McpEnabled() && isLifecycleEnabled();
 }
 
-/** Whether the key may use the tool for what it opens: a Products tool needs Products ticked. */
-const opensTool = (key: Pick<WorkKey, "permissions">, t: SitesTool) => !t.needs || keyOpens(key, "products");
+/** Whether the key may use the tool for what it opens: a Products tool needs a Base44 key with Products ticked. */
+const opensTool = (key: Pick<WorkKey, "permissions" | "app">, t: SitesTool) => !t.needs || (key.app === "base44" && keyOpens(key, "products"));
 
 /**
  * The tools a key sees: the reads, and the writes when it may write back now; a Products tool only

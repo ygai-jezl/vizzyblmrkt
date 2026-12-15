@@ -395,6 +395,41 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     expect((await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44")).toEqual([expect.objectContaining({ acceptedAt: expect.any(String) })]);
   });
 
+  it("is replaced by a learn from the repo it was kept during, unless a person accepted from it", async () => {
+    const { db, connection, trigger } = await world();
+    const proposal = (id: string, over: Record<string, unknown> = {}) =>
+      db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." }, ...over });
+    proposal("ra_b44_newer");
+    proposal("ra_b44_kept", { acceptedAt: new Date(NOW + 6).toISOString() });
+    // With the switch off nothing is touched, as before.
+    expect((await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger })).ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_newer")).toMatchObject({ status: "done" });
+    for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(k, "true");
+    try {
+      for (const a of await forTenant(ctx, db).repoAnalyses.find({ where: [["status", "==", "queued"]], limit: 5 })) await forTenant(ctx, db).repoAnalyses.update(a.id, { status: "failed", error: "test" });
+      expect((await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW + 1, trigger })).ok).toBe(true);
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_newer")).toMatchObject({ status: "failed", error: "superseded" });
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_kept")).toMatchObject({ status: "done", acceptedAt: expect.any(String) });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the proposal when the check after its write can't read", async () => {
+    const { db, connection } = await world();
+    const find = TenantCollection.prototype.find;
+    let reads = 0;
+    const spy = vi.spyOn(TenantCollection.prototype, "find").mockImplementation(async function (this: unknown, ...args: Parameters<typeof find>) {
+      const byConnection = args[0]?.where?.some((w) => w[0] === "connectionId");
+      if (byConnection && ++reads === 2) throw new Error("unavailable");
+      return find.apply(this, args) as never;
+    });
+    const r = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    spy.mockRestore();
+    expect(r.ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById(r.ok ? r.value.analysis.id : "")).toMatchObject({ status: "done" });
+  });
+
   it("waits for any learn from the repo still running, even under a proposal", async () => {
     const { db, connection } = await world();
     db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "running", createdAt: new Date(NOW - 2000).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });

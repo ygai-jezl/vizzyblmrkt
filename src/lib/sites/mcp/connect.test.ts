@@ -108,6 +108,13 @@ describe("who gets the Products tools", () => {
     expect(await names(await sitesOnlyKey())).toContain("get_page_kit");
   });
 
+  it("never opens them to another app's key, even one stored with Products", async () => {
+    await connect("Notes app");
+    const odd = (await storedKey(w.control, NINA, LUMEN_US, { app: "cursor", permissions: ["sites", "products"], sessions: false })).header;
+    expect(await names(odd)).not.toContain("get_connect_kit");
+    expect(await tool(odd, "check_connection")).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+  });
+
   it("lets a member's key and a Read only key read them, since both only read", async () => {
     await connect("Notes app");
     expect((await tool(await base44Key(SAM), "check_connection")).app.name).toBe("Notes app");

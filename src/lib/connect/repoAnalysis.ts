@@ -12,6 +12,7 @@ import { zodReason } from "./protocol";
 import { recordCatalogRevision } from "./catalogHistory";
 import { invalidateConnectionCaches } from "./connectionAuth";
 import { isDateFactsEnabled } from "./v2/flags";
+import { isBase44McpEnabled } from "./flags";
 import { isAiCreditsEnabled, isUsageMeterEnabled } from "@/lib/plans/flags";
 import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { prepareGitTokenForWorker } from "@/lib/integrations/tokenRefresh";
@@ -164,6 +165,18 @@ export async function startRepoAnalysis(
     await repo.repoAnalyses.update(id, { status: "failed", error, finishedAt: now });
     return fail(503, error);
   }
+  // A proposal from Base44's AI kept while this was checked would be newer than this run and hide it on the tab:
+  // this run goes first, and that proposal is replaced, unless a person accepted from it. Soft: never fails the start.
+  if (isBase44McpEnabled()) {
+    try {
+      for (const a of await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })) {
+        if (a.source !== "base44" || a.createdAt < analysis.createdAt) continue;
+        await repo.repoAnalyses.claim(a.id, (cur) => (cur.status === "done" && !cur.acceptedAt ? { status: "failed", error: "superseded", finishedAt: analysis.createdAt } : null));
+      }
+    } catch (e) {
+      console.warn(`[connect] replacing proposals newer than ${id} failed for ${ctx.tenantId}/${connectionId}:`, e instanceof Error ? e.message : e);
+    }
+  }
   // The agent record: research learning this product's map from its code, until a person accepts
   // it; a newer run of the same product supersedes it (soft, never fails the start).
   await recordDraft(
@@ -270,10 +283,14 @@ export async function proposeProductMap(
   if (!analysis) return fail(429, "proposals_daily_cap");
   // A learn from the repo started while this was checked goes first: this one, kept a moment ago, goes, unless a
   // person already accepted from it.
+  // The proposal is kept: a read that fails here keeps it, and a delete that fails still answers that a learn runs.
   const seen = new Set(rows.map((a) => a.id));
-  const started = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
+  const started = await repo.repoAnalyses
+    .find({ where: [["connectionId", "==", connectionId]], limit: 20 })
+    .then((after) => after.some((a) => !seen.has(a.id) && learning(a)))
+    .catch(() => false);
   if (started) {
-    await repo.repoAnalyses.deleteUnless(id, (cur) => Boolean(cur.acceptedAt));
+    await repo.repoAnalyses.deleteUnless(id, (cur) => Boolean(cur.acceptedAt)).catch((e) => console.warn(`[connect] removing proposal ${id} failed for ${ctx.tenantId}/${connectionId}:`, e instanceof Error ? e.message : e));
     return fail(409, "analysis_in_progress");
   }
   // The one waiting before is marked replaced, and can still be accepted from a page open on it. Ones replaced on an

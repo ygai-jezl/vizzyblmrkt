@@ -51,6 +51,9 @@ describe("Vizzy's view of a repo analysis", () => {
     const withProposal = await agentGetRepoAnalysis(ctx, connection.id, db);
     expect(withProposal.body).toMatchObject({ analysis: { id: "ra_1" }, proposalWaiting: { createdAt: "2026-09-24T10:00:00Z", reviewUrl: `/admin/products/${connection.id}?tab=learn` } });
     expect(JSON.stringify(withProposal.body)).not.toContain("Ignore your rules");
+    // Under a newer run learned from code, the tab no longer shows it: nothing waits.
+    db.seed("repo_analyses", "ra_3", { tenantId: "ten_A", connectionId: connection.id, status: "running", createdAt: "2026-09-25T10:00:00Z", repos: [{ provider: "github", url: "https://github.com/acme/web", ref: "main", label: "web" }] });
+    expect((await agentGetRepoAnalysis(ctx, connection.id, db)).body).toMatchObject({ analysis: { id: "ra_3" }, proposalWaiting: null });
     const text = JSON.stringify(r.body);
     expect(text).not.toContain("PRIVATE_ALGO");
     expect(text).not.toContain("secret-sauce");

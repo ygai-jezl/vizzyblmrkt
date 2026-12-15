@@ -7,12 +7,13 @@ import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import type { SectionKey } from "@/lib/raise/docs/types";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "./flags";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { withViewerNames } from "./papermark";
 import { ROOM_HREF } from "./paths";
 import { readRoomChecked } from "./store";
 import { ROOM_SUGGEST_STATUSES, openRoomSuggestions, roomItemHref, suggestRoomChange, type SuggestRoomError } from "./suggestions";
 import { ROOM_ITEM_ID, ROOM_LIMITS as L, driveAnsweredAt, roomView, type RoomItemView, type RoomKit, type RoomStatus } from "./types";
-import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, fileCheckLines, fileKind } from "./words";
+import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, fileCheckLines, fileKind, viewsLines } from "./words";
 
 /**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED with VIZZY_RAISE_ENABLED), for Raise Ops'
@@ -100,6 +101,13 @@ export interface RoomItemForVizzy {
   draftAs: SectionKey | null;
   /** The file picked from Google Drive (with Drive on): never its link or ids. */
   file: RoomFileForVizzy | null;
+  /**
+   * Who opened its Papermark link, as the Room tab says it from the last check kept (with
+   * RAISE_ROOM_VIEWS_ENABLED on): the totals line, then the brand's own people by name with when and
+   * for how long, and how many more, only while personal data from connectors is on. Never an email.
+   * Null when the item isn't on Papermark or hasn't been checked.
+   */
+  opened: string[] | null;
 }
 
 /** A picked Drive file as Vizzy reads it, from the last check kept. */
@@ -150,7 +158,10 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   const [read, waiting] = await Promise.all([readRoomChecked(ctx, deps.db), openRoomSuggestions(ctx, { db: deps.db, now: deps.now })]);
   if (!read.ok) return { status: 409, body: { error: "room_unreadable" } };
-  const v = roomView(read.room, undefined, { files: isRoomDriveEnabled() });
+  const people = isRoomViewsPeopleEnabled();
+  const shown = roomView(read.room, undefined, { files: isRoomDriveEnabled(), views: isRoomViewsEnabled(), people });
+  const v = people ? await withViewerNames(ctx, shown, deps.db) : shown;
+  const nowMs = (deps.now ?? (() => new Date()))().getTime();
   const byItem = new Map(waiting.map((w) => [w.itemId, w] as const));
   const items: RoomItemForVizzy[] = v.items.map((i) => {
     const w = byItem.get(i.id);
@@ -167,6 +178,7 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
       waiting: w ? { status: w.status, note: w.note } : null,
       draftAs: ROOM_DRAFT_AS[i.id] ?? null,
       file: i.file ? fileForVizzy(i.file) : null,
+      opened: i.views ? viewsLines(i.views, nowMs, people) : null,
     };
   });
   const gaps = items.filter((i) => i.status === "missing" && !i.waiting).map((i) => ({ id: i.id, name: i.name, hint: i.hint, draftAs: i.draftAs }));

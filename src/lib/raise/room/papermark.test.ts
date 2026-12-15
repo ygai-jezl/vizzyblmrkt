@@ -9,6 +9,8 @@ import { roomAdminChange, roomRead, type RoomRead } from "./api";
 import { ROOM_VIEWS_BATCH, UNNAMED_PERSON, checkRoomViews, checkViewsInBackground, staleViews, viewersOf, withViewerNames } from "./papermark";
 import { readRoom, recordRoomViews, roomDocId } from "./store";
 import { roomView, type RoomItemView, type RoomViews } from "./types";
+import { roomAgentRead, type RoomForVizzy } from "./vizzy";
+import { ROOM_VIEWS_WORDS } from "./words";
 
 // Who opened the data room's Papermark links: matched by the item's exact link, totals read for a
 // document link, the brand's own people (by id) only with personal data on, anyone else counted,
@@ -266,5 +268,35 @@ describe("the view's options", () => {
     expect(itemOf(roomView(room, undefined, { views: true }), "s_key_numbers").views!.people).toEqual([]);
     expect(itemOf(roomView(room, undefined, { views: true, people: true }), "s_key_numbers").views!.people).toHaveLength(2);
     expect(itemOf(roomView(room, undefined, { people: true }), "s_key_numbers").views).toBeNull();
+  });
+});
+
+describe("Vizzy's read of the room", () => {
+  const vizzy = async () => {
+    for (const k of ["VIZZY_RAISE_ENABLED", "RAISE_ROOM_VIZZY_ENABLED"]) vi.stubEnv(k, "true");
+    const r = await roomAgentRead(ACME, deps());
+    expect(r.status).toBe(200);
+    return r.body as RoomForVizzy;
+  };
+
+  it("gives each Papermark item the Room tab's lines, people by name only with personal data on, never an email", async () => {
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    let room = await vizzy();
+    expect(room.items.find((i) => i.id === "s_key_numbers")!.opened).toEqual([ROOM_VIEWS_WORDS.opened(7, 3)]);
+    expect(room.items.find((i) => i.id === "s_cap_table")!.opened).toBeNull();
+
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    await checkRoomViews(ACME, ["s_key_numbers"], deps());
+    room = await vizzy();
+    const opened = room.items.find((i) => i.id === "s_key_numbers")!.opened!;
+    expect(opened[0]).toBe(ROOM_VIEWS_WORDS.opened(7, 3));
+    expect(opened[1]).toMatch(/^Ada Lovelace, .+ · Ben Okafor, .+ · 1 more person$/);
+    expect(JSON.stringify(room)).not.toContain("example.test");
+    expect(JSON.stringify(room)).not.toContain(ada);
+
+    vi.stubEnv("RAISE_ROOM_VIEWS_ENABLED", "false");
+    room = await vizzy();
+    expect(room.items.find((i) => i.id === "s_key_numbers")!.opened).toBeNull();
   });
 });

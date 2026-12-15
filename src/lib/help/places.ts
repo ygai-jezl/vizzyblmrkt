@@ -28,6 +28,8 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/launches\/new/, "/help/launch-and-waitlist#create"],
   [/^\/admin\/launches\/[^/]+\/invites/, "/help/invite-your-waitlist"],
   [/^\/admin\/launches\/[^/]+\/(journey|emails|broadcasts)/, "/help/launch-and-waitlist#welcome"],
+  // An idea's page exists only while SITES_EDITOR_ENABLED is on, which is when /help/make-a-page is served.
+  [/^\/admin\/launches\/[^/]+\/page/, "/help/make-a-page"],
   [/^\/admin\/launches\/[^/]+\/widget/, "/help/launch-and-waitlist#share"],
   [/^\/admin\/launches/, "/help/launch-and-waitlist"],
   // Content › Raise kit exists only while RAISE_KIT_ENABLED is on, which is when its help page is served.
@@ -76,6 +78,9 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/account\/data-model/, "/help/your-audience#fields"],
   // Settings › History exists only with SETTINGS_HISTORY_ENABLED on, which is when its help page is served.
   [/^\/admin\/account\/history/, "/help/history-and-restore"],
+  // Settings › Page reports exists only while SITES_PUBLISH_ENABLED is on and for the people who run the copy; the editor
+  // switch that serves /help/make-a-page needs publish, so a copy with publish on and the editor off sends them to Review.
+  [/^\/admin\/account\/page-reports/, "/help/review-and-approvals#what"],
   // Settings › Organisation exists only while sharing (CONNECTORS_SHARING_ENABLED) or the join
   // (ORGANISATION_JOIN_ENABLED) is on, both server switches this file can't read. With sharing on it
   // opens Shared connections; with only the join on, the header passes `organisation: "brands"`.

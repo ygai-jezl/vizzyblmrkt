@@ -19,6 +19,8 @@ import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
+import { CHECK_WORDS, checkLine } from "@/lib/sites/words";
+import { place } from "@/lib/nav/places";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -107,6 +109,10 @@ vi.hoisted(() => {
   // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
   process.env.SITES_MCP_ENABLED = "true";
   process.env.SITES_EDITOR_DOOR_ENABLED = "true";
+  // Website builder slice 5: block pages, Publish and the page view, with Make a page for your idea.
+  process.env.SITES_BLOCKS_ENABLED = "true";
+  process.env.SITES_PUBLISH_ENABLED = "true";
+  process.env.SITES_EDITOR_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -354,6 +360,8 @@ function isAppMessage(message: string): boolean {
   if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
   // The data room's lines from the last check Drive answered, built with a made-up day.
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
+  // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
+  if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
   );

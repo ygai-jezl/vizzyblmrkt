@@ -1,10 +1,11 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { BeforeAndUnlocks, Messages, Meta, NextPage, Steps } from "@/components/help/blocks";
+import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { AI_ANSWER_HOSTS } from "@/lib/sites/sources";
-import { PAGE_CARD_WORDS, PAGE_STATUS_WORDS, SOURCE_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS } from "@/lib/sites/words";
+import { isSitesEditorEnabled } from "@/lib/sites/flags";
+import { PAGE_CARD_WORDS, PAGE_STATUS_WORDS, SOURCE_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, sitePageLine } from "@/lib/sites/words";
 
 /**
  * See how your page is doing (Work task 20, SITES_PAGES_ENABLED, src/lib/help/pages.ts): the Page
@@ -14,6 +15,8 @@ import { PAGE_CARD_WORDS, PAGE_STATUS_WORDS, SOURCE_WORDS, YOUR_PAGES_ERRORS, YO
 export default function PageVisitsHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const engines = AI_ANSWER_HOSTS.slice(0, 6).join(", ");
+  // Pages made in YouGrow (SITES_EDITOR_ENABLED, a server switch that needs publish): the drawer reads it off and leaves the line out.
+  const published = isSitesEditorEnabled();
   return (
     <article>
       <H1>See how your page is doing</H1>
@@ -66,6 +69,13 @@ export default function PageVisitsHelp({ ideaWords = isIdeaWordsEnabled() }: Hel
           <strong>{PAGE_CARD_WORDS.pages}</strong>: <strong>{PAGE_CARD_WORDS.hosted}</strong> first, then each of your pages.{" "}
           <strong>{PAGE_CARD_WORDS.other}</strong> counts pages that aren&apos;t on your list and visits from before pages were counted.
         </li>
+        {published ? (
+          <li>
+            Once you publish a page made in YouGrow, the first row reads <strong>{sitePageLine(PAGE_CARD_WORDS.hostedVersion, { n: 2 })}</strong>,
+            with the version that is live. It keeps counting the same address, so the days before carry on (
+            <Open href="/help/make-a-page#publish">Publish</Open>).
+          </li>
+        ) : null}
         <li>
           A sign-up counts for the page it came from. One from the embed counts for the page around it once that page is on your list.
         </li>

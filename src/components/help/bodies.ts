@@ -11,6 +11,7 @@ import EmailStyleHelp from "./pages/email-style";
 import LaunchAndWaitlistHelp from "./pages/launch-and-waitlist";
 import NewsletterFromYourSiteHelp from "./pages/newsletter-from-your-site";
 import WaitlistOnAnyPageHelp from "./pages/waitlist-on-any-page";
+import MakeAPageHelp from "./pages/make-a-page";
 import PageVisitsHelp from "./pages/page-visits";
 import BrandLookHelp from "./pages/brand-look";
 import BuildInAntigravityHelp from "./pages/build-in-antigravity";
@@ -60,6 +61,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "launch-and-waitlist": LaunchAndWaitlistHelp,
   "newsletter-from-your-site": NewsletterFromYourSiteHelp,
   "waitlist-on-any-page": WaitlistOnAnyPageHelp,
+  "make-a-page": MakeAPageHelp,
   "page-visits": PageVisitsHelp,
   "brand-look": BrandLookHelp,
   "build-in-antigravity": BuildInAntigravityHelp,

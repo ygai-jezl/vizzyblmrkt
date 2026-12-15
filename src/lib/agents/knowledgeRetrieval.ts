@@ -73,6 +73,11 @@ export interface RetrievedChunk {
   sourceUri: string;
   /** The kind of source it was read from (website, docs_url, github, gitlab, google_drive), when known. */
   source?: string;
+  /**
+   * The source's ticket id, which every chunk stores: an id, not an address. A draft's input stamp
+   * hashes it for a source with no address to show (a Drive file).
+   */
+  ticketId?: string;
   path: string | null;
   heading: string | null;
   topic: string | null;
@@ -155,6 +160,7 @@ export async function retrieveSemanticKnowledgeContext(
           // A Drive file's address stays out: every reader of a passage gets its name only.
           sourceUri: source !== "google_drive" && typeof d.sourceUri === "string" ? d.sourceUri : "",
           source,
+          ...(typeof d.ticketId === "string" && d.ticketId ? { ticketId: d.ticketId } : {}),
           path: typeof d.path === "string" ? d.path : null,
           heading: typeof d.heading === "string" ? d.heading : null,
           topic: typeof d.topic === "string" ? d.topic : null,

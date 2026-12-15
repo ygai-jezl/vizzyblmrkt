@@ -50,10 +50,10 @@ export async function POST(req: Request) {
     limit,
     code,
   });
-  // A chunk's source kind stays on the server: retrieval already blanks a Drive file's address and
-  // labels it by name, so Vizzy reads the same fields as before.
+  // A chunk's source kind and ticket id stay on the server: retrieval already blanks a Drive file's
+  // address and labels it by name, so Vizzy reads the same fields as before.
   return NextResponse.json({
     context: result?.formatted ?? "",
-    chunks: (result?.chunks ?? []).map(({ source: _source, ...chunk }) => chunk),
+    chunks: (result?.chunks ?? []).map(({ source: _source, ticketId: _ticketId, ...chunk }) => chunk),
   });
 }

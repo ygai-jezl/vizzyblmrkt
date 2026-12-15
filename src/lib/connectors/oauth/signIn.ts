@@ -235,7 +235,7 @@ export async function finishMcpSignIn(
         connectorId: m.id,
         method: "mcp_oauth",
         label: checked.label ?? m.name,
-        account: checked.account,
+        account: checked.account ?? "",
         ownerUid: uid,
         grants: [],
         ...signedIn,

@@ -61,8 +61,6 @@ export const METHOD_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   oauth_pkce: "Sign in with Google",
   share_access: "Share access",
   mcp: "API key",
-  // A sign in to the tool's own MCP server (ADR-0046), kept as its own method.
-  mcp_oauth: "Signed in",
 };
 
 /** The display groups the offered connectors fall in, in the order they first appear: Browse's chips. */
@@ -897,7 +895,7 @@ const GRANT_WORDS: Readonly<Record<string, string>> = {
 export function activityWords(
   e: { kind: string; code: string | null },
   name: string,
-  method: ConnectMethodName | undefined,
+  method: ConnectMethodName | "mcp_oauth" | undefined,
   part?: Pick<NonNullable<ConnectionView["part"]>, "organisation" | "brand"> | null,
   files = false,
 ): string {

@@ -181,6 +181,20 @@ describe("saving the draft", () => {
     expect((await stale.json()) as Saved).toEqual({ error: "draft_changed" });
   });
 
+  it("refuses to publish or restore a draft changed since the person saw it", async () => {
+    const { deps, draft, updatedAt } = await made();
+    await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", { ...deps, nowMs: NOW + 1_000 });
+    const publish = await handlePublishSitePage(req("POST", { expectVersion: 0, expectUpdatedAt: updatedAt }), "sensor", { ...deps, nowMs: NOW + 2_000 });
+    expect(publish.status).toBe(409);
+    expect((await publish.json()) as Saved).toEqual({ error: "draft_changed" });
+    await handlePublishSitePage(req("POST", { expectVersion: 0 }), "sensor", { ...deps, nowMs: NOW + 3_000 });
+    await handlePublishSitePage(req("POST", { expectVersion: 1 }), "sensor", { ...deps, nowMs: NOW + 4_000 });
+    const seenBeforeV2 = new Date(NOW + 3_000).toISOString();
+    const restore = await handleRestoreSitePage(req("POST", { version: 1, expectVersion: 2, expectUpdatedAt: seenBeforeV2 }), "sensor", { ...deps, nowMs: NOW + 5_000 });
+    expect(restore.status).toBe(409);
+    expect((await restore.json()) as Saved).toEqual({ error: "draft_changed" });
+  });
+
   it("answers 400 with where for a draft that won't save, and refuses a body it doesn't expect or one too big", async () => {
     const { deps, draft, updatedAt } = await made();
     const bad = { ...draft, blocks: draft.blocks.map((b) => (b.kind === "footer" ? { ...b, contact: "javascript:alert(1)" } : b)) };

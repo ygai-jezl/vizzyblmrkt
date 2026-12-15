@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllSaved, shouldSave, startSave, stepSave, type SaveEvent, type SaveState } from "./autosave";
+import { canSendNow, isAllSaved, mayLoseChanges, shouldSave, startSave, stepSave, type SaveEvent, type SaveState } from "./autosave";
 
 // Saving as you go: wait for typing to stop, save with the last updatedAt, save again straight after
 // a change made mid save, and stop for good once the draft changed elsewhere.
@@ -51,7 +51,24 @@ describe("autosave", () => {
     expect(s).toEqual({ status: "saved", pending: false, updatedAt: "t5" });
   });
 
-  it("sends only while waiting", () => {
+  it("sends only while waiting, or to try a failed save again", () => {
     expect(stepSave(startSave("t0"), { type: "send" })).toEqual(startSave("t0"));
+    const saving = run([{ type: "edit" }, { type: "send" }]);
+    expect(stepSave(saving, { type: "send" })).toBe(saving);
+    const failed = run([{ type: "edit" }, { type: "send" }, { type: "failed" }]);
+    expect(shouldSave(failed)).toBe(false);
+    expect(canSendNow(failed)).toBe(true);
+    expect(stepSave(failed, { type: "send" })).toEqual({ status: "saving", pending: false, updatedAt: "t0" });
+    expect(canSendNow(run([{ type: "edit" }, { type: "send" }, { type: "invalid" }]))).toBe(false);
+    expect(canSendNow(run([{ type: "edit" }, { type: "send" }, { type: "conflict" }]))).toBe(false);
+  });
+
+  it("warns before closing only when a change could be lost", () => {
+    expect(mayLoseChanges(startSave("t0"))).toBe(false);
+    expect(mayLoseChanges(run([{ type: "edit" }]))).toBe(false);
+    expect(mayLoseChanges(run([{ type: "edit" }, { type: "send" }]))).toBe(true);
+    expect(mayLoseChanges(run([{ type: "edit" }, { type: "send" }, { type: "failed" }]))).toBe(true);
+    expect(mayLoseChanges(run([{ type: "edit" }, { type: "send" }, { type: "invalid" }]))).toBe(true);
+    expect(mayLoseChanges(run([{ type: "edit" }, { type: "send" }, { type: "conflict" }]))).toBe(false);
   });
 });

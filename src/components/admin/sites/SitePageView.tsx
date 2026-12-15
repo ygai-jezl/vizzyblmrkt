@@ -185,8 +185,17 @@ export function SitePageView({
       // changed on the server, so saving starts again from it.
       if (path === "restore") setHistory(startHistory(out.page.draft));
       autosave.reset(out.page.updatedAt, path === "restore" ? out.page.draft : draft);
+      // A save from another tab landed mid publish: the version holds these words, and theirs
+      // stay the draft, so this tab stops saving over them.
+      if (path === "publish" && out.page.draftChanged) autosave.conflict();
       setNotice(after(out.version));
       router.refresh();
+      return;
+    }
+    // Someone saved, published or restored since this draft was read: say so as a save would,
+    // so nobody publishes words they haven't seen.
+    if (out?.error === "draft_changed") {
+      autosave.conflict();
       return;
     }
     if (out?.error === "checks_failed" && out.checks) setView((v) => ({ ...v, checks: out.checks! }));
@@ -261,7 +270,7 @@ export function SitePageView({
           {!view.liveVersion ? <p className="text-sm">{SITE_PAGE_WORDS.publishFirst}</p> : null}
           {view.exploring ? <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishTesting, { one })}</p> : null}
           <div className="flex gap-2 pt-1">
-            <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0 }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
+            <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
               {busy ? SITE_PAGE_WORDS.publishing : SITE_PAGE_WORDS.publish}
             </Button>
             <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
@@ -350,7 +359,7 @@ export function SitePageView({
             </h3>
             <p className="text-sm">{SITE_PAGE_WORDS.restoreLine}</p>
             <div className="flex gap-2 pt-1">
-              <Button tone="primary" disabled={busy} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0 }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
+              <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
                 {SITE_PAGE_WORDS.restore}
               </Button>
               <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>

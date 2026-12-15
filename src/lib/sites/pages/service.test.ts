@@ -93,6 +93,37 @@ describe("publishSitePage", () => {
     expect(db.raw("site_page_versions", "sensor_v2")).toBeUndefined();
   });
 
+  it("answers 409 when the draft changed since the person saw it, and keeps no version", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    const seen = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    const other = { ...seen.draft, blocks: seen.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, heading: "From another tab" } : b)) } as PageDraft;
+    await saveSitePageDraft(A, "sensor", other, deps(db, { nowMs: NOW + 1_000, expectUpdatedAt: seen.updatedAt }));
+    const r = await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 2_000, expectVersion: 0, expectUpdatedAt: seen.updatedAt }));
+    expect(r).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(db.raw("site_page_versions", "sensor_v1")).toBeUndefined();
+    const fresh = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    expect(await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 3_000, expectVersion: 0, expectUpdatedAt: fresh.updatedAt }))).toMatchObject({ ok: true });
+  });
+
+  it("keeps a draft saved while the publish was on its way, and says it differs from live", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    const seen = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    const other = { ...seen.draft, blocks: seen.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, heading: "Saved mid publish" } : b)) } as PageDraft;
+    // The checks run between the publish's read and its write: a save from another tab lands there.
+    const check = async () => {
+      await saveSitePageDraft(A, "sensor", other, deps(db, { nowMs: NOW + 1_000, expectUpdatedAt: seen.updatedAt }));
+      return [] as PageCheck[];
+    };
+    const r = await publishSitePage(A, "sensor", deps(db, { nowMs: NOW + 2_000, expectVersion: 0, expectUpdatedAt: seen.updatedAt, check }));
+    expect(r.ok && blockOf(r.value.version.draft, "hero").heading).toBe("Plants that tell you when they're thirsty");
+    const page = (await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))!;
+    expect(blockOf(page.draft, "hero").heading).toBe("Saved mid publish");
+    expect(page).toMatchObject({ liveVersion: 1, draftChanged: true, updatedAt: "2026-12-15T10:00:02.000Z" });
+    expect(r.ok && r.value.page).toMatchObject({ liveVersion: 1, draftChanged: true });
+  });
+
   it("answers 409 when two publishes race for the same number", async () => {
     const db = world();
     await makeSitePage(A, "sensor", deps(db));
@@ -167,6 +198,14 @@ describe("restoreSitePage", () => {
     expect(await restoreSitePage(A, "sensor", 2, deps(db))).toMatchObject({ ok: false, status: 409, error: "already_live" });
     expect(await restoreSitePage(A, "sensor", 9, deps(db))).toMatchObject({ ok: false, status: 404, error: "version_not_found" });
     expect(await restoreSitePage(A, "sensor", 1, deps(db, { expectVersion: 1 }))).toMatchObject({ ok: false, status: 409, error: "publish_conflict" });
+  });
+
+  it("refuses when the draft changed since the person saw it", async () => {
+    const db = world();
+    await twoVersions(db);
+    const r = await restoreSitePage(A, "sensor", 1, deps(db, { expectVersion: 2, expectUpdatedAt: "2026-12-15T09:00:00.000Z" }));
+    expect(r).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(db.raw("site_page_versions", "sensor_v3")).toBeUndefined();
   });
 
   it("runs the checks again before it goes live", async () => {

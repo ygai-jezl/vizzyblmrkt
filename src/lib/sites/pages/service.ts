@@ -197,13 +197,22 @@ export interface Published {
   movedToTesting: boolean;
 }
 
+/** What the person saw when they pressed Publish or Restore. */
+export interface GoLiveExpect {
+  /** The live version they saw (0 for none): someone published since is 409 publish_conflict. */
+  expectVersion?: number;
+  /** The draft they saw (its updatedAt): someone saved, published or restored since is 409 draft_changed. */
+  expectUpdatedAt?: string;
+}
+
 /**
  * Publish the draft as the next version and make it live. `expectVersion` is the live version the
  * person saw (0 for none): if someone published since, it is 409 publish_conflict, as it is when
- * two publishes race for the same number. A check that stops Publish is 422 checks_failed, with
- * the checks. An exploring idea moves to Testing once it is live.
+ * two publishes race for the same number. `expectUpdatedAt` is the draft they saw: if it changed
+ * since, it is 409 draft_changed, so nobody publishes words they haven't seen. A check that stops
+ * Publish is 422 checks_failed, with the checks. An exploring idea moves to Testing once it is live.
  */
-export async function publishSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps & { expectVersion?: number } = {}): Promise<ServiceResult<Published>> {
+export async function publishSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps & GoLiveExpect = {}): Promise<ServiceResult<Published>> {
   const loaded = await loadCampaign(ctx, campaignId, deps.db);
   if (!loaded.ok) return loaded;
   const campaign = loaded.value;
@@ -217,7 +226,7 @@ export async function publishSitePage(ctx: TenantContext, campaignId: string, de
  * since the live version are lost, which the Restore dialog says first. The checks run again, since
  * the brand's privacy link or consent words may have changed since.
  */
-export async function restoreSitePage(ctx: TenantContext, campaignId: string, number: number, deps: PageDeps & { expectVersion?: number } = {}): Promise<ServiceResult<Published>> {
+export async function restoreSitePage(ctx: TenantContext, campaignId: string, number: number, deps: PageDeps & GoLiveExpect = {}): Promise<ServiceResult<Published>> {
   const loaded = await loadCampaign(ctx, campaignId, deps.db);
   if (!loaded.ok) return loaded;
   const page = await getSitePage(ctx, campaignId, deps);
@@ -234,10 +243,11 @@ async function goLive(
   page: SitePage,
   draft: PageDraft,
   restoredFrom: number | null,
-  deps: PageDeps & { expectVersion?: number },
+  deps: PageDeps & GoLiveExpect,
 ): Promise<ServiceResult<Published>> {
   const live = page.liveVersion ?? 0;
   if (deps.expectVersion !== undefined && deps.expectVersion !== live) return fail(409, "publish_conflict");
+  if (deps.expectUpdatedAt !== undefined && deps.expectUpdatedAt !== page.updatedAt) return fail(409, "draft_changed");
   // A page taken down after a report stays down until the people who run the copy restore it.
   if (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) return fail(409, "taken_down");
   const tenant = await tenantOf(ctx, deps);
@@ -263,16 +273,19 @@ async function goLive(
     if (err instanceof TenantIsolationError) return fail(409, "publish_conflict");
     throw err;
   }
-  const patch = {
-    draft,
-    draftChecks: checks,
-    draftChanged: false,
-    liveVersion: number,
-    liveSince: page.liveSince ?? now,
-    updatedAt: now,
-    updatedBy: userOf(ctx),
-  };
-  await repo.sitePages.update(campaign.id, patch);
+  // The version is kept; now point the page at it. A draft saved since this read (another tab,
+  // mid publish) stays the draft, and differs from live; a restore always makes its words the draft.
+  const updated = await repo.sitePages.claim(campaign.id, (current) => {
+    const keepNewer = restoredFrom === null && current.updatedAt !== page.updatedAt;
+    return {
+      ...(keepNewer ? { draftChanged: true } : { draft, draftChecks: checks, draftChanged: false }),
+      liveVersion: number,
+      liveSince: current.liveSince ?? now,
+      updatedAt: now,
+      updatedBy: userOf(ctx),
+    };
+  });
+  if (!updated) return fail(404, "no_page");
 
   let movedToTesting = false;
   if (campaign.idea?.status === "exploring") {
@@ -284,5 +297,5 @@ async function goLive(
   }
   // The live words in brand search, after the response (SITES_BLOCKS_ENABLED and the index).
   indexPageAfterPublish(ctx, version);
-  return ok({ page: { ...page, ...patch }, version, movedToTesting });
+  return ok({ page: updated, version, movedToTesting });
 }

@@ -106,7 +106,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled() }: Help
         <li>Each field has a most it takes. Near it, the field shows how many characters you have used.</li>
         <li>
           Changes save as you go: the editor says <strong>{SITE_EDITOR_WORDS.waiting}</strong>, <strong>{SITE_EDITOR_WORDS.saving}</strong>{" "}
-          and <strong>{SITE_EDITOR_WORDS.saved}</strong>. They stay in the draft, and visitors see none of them until you publish.
+          and <strong>{SITE_EDITOR_WORDS.saved}</strong>. They stay in the draft, and visitors see none of them until you publish. If you
+          close the page before a change has saved, your browser asks first.
         </li>
         <li>
           <strong>{SITE_EDITOR_WORDS.undo}</strong>, or Ctrl or Cmd Z, takes back your last change; <strong>{SITE_EDITOR_WORDS.redo}</strong>,
@@ -156,7 +157,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled() }: Help
         Two people can open the same draft. If one saves while the other has it open, the second one&apos;s editor says{" "}
         <strong>{SITE_EDITOR_WORDS.conflict}</strong> and stops saving, so nobody&apos;s changes are written over. Press{" "}
         <strong>{SITE_EDITOR_WORDS.reload}</strong> to see the draft as it is now, then make your change again. The same happens when
-        someone publishes or restores a version while you have the page open.
+        someone publishes or restores a version while you have the page open, and Publish and Restore check it too: neither goes ahead
+        with a draft you haven&apos;t seen.
       </P>
 
       <H2 id="checks">Read the checks</H2>

@@ -2,8 +2,9 @@
  * Where the editor's saving stands (SITES_EDITOR_ENABLED), as a pure state the hook steps through.
  * A change waits AUTOSAVE_DELAY_MS for typing to stop, then saves with the `updatedAt` of the last
  * save, so a draft someone else changed since is caught by the server (409) instead of replaced. A
- * change made while a save is on its way is saved straight after. Once a save finds the draft
- * changed elsewhere, saving stops until the person reloads.
+ * change made while a save is on its way is saved straight after. A failed save is tried again by
+ * the next change, by Done, or as the person leaves. Once a save, publish or restore finds the
+ * draft changed elsewhere, saving stops until the person reloads.
  */
 
 export const AUTOSAVE_DELAY_MS = 700;
@@ -15,7 +16,7 @@ export type SaveStatus =
   | "waiting"
   /** A save is on its way. */
   | "saving"
-  /** The last save failed; the next change tries again. */
+  /** The last save failed; the next change, Done or leaving tries again. */
   | "failed"
   /** A field won't save as it is; the next change tries again. */
   | "invalid"
@@ -51,7 +52,7 @@ export function stepSave(state: SaveState, event: SaveEvent): SaveState {
     case "edit":
       return state.status === "saving" ? { ...state, pending: true } : { ...state, status: "waiting" };
     case "send":
-      return state.status === "waiting" ? { ...state, status: "saving", pending: false } : state;
+      return canSendNow(state) ? { ...state, status: "saving", pending: false } : state;
     case "saved":
       return { status: state.pending ? "waiting" : "saved", pending: false, updatedAt: event.updatedAt };
     case "failed":
@@ -66,6 +67,19 @@ export function stepSave(state: SaveState, event: SaveEvent): SaveState {
 /** Whether a save should go once typing stops. */
 export function shouldSave(state: SaveState): boolean {
   return state.status === "waiting";
+}
+
+/** Whether a save can go now, without waiting for typing to stop: Done, or the person leaving. */
+export function canSendNow(state: SaveState): boolean {
+  return state.status === "waiting" || state.status === "failed";
+}
+
+/**
+ * Whether closing the page now could lose a change: a save on its way, one that failed, or a field
+ * that won't save. A change still waiting is saved as the page goes, so it needs no warning.
+ */
+export function mayLoseChanges(state: SaveState): boolean {
+  return state.status === "saving" || state.status === "failed" || state.status === "invalid";
 }
 
 /** Whether everything the person changed is saved, so Publish sends what they see. */

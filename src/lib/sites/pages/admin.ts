@@ -110,8 +110,10 @@ export async function handleMakeSitePage(req: Request, campaignId: string, deps:
   return json(201, { page: await sitePageView(g.ctx, g.campaign, made.value, deps) });
 }
 
-const PublishSchema = z.object({ expectVersion: z.number().int().min(0) }).strict();
-const RestoreSchema = z.object({ version: z.number().int().min(1), expectVersion: z.number().int().min(0) }).strict();
+// expectUpdatedAt: the draft the person saw, so a draft changed since answers 409 draft_changed.
+const expectUpdatedAt = z.string().min(1).max(40).optional();
+const PublishSchema = z.object({ expectVersion: z.number().int().min(0), expectUpdatedAt }).strict();
+const RestoreSchema = z.object({ version: z.number().int().min(1), expectVersion: z.number().int().min(0), expectUpdatedAt }).strict();
 
 /** POST: publish the draft. `expectVersion` is the live version the person saw (0 for none). Admins only. */
 export async function handlePublishSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
@@ -119,7 +121,7 @@ export async function handlePublishSitePage(req: Request, campaignId: string, de
   if (!g.ok) return g.response;
   const body = PublishSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return json(400, { error: "invalid_input" });
-  const done = await publishSitePage(g.ctx, campaignId, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion });
+  const done = await publishSitePage(g.ctx, campaignId, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion, expectUpdatedAt: body.data.expectUpdatedAt });
   if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
   const campaign = done.value.movedToTesting ? { ...g.campaign, idea: { ...g.campaign.idea, status: "testing" as const } } : g.campaign;
   return json(200, { page: await sitePageView(g.ctx, campaign, done.value.page, deps), version: done.value.version.number, movedToTesting: done.value.movedToTesting });
@@ -131,7 +133,7 @@ export async function handleRestoreSitePage(req: Request, campaignId: string, de
   if (!g.ok) return g.response;
   const body = RestoreSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return json(400, { error: "invalid_input" });
-  const done = await restoreSitePage(g.ctx, campaignId, body.data.version, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion });
+  const done = await restoreSitePage(g.ctx, campaignId, body.data.version, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion, expectUpdatedAt: body.data.expectUpdatedAt });
   if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
   return json(200, { page: await sitePageView(g.ctx, g.campaign, done.value.page, deps), version: done.value.version.number });
 }

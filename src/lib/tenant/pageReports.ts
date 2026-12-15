@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isIndexNotReady } from "./errors";
 import { getDb } from "./firestore";
 import type { FirestoreLike } from "./types";
 import type { Region } from "@/lib/types/tenant";
@@ -77,9 +78,23 @@ export async function getPageReport(id: string, db: FirestoreLike = defaultDb())
   return snap.exists ? read(id, snap.data()) : null;
 }
 
-/** Reports in one state, newest first. */
+/**
+ * Reports in one state, the newest PAGE_REPORTS_LISTED, newest first. Firestore orders them, on the
+ * index page_reports (state, createdAt desc), so past that many the list is still the newest and
+ * not whichever the database returns first. While the index is missing or still building after a
+ * deploy, the rows come unordered and are sorted here, as before.
+ */
 export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
-  const snap = await db.collection(COLLECTION).where("state", "==", state).limit(PAGE_REPORTS_LISTED).get();
+  const inState = db.collection(COLLECTION).where("state", "==", state);
+  const snap = await inState
+    .orderBy("createdAt", "desc")
+    .limit(PAGE_REPORTS_LISTED)
+    .get()
+    .catch((err: unknown) => {
+      if (!isIndexNotReady(err)) throw err;
+      console.warn(`[page-reports] ${state} reports read unordered: the page_reports index is missing or building`);
+      return inState.limit(PAGE_REPORTS_LISTED).get();
+    });
   return snap.docs
     .map((d) => read(d.id, d.data()))
     .filter((r): r is PageReportRecord => r !== null)

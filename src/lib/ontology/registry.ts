@@ -358,7 +358,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control(
         "page_reports",
         "src/lib/tenant/pageReports.ts",
-        "one document per report, with a random id; read by id, by equality on state for the lists, and by equality on brand and idea, sorted in code",
+        "one document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state",
         "every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place",
       ),
     ],

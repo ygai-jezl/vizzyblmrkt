@@ -1042,6 +1042,20 @@
       ]
     },
     {
+      "collectionGroup": "page_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "state",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "email_events",
       "queryScope": "COLLECTION",
       "fields": [

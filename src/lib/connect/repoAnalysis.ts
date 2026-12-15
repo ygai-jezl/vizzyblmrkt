@@ -35,18 +35,11 @@ export const ANALYSES_PER_DAY = 10;
 export const PROPOSALS_PER_DAY = 5;
 /** How long a map learned from code waits for review before a proposal may take its place on the tab. */
 export const CODE_MAP_REVIEW_DAYS = 14;
+/** Today's runs a brand's caps read: every Learn from repo run and proposal a day can hold, with room to spare. */
+const TODAY_WINDOW = ANALYSES_PER_DAY + 4 * PROPOSALS_PER_DAY;
 
 export function newAnalysisId(): string {
   return `ra_${randomBytes(12).toString("hex")}`;
-}
-
-/** A write to a run another call may have tidied away in the meantime: a run that's gone needs nothing. */
-async function ifStillThere(repo: ReturnType<typeof forTenant>, id: string, write: () => Promise<void>): Promise<void> {
-  try {
-    await write();
-  } catch (e) {
-    if (await repo.repoAnalyses.getById(id)) throw e;
-  }
 }
 
 const RepoInput = z.object({
@@ -131,8 +124,9 @@ export async function startRepoAnalysis(
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  // Today's runs, past the maps Base44's AI proposed (their own cap, PROPOSALS_PER_DAY): the window holds them all.
-  const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + PROPOSALS_PER_DAY + 1 });
+  // Today's runs, past the maps Base44's AI proposed (their own cap, PROPOSALS_PER_DAY, which proposeProductMap holds
+  // to after its write): the window holds them all, with room for the few that land at the same moment.
+  const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: TODAY_WINDOW });
   const recent = today.filter((a) => a.source !== "base44");
   if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
   if (recent.some((a) => a.connectionId === connectionId && (a.status === "queued" || a.status === "running"))) {
@@ -242,8 +236,8 @@ export async function proposeProductMap(
     if (waits && nowMs - Date.parse(newest.createdAt) < CODE_MAP_REVIEW_DAYS * 86_400_000) return fail(409, "code_map_waiting");
   }
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: ANALYSES_PER_DAY + PROPOSALS_PER_DAY + 1 });
-  if (today.filter((a) => a.source === "base44").length >= PROPOSALS_PER_DAY) return fail(429, "proposals_daily_cap");
+  const proposedToday = async () => (await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: TODAY_WINDOW })).filter((a) => a.source === "base44");
+  if ((await proposedToday()).length >= PROPOSALS_PER_DAY) return fail(429, "proposals_daily_cap");
 
   const id = newAnalysisId();
   const analysis = await repo.repoAnalyses.create(id, {
@@ -259,24 +253,32 @@ export async function proposeProductMap(
     finishedAt: now,
     createdBy: ctx.email ?? ctx.userId ?? null,
   });
-  // A learn from the repo started while this was checked: it goes first, and this one, kept a moment ago and seen by no one, goes.
+  // Calls at the same moment each read the cap before any wrote: kept or not is settled after the write, the
+  // earliest first, so the brand gets PROPOSALS_PER_DAY. Then a learn from the repo started while this was checked
+  // goes first. Either way this one, kept a moment ago and seen by no one, goes.
+  const order = (a: RepoAnalysis, b: RepoAnalysis) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  const overCap = (await proposedToday()).sort(order).findIndex((a) => a.id === id) >= PROPOSALS_PER_DAY;
   const seen = new Set(rows.map((a) => a.id));
-  const started = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
-  if (started) {
-    await ifStillThere(repo, id, () => repo.repoAnalyses.delete(id));
-    return fail(409, "analysis_in_progress");
+  const started = !overCap && (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).some((a) => !seen.has(a.id) && learning(a));
+  if (overCap || started) {
+    await repo.repoAnalyses.deleteUnless(id, () => false);
+    return overCap ? fail(429, "proposals_daily_cap") : fail(409, "analysis_in_progress");
   }
-  // The one waiting before is marked replaced, after the new one is kept, and can still be accepted from a page open on it.
-  // Ones replaced on an earlier day go, so a product keeps only today's few (they count toward the cap). One a person
-  // accepted stays, as the record of what they kept.
-  // Each is read again where it is written, so one a person accepted in the meantime is never replaced or deleted.
+  // The one waiting before is marked replaced, and can still be accepted from a page open on it. Ones replaced on an
+  // earlier day go, so a product keeps only today's few (they count toward the cap). One a person accepted stays, as
+  // the record of what they kept: each is read again where it is written, so one accepted in the meantime is never
+  // replaced or deleted. The proposal is already kept, so tidying never turns into a failure the AI would retry.
   const waits = (a: RepoAnalysis) => a.source === "base44" && a.status === "done" && !a.acceptedAt;
   const replacedOn = (a: RepoAnalysis) => a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && (a.finishedAt ?? a.createdAt) < dayStart;
   let replaced = 0;
-  for (const a of rows.filter(waits)) {
-    if (await repo.repoAnalyses.claim(a.id, (cur) => (waits(cur) ? { status: "failed", error: "superseded", finishedAt: now } : null))) replaced += 1;
+  try {
+    for (const a of rows.filter(waits)) {
+      if (await repo.repoAnalyses.claim(a.id, (cur) => (waits(cur) ? { status: "failed", error: "superseded", finishedAt: now } : null))) replaced += 1;
+    }
+    for (const a of rows.filter(replacedOn)) await repo.repoAnalyses.deleteUnless(a.id, (cur) => !replacedOn(cur));
+  } catch (e) {
+    console.warn(`[connect] tidying proposals before ${id} failed for ${ctx.tenantId}/${connectionId}:`, e instanceof Error ? e.message : e);
   }
-  for (const a of rows.filter(replacedOn)) await repo.repoAnalyses.deleteUnless(a.id, (cur) => !replacedOn(cur));
   // Not Vizzy's research: a proposal never enters the agent record, and Review lists it from the run itself.
   return { ok: true, value: { analysis, replaced } };
 }
@@ -301,7 +303,7 @@ export async function listRepoAnalyses(
 ): Promise<RepoAnalysis[]> {
   // A replaced proposal is left out: the one that replaced it is newer, and a page still open on it keeps what it shows.
   const rows = (await forTenant(ctx, db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 }))
-    .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded"))
+    .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shown = rows.slice(0, 5);
   // A day of proposals from Base44's AI never hides the repos the last learn read, which a run again starts from.
@@ -464,11 +466,15 @@ export async function acceptProductMap(
     deps.db,
   );
   const accepted = { steps: steps.length, events: events.length, traits: traits.length, facts: facts.length, glossary: glossary.length, entityKinds: entityKinds.length };
-  // A replaced proposal a person accepts from is a kept record again, listed on the tab. One tidied away
-  // while they accept it needs nothing: the catalog already has what they kept.
+  // Read again in the write: a replaced proposal a person accepts from is a kept record again, listed on the tab,
+  // even one replaced while they pressed Add. One tidied away meanwhile needs nothing: the catalog has what they kept.
   const base44 = analysis.source === "base44";
-  const keptRecord = base44 && analysis.status === "failed" ? { status: "done" as const, error: null } : {};
-  await ifStillThere(repo, analysisId, () => repo.repoAnalyses.update(analysisId, { acceptedAt: nowIso, acceptedBy: ctx.email ?? ctx.userId ?? null, accepted, ...keptRecord }));
+  await repo.repoAnalyses.claim(analysisId, (cur) => ({
+    acceptedAt: nowIso,
+    acceptedBy: ctx.email ?? ctx.userId ?? null,
+    accepted,
+    ...(cur.source === "base44" && cur.status === "failed" ? { status: "done" as const, error: null } : {}),
+  }));
   // Accepted into the catalog by this person, with how many items (agent record). A proposal from
   // Base44's AI was never Vizzy's research, so it closes no draft of a run learned from code.
   const kept = Object.values(accepted).reduce((n, v) => n + v, 0);

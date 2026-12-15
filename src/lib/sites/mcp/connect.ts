@@ -140,8 +140,8 @@ const checkConnection = sitesTool({
   run: async (call, args) => {
     const app = await openApp(call, args.app);
     if ("ok" in app) return app;
-    // Counted, never listed: a find on one field needs no composite index, and stops at 101.
-    const sent = await forTenant(call.ctx, dbOf(call)).productUsers.find({ where: [["connectionId", "==", app.id]], limit: USERS_COUNTED + 1 });
+    // Counted, never read: an aggregate on one field, so no person's record is loaded and no composite index is needed.
+    const sent = await forTenant(call.ctx, dbOf(call)).productUsers.count([["connectionId", "==", app.id]]);
     const lastEventAt = app.health?.lastEventAt ?? null;
     let waitlist: Record<string, unknown> | null = null;
     if (args.idea) {
@@ -158,8 +158,8 @@ const checkConnection = sitesTool({
       app: appLine(app),
       signUpSeen: Boolean(lastEventAt),
       lastEventAt,
-      usersSent: Math.min(sent.length, USERS_COUNTED),
-      moreThan: sent.length > USERS_COUNTED,
+      usersSent: Math.min(sent, USERS_COUNTED),
+      moreThan: sent > USERS_COUNTED,
       says: lastEventAt ? W.signUpSeen : W.noSignUp,
       ...(waitlist ? { waitlist } : {}),
     });

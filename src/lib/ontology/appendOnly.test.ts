@@ -48,7 +48,7 @@ const ALLOWED_CHANGES: Record<string, Record<string, string>> = {
 type Problem = string;
 
 const STORE = "(ontologyEvents|agentActions)";
-const MUTATOR = "(create|update|upsert|claim|set|delete|deleteWhere|updateWhere)";
+const MUTATOR = "(create|update|upsert|claim|set|delete|deleteUnless|deleteWhere|updateWhere)";
 /** A writer's module, from inside or outside src/lib/tenant. */
 const WRITER_MODULE = String.raw`((?:@\/lib\/tenant\/|(?:\.\.?\/)+(?:[\w.-]+\/)*tenant\/|\.\/)(?:ontologyEvents|agentActions))`;
 
@@ -109,7 +109,7 @@ function changeProblems(file: string, source: string, allowed: Record<string, st
   lines.forEach((line, i) => {
     const start = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=/.exec(line);
     if (start) current = start[1] ?? start[2] ?? null;
-    const change = /\.\s*(set|update|delete|deleteWhere|updateWhere)\s*\(/.exec(line);
+    const change = /\.\s*(set|update|delete|deleteUnless|deleteWhere|updateWhere)\s*\(/.exec(line);
     if (change && (!current || !(current in allowed))) {
       problems.push(`${file}:${i + 1}: a ${change[1]} in ${current ?? "top level code"}, which may not change a stored row (add it to ALLOWED_CHANGES with a reason only if it must)`);
     }

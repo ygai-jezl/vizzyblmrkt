@@ -378,6 +378,69 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     spy.mockRestore();
   });
 
+  it("never replaces or deletes one a person accepted between the read and the write", async () => {
+    const { db, connection } = await world();
+    const accepted = { tenantId: "ten_A", connectionId: connection.id, source: "base44", repos: [], map: { summary: "Kept." }, acceptedAt: new Date(NOW - 10).toISOString() };
+    db.seed("repo_analyses", "ra_waiting", { ...accepted, status: "done", createdAt: new Date(NOW - 1000).toISOString() });
+    db.seed("repo_analyses", "ra_replaced", { ...accepted, status: "failed", error: "superseded", createdAt: new Date(NOW - 3 * 86_400_000).toISOString(), finishedAt: new Date(NOW - 2 * 86_400_000).toISOString() });
+    // The proposal reads both from before the person accepted them.
+    const find = TenantCollection.prototype.find;
+    const spy = vi.spyOn(TenantCollection.prototype, "find").mockImplementation(async function (this: unknown, ...args: Parameters<typeof find>) {
+      const rows = (await find.apply(this, args)) as Array<Record<string, unknown>>;
+      return rows.map((r) => (r.id === "ra_waiting" || r.id === "ra_replaced" ? { ...r, acceptedAt: null } : r)) as never;
+    });
+    const r = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    spy.mockRestore();
+    expect(r.ok && r.value.replaced).toBe(0);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_waiting")).toMatchObject({ status: "done", acceptedAt: expect.any(String) });
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_replaced")).toMatchObject({ acceptedAt: expect.any(String) });
+  });
+
+  it("keeps one replaced while the person pressed Add as a kept record", async () => {
+    const { db, connection } = await world();
+    const p = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const id = p.ok ? p.value.analysis.id : "";
+    // The accept read it waiting; a newer proposal replaced it before the accept's last write.
+    await forTenant(ctx, db).repoAnalyses.update(id, { status: "failed", error: "superseded" });
+    const getById = TenantCollection.prototype.getById;
+    let stale = true;
+    const spy = vi.spyOn(TenantCollection.prototype, "getById").mockImplementation(async function (this: unknown, ...args: Parameters<typeof getById>) {
+      const row = (await getById.apply(this, args)) as Record<string, unknown> | null;
+      if (!row || row.id !== id || !stale) return row as never;
+      stale = false;
+      return { ...row, status: "done", error: null } as never;
+    });
+    expect((await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + 1000 })).ok).toBe(true);
+    spy.mockRestore();
+    expect(await forTenant(ctx, db).repoAnalyses.getById(id)).toMatchObject({ status: "done", error: null, acceptedAt: expect.any(String) });
+    expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toContain(id);
+  });
+
+  it("holds to the day's cap when proposals arrive at the same moment", async () => {
+    const { db, connection } = await world();
+    const all = await Promise.all(Array.from({ length: PROPOSALS_PER_DAY + 3 }, (_, i) => proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + i })));
+    expect(all.filter((r) => r.ok)).toHaveLength(PROPOSALS_PER_DAY);
+    expect(all.filter((r) => !r.ok).every((r) => !r.ok && r.error === "proposals_daily_cap")).toBe(true);
+    expect((await forTenant(ctx, db).repoAnalyses.find({ limit: 50 })).filter((a) => a.source === "base44")).toHaveLength(PROPOSALS_PER_DAY);
+  });
+
+  it("never lets proposals past their cap loosen Learn from repo's", async () => {
+    const { db, connection, trigger } = await world();
+    for (let i = 0; i < PROPOSALS_PER_DAY + 3; i += 1) db.seed("repo_analyses", `ra_b44_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", source: "base44", status: "failed", error: "superseded", createdAt: new Date(NOW - 100).toISOString(), repos: [] });
+    for (let i = 0; i < ANALYSES_PER_DAY; i += 1) db.seed("repo_analyses", `ra_run_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", status: "done", createdAt: new Date(NOW - 100).toISOString(), repos: [] });
+    expect(await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger })).toMatchObject({ ok: false, status: 429, error: "analysis_daily_cap" });
+  });
+
+  it("is reached only through this file, or catchUp by a recorded run's id", () => {
+    const files = (readdirSync("src", { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.includes("testing/"))
+      .filter((f) => /\.repoAnalyses\b|["'`]repo_analyses["'`]/.test(readFileSync(`src/${f}`, "utf8")))
+      .map((f) => `src/${f}`)
+      .sort();
+    // The registry, the repository and the type only name the store.
+    expect(files).toEqual(["src/lib/agentRecord/catchUp.ts", "src/lib/connect/repoAnalysis.ts", "src/lib/ontology/registry.ts", "src/lib/tenant/repository.ts", "src/lib/types/repoAnalysis.ts"]);
+  });
+
   it("never hides the repos the last learn read behind a day of proposals", async () => {
     const { db, connection } = await world();
     db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", createdAt: new Date(NOW - 1000).toISOString(), acceptedAt: new Date(NOW - 900).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });

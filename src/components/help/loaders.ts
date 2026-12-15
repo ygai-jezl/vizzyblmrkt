@@ -18,6 +18,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "page-visits": () => import("./pages/page-visits"),
   "brand-look": () => import("./pages/brand-look"),
   "build-in-antigravity": () => import("./pages/build-in-antigravity"),
+  "grow-your-base44-app": () => import("./pages/grow-your-base44-app"),
   "programmes-and-knowledge": () => import("./pages/programmes-and-knowledge"),
   "brand-map": () => import("./pages/brand-map"),
   "write-and-schedule": () => import("./pages/write-and-schedule"),

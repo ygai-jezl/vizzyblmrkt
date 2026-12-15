@@ -37,7 +37,8 @@ export default function Base44Docs() {
       </Lead>
       <Note>
         In YouGrow, <strong>Products → Connect a product</strong> asks how your app is built. Choose <strong>Base44</strong> and it
-        gives you the key id and the prompt to paste. Every field YouGrow takes is in{" "}
+        gives you the key id and the prompt to paste. The steps, for the people who use it, are in{" "}
+        <Link href="/help/grow-your-base44-app">Grow your Base44 app</Link>. Every field YouGrow takes is in{" "}
         <Link href="/developers/users">Sending users</Link>.
       </Note>
 

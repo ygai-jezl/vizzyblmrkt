@@ -9,7 +9,7 @@ import type { ConnectorActor } from "../grants";
 import type { PeopleIn } from "../handlers/types";
 import { checkLiveRequest } from "../live";
 import { mcpMethod, parseManifest, type ConnectorManifest, type ConnectorManifestInput } from "../manifest";
-import { planRefusedMessage } from "../messages";
+import { PEOPLE_UNAVAILABLE, planRefusedMessage } from "../messages";
 import { detailNote, listedNowNote, asTheyStandNote, mcpLive, mcpVerify, stoppedEarlyNote } from "../mcp/hooks";
 import { unmatchedNote, unnamedNote } from "../people";
 import { getConnector, readyMethods } from "../registry";
@@ -358,6 +358,15 @@ describe("Papermark through the MCP engine", () => {
     expect(await mcpVerify(hookInput, engineDeps(fakeMcpServer({ tools: tools(), status: 429 })))).toMatchObject({ ok: false, code: "rate_limited" });
   });
 
+  it("goes on timing the others when one view is gone since it was listed", async () => {
+    const server = fakeMcpServer({ tools: tools({ get_view_analytics: (args) => (args.view_id === "view_5" ? envelope("not_found") : { view_id: args.view_id, total_duration_seconds: SECONDS[String(args.view_id)] }) }) });
+    const r = await live(server, { stream: "link_views", by: "person", id: "lnk_1" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.rows.map((row) => row.pmViewSeconds)).toEqual([null, 61.5, null, null, 95]);
+    expect(r.notes.some((n) => n.includes("didn't give the details for every row"))).toBe(true);
+  });
+
   it("keeps the views it listed when a time call fails, with a note, and stops timing", async () => {
     let calls = 0;
     const server = fakeMcpServer({ tools: tools({ get_view_analytics: (args) => (++calls === 1 ? { view_id: args.view_id, total_duration_seconds: 240 } : envelope("rate_limit_exceeded")) }) });
@@ -373,6 +382,9 @@ describe("Papermark through the MCP engine", () => {
     const server = fakeMcpServer({ tools: tools({ get_link_analytics: () => [{ total_views: 7 }] }) });
     const r = await live(server, { stream: "link_totals", by: "link", id: "lnk_1" });
     expect(r).toMatchObject({ ok: true, rows: [] });
+    // Wrapped in another object, none of its numbers are where the manifest says: no row of nulls.
+    const wrapped = await live(fakeMcpServer({ tools: tools({ get_link_analytics: () => ({ data: { total_views: 7 } }) }) }), { stream: "link_totals", by: "link", id: "lnk_1" });
+    expect(wrapped).toMatchObject({ ok: true, rows: [] });
     if (r.ok) expect(r.notes.at(-1)).toContain("answered in a shape this connector doesn't read");
   });
 });
@@ -477,11 +489,24 @@ describe("connecting Papermark, and who reads what", () => {
     expect(r.value.meanings.pmViewSeconds?.name).toBe("Time viewing");
   });
 
+  it("fails a read about people when the brand's people can't be looked up, showing no one", async () => {
+    vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
+    await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
+    db.getFails = (collection) => collection === "contacts";
+    const r = await readLiveFor(A, admin, ID, { stream: "link_views", by: "person", period: "last_28_days", id: "lnk_1" }, deps());
+    expect(r).toEqual({ ok: false, status: 503, error: "people_unavailable", message: PEOPLE_UNAVAILABLE });
+    // Nobody could be confirmed, so nobody was timed.
+    expect(toolCalls(server.requests).some((c) => c.name === "get_view_analytics")).toBe(false);
+    // Reads that name no one are untouched.
+    expect(await readLiveFor(A, admin, ID, { stream: "links", by: "link", period: "last_28_days" }, deps())).toMatchObject({ ok: true });
+  });
+
   it("leaves another brand alone: its people are never matched, and it can't read this brand's connection", async () => {
     vi.stubEnv("CONNECTOR_PERSONAL_DATA_ENABLED", "true");
     await connect(A, admin, "papermark", { fields: { apiToken: KEY } }, deps());
     expect(await readLiveFor(B, { kind: "human", uid: "usr_b", role: "admin" }, ID, { stream: "links", by: "link", period: "last_28_days" }, deps())).toMatchObject({ ok: false, status: 404 });
     const r = await readLiveFor(A, admin, ID, { stream: "link_views", by: "person", period: "last_28_days", id: "lnk_1" }, deps());
+    expect(r.ok && r.value.rows.length).toBe(2);
     expect(r.ok && r.value.rows.every((row) => row.person === ada)).toBe(true);
     expect(JSON.stringify(r)).not.toContain(deterministicContactId("ten_b", "cy@example.test"));
   });

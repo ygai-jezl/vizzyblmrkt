@@ -215,7 +215,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean } | null {
   const found = valueAt(data, block.rows);
-  const list = block.oneRow ? (isRecord(found) ? [found] : null) : found;
+  // One row only when the object holds at least one of the stream's keys or numbers: a wrapped or other object isn't it.
+  const list = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
   if (!Array.isArray(list)) return null;
   const money = rules.money;
   const rows = list.map((item) => {

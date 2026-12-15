@@ -56,7 +56,8 @@ export function brandPeople(ctx: TenantContext, db?: FirestoreLike): { lookup: (
     await Promise.all(
       fresh.map(async (email) => {
         const id = deterministicContactId(ctx.tenantId, email);
-        const contact = await contacts.getById(id).catch(() => null);
+        // A failed read throws: it never makes someone in the brand look like someone outside it.
+        const contact = await contacts.getById(id);
         known.set(email, contact && contact.status !== "deleted" ? id : null);
       }),
     );

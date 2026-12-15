@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -556,6 +556,7 @@ export default function ConnectedDataHelp({
             c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
           ),
           [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
+          ...(papermark ? ([[PEOPLE_UNAVAILABLE, "Try again in a minute. Nothing about anyone was shown or kept."]] as Array<[string, string]>) : []),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token?.pick ? [[c.token.pick.cantList, `Type the ${c.token.pick.typed}, or make the token again with ${andList(c.token.permissions)} to pick from a list.`]] : [],

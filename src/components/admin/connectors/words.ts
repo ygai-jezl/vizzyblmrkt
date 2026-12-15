@@ -335,9 +335,12 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
-  const reads = chat
-    ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
-    : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;
+  // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
+  const rows = Math.max(LIVE_LIMITS.maxRows, ...(listing.produces ?? []).map((p) => p.rows ?? 0));
+  const reads =
+    chat && listing.uses?.includes("vizzy.read")
+      ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${rows} rows at a time.`
+      : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${rows} rows.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 

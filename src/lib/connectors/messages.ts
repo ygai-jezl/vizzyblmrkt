@@ -60,6 +60,9 @@ export const CONNECTOR_ERRORS = {
 
 export type ConnectorErrorCode = keyof typeof CONNECTOR_ERRORS;
 
+/** The refusal when the brand's people couldn't be looked up for a read about people: nothing about anyone is shown. */
+export const PEOPLE_UNAVAILABLE = "YouGrow couldn't check who is in this brand just now, so nothing was shown. Try again in a minute.";
+
 /**
  * What a brand's own Disconnect says when revoking is on but YouGrow didn't revoke, because the
  * brand's organisation has a shared Google sign in made by the same person, which revoking could end

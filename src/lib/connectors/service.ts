@@ -15,12 +15,12 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, streamOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
@@ -208,6 +208,8 @@ export interface ConnectorListing {
     liveBy: string[];
     /** What is kept of it each day and for how long, while collected numbers are on; else null. */
     collect: string | null;
+    /** The most rows one read gives (a list in pages gives more). */
+    rows: number;
   }>;
   uses: ConnectorManifest["uses"];
   disconnect: string;
@@ -227,6 +229,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
     shares: m.shares,
     produces: m.produces.map((p) => ({
       stream: p.stream,
+      rows: rowsCapOf(p),
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),
@@ -1028,7 +1031,10 @@ export async function readLiveFor(
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
   if (!r.ok) return connectionRefusal(u.conn, r.code);
   const stream = streamOf(u.manifest, q.stream);
-  return { ok: true, status: 200, value: stream ? await matchPeople(ctx, stream, r.answer, deps.db, people) : r.answer };
+  if (!stream) return { ok: true, status: 200, value: r.answer };
+  // People who couldn't be looked up fail the read: no one is shown, or counted as outside the brand, by mistake.
+  const matched = await matchPeople(ctx, stream, r.answer, deps.db, people).catch(() => null);
+  return matched ? { ok: true, status: 200, value: matched } : refuse(503, "people_unavailable", PEOPLE_UNAVAILABLE);
 }
 
 // --- Picking what a signed in connection reads -------------------------------------------------

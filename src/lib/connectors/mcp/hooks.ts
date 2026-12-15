@@ -62,7 +62,7 @@ export const listedNowNote = (provider: string) => `${provider} lists these as t
 export const stoppedEarlyNote = (provider: string, pages: number) => `${provider} had more than ${pages} pages of these, so this answer stops after the first ${pages}.`;
 /** The note when some rows weren't detailed: past the cap, or after a detail call failed. */
 export const detailNote = (provider: string, max: number, per: string | undefined) =>
-  per ? `${provider} gives these details for the newest row of each ${per} only, up to ${max} a read, so other rows have no numbers.` : `${provider} gives these details for up to ${max} rows a read, so other rows have no numbers.`;
+  per ? `${provider}'s details are read for the newest row of each ${per} only, up to ${max} a read, so other rows have no numbers.` : `${provider}'s details are read for up to ${max} rows a read, so other rows have no numbers.`;
 export const detailFailedNote = (provider: string) => `${provider} didn't give the details for every row this time, so some rows have no numbers.`;
 
 /** Where a connection's calls go: its manifest's server, with its key. */
@@ -215,7 +215,8 @@ async function addDetails(session: McpSession, rows: LiveRow[], stream: Produced
   let eligible = rows.filter((row) => typeof row[detail.from] === "string" && (!per || typeof row[per] === "string"));
   if (per && stream.joins[per] === "person") {
     const named = [...new Set(eligible.map((row) => row[per] as string))];
-    const known = people && named.length ? await people(named) : new Set<string>();
+    // Not knowing who is in the brand (a lookup failed) times nobody.
+    const known = people && named.length ? await people(named).catch(() => new Set<string>()) : new Set<string>();
     eligible = eligible.filter((row) => known.has(row[per] as string));
   }
   const wanted = rowsToDetail(eligible, detail, stream.at);
@@ -226,6 +227,11 @@ async function addDetails(session: McpSession, rows: LiveRow[], stream: Produced
     const args: Record<string, unknown> = {};
     placeArg(args, detail.arg, row[detail.from]);
     const r = await session.callTool(detail.tool, args);
+    // One row gone since it was listed leaves the others to be read; any other failure stops the calls.
+    if (!r.ok && r.code === "item_not_found") {
+      if (!notes.includes(detailFailedNote(provider))) notes.push(detailFailedNote(provider));
+      continue;
+    }
     if (!r.ok) {
       notes.push(detailFailedNote(provider));
       break;

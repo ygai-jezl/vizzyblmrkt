@@ -13,7 +13,9 @@ import {
   base44FunctionCode,
 } from "@/lib/connect/base44Code";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import { TAG_NAME } from "@/lib/types/pageTag";
 
 /**
  * /developers/base44 (BASE44_CONNECT_ENABLED): how a Base44 app sends its users to YouGrow from a
@@ -25,6 +27,8 @@ export default function Base44Docs() {
   const origin = docsOrigin();
   const code = { origin, keyId: "ygk_..." };
   const waitlist = isSitesPanelEnabled();
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
   const snippet = `<script src="${origin}/sites.js" defer></script>
 <yg-waitlist key="ygp_..."></yg-waitlist>`;
   return (
@@ -136,11 +140,22 @@ export default function Base44Docs() {
             tab, and it&apos;s public.
           </P>
           <Code title="HTML">{snippet}</Code>
-          <P>
-            A page takes sign ups only on one of your verified domains. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
-            address, so connect your own domain in Base44 first, then verify it in YouGrow. The parts and their settings are in{" "}
-            <Link href="/developers/page-components">Page components</Link>.
-          </P>
+          {tagAddresses ? (
+            <P>
+              A page takes sign ups only on an address the brand has proven. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
+              address, so prove it with a tag: add the address under <strong>{PAGE_ADDRESS_WORDS.title}</strong> on the same tab, have
+              Base44&apos;s AI put the tag it gives (<C>{`<meta name="${TAG_NAME}" content="…">`}</C>) in the head of the app&apos;s
+              home page, in <C>index.html</C>, publish, then press <strong>{PAGE_ADDRESS_WORDS.check}</strong>. The tag only counts in
+              the head of the page as sent, and it is checked once a week, so leave it in place. A domain of your own, verified in
+              YouGrow, works too. The parts and their settings are in <Link href="/developers/page-components">Page components</Link>.
+            </P>
+          ) : (
+            <P>
+              A page takes sign ups only on one of your verified domains. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
+              address, so connect your own domain in Base44 first, then verify it in YouGrow. The parts and their settings are in{" "}
+              <Link href="/developers/page-components">Page components</Link>.
+            </P>
+          )}
         </>
       ) : null}
     </article>

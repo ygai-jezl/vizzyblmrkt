@@ -12,6 +12,9 @@ import { z } from "zod";
  *   the address. Kept so the panel can say why, until a person checks again or removes it.
  */
 
+/** The meta tag's name. */
+export const TAG_NAME = "yougrow-site-verification";
+
 /** Addresses a brand may have pending or proven at once. */
 export const MAX_TAG_ADDRESSES = 10;
 /** Claims kept in all, dropped ones included: the oldest dropped go first. */

@@ -6,7 +6,8 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 
 /**
  * Grow your Base44 app (Work task 34, BASE44_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
@@ -23,6 +24,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   const waitlist = isSitesPanelEnabled();
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
+  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
   return (
     <article>
       <H1>Grow your Base44 app</H1>
@@ -115,11 +118,40 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             the page&apos;s body, next to Base44&apos;s own scripts, with your key and your YouGrow&apos;s address:
           </P>
           <Code title="HTML">{SNIPPET}</Code>
-          <P>
-            A page takes real sign ups only on a domain you&apos;ve verified. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
-            address, so connect your own domain to the app in Base44 first, then verify it (
-            <Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>).
-          </P>
+          {tagAddresses ? (
+            <>
+              <P>
+                A page takes real sign ups only on an address you&apos;ve proven. You can&apos;t add DNS records to a{" "}
+                <C>base44.app</C> address, so prove it with a tag instead:
+              </P>
+              <Steps>
+                <li>
+                  Under <strong>{PAGE_ADDRESS_WORDS.title}</strong> on the same tab, type your app&apos;s address, such as{" "}
+                  <C>yourapp.base44.app</C>, and press <strong>{PAGE_ADDRESS_WORDS.add}</strong>.
+                </li>
+                <li>
+                  Press <strong>{PAGE_ADDRESS_WORDS.copyTag}</strong>, then ask Base44&apos;s AI to put that tag in the head of the
+                  app&apos;s home page, in index.html, and publish.
+                </li>
+                <li>
+                  Press <strong>{PAGE_ADDRESS_WORDS.check}</strong>. Once it says <strong>{PAGE_ADDRESS_WORDS.states.proven}</strong>,
+                  your waitlist takes sign ups on your app&apos;s pages.
+                </li>
+              </Steps>
+              <P>
+                Leave the tag in place: it is checked once a week (
+                <Open href="/help/waitlist-on-any-page#address">Pages on an address you can&apos;t add DNS records to</Open>). With
+                your own domain connected to the app in Base44, you can verify that instead (
+                <Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>).
+              </P>
+            </>
+          ) : (
+            <P>
+              A page takes real sign ups only on a domain you&apos;ve verified. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
+              address, so connect your own domain to the app in Base44 first, then verify it (
+              <Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>).
+            </P>
+          )}
         </>
       ) : null}
 

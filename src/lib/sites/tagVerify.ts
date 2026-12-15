@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isReservedHost } from "@/lib/domains/reservedHosts";
 import { isPlatformOrigin } from "@/lib/platform/origin";
-import { TAG_ORIGIN_RE, TAG_TOKEN_RE, type TagResult } from "@/lib/types/pageTag";
+import { TAG_NAME, TAG_ORIGIN_RE, TAG_TOKEN_RE, type TagResult } from "@/lib/types/pageTag";
 import { isSitesTagVerifyEnabled } from "./flags";
 import { readPage } from "./pageCheck";
 
@@ -22,7 +22,7 @@ import { readPage } from "./pageCheck";
  * pages, and one address belongs to one brand at most (globalOriginConflict).
  */
 
-export const TAG_NAME = "yougrow-site-verification";
+export { TAG_NAME };
 
 /** A fresh token for a new address: 32 hex characters, unguessable, unique to the brand's claim. */
 export function newTagToken(): string {

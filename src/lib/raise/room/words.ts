@@ -367,6 +367,8 @@ export const ROOM_VIEWS_WORDS = {
       : `Opened ${views === 1 ? "once" : `${views} times`}${viewers ? ` by ${viewers === 1 ? "1 person" : `${viewers} people`}` : ""}.`,
   noTotals: "Papermark keeps no totals for a data room link.",
   more: (n: number) => (n === 1 ? "1 more person" : `${n} more people`),
+  /** When no one is named: everyone who opened it is outside the brand's People. */
+  outside: (n: number) => (n === 1 ? "1 person not in your People" : `${n} people not in your People`),
   person: (name: string, ago: string, time: string) => [name, ago, time].filter(Boolean).join(", "),
   /** Opened, but by no one this brand knows. */
   needsEmail: "Papermark names only people who gave their email. Turn on Require email on this link to see who opened it.",
@@ -394,7 +396,7 @@ export function viewsLines(v: Pick<RoomViewsView, "state" | "views" | "viewers" 
   const lines = [v.views === null ? ROOM_VIEWS_WORDS.noTotals : ROOM_VIEWS_WORDS.opened(v.views, v.viewers)];
   if (!people) return lines;
   const named = v.people.filter((p) => p.name).map((p) => viewerWords(p, nowMs));
-  const who = [...named, ...(v.others ? [ROOM_VIEWS_WORDS.more(v.others)] : [])];
+  const who = [...named, ...(v.others ? [named.length ? ROOM_VIEWS_WORDS.more(v.others) : ROOM_VIEWS_WORDS.outside(v.others)] : [])];
   if (who.length) lines.push(who.join(" · "));
   else if (v.views) lines.push(ROOM_VIEWS_WORDS.needsEmail);
   return lines;
@@ -456,6 +458,8 @@ export const ALL_ROOM_STRINGS: readonly string[] = [
   ROOM_VIEWS_WORDS.more(2),
   ROOM_VIEWS_WORDS.person("Ada Lovelace", "2 days ago", "4 min"),
   ROOM_VIEWS_WORDS.checked("3 hours ago"),
+  ROOM_VIEWS_WORDS.outside(1),
+  ROOM_VIEWS_WORDS.outside(3),
   ROOM_VIEWS_WORDS.personOpened("Pitch deck 2 days ago (4 min), Financial model on 5 Dec"),
   ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"),
 ];

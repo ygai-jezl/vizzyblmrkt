@@ -11,7 +11,7 @@ import { ROOM_VIEWS_BATCH, UNNAMED_PERSON, checkRoomViews, checkViewsInBackgroun
 import { eraseRoomViews, readRoom, recordRoomViews, roomDocId } from "./store";
 import { roomView, type RoomItemView, type RoomViews } from "./types";
 import { roomAgentRead, type RoomForVizzy } from "./vizzy";
-import { ROOM_VIEWS_WORDS } from "./words";
+import { ROOM_VIEWS_WORDS, viewsLines } from "./words";
 
 // Who opened the data room's Papermark links: matched by the item's exact link, totals read for a
 // document link, the brand's own people (by id) only with personal data on, anyone else counted,
@@ -139,6 +139,10 @@ describe("checking a Papermark item", () => {
     const item = itemOf(await tab(), "s_key_numbers");
     expect(item.views!.people.map((p) => p.name)).toEqual([UNNAMED_PERSON]);
     expect(JSON.stringify(item)).not.toContain("example.test");
+    // With no one named, the count says where they are from.
+    await forTenant(ACME, db).contacts.update(ada, { status: "deleted" } as never);
+    const none = itemOf(await tab(), "s_key_numbers").views!;
+    expect(viewsLines(none, NOW.getTime(), true)).toEqual([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.outside(1)]);
   });
 
   it("hides people kept before once personal data is off, and a later check clears them", async () => {

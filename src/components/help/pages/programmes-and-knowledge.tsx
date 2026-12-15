@@ -114,7 +114,8 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
               each has its own button, named with its address.
             </li>
             <li>
-              The file shows under Sources with its name. Its status moves from running to done, then it says when it was read.
+              While YouGrow reads the file, the bar says &quot;{DW.adding}&quot;. Once its text is stored, the file shows under Sources
+              with its name and &quot;{DW.read("just now")}&quot;. If it can&apos;t be read, the bar says why.
             </li>
           </Steps>
           <P>

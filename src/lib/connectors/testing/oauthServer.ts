@@ -223,7 +223,7 @@ export const testMcpOAuthManifest = {
     { what: "Anything else", direction: "never", where: "Nothing is ever written." },
   ],
   // The company picked is filled into every call as `account`.
-  produces: (testMcpManifest.produces as unknown as ConnectorManifestInput["produces"]).map((p) => (p.stream === "daily" && p.mcp ? { ...p, mcp: { ...p.mcp, fill: { ...p.mcp.fill, company: "account" as const } } } : p)),
+  produces: (testMcpManifest.produces as unknown as ConnectorManifestInput["produces"]).map((p) => (p.mcp ? { ...p, mcp: { ...p.mcp, fill: { ...p.mcp.fill, company: "account" as const } } } : p)),
   hooks: { ...testMcpManifest.hooks, accounts: "mcp.accounts" },
   disconnect: "Disconnecting deletes the sign in YouGrow keeps.",
 } satisfies ConnectorManifestInput;

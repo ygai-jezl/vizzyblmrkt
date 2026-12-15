@@ -52,7 +52,9 @@ vendor by hand.
    `mcp_oauth`, its tokens sealed with the brand, connection and slot bound in, and its server and
    client in `oauth` (no secret).
 5. A sign in that can read several accounts takes the only one listed, or waits on the picker; the
-   account is pinned to the connection and filled into every call as `account`.
+   account is pinned to the connection and filled into every call as `account`. The manifest makes
+   sure of it: every stream's call must fill `account`, and such a connector has no detail calls,
+   which send only the row's key and would read the vendor's default account.
 6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own
    token endpoint. A refresh the server refuses (`invalid_grant`, or the client unknown) marks it
    broken with `signin_again`, whose words end "Sign in again to fix it".

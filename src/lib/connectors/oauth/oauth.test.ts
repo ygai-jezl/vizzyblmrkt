@@ -370,4 +370,16 @@ describe("the manifest", () => {
     const connect = (testMcpOAuthManifest.connect[0] as { auth: object }).auth;
     expect(() => parseManifest({ ...input, connect: [{ ...input.connect[0], auth: { ...connect, scopes: ["write"] } }] } as ConnectorManifestInput)).toThrow(/scope write has no shares line/);
   });
+
+  it("refuses a stream whose call doesn't fill the account picked, and a detail call, on a sign in that picks one", () => {
+    const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const withoutFill = input.produces.map((p) => (p.stream === "now" && p.mcp ? { ...p, mcp: { ...p.mcp, fill: {} } } : p));
+    expect(() => parseManifest({ ...input, produces: withoutFill })).toThrow(/now reads one of several accounts, so its call fills account/);
+    const withDetail = input.produces.map((p) =>
+      p.stream === "now" && p.mcp ? { ...p, mcp: { ...p.mcp, measures: {}, detail: { tool: "prompt_detail", arg: "text", from: "prompt", measures: { cfVisits: "total" }, max: 5 } } } : p,
+    );
+    expect(() => parseManifest({ ...input, produces: withDetail })).toThrow(/detail call can't name one/);
+    // Every stream of the made-up connector names the company picked.
+    for (const p of M.produces) expect(Object.values(p.mcp?.fill ?? {})).toContain("account");
+  });
 });

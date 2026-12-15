@@ -383,7 +383,8 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
  *   lists them, where its rows are and each one's id and name. With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
- *   filled into every call as `account`.
+ *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
+ *   connector has no detail calls (they send only the row's key).
  * - `remove`: how to remove YouGrow's access at the vendor, said on Disconnect when the server
  *   has no revocation endpoint or revoking didn't go through.
  */
@@ -837,6 +838,13 @@ export const ConnectorManifestSchema = z
         const accounts = mcp.auth.accounts;
         if (accounts ? m.hooks.accounts !== MCP_HOOKS.accounts : m.hooks.accounts) ctx.addIssue({ code: "custom", message: `an MCP sign in that picks an account lists them with ${MCP_HOOKS.accounts}, and only then` });
         if (accounts && mcp.verify.account) ctx.addIssue({ code: "custom", message: "an MCP sign in that picks an account reads it from its accounts tool, not verify.account" });
+        // The account picked goes into every call: a call without it would read the vendor's default account instead.
+        if (accounts) {
+          for (const p of m.produces) {
+            if (p.mcp && !Object.values(p.mcp.fill ?? {}).includes("account")) ctx.addIssue({ code: "custom", message: `${p.stream} reads one of several accounts, so its call fills account` });
+            if (p.mcp?.detail) ctx.addIssue({ code: "custom", message: `${p.stream} reads one of several accounts, and its detail call can't name one: leave detail out` });
+          }
+        }
         for (const sc of mcp.auth.scopes) if (!needs.has(sc)) ctx.addIssue({ code: "custom", message: `the scope ${sc} has no shares line` });
         if (new Set(mcp.auth.scopes).size !== mcp.auth.scopes.length) ctx.addIssue({ code: "custom", message: "a scope is listed twice" });
         if (mcp.auth.client?.secretEnv && mcp.auth.client.secretEnv === mcp.auth.client.idEnv) ctx.addIssue({ code: "custom", message: "a registered client's id and secret are two variables" });

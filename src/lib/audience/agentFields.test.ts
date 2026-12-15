@@ -7,6 +7,7 @@ import { deterministicContactId } from "@/lib/crm/identifiers";
 import { readFieldList, saveFieldListChange, type FieldListChange } from "./fieldList";
 import { agentFieldList, agentPersonFields, vizzyFieldsAgentGate } from "./agentFields";
 import { PERSON_FIELDS_ACTION } from "./fieldSuggestions";
+import { reasonsOn } from "@/lib/raise/said/testing/env";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "u_admin", role: "admin" };
 const by = { type: "member", id: "u_admin" } as const;
@@ -124,6 +125,42 @@ describe("the field list Vizzy reads", () => {
     ]);
     expect(JSON.stringify(body)).not.toContain(ids.old);
     expect(body.fields.find((f) => f.id === ids.mrr)).toMatchObject({ currency: "GBP" });
+  });
+});
+
+describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
+  const sent = (n: number, body: string, edited: boolean) => ({ channel: "linkedin", subject: "", body, privacyLine: null, offered: { subject: "", body: "Hi Sam" }, drafted: true, edited, docId: null, n: null, at: `2026-12-${String(n).padStart(2, "0")}T10:00:00.000Z`, by: "u_admin" });
+  const seedIntros = () =>
+    db.seed("contacts", SAM, {
+      ...db.raw("contacts", SAM),
+      raiseIntro: {
+        draft: { channel: "email", subject: "For Sam Rivera", body: `Hi Sam, ${"a".repeat(1600)}`, privacyLine: null, offered: null, drafted: false, at: "2026-12-14T10:00:00.000Z", by: "u_admin" },
+        sent: [sent(1, "Hi Sam, first", true), sent(2, "Hi Sam, write to sam.rivera@example.com", false)],
+      },
+    });
+
+  it("are read newest first, scrubbed of their name and address, then cut, with a note on what to do", async () => {
+    reasonsOn(["RAISE_INTRO_KEEP_ENABLED"]);
+    seedIntros();
+    const body = (await agentPersonFields(ctx, SAM, db)).body as { intro: { draft: { subject: string; text: string; cut?: boolean }; sent: Array<{ text: string; day: string; changedVizzysDraft: boolean | null }> }; note: string };
+    expect(body.intro.draft.subject).toBe("For [name] [name]");
+    expect(body.intro.draft.text.startsWith("Hi [name], aaa")).toBe(true);
+    expect(body.intro.draft).toMatchObject({ cut: true });
+    expect(body.intro.draft.text).toHaveLength(1500);
+    expect(body.intro.sent).toEqual([
+      { channel: "linkedin", subject: null, text: "Hi [name], write to [email]", day: "2026-12-02", changedVizzysDraft: false },
+      { channel: "linkedin", subject: null, text: "Hi [name], first", day: "2026-12-01", changedVizzysDraft: true },
+    ]);
+    expect(JSON.stringify(body)).not.toMatch(/Sam|Rivera|example\.com/);
+    expect(body.note).toContain("suggest new words in the chat for the admin to paste in");
+  });
+
+  it("are left out with the switch off", async () => {
+    reasonsOn();
+    seedIntros();
+    const body = (await agentPersonFields(ctx, SAM, db)).body as { note: string };
+    expect(body).not.toHaveProperty("intro");
+    expect(body.note).not.toContain('"intro"');
   });
 });
 

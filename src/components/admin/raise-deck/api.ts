@@ -69,6 +69,16 @@ export const changeLook = (id: string, body: { look: string; baseVersion: number
 /** A deck for one fund: a linked copy in the brand's default look (RAISE_REASONS_ENABLED). */
 export const copyForFund = (id: string, body: { fund: string; companyId?: string }) => call<{ doc?: DeckView }>(`${one(id)}/copy`, post(body));
 
+/** Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED): the deck's current version as a new file in the admin's Drive. */
+export interface SlidesSaved {
+  saved?: { version: number; url: string; message: string };
+  notes?: string[];
+  copies?: DeckView["copies"];
+  message?: string;
+  url?: string;
+}
+export const saveToSlides = (id: string, version: number, connectionId: string) => call<SlidesSaved>(`${one(id)}/slides`, post({ version, connectionId }));
+
 /** Download data: the export route sends the deck as a file. */
 export const exportHref = (id: string) => `${one(id)}/export`;
 

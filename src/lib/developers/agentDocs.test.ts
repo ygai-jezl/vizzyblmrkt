@@ -13,6 +13,7 @@ import SiteSignupsDocs from "@/app/developers/site-signups/page";
 import PageComponentsDocs from "@/app/developers/page-components/page";
 import WebhooksDocs from "@/app/developers/webhooks/page";
 import WorkDocs from "@/app/developers/work/page";
+import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import ListsDocs from "@/app/developers/lists/page";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { EventRequestSchema, UserPatchSchema } from "@/lib/connect/v2/contract";
@@ -34,6 +35,8 @@ vi.hoisted(() => {
   // Work for coding agents (K's Work slice) needs Work on too.
   process.env.WORK_ENABLED = "true";
   process.env.WORK_KEYS_ENABLED = "true";
+  // Tools for your editor (website builder slice 4) needs Work keys too.
+  process.env.SITES_MCP_ENABLED = "true";
   // Lists over API v2 (piece E) needs lists, and so fields and the one People list, on too.
   for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "LISTS_ENABLED", "LISTS_API_ENABLED"]) process.env[k] = "true";
 });
@@ -49,6 +52,7 @@ const PAGES: Record<string, () => ReactNode> = {
   webhooks: WebhooksDocs,
   security: SecurityDocs,
   work: WorkDocs,
+  "editor-tools": EditorToolsDocs,
   lists: ListsDocs,
   "open-source": OpenSourceDocs,
 };

@@ -12,9 +12,10 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  *
  * - `list_draft`: New list, or List settings for a list, filled in from the chat. An admin opens
  *   the form ("Open the form") and saves it; Vizzy never saves a list.
- * - `list_entries`: one Review card to add to a list at a stage, by a reference the server resolves
- *   (the person in view, a team view by name, an idea's sign-ups, a product's people or another
- *   list's stage), counted now and found again when an admin adds.
+ * - `list_entries`: one card to add to a list at a stage, by a reference the server resolves (the
+ *   person in view, a team view by name, an idea's sign-ups, a product's people or another list's
+ *   stage), counted now and found again when an admin adds. It opens on the list as its Add box,
+ *   the list's page offers it, and it waits in Review.
  * - `list_entry`: a move of the person in view to another stage, shown on their page among Vizzy's
  *   suggestions and in Review, which an admin confirms.
  *
@@ -82,15 +83,15 @@ export async function authorListEntries(args: CanvasAuthorArgs, deps: { db?: Fir
     id: r.action.id,
     status: "proposed",
     url,
-    summary: `${r.count === 1 ? "That is 1" : `That is ${r.count.toLocaleString("en-GB")}`} ${recordNoun(r.list.object, r.count)} not yet in ${r.list.label}. I put one card in Review for an admin to add them. Nobody is added until then.`,
+    summary: `${r.count === 1 ? "That is 1" : `That is ${r.count.toLocaleString("en-GB")}`} ${recordNoun(r.list.object, r.count)} not yet in ${r.list.label}. The card opens the list with them ready to add, and the list's page offers them too. Nobody is added until an admin adds them.`,
     warnings: [],
-    card: { kind: "list_entries", id: r.action.id, title, subtitle: r.sourceName ?? undefined, url, stats: [{ label: recordNoun(r.list.object, r.count), value: r.count }], warnings: 0, note: "Waits in Review for an admin.", cta: LIST_REVIEW.addAction },
+    card: { kind: "list_entries", id: r.action.id, title, subtitle: r.sourceName ?? undefined, url, stats: [{ label: recordNoun(r.list.object, r.count), value: r.count }], warnings: 0, note: "An admin adds them on the list.", cta: LIST_REVIEW.addAction },
     saved: r.outcome === "open" ? "none" : "created",
   };
 }
 
 export const listEntriesCanvasKind: CanvasKind<"list_entries"> = {
   kind: "list_entries",
-  label: "People to add to a list, waiting in Review",
+  label: "People to add to a list, ready on the list",
   authorDraft: (args) => authorListEntries(args),
 };

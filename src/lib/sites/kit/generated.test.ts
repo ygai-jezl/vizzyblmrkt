@@ -15,6 +15,11 @@ describe("the served waitlist parts", () => {
     for (const tag of ["yg-waitlist", "yg-count", "yg-leaderboard", "yg-status", "yg-share"]) expect(SITES_KIT_JS).toContain(`customElements.define("${tag}"`);
   });
 
+  it("take the page key as key, or as page-key where React keeps key for itself", () => {
+    expect(SITES_KIT_JS).toContain('this.getAttribute("key")');
+    expect(SITES_KIT_JS).toContain('this.getAttribute("page-key")');
+  });
+
   it("run without a browser and leave nothing behind", () => {
     const before = Object.keys(globalThis).length;
     new Function(SITES_KIT_JS)();

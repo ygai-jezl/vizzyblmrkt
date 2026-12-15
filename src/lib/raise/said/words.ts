@@ -36,7 +36,27 @@ export const INTRO_WORDS = {
   copied: "Copied.",
   openProfile: "Open their profile",
   sentIt: "I sent it",
-  sent: (stage: string | null) => (stage ? `Saved: Stage is ${stage}, Last touch is today and Deck sent is filled in.` : "Saved: Last touch is today and Deck sent is filled in."),
+  sent: (stage: string | null, deck = true) =>
+    deck
+      ? stage
+        ? `Saved: Stage is ${stage}, Last touch is today and Deck sent is filled in.`
+        : "Saved: Last touch is today and Deck sent is filled in."
+      : stage
+        ? `Saved: Stage is ${stage} and Last touch is today.`
+        : "Saved: Last touch is today.",
+  /** Keeping intros (RAISE_INTRO_KEEP_ENABLED): I sent it saved the rest but not the words. */
+  notKept: "The message itself wasn't kept, so keep a copy of it yourself.",
+  saving: "Saving…",
+  saved: "Draft saved",
+  notSaved: "Couldn't save the draft just now. It tries again when you type.",
+  draftReplaced: "This draft was changed or sent somewhere else. Reload the page to see it.",
+  draftNotKept: "This draft couldn't be kept, so it is only in this tab. Copy it before you leave.",
+  sentList: "Sent",
+  sentOn: (day: string, channel: "email" | "linkedin") => `${day}, ${channel === "email" ? "by email" : "on LinkedIn"}`,
+  sentEdited: "You changed Vizzy's draft",
+  sentAsDrafted: "As Vizzy drafted it",
+  /** The person's timeline (AUDIENCE_TIMELINE_ENABLED): an intro I sent it kept. */
+  sentTimeline: (channel: "email" | "linkedin") => (channel === "email" ? "Intro sent by email" : "Intro sent on LinkedIn"),
   warm: (who: string) => `Route in names ${who}, so this draft asks them for the intro.`,
   never: "YouGrow never sends this. You send it yourself, so replies come to you.",
   deckSentNow: "Deck sent",

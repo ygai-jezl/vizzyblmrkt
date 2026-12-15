@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as http from "node:http";
 import * as https from "node:https";
-import { compactEvent, endEvent, notificationStatus, parseHookInput, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
+import { compactEvent, endEvent, notificationStatus, parseAntigravityInput, parseHookInput, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
-import { cleanUp, HOOK_VERSION, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { cleanUp, HOOK_VERSION, type HookApp, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
 import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
@@ -37,6 +37,8 @@ import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender 
 export const START_TIMEOUT_MS = 6_000;
 export const END_TIMEOUT_MS = 3_000;
 export const ASYNC_TIMEOUT_MS = 15_000;
+/** An Antigravity stop's send: short, so the end after it fits the event's 8 seconds (cli.ts). */
+export const ANTIGRAVITY_STOP_TIMEOUT_MS = 4_000;
 export const PART_TIMEOUT_MS = 60_000;
 /** A stop goes to Work at most once a minute a chat. */
 export const STOP_EVERY_MS = 60_000;
@@ -126,6 +128,8 @@ export const httpRequest: Requester = (o) =>
 // --- What a hook runs with -----------------------------------------------------------------------
 
 export interface RunDeps {
+  /** The app whose chats these are: Claude Code, or from 0.7.0 Antigravity. Its paths are its own. */
+  app: HookApp;
   paths: HookPaths;
   env: HookEnv;
   now: () => number;
@@ -250,9 +254,41 @@ const WORKING: ChatStatus = { status: "working", why: null };
 const WAITING: ChatStatus = { status: "waiting", why: null };
 const FAILED: ChatStatus = { status: "failed", why: null };
 
+/**
+ * What an Antigravity hook prints: one JSON object, always, as its hooks parse stdout strictly.
+ * SessionStart's lines go in as a system message step (`injectSteps`), the way Claude Code reads
+ * SessionStart's output; anything else prints `{}`.
+ */
+export function antigravityOutput(lines: string | null): string {
+  return JSON.stringify(lines ? { injectSteps: [{ systemMessage: { systemMessage: lines } }] } : {});
+}
+
+/** The events Antigravity's hooks run: its SessionStart and its Stop. */
+export const ANTIGRAVITY_EVENTS: readonly HookEventName[] = ["start", "stop"];
+
+/**
+ * One Antigravity event, installed only: its start, and its stop once the agent is fully idle
+ * (a Stop while background work runs, or a subagent's conversation, sends nothing). Antigravity
+ * never says a conversation closed, so each such stop also sends the end: the session waits for
+ * its person, as a Claude Code chat does once it ends, and a later stop still adds its turns and
+ * commits.
+ */
+async function runAntigravityEvent(event: HookEventName, d: RunDeps): Promise<void> {
+  if (!ANTIGRAVITY_EVENTS.includes(event)) return;
+  const c = await connectionFor("installed", d);
+  if (!c) return;
+  const input = parseAntigravityInput(await d.readInput());
+  if (!input) return;
+  if (event === "start") return await onStart(input, c, d);
+  if (!input.fullyIdle) return;
+  await onStop(input, c, d);
+  await onEnd({ ...input, reason: "other" }, c, d);
+}
+
 /** Run one hook event. Never throws: Claude Code's chat goes on whatever happens here. */
 export async function runHookEvent(event: HookEventName, mode: "installed" | "run", d: RunDeps): Promise<void> {
   try {
+    if (d.app === "antigravity") return mode === "installed" ? await runAntigravityEvent(event, d) : undefined;
     if (event === "prompt" || event === "notify" || event === "failure") {
       // Claude Code runs these on every prompt and notification: no key is read and nothing is sent here.
       if (!recordsHere(mode, d)) return;
@@ -355,9 +391,10 @@ async function onStart(input: HookInput, c: Connection, d: RunDeps): Promise<voi
   if (context) lines.push(context);
   const notice = takeNotice(d.paths);
   if (notice) lines.push(notice);
-  if (lines.length) d.print(lines.join("\n"));
+  if (lines.length) d.print(d.app === "antigravity" ? antigravityOutput(lines.join("\n")) : lines.join("\n"));
   cleanUp(d.paths, d.now());
-  if (listStates(d.paths).some(waiting)) d.spawnFlush();
+  // Antigravity's chats send no transcript or summary, so nothing waits to go.
+  if (d.app !== "antigravity" && listStates(d.paths).some(waiting)) d.spawnFlush();
 }
 
 /**
@@ -371,7 +408,7 @@ async function ensureSession(input: HookInput, c: Connection, d: RunDeps, s: Ses
   // A start sent again keeps what it said; the stop after it sends the name if it changed.
   const name = s.retryStart || input.title ? null : chatNameOf(s);
   const body = s.retryStart ?? startEvent({ ...input, source: "resume" }, git, d.env, name?.raw);
-  const a = await post(c, body, ASYNC_TIMEOUT_MS, d);
+  const a = await post(c, body, d.app === "antigravity" ? ANTIGRAVITY_STOP_TIMEOUT_MS : ASYNC_TIMEOUT_MS, d);
   return set(d, s.agentSessionId, (cur) => {
     if (ok(a)) return { ...withAnswer(cur, a.body, bindingOf(c)), retryStart: null, startHead: cur.startHead ?? git.head ?? null, sentHead: cur.sentHead ?? git.head ?? null, ...tookName(name) };
     return { ...cur, retryStart: retryable(a) ? body : null, refused: retryable(a) ? null : errorOf(a) };
@@ -395,9 +432,12 @@ async function sendPending(c: Connection, d: RunDeps, id: string): Promise<void>
 async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void> {
   const id = input.sessionId;
   const now = d.now();
-  // The turn is over: the chat waits for its person.
-  let s = set(d, id, (cur) => ({ ...cur, turns: cur.turns + 1, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd, statusDue: { ...WAITING, at: now } }));
-  if (s.lastStopAt !== null && now - s.lastStopAt < STOP_EVERY_MS) {
+  // The turn is over: the chat waits for its person. Antigravity runs no hook when its person writes
+  // again, so its chats send no status: a waiting one would stay while the agent works.
+  let s = set(d, id, (cur) => ({ ...cur, turns: cur.turns + 1, transcriptPath: input.transcriptPath ?? cur.transcriptPath, cwd: input.cwd ?? cur.cwd, statusDue: d.app === "antigravity" ? null : { ...WAITING, at: now } }));
+  // Antigravity's stops come only when its agent is fully idle and end the session each time, so
+  // every one goes: none is left for a later stop to carry.
+  if (d.app !== "antigravity" && s.lastStopAt !== null && now - s.lastStopAt < STOP_EVERY_MS) {
     // The stop isn't due: the status goes on its own.
     await sendStatus(c, d, id);
   } else {
@@ -418,7 +458,7 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
       // The chat's name and its status go only when they changed since the ones Work took.
       const name = chatNameOf(s);
       const title = name && name.text !== s.titleSent ? name.raw : null;
-      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), ASYNC_TIMEOUT_MS, d);
+      const a = await post(c, stopEvent(id, { turns: s.turns, git, commits, title, status }), d.app === "antigravity" ? ANTIGRAVITY_STOP_TIMEOUT_MS : ASYNC_TIMEOUT_MS, d);
       if (ok(a)) {
         set(d, id, (cur) => ({ ...withAnswer(cur, a.body, bindingOf(c)), sentHead: commits !== null ? (git.head ?? cur.sentHead) : cur.sentHead, ...tookName(name), ...(status ? { statusSent: status } : {}) }));
         break;
@@ -430,7 +470,7 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
     if (s.session) await sendStatus(c, d, id);
   }
   s = readState(d.paths, id) ?? s;
-  if (s.session && partDue(s, d.now())) await sendTranscript({ paths: d.paths, agentSessionId: id, put: partSender(c, d), now: d.now, maxParts: 4, deadline: d.now() + 5 * 60_000 });
+  if (d.app !== "antigravity" && s.session && partDue(s, d.now())) await sendTranscript({ paths: d.paths, agentSessionId: id, put: partSender(c, d), now: d.now, maxParts: 4, deadline: d.now() + 5 * 60_000 });
 }
 
 function onPreCompact(input: HookInput, d: RunDeps): void {
@@ -469,7 +509,7 @@ async function onEnd(input: HookInput, c: Connection, d: RunDeps): Promise<void>
   set(d, id, (cur) => ({ ...cur, statusDue: null, statusSent: null }));
   const a = await post(c, endEvent(id, input.reason), END_TIMEOUT_MS, d);
   const after = ok(a) ? set(d, id, (cur) => withAnswer(cur, a.body, bindingOf(c))) : lost(a) ? letGo(d, id) : s;
-  if (waiting(after)) d.spawnFlush();
+  if (d.app !== "antigravity" && waiting(after)) d.spawnFlush();
 }
 
 // --- What a chat is doing now -------------------------------------------------------------------
@@ -588,16 +628,18 @@ export function spawnFlushProcess(mode: "installed" | "run", event: "flush" | "s
   }
 }
 
-export function realRunDeps(mode: "installed" | "run", print: (text: string) => void): RunDeps {
+export function realRunDeps(mode: "installed" | "run", print: (text: string) => void, app: HookApp = "claude_code"): RunDeps {
   return {
-    paths: pathsFor(),
+    app,
+    paths: pathsFor(undefined, app),
     env: process.env,
     now: Date.now,
     readInput: () => readStdin(),
     print,
     request: httpRequest,
     run: runProgram,
-    spawnFlush: () => spawnFlushProcess(mode),
-    spawnStatus: () => spawnFlushProcess(mode, "status"),
+    // Antigravity's events send in their own process, within its hook's time: nothing runs after.
+    spawnFlush: () => (app === "antigravity" ? undefined : spawnFlushProcess(mode)),
+    spawnStatus: () => (app === "antigravity" ? undefined : spawnFlushProcess(mode, "status")),
   };
 }

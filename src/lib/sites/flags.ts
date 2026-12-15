@@ -1,8 +1,11 @@
+import { isWorkKeysEnabled } from "@/lib/work/flags";
+
 /**
  * The waitlist on any page (Work task 18, website builder slice 1): the parts a brand puts on a
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
  * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2), and the
- * brand's look (Work task 21, slice 3). Each switch is off unless it is exactly "true", and off
+ * brand's look (Work task 21, slice 3), and building a page in a person's own AI editor (Work task
+ * 22, slice 4). Each switch is off unless it is exactly "true", and off
  * means the app behaves as it did before.
  */
 
@@ -61,4 +64,22 @@ export function isSitesPagesEnabled(): boolean {
  */
 export function isSitesLooksEnabled(): boolean {
   return process.env.SITES_LOOKS_ENABLED === "true";
+}
+
+/**
+ * YouGrow's tools for a person's own AI editor: the Sites server at `/api/mcp/sites`, the Sites
+ * tick on Work keys and the Antigravity app (needs Work keys on, since the tools take a person's
+ * Work key). Off: the server answers 404 and keys are made and read exactly as before.
+ */
+export function isSitesMcpEnabled(): boolean {
+  return process.env.SITES_MCP_ENABLED === "true" && isWorkKeysEnabled();
+}
+
+/**
+ * The Build in Antigravity sheet on an idea's Page & widget tab and its help page (needs
+ * SITES_MCP_ENABLED, so the tools can be on before the sheet tells people about them). Off: no
+ * button, no sheet, no help page.
+ */
+export function isSitesEditorDoorEnabled(): boolean {
+  return process.env.SITES_EDITOR_DOOR_ENABLED === "true" && isSitesMcpEnabled();
 }

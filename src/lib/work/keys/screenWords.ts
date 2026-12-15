@@ -1,7 +1,7 @@
 import { dayWords } from "@/lib/connectors/period";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { possessive } from "../screenWords";
-import { hookUpdateLine } from "../sessions/transcriptWords";
+import { antigravityHookLine, hookUpdateLine } from "../sessions/transcriptWords";
 import { WORK_KEY_APP_LABEL, WORK_KEY_LIMITS, type WorkKeyApp } from "./types";
 
 /**
@@ -32,6 +32,11 @@ export const KEYS_PAGE_COPY = {
   expires: "Expires in",
   scriptApp: "A script (reads only)",
   scriptReadOnly: "A script reads only: Work's API for scripts takes reads.",
+  // What a key opens, shown while YouGrow's tools for your editor are on.
+  opens: "What the key opens",
+  opensWork: "Work: tasks, plans, the Log and coding sessions",
+  opensSites: "Sites: this brand's ideas, look and waitlist, connecting pages and their results, for building a page in your own AI editor",
+  opensNone: "Tick at least one.",
   makeIt: "Make the key",
   making: "Making…",
   signInTitle: "Sign in again",
@@ -191,16 +196,75 @@ export function copyOrigin(raw: string): string {
   return `${m[1]!.toLowerCase()}://${m[2].toLowerCase()}`;
 }
 
-/** Work's MCP server and its REST reads on this copy. */
-export function workKeyUrls(origin: string): { mcp: string; rest: string } {
-  const base = copyOrigin(origin);
-  return { mcp: `${base}/api/mcp/work`, rest: `${base}/api/v2/work` };
+/** Hosts that are this computer: the only ones Antigravity's lines reach over plain http. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+/**
+ * This copy's address in Antigravity's lines: https always, except a copy on this computer
+ * (`npm run local`), so a key never goes over plain http to another machine (website builder 4).
+ */
+export function antigravityOrigin(raw: string): string {
+  const base = copyOrigin(raw);
+  const host = base.replace(/^https?:\/\//, "").replace(/:\d+$/, "");
+  return LOOPBACK_HOSTS.has(host) ? base : base.replace(/^http:\/\//, "https://");
 }
+
+/** The servers Antigravity's lines add, by the names the YouGrow plugin's skills use. */
+export const ANTIGRAVITY_SERVERS = [
+  { name: "yougrow-sites", path: "/api/mcp/sites" },
+  { name: "yougrow-work", path: "/api/mcp/work" },
+] as const;
+
+/**
+ * The `agy mcp add` lines: both YouGrow servers in Antigravity's own settings
+ * (~/.gemini/config/mcp_config.json, which the Antigravity app, IDE and CLI share), each with the
+ * key from the block's shell variable. `agy mcp add` adds or replaces, so a new key or another copy
+ * takes over both, and a key without Work leaves Work's server listing no tools.
+ */
+export function antigravityMcpLines(origin: string): string[] {
+  const base = antigravityOrigin(origin);
+  return ANTIGRAVITY_SERVERS.map((s) => `agy mcp add --header "Authorization: Bearer $${KEY_VARIABLE}" ${s.name} ${base}${s.path}`);
+}
+
+/**
+ * What takes YouGrow out of Antigravity on a computer: both servers, with the key they hold, then the
+ * plugin. Stopping the recording hook alone leaves these (website builder 4).
+ */
+export const ANTIGRAVITY_REMOVE_LINES: readonly string[] = [...ANTIGRAVITY_SERVERS.map((s) => `agy mcp remove ${s.name}`), "agy plugin uninstall yougrow"];
+
+/** Work's MCP server and its REST reads on this copy. */
+export function workKeyUrls(origin: string): { mcp: string; rest: string; sites: string } {
+  const base = copyOrigin(origin);
+  return { mcp: `${base}/api/mcp/work`, rest: `${base}/api/v2/work`, sites: `${base}/api/mcp/sites` };
+}
+
+/**
+ * The line that installs the YouGrow plugin in Antigravity, from where this copy's plugin lives
+ * (src/lib/sites/mcp/plugin.ts reads it on the server and hands it to the page).
+ */
+export function pluginInstallLine(source: string): string {
+  return `agy plugin install ${source}`;
+}
+
+/** What the Antigravity lines say about where the key goes. */
+export const ANTIGRAVITY_NOTE =
+  "The agy mcp add lines keep the key in Antigravity's own settings on this computer, and Antigravity sends it only to your YouGrow. Run them again with a new key and the YouGrow tools use it; the recording hook changes only when the new key records too. They need a macOS or Linux terminal, or Git Bash on Windows. Never paste the key into a chat or a file in a project.";
+
+/** What the Antigravity lines say to do once they have run. */
+export const ANTIGRAVITY_READY = "Then open Antigravity, or restart it if it's open: the YouGrow tools are there, with nothing to fill in.";
 
 /** The environment variable every app's lines read the key from, so it never sits in shell history. */
 export const KEY_VARIABLE = "YOUGROW_WORK_KEY";
 /** Where a person pastes their key in a file the lines show: never the key itself. */
 export const KEY_PLACEHOLDER = "<your key>";
+
+/** This copy's addresses for the lines, and where its YouGrow plugin installs from (Antigravity's lines). */
+export interface ConnectUrls {
+  mcp: string;
+  rest: string;
+  /** Where `agy plugin install` takes the YouGrow plugin from; missing while the Sites tools are off. */
+  plugin?: string;
+}
 
 /** The one way to connect an app with a key: a line to read, what to run or paste, and a note. */
 export interface ConnectLines {
@@ -209,7 +273,7 @@ export interface ConnectLines {
   intro: string;
   /** What to run in a terminal, one command a line; or the file's text for an app with a file. */
   lines: string[];
-  /** The line among them that installs the hook, for a Claude Code key that records coding sessions. */
+  /** The line among them that installs the hook, for a Claude Code or Antigravity key that records coding sessions. */
   hookLine: string | null;
   /** The file the lines go in, for an app connected by a file. */
   file: string | null;
@@ -225,6 +289,10 @@ const PASTE =
  */
 export const MCP_REPLACE_NOTE =
   "The claude mcp remove line takes off a yougrow-work connection made earlier, for an older key or another copy, so this key replaces it. Chats already open keep the old one: start a new chat to use this key.";
+
+/** What the Antigravity lines' npx line does, for a key that records coding sessions. */
+export const ANTIGRAVITY_HOOK_NOTE =
+  "The npx line saves the key for the YouGrow plugin's hooks, which record each Antigravity conversation on this computer as a coding session, with no transcript. It checks the key with Work, asks first, changes no settings file, and keeps the key in your system keychain, or a private file where there is none, apart from any Claude Code key.";
 
 /** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =
@@ -251,10 +319,11 @@ export function keyBlock(inner: string[]): string[] {
  * global file, and never a project's file, which is often committed.
  *
  * A Claude Code key that records coding sessions (decision S6, v3) also installs the hook, which
- * reads the key from the environment once, so the block exports it for that line.
+ * reads the key from the environment once, so the block exports it for that line. An Antigravity
+ * key that records them (website builder slice 4) saves the key for the plugin's hooks the same way.
  * `records` is on unless the key records none.
  */
-export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string }, o: { records?: boolean } = {}): ConnectLines {
+export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: boolean } = {}): ConnectLines {
   const label = WORK_KEY_APP_LABEL[app];
   switch (app) {
     case "claude_code": {
@@ -320,6 +389,26 @@ export function connectLines(app: WorkKeyApp, urls: { mcp: string; rest: string 
         file: null,
         note: "A script reads only. Keep the key in your computer's keychain or an environment variable, never in a file inside a repo.",
       };
+    // One block, one paste (website builder 4): the plugin (skills, rules and the hooks, no servers
+    // of its own, so it installs switched on), then both servers with the key, as Claude Code's lines
+    // do, then the hook for a key that records. Nothing to fill in inside Antigravity.
+    case "antigravity": {
+      const origin = antigravityOrigin(urls.mcp.replace(/\/api\/mcp\/work$/, ""));
+      const install = urls.plugin ? [pluginInstallLine(urls.plugin)] : [];
+      const intro = `Run these in a terminal on the computer where Antigravity is installed. ${PASTE} ${ANTIGRAVITY_READY}`;
+      const mcp = antigravityMcpLines(origin);
+      if (o.records === false) return { app, label, intro, lines: [...install, ...keyBlock(mcp)], hookLine: null, file: null, note: ANTIGRAVITY_NOTE };
+      const hookLine = antigravityHookLine(origin);
+      return {
+        app,
+        label,
+        intro,
+        lines: [...install, ...keyBlock([...mcp, `export ${KEY_VARIABLE}`, hookLine])],
+        hookLine,
+        file: null,
+        note: `${ANTIGRAVITY_NOTE} ${ANTIGRAVITY_HOOK_NOTE}`,
+      };
+    }
   }
 }
 

@@ -391,6 +391,12 @@
             "url": "https://app.example.test/help/page-visits"
           },
           {
+            "page": "build-in-antigravity",
+            "title": "Build your page in Antigravity",
+            "summary": "Build an idea's page in Antigravity with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
+            "url": "https://app.example.test/help/build-in-antigravity"
+          },
+          {
             "page": "programmes-and-knowledge",
             "title": "Programmes and knowledge",
             "summary": "Start a content programme and give it your website and documents to write from.",

@@ -5,13 +5,17 @@ import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import type { Contact, RaiseIntroDraft, RaiseIntroSent } from "@/lib/types/contact";
+import { isRaiseIntroKeepEnabled } from "./flags";
+import { keptOf } from "./kept";
 import { linkedInProfileUrl } from "./links";
 
 /**
  * What the Intro panel on a person needs (RAISE_REASONS_ENABLED), read on the server for an admin:
  * how they can be reached (an email, a LinkedIn profile, or both), whether they came from a pasted
  * list (the privacy line starts on), their firm and Route in, the brand's investor decks with fund
- * copies first, and their Deck sent. Null for someone who isn't this brand's.
+ * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
+ * them and the intros sent, newest first. Null for someone who isn't this brand's.
  */
 
 export interface IntroContext {
@@ -31,6 +35,12 @@ export interface IntroContext {
   onBoard: boolean;
   /** An admin with the Raise kit and room for another deck. */
   canMakeDeck: boolean;
+  /** Keeping intros is on: the panel saves the draft as the admin types. */
+  keep: boolean;
+  /** The draft kept for them (null when none, or keeping is off). */
+  draft: RaiseIntroDraft | null;
+  /** The intros sent to them, newest first (none while keeping is off). */
+  sent: RaiseIntroSent[];
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -55,6 +65,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const rank = (d: (typeof docs)[number]) => (d.fund && fundName && d.fund.toLowerCase() === fundName.toLowerCase() ? 0 : d.fund ? 2 : 1);
   const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
   const addedBy = person.addedBy as { via?: unknown } | undefined;
+  const keep = isRaiseIntroKeepEnabled();
+  const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
   return {
     personId,
     firstName: str(person.firstName),
@@ -69,5 +81,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     setUp: !!rf.byPreset["raise.deck_sent"] && !!rf.stage,
     onBoard: !!rf.stage && !!str(values[rf.stage.field.key]),
     canMakeDeck: ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks,
+    keep,
+    draft: kept.draft,
+    sent: [...kept.sent].reverse(),
   };
 }

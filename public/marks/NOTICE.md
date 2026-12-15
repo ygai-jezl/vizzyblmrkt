@@ -2,7 +2,7 @@
 
 Every file under `public/marks/` is a logo, icon or button that belongs to another company:
 
-- Google Analytics, Google Search Console and the Sign in with Google button belong to Google LLC.
+- Google Analytics, Google Search Console, Google Drive and the Sign in with Google button belong to Google LLC.
 - Cloudflare and the Cloudflare logo are trademarks and/or registered trademarks of Cloudflare, Inc. in the United States and other jurisdictions.
 - Vizzybl and its name belong to Vizzybl.
 - Stripe and the Stripe logo belong to Stripe, Inc.
@@ -31,11 +31,12 @@ To stop showing a connector's marks, delete the `icon` field from its manifest i
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, and the Stripe icon, on 3 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, and the Google Drive icon, on 13 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
 | `connectors/search-console/icon.png` | Google Search Console icon, 128 by 128 | Google LLC | https://www.gstatic.com/images/branding/product/2x/search_console_64dp.png | `97db2ff60097307843a6f9bfc5b936735873d3cde4262cb0283f327d3040fa46` |
+| `connectors/google-drive/icon.png` | Google Drive icon, 96 by 96, unchanged | Google LLC | https://ssl.gstatic.com/images/branding/product/2x/drive_2020q4_48dp.png | `72ea8d2de5e0568158cf48029cb9121564ab20c275465a65453776baf1160ebd` |
 | `connectors/google-analytics/icon.svg` | Google Analytics icon | Google LLC | https://www.gstatic.com/analytics-suite/header/suite/v2/ic_analytics.svg | `aa7d39ae684b9dc29b319257ad078f97fd90350aa6ace71fc9cfb66eb316c045` |
 | `connectors/google-analytics/lockup-light.png` | Google Analytics logo with its name, for light backgrounds | Google LLC | https://developers.google.com/static/analytics/images/terms/lockup_ic_Analytics_horiz_272px_clr.png | `002312435b861aa805e73809a785548140378fdfae4d3d4d7d66864ddf494b09` |
 | `connectors/google-analytics/lockup-dark.png` | Google Analytics logo with its name, for dark backgrounds | Google LLC | https://developers.google.com/static/analytics/images/terms/lockup_ic_Analytics_horiz_272px_wht.png | `4ca3e35eaddac99d7c4d4457579655e14e6863f903d35a6bebfde6905e40e621` |

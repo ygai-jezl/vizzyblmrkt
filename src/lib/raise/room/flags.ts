@@ -1,3 +1,4 @@
+import { isGoogleDriveConnectorEnabled } from "@/lib/connectors/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 
 /**
@@ -40,4 +41,17 @@ export function isRaiseRoomLinksEnabled(): boolean {
  */
 export function isRaiseRoomVizzyEnabled(): boolean {
   return isRaiseRoomEnabled() && process.env.RAISE_ROOM_VIZZY_ENABLED === "true";
+}
+
+/**
+ * Pick from Drive in the data room (CONNECTOR_GOOGLE_DRIVE_ENABLED, with the room): an admin who
+ * signed in to a Google Drive and Slides connection picks a file for an item in Google's Picker, and
+ * the room keeps what Drive says about it and checks it again (on pick, on Check again, and in the
+ * background for items not checked for 6 hours when the Room tab opens). No switch of its own.
+ *
+ * Off, the room is as it was before Drive: no Pick from Drive, no file lines, no checks, Vizzy and
+ * the investor page as before, and picked files stay kept for when it is on again.
+ */
+export function isRoomDriveEnabled(): boolean {
+  return isRaiseRoomEnabled() && isGoogleDriveConnectorEnabled();
 }

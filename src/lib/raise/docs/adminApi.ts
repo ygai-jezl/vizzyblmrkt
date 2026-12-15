@@ -17,7 +17,9 @@ import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import type { MenuLine } from "./evidence";
 import { evidenceView, type EvidenceView } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
-import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
+import { humanActor } from "@/lib/connectors/grants";
+import { saveTargetFor, type SaveTarget } from "@/lib/connectors/service";
 import {
   aboutUnit,
   businessKind,
@@ -118,6 +120,8 @@ export interface ApiDeps extends StoreDeps {
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
   /** The brand's record, for its kind of business (tests pass their own). */
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** Where this admin can save a Google Slides copy (saveTargetFor), for tests. */
+  saveTarget?: (ctx: TenantContext) => Promise<SaveTarget>;
   /** Where the raise_tool_wanted line goes (tests pass their own). */
   log?: WantedLog;
 }
@@ -189,6 +193,15 @@ export interface DeckView {
    * a chart draws the longest run of its number, and a lender's 12 months Need isn't met by fewer.
    */
   monthRows?: true;
+  /** Copies saved as Google Slides, newest first, each with its link: listed with the switch off too. */
+  copies: Array<{ version: number; at: string; by: "Vizzy" | "You" | "A teammate"; url: string }>;
+  /**
+   * RAISE_SLIDES_EXPORT_ENABLED, for an admin: ready when they signed in to a Google Drive connection,
+   * not_signer when the brand's is someone else's, connect when it has none; null when off or a member.
+   * A ready one names the admin's own connection a save goes to (sent back with the save, which is
+   * refused if it changed) and its Google account, when Google named its address.
+   */
+  slidesSave: { state: "ready"; connectionId: string; account: string | null } | { state: "not_signer" | "connect" } | null;
 }
 
 export interface LookView {
@@ -260,7 +273,8 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
 export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean; withResults?: boolean } = {}): Promise<DeckView> {
   const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
   const reasonsOn = isRaiseReasonsEnabled();
-  const [options, brand, granted, menu, links, results] = await Promise.all([
+  const slidesOn = isRaiseSlidesExportEnabled() && ctx.role === "admin";
+  const [options, brand, granted, menu, links, results, target] = await Promise.all([
     numberOptions(r),
     themeInputOf(ctx, deps),
     canUseRaiseKit(ctx, deps).catch(() => false),
@@ -269,6 +283,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     reasonsOn && doc.fund && doc.copyOf ? listDeckLinks(ctx, deps).catch(() => null) : null,
     // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, on opening the deck's page only.
     opts.withResults ? lookResultsFor(ctx, { db: deps.db, granted: deps.granted }) : null,
+    // Save to Google Slides: where this admin saves, without opening any token.
+    slidesOn ? (deps.saveTarget ?? ((c: TenantContext) => saveTargetFor(c, humanActor(c), { db: deps.db })))(ctx).catch(() => null) : null,
   ]);
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
@@ -311,6 +327,14 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     canDraft: canEdit && granted && isVizzyRaiseEnabled(),
     meanings: meaningsOf([...new Set(slides.flatMap((s) => s.blocks.map((b) => b.meaning))), "talkSeconds"]),
     ...(isConnectorMonthsEnabled() ? { monthRows: true as const } : {}),
+    copies: (doc.exports ?? []).map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), url: e.url })),
+    // Only for a brand whose plan has the Raise kit: the save route refuses the rest (not_included).
+    slidesSave:
+      slidesOn && granted && target
+        ? target.state === "ready"
+          ? { state: "ready", connectionId: target.connectionId, account: target.label }
+          : { state: target.state === "not_signer" ? "not_signer" : "connect" }
+        : null,
   };
 }
 

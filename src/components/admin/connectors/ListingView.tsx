@@ -29,11 +29,14 @@ import {
   chosenAtFirst,
   connectorStatus,
   limitsOf,
+  listingGivesFiles,
   moreListedWords,
   numbersOf,
   partUnit,
   pickPath,
   readsOf,
+  readsTitleOf,
+  signInLineOf,
   shareMethodOf,
   tokenCheckedWords,
   tokenMethodOf,
@@ -203,7 +206,7 @@ function SignInCard({
         {alone ? null : <span className={`${TAG} border-sky-300 text-sky-800 dark:border-sky-800 dark:text-sky-300`}>{LISTING_COPY.quickest}</span>}
       </div>
       <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-        Pick the Google account that can see your property. YouGrow asks only to read your {listing.name} data.
+        {signInLineOf(listing)}
       </p>
       {org ? (
         <p id="connect-consent" className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
@@ -694,7 +697,7 @@ function ReadsCard({ listing }: { listing: ConnectorListing }) {
   return (
     <section aria-labelledby="connector-reads" className={`${CARD} space-y-3`}>
       <h3 id="connector-reads" className={H3}>
-        {LISTING_COPY.readsTitle}
+        {readsTitleOf(listingGivesFiles(listing))}
       </h3>
       <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
         <table className="w-full border-collapse text-sm">
@@ -753,7 +756,7 @@ function AboutCard({ listing, chat }: { listing: ConnectorListing; chat: boolean
   const rows: Array<[string, string[]]> = [
     [LISTING_COPY.youNeed, [youNeedOf(listing)]],
     [LISTING_COPY.limits, limitsOf(listing, chat)],
-    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat)]],
+    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat, listingGivesFiles(listing))]],
     [LISTING_COPY.disconnect, [listing.disconnect]],
   ];
   return (

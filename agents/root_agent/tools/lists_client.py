@@ -178,7 +178,7 @@ def build_propose_payload(list_name: str, stage: str, view: str, idea: str, prod
 
 
 def propose(state: "dict | None", list_name: str, stage: str, view: str, idea: str, product: str, from_list: str, from_stage: str, person_in_view: bool, move_to: str) -> dict:
-    """One Review card to add to a list, or a move of the person in view for an admin to confirm. Never raises."""
+    """One card to add to a list (it opens on the list), or a move of the person in view for an admin to confirm. Never raises."""
     if not (list_name or "").strip():
         return {"status": "needs_list", "message": "Say which list, by its name."}
     move = bool((move_to or "").strip())

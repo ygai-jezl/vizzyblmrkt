@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isSitesComponentsEnabled,
+  isSitesEditorDoorEnabled,
+  isSitesMcpEnabled,
   isSitesPageKeysEnabled,
   isSitesPagesEnabled,
   isSitesLooksEnabled,
@@ -58,5 +60,38 @@ describe("the Page & widget section", () => {
     expect(isSitesPanelEnabled()).toBe(true);
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "");
     expect(isSitesPanelEnabled()).toBe(false);
+  });
+});
+
+describe("the editor tools and the Build in Antigravity sheet", () => {
+  const workOn = () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+  };
+
+  it("the tools need Work keys on, and are on only at exactly \"true\"", () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    expect(isSitesMcpEnabled()).toBe(false);
+    workOn();
+    expect(isSitesMcpEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_MCP_ENABLED", v);
+      expect(isSitesMcpEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("the sheet needs the tools on too", () => {
+    workOn();
+    vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", "true");
+    expect(isSitesEditorDoorEnabled()).toBe(false);
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    expect(isSitesEditorDoorEnabled()).toBe(true);
+    vi.stubEnv("WORK_KEYS_ENABLED", "");
+    expect(isSitesEditorDoorEnabled()).toBe(false);
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", v);
+      expect(isSitesEditorDoorEnabled(), JSON.stringify(v)).toBe(false);
+    }
   });
 });

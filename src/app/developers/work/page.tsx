@@ -5,11 +5,12 @@ import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
 import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, SCAN_ROWS, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
 import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
-import { HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
+import { antigravityHookLine, HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { connectLines, KEY_VARIABLE, keyBlock, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_CALL_LIMITS as LIMITS, WORK_KEY_EXPIRY_DAYS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
@@ -39,6 +40,8 @@ export default function WorkDocs() {
   const errorRow = (e: (typeof WORK_GATE_ERRORS)[number]): [string, string, string] => [e.code, String(e.status), e.where === "mcp" ? `${e.message} (MCP only)` : e.message];
   // Work's delivery line (WORK_DELIVERY_ENABLED, ADR-0038): a pull request's title comes quoted too, by GitHub.
   const delivery = isWorkDeliveryEnabled();
+  // Antigravity keys, and their sessions, exist only while the Sites tools are on (website builder slice 4).
+  const antigravity = isSitesMcpEnabled();
   return (
     <article>
       <H1>Work for coding agents</H1>
@@ -214,6 +217,15 @@ export default function WorkDocs() {
         prints nothing, so it never stops a chat.
       </P>
       <Fields head={["Claude Code event", "Waits", "What the hook does"]} rows={HOOK_EVENT_ROWS.map(([event, waits, what]) => [event, waits, what])} />
+      {antigravity ? (
+        <P>
+          An Antigravity key with Work and <strong>{SESSION_COPY.record}</strong> ticked records each Antigravity conversation
+          the same way, from SDK 0.7.0: <C>{antigravityHookLine(origin)}</C> saves the key apart from any Claude Code key and
+          changes no settings file, and the YouGrow plugin&apos;s hooks send <C>start</C> on SessionStart, and <C>stop</C> then{" "}
+          <C>end</C> on each Stop with the agent fully idle, as Antigravity has no SessionEnd. A subagent&apos;s conversation sends nothing. Its sessions keep no transcript, summary, name or
+          status.
+        </P>
+      ) : null}
       <H3>The hook&apos;s two routes</H3>
       <UL>
         <li>
@@ -233,7 +245,8 @@ export default function WorkDocs() {
       </UL>
       <P>
         They take session events and transcript parts and nothing else: no task, plan or decision is written through REST. Both
-        go through the gate above, then check that the key is for Claude Code, writes back and records sessions.
+        go through the gate above, then check that the key is for Claude Code{antigravity ? " or Antigravity" : ""}, writes back and
+        records sessions.{antigravity ? " An Antigravity key's events need SITES_MCP_ENABLED on, and its parts are refused with transcripts_app." : ""}
       </P>
       <H3>What the scans remove</H3>
       <P>

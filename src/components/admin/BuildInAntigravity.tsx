@@ -1,0 +1,221 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/admin/connect/ui";
+import { useSignOut } from "@/components/admin/LogoutButton";
+import { workCall, workErrorText } from "@/components/admin/work/api";
+import { ConnectSteps } from "@/components/admin/work/keys/KeyShownOnce";
+import { WorkDialog } from "@/components/admin/work/WorkDialog";
+import { maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
+import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { EDITOR_DOOR_WORDS as W, editorDoorLine, editorKeyName } from "@/lib/sites/words";
+
+/**
+ * Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, website builder 4 of 11): the sheet on a launch's
+ * Page & widget tab that sets up Antigravity. A key made here for Antigravity that opens Sites, and
+ * Work only when the person ticks it, recording their chats in Work unless they untick that (shown
+ * once); then one terminal block, the same as Work keys shows, that installs the plugin and adds
+ * YouGrow's servers with the key, so there's nothing to fill in inside Antigravity; the prompt that
+ * names the launch; and what the editor can and can't do. Making a key needs a fresh sign in, as on
+ * Work keys; the key's access follows the brand's plan on the server.
+ */
+
+export interface EditorDoor {
+  /** This copy's addresses and where its plugin installs from, for the terminal block. */
+  urls: ConnectUrls;
+  brandName: string;
+  launch: { id: string; name: string };
+  /** Where a fresh sign in comes back to: this tab with the sheet open. */
+  afterSignIn: string;
+}
+
+/**
+ * What the sheet asks the keys API for: Sites, and Work only when ticked; with Work, it records the
+ * person's chats unless they untick that (the server keeps it only for a key that writes back).
+ * Pure, so a test can read it.
+ */
+export function editorKeyRequest(launchName: string, work = false, record = true) {
+  const permissions: Array<"work" | "sites"> = work ? ["work", "sites"] : ["sites"];
+  return { name: editorKeyName(launchName), app: "antigravity", access: "read_write", expiresInDays: 90, sessions: work && record, transcripts: false, permissions } as const;
+}
+
+function CopyLine({ text, label }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* the line stays selectable */
+    }
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <code aria-label={label} className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded-md bg-neutral-100 px-3 py-2 font-mono text-xs dark:bg-neutral-900">
+        {text}
+      </code>
+      <Button onClick={() => void copy()}>{copied ? W.copied : W.copy}</Button>
+    </div>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span aria-hidden className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white dark:bg-white dark:text-neutral-900">
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <h4 className="text-sm font-semibold">{title}</h4>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: boolean; onClose: () => void; door: EditorDoor; ideaWord: string }) {
+  const say = (t: string) => editorDoorLine(t, { one: ideaWord, brand: door.brandName, name: door.launch.name });
+  const signOut = useSignOut(door.afterSignIn);
+  const [key, setKey] = useState<{ token: string; readOnly: boolean; records: boolean } | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [work, setWork] = useState(false);
+  const [record, setRecord] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const make = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await workCall<{ key: string; record: { access: string; records?: boolean } }>("/keys", "POST", editorKeyRequest(door.launch.name, work, record));
+    setBusy(false);
+    // The block adds the hook's line only when the server kept recording on (a key that writes back).
+    if (r.ok && typeof r.data.key === "string") return setKey({ token: r.data.key, readOnly: r.data.record?.access !== "read_write", records: r.data.record?.records === true });
+    if (r.data?.error === "sign_in_again") return setSignIn(true);
+    setError(workErrorText(r.data));
+  };
+
+  if (signIn) {
+    return (
+      <WorkDialog
+        open={open}
+        onClose={onClose}
+        title={W.signInTitle}
+        about={WORK_KEY_MESSAGES.sign_in_again}
+        footer={
+          <>
+            <Button onClick={onClose}>{W.done}</Button>
+            <Button tone="primary" onClick={() => void signOut()}>
+              {W.signIn}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.intro)}</p>
+      </WorkDialog>
+    );
+  }
+
+  return (
+    <WorkDialog
+      open={open}
+      onClose={onClose}
+      wide
+      title={W.title}
+      about={say(W.intro)}
+      footer={
+        <Button tone="primary" onClick={onClose}>
+          {W.done}
+        </Button>
+      }
+    >
+      <ol className="space-y-6">
+        <Step n={1} title={W.keyTitle}>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.keyText)}</p>
+          <div className="text-xs text-neutral-600 dark:text-neutral-400">
+            <p className="font-medium">{W.keyOpens}</p>
+            <ul className="mt-1 space-y-1">
+              <li>
+                <strong>Sites</strong>: {W.keySites}
+              </li>
+              <li>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={work} disabled={key !== null || busy} onChange={(e) => setWork(e.target.checked)} />
+                  <span>
+                    <strong>{W.workTick}</strong>: {W.keyWork}
+                  </span>
+                </label>
+              </li>
+              {work ? (
+                <li className="pl-6">
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-0.5" checked={record} disabled={key !== null || busy} onChange={(e) => setRecord(e.target.checked)} />
+                    <span>
+                      <strong>{W.recordTick}</strong>: {W.keyRecord}
+                    </span>
+                  </label>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+          {key ? (
+            <div className="space-y-2">
+              <CopyLine text={key.token} label={maskedKey(key.token)} />
+              <p className="text-xs text-amber-700 dark:text-amber-400">{W.shownOnce}</p>
+              {key.readOnly ? <p className="text-xs text-neutral-500">{W.readOnly}</p> : null}
+            </div>
+          ) : (
+            <Button tone="primary" disabled={busy} onClick={() => void make()}>
+              {busy ? W.making : W.makeKey}
+            </Button>
+          )}
+          {error ? (
+            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+              {error}
+            </p>
+          ) : null}
+        </Step>
+        <Step n={2} title={W.setupTitle}>
+          {key ? (
+            <div className="text-sm">
+              <ConnectSteps app="antigravity" urls={door.urls} records={key.records} />
+            </div>
+          ) : (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.setupWait}</p>
+          )}
+        </Step>
+        <Step n={3} title={W.askTitle}>
+          <CopyLine text={say(W.prompt)} label={W.askTitle} />
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.askText)}</p>
+        </Step>
+        <Step n={4} title={W.liveTitle}>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.liveText)}</p>
+        </Step>
+      </ol>
+      <div className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <p className="font-medium">{W.canTitle}</p>
+          <ul className="mt-1 space-y-0.5 text-neutral-600 dark:text-neutral-400">
+            {W.can.map((c) => (
+              <li key={c}>✓ {say(c)}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="font-medium">{W.cantTitle}</p>
+          <ul className="mt-1 space-y-0.5 text-neutral-600 dark:text-neutral-400">
+            {W.cant.map((c) => (
+              <li key={c}>✕ {c}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <p className="mt-4 text-xs">
+        <Link href="/help/build-in-antigravity" className="underline">
+          {W.help}
+        </Link>
+      </p>
+    </WorkDialog>
+  );
+}

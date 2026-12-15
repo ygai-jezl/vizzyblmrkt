@@ -96,7 +96,8 @@ async function main() {
   for (const line of purgeLines(report)) console.log(`[${TOOL}] ${line}`);
   if (!report.items.length && !report.orphans.length) console.log(`[${TOOL}] Nothing to purge.`);
   else if (!APPLY) console.log(`[${TOOL}] Dry run: nothing was changed. Run again with --apply --by <label> to purge.`);
-  if (report.missing) process.exit(1);
+  // A connection signed in again while it was purged was left as it is: its line says to run again.
+  if (report.missing || report.removed.some((x) => x.changed)) process.exit(1);
 }
 
 main().catch((err) => {

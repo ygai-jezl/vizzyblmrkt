@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SOURCE_WORDS, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
 function allWords(): Array<[string, string]> {
-  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]])];
+  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x])))];
 }
 
 describe("the waitlist on any page's words", () => {
@@ -33,5 +33,20 @@ describe("panelWords and pageSnippet", () => {
 
   it("give the script once and the form with its key", () => {
     expect(pageSnippet("https://app.yougrow.test/sites.js", "ygp_ABC")).toBe('<script src="https://app.yougrow.test/sites.js" defer></script>\n<yg-waitlist key="ygp_ABC"></yg-waitlist>');
+  });
+});
+
+describe("the Build in Antigravity sheet", () => {
+  it("names the key for the editor and the launch, in at most 60 characters", () => {
+    expect(editorKeyName("Spring  list")).toBe("Antigravity: Spring list");
+    const long = editorKeyName("A very long launch name that goes on and on past the limit");
+    expect(long.length).toBeLessThanOrEqual(60);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("fills the idea word, the brand and the name as typed, even with $ signs in them", () => {
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "idea", brand: "Fernhill Plants", name: "Spring seed box" })).toBe("Build the page for my YouGrow idea “Spring seed box”");
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.prompt, { one: "launch", brand: "B", name: "Save $& and $' now" })).toBe("Build the page for my YouGrow launch “Save $& and $' now”");
+    expect(editorDoorLine(EDITOR_DOOR_WORDS.keyText, { one: "idea", brand: "A $1 shop", name: "x" })).toContain("Make a key for A $1 shop.");
   });
 });

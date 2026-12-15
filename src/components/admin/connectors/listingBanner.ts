@@ -5,8 +5,12 @@ import { LISTING_COPY, signInReasonWords } from "./words";
  * address, never a code or token): the reason's own words when it didn't finish, or that it
  * connected. Null when nothing came back.
  */
-export function listingBanner(q: { status: string | null; reason: string | null; reconnected: boolean }): { tone: "ok" | "err"; text: string } | null {
+export function listingBanner(q: { status: string | null; reason: string | null; reconnected: boolean; files?: boolean; paused?: boolean }): { tone: "ok" | "err"; text: string } | null {
   if (q.status === "error") return { tone: "err", text: signInReasonWords(q.reason) };
-  if (q.status === "connected") return { tone: "ok", text: q.reconnected ? LISTING_COPY.reconnectedBanner : LISTING_COPY.connectedBanner };
-  return null;
+  if (q.status !== "connected") return null;
+  // A files connector (Google Drive and Slides) has no property to keep and no readers to choose.
+  // Signed in again while paused, it stays paused (an admin's choice): Pick waits for Resume.
+  if (q.files && q.reconnected) return { tone: "ok", text: q.paused ? LISTING_COPY.filesReconnectedPausedBanner : LISTING_COPY.filesReconnectedBanner };
+  if (q.files) return { tone: "ok", text: LISTING_COPY.filesConnectedBanner };
+  return { tone: "ok", text: q.reconnected ? LISTING_COPY.reconnectedBanner : LISTING_COPY.connectedBanner };
 }

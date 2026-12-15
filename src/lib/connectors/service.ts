@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { changeDataConnection, createDataConnection, endPart, forTenant, isRateLimited, type ActivityWrite, type ChangePlan, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -15,11 +15,12 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
+import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { connectorMessage, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
-import { getConnector, knownConnector, listConnectors, readyMethods } from "./registry";
+import { connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { getConnector, knownConnector, listConnectors, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
 import { revokeGoogleToken } from "./google";
@@ -49,12 +50,25 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 /** The most connections a list reads for one brand. */
 const LIST_LIMIT = 200;
 
-/** `dcn_` and 20 random base32 characters. */
-export function newDataConnectionId(): string {
-  const bytes = randomBytes(20);
+/** `dcn_` and 20 base32 characters, from 20 bytes. */
+function idOf(bytes: Uint8Array): string {
   let out = "dcn_";
   for (let i = 0; i < 20; i++) out += BASE32[bytes[i]! & 31];
   return out;
+}
+
+/** `dcn_` and 20 random base32 characters. */
+export function newDataConnectionId(): string {
+  return idOf(randomBytes(20));
+}
+
+/**
+ * A files connection's id (Google Drive and Slides), fixed by its brand, connector and Google
+ * account, so a brand can never hold two for one Google account: every sign in for it claims this
+ * one document. A hash, in the same form as a random id, so the Google id itself is never in it.
+ */
+export function filesConnectionId(tenantId: string, connectorId: string, account: string): string {
+  return idOf(createHash("sha256").update(`yougrow:files-connection:v1\n${tenantId}\n${connectorId}\n${account}`).digest());
 }
 
 function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, message?: string): ServiceResult<never> {
@@ -87,7 +101,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * it may 409; this copy missing a key, a Google
  * client or its identities project, or that project being full, 503; the rest 502.
  */
-export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean }): ServiceResult<never> {
+export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean }): ServiceResult<never> {
   const status = code === "busy" ? 429 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
@@ -105,7 +119,20 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
 }
 
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
-const aboutOf = (connectorId: string) => ({ name: knownConnector(connectorId)?.name ?? connectorId, chat: isConnectorsChatEnabled() });
+const aboutOf = (connectorId: string) => {
+  const known = knownConnector(connectorId);
+  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known) };
+};
+
+/**
+ * What Disconnect and the purge clear on a files connection (Google Drive and Slides): its account
+ * is the signer's Google id and its label their Google address, so neither outlives the sign in.
+ * Null for any other connection, whose account is a site, property or zone.
+ */
+export function forgetSigner(conn: Pick<DataConnection, "connectorId">): { account: string; label: string } | null {
+  const known = knownConnector(conn.connectorId);
+  return known && givesFiles(known) ? { account: "", label: known.name } : null;
+}
 
 /**
  * A stored connection's call refused: a turned down token names its tool, as Check now and the
@@ -200,7 +227,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),
-      lag: lagWords(p.lagDays),
+      lag: p.shape === "files" ? "" : lagWords(p.lagDays),
       liveBy: p.liveBy,
       collect: p.collect && isConnectorsCollectEnabled() ? p.collect.where : null,
     })),
@@ -284,11 +311,13 @@ export interface ConnectionView {
   connectorInitials?: string;
   /** False when this copy has the connector switched off: the connection stays, unread. */
   connectorOn: boolean;
+  /** What it gives: numbers to read, or files a person picks (Google Drive and Slides). */
+  gives: "numbers" | "files";
   label: string;
   status: DataConnection["status"];
   /** `since`: when the failures in a row began, or null. */
   health: { state: ReturnType<typeof shownState>; lastOkAt: string | null; lastCheckedAt: string | null; message: string | null; pausedUntil: string | null; since?: string | null };
-  /** True after a sign in until an admin picks the site or property it reads. */
+  /** True after a sign in until an admin picks the site or property it reads; never for files. */
   needsAccount: boolean;
   canReadLive: boolean;
   /** The last day collected, for anyone who may read it, while collected numbers are on; else null. */
@@ -383,6 +412,9 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
   const part = conn.source ? (opts.part ?? null) : null;
   const live = opts.partLive !== false && (!part || part.reads === "live" || part.reads === "source" || part.reads === "paused");
   const known = knownConnector(conn.connectorId);
+  // A files connection names its Google account at sign in and reads no numbers.
+  const files = !!known && givesFiles(known);
+  const details = can(actor, "see_details", conn.grants);
   const view: ConnectionView = {
     id: conn.id,
     connectorId: conn.connectorId,
@@ -390,7 +422,9 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     ...(known?.icon ? { connectorIcon: known.icon } : {}),
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
-    label: conn.label,
+    gives: files ? "files" : "numbers",
+    // A files connection's label is its signer's Google address: admins only, everyone else sees the tool.
+    label: files && !details ? (known?.name ?? conn.connectorId) : conn.label,
     status: conn.status,
     health: {
       state: shownState(conn, now),
@@ -400,8 +434,8 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
       pausedUntil: conn.health.pausedUntil,
       since: conn.health.since ?? null,
     },
-    needsAccount: conn.status === "connected" && !conn.account,
-    canReadLive: live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
+    needsAccount: !files && conn.status === "connected" && !conn.account,
+    canReadLive: !files && live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
     collectedTo: null,
   };
   if (part) {
@@ -411,7 +445,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
   // A part that reads nothing shows nothing it collected, to anyone, until the erase.
   const collect = isConnectorsCollectEnabled() && conn.status === "connected" && live ? collectViewOf(conn, now) : null;
   if (collect && view.canReadLive) view.collectedTo = collect.lastDay;
-  if (can(actor, "see_details", conn.grants)) {
+  if (details) {
     view.details = {
       method: conn.method,
       account: conn.account,
@@ -799,9 +833,12 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return { ok: false, result: refuse(404, "not_found") };
   if (!can(actor, action, conn.grants)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
-  if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected") };
+  // A files connection says so in its own words: it has files to pick, not numbers to read.
+  if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected", aboutOf(conn.connectorId)) };
   const manifest = getConnector(conn.connectorId);
   if (!manifest) return { ok: false, result: refuse(404, "connector_off") };
+  // A files connection has no stream to read live: refused before its token is opened.
+  if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };
   const now = nowOf(deps);
   if (isCallPaused(conn, now)) return { ok: false, result: providerRefusal("paused") };
   if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed") };
@@ -811,6 +848,93 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
     await changeDataConnection(ctx, conn.id, (cur) => outcomePlan(cur, { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec }, actor, now, null), deps.db);
   }
   return { ok: false, result: kept.code === "secret_unopenable" ? providerRefusal("secret_unopenable") : connectionRefusal(conn, kept.code, kept.part) };
+}
+
+/**
+ * Open Google's Picker on a files connection (Google Drive and Slides): a fresh access token for the
+ * connection's sign in (kept fresh by the token keeper, drive.file only), the Picker's key and its
+ * app id. The brand's own connection only (a part never: a files connector is never shared), and
+ * only for the admin who signed in: the Picker shows the whole Drive of the account it opens on, so
+ * a teammate never browses someone else's. The token goes to the browser for the Picker and is
+ * never logged or stored there.
+ */
+export async function pickerAccess(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<ServiceResult<PickerAccess>> {
+  const conn = await load(ctx, id, deps);
+  if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
+  if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
+  const m = knownConnector(conn.connectorId);
+  if (conn.source || !m || !givesFiles(m) || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", PICKER_NOT_FILES);
+  if (actor.kind !== "human" || conn.ownerUid !== actor.uid) return refuse(403, "not_signer", PICKER_NOT_YOURS);
+  const settings = pickerSettings();
+  if (!settings) return refuse(503, "picker_unconfigured", PICKER_UNCONFIGURED);
+  const u = await usable(ctx, actor, id, "check", deps);
+  if (!u.ok) return u.result;
+  // The token keeper may have just refreshed it: its expiry is on the record it wrote.
+  const fresh = await load(ctx, id, deps);
+  return { ok: true, status: 200, value: { accessToken: u.token, apiKey: settings.apiKey, appId: settings.appId, expiresAt: fresh?.tokenExpiresAt ?? null } };
+}
+
+/** A connection that saves files (files.save): the brand's own, signed in with Google, connected. */
+function savesFiles(conn: DataConnection, m: ConnectorManifest | null): m is ConnectorManifest {
+  return !conn.source && conn.method === "oauth_pkce" && conn.status === "connected" && !!m && givesFiles(m) && m.uses.includes("files.save");
+}
+
+/**
+ * Where this admin can save a file, without opening any token: ready with the connection they
+ * signed in to (the one made most recently when there are several), not_signer when the brand has
+ * one but someone else signed in to it, none when it has none. Only for an admin who may check
+ * connections; a connector turned off on this copy counts as none. Chosen by createdAt, which never
+ * changes, then by id, so Check now or a sign in again never moves a save to another Drive. Its
+ * label is the Google account's address, null when Google named none (the label is the connector's
+ * name then).
+ */
+export type SaveTarget = { state: "ready"; connectionId: string; label: string | null } | { state: "not_signer" } | { state: "none" };
+
+export async function saveTargetFor(ctx: TenantContext, actor: ConnectorActor, deps: ServiceDeps = {}): Promise<SaveTarget> {
+  const rows = (await forTenant(ctx, deps.db).dataConnections.find({ limit: LIST_LIMIT })).filter(
+    (c) => can(actor, "check", c.grants) && savesFiles(c, getConnector(c.connectorId)),
+  );
+  if (!rows.length) return { state: "none" };
+  const mine = actor.kind === "human" && actor.uid ? rows.filter((c) => c.ownerUid === actor.uid) : [];
+  const newest = mine.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))[0];
+  if (!newest) return { state: "not_signer" };
+  const named = newest.label && newest.label !== getConnector(newest.connectorId)?.name ? newest.label : null;
+  return { state: "ready", connectionId: newest.id, label: named };
+}
+
+/**
+ * What server code needs to save a new file with a files connection: its manifest, the connection
+ * and a fresh access token for its sign in (drive.file only, kept fresh by the token keeper). Never
+ * sent to a browser, logged or stored. The brand's own connection only, and only for the admin who
+ * signed in, so a file lands in the Drive of the person who asked for it.
+ */
+export interface FilesSaveAccess {
+  token: string;
+  manifest: ConnectorManifest;
+  connection: DataConnection;
+}
+
+export async function filesSaveAccess(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<ServiceResult<FilesSaveAccess>> {
+  const conn = await load(ctx, id, deps);
+  if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
+  if (!can(actor, "check", conn.grants)) return refuse(403, "forbidden");
+  // files.save is offered only while Save to Google Slides is on (withOfferedUses).
+  const known = knownConnector(conn.connectorId);
+  const m = known ? withOfferedUses(known) : null;
+  if (conn.source || !m || !givesFiles(m) || !m.uses.includes("files.save") || conn.method !== "oauth_pkce") return refuse(400, "method_not_supported", SAVE_NOT_FILES);
+  if (actor.kind !== "human" || !actor.uid || conn.ownerUid !== actor.uid) return refuse(403, "not_signer", SAVE_NOT_YOURS);
+  const u = await usable(ctx, actor, id, "check", deps);
+  if (!u.ok) return u.result;
+  return { ok: true, status: 200, value: { token: u.token, manifest: u.manifest, connection: u.conn } };
+}
+
+/**
+ * Google ended a files connection's sign in during a save (a 401 from the Slides API): recorded on
+ * its health as a refused token, as a check or a read records one, so its card shows Reconnect.
+ */
+export async function recordSaveSignInEnded(ctx: TenantContext, actor: ConnectorActor, id: string, deps: ServiceDeps = {}): Promise<void> {
+  const now = nowOf(deps);
+  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: false, code: "token_refused", retryAfterSec: null }, actor, now, null), deps.db);
 }
 
 export interface CheckOutcome {
@@ -829,7 +953,22 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
   if (!verified.ok && verified.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const outcome = verified.ok ? verified : { ...verified, code: await partFailure(u.conn, verified.code, byOf(actor), deps) };
-  const r = await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, "verified"), deps.db);
+  // A files connection's label is its Google account's address: renewed when the person changed it.
+  const relabel = verified.ok && givesFiles(u.manifest) && verified.label ? verified.label : null;
+  const r = await changeDataConnection(
+    ctx,
+    id,
+    (cur) => {
+      // Disconnected or purged while Google answered: nothing is written, so a signer's address
+      // never comes back, and no row says it was verified.
+      if (cur.status !== "connected") return null;
+      const plan = outcomePlan(cur, outcome, actor, now, "verified");
+      // Only the account the check asked about is relabelled.
+      if (!relabel || relabel === cur.label || cur.account !== u.conn.account) return plan;
+      return { patch: { ...(plan?.patch ?? {}), label: relabel }, activity: plan?.activity ?? [] };
+    },
+    deps.db,
+  );
   const conn = r.ok ? r.connection : r.why === "unchanged" ? r.connection : u.conn;
   const view = await viewFor(ctx, conn, actor, { ...deps, now });
   // A part whose organisation's sign in needs attention says who can fix it, by name.
@@ -1250,6 +1389,9 @@ async function manage(
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
   if (!can(actor, action, conn.grants)) return refuse(403, "forbidden");
+  // A files connection is for admins only: no grant gives a member or Vizzy its Google address.
+  const known = knownConnector(conn.connectorId);
+  if (action === "change_grants" && known && givesFiles(known)) return refuse(400, "method_not_supported", FILES_GRANTS_MESSAGE);
   const now = nowOf(deps);
   const at = now.toISOString();
   const r = await changeDataConnection(ctx, id, (cur) => plan(cur, at), deps.db);
@@ -1394,7 +1536,9 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       address = cur.method === "share_access" && cur.serviceAccount && !cur.serviceAccount.deletedAt ? cur.serviceAccount : null;
       // What it collected is marked for erasing in the same change, so a failed erase is retried.
       const collect = { ...(cur.collect ?? freshCollect()), erasePending: "all" as const, nextAt: null, leaseId: null, leaseUntil: null };
-      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
+      // A files connection's Google id and address go with its sign in.
+      const forget = forgetSigner(cur) ?? {};
+      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect, ...forget }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
     },
     deps,
   );

@@ -18,6 +18,7 @@ import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -78,7 +79,7 @@ import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpen
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -103,6 +104,9 @@ vi.hoisted(() => {
   process.env.SITES_PAGE_KEYS_ENABLED = "true";
   process.env.SITES_PAGES_ENABLED = "true";
   process.env.SITES_LOOKS_ENABLED = "true";
+  // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
+  process.env.SITES_MCP_ENABLED = "true";
+  process.env.SITES_EDITOR_DOOR_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -205,6 +209,9 @@ vi.hoisted(() => {
   // Content › Raise kit, with its help page, and real numbers in its decks.
   process.env.RAISE_KIT_ENABLED = "true";
   process.env.RAISE_NUMBERS_ENABLED = "true";
+  // Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED, with the Drive connector): its section and the messages it quotes.
+  process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
+  process.env.RAISE_SLIDES_EXPORT_ENABLED ??= "true";
   // Investor updates (S4), with their help page.
   process.env.RAISE_UPDATES_ENABLED = "true";
   // What investors said (S2c), with its help page: it needs the board and the kit.
@@ -339,6 +346,10 @@ function isAppMessage(message: string): boolean {
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov") || message === CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov")) return true;
+  // Save to Google Slides' lines built from a made-up version, chart count and font.
+  if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
+  // The data room's lines from the last check Drive answered, built with a made-up day.
+  if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
   );
@@ -2328,10 +2339,10 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
       "Never put keys, passwords or anyone's personal details in a session note.",
       "Hearth Bakery",
       // The hook: its install line (the third Claude Code line), the settings it changes, uninstall and the cloud.
-      "`npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address`",
+      "`npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address`",
       "`~/.claude/settings.json`",
-      "`npx -y @yougrowai/node@0.6.2 work-hook uninstall`",
-      "`npx -y @yougrowai/node@0.6.2 work-hook entries --cloud`",
+      "`npx -y @yougrowai/node@0.7.0 work-hook uninstall`",
+      "`npx -y @yougrowai/node@0.7.0 work-hook entries --cloud`",
       "`YOUGROW_WORK_URL`",
       // Sessions named after their chat (WORK_SESSION_TITLES_ENABLED): what is kept, where it shows, and on every key.
       "its name, who ran it",
@@ -2355,7 +2366,7 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     ]) {
       expect(part, words).toContain(words);
     }
-    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://your-yougrow-address");
+    expect(connectLines("claude_code", workKeyUrls("")).hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address");
     // The plan's quoted lines, in the app's own words.
     expect(STOPPED_LINES.key_revoked).toBe("Work isn't recording this chat: the Work key on this computer was revoked. Make a new one on Work keys.");
     expect(SESSION_AGENT_LINES.notLinked(76)).toBe("This session isn't linked to a task yet. If it works on #76, call link_session.");
@@ -2406,7 +2417,8 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    for (const app of WORK_KEY_APPS) {
+    // Antigravity's lines are on Build your page in Antigravity: Work keys links there (slice 4).
+    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);
       expect(text, app).toContain(l.lines.join("\n"));

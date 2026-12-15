@@ -133,7 +133,11 @@ def read_person(state: "dict | None", person_id: str) -> dict:
     if 200 <= status_code < 300:
         if state is not None:
             state["personFieldsEnabled"] = True
-        return {"status": "success", "fields": body.get("fields") or [], "waiting": body.get("waiting") or [], "note": body.get("note")}
+        out = {"status": "success", "fields": body.get("fields") or [], "waiting": body.get("waiting") or [], "note": body.get("note")}
+        # Keeping intros: the intro being drafted and the ones sent, already scrubbed by the app.
+        if isinstance(body.get("intro"), dict):
+            out["intro"] = body["intro"]
+        return out
     return _error(state, status_code, body)
 
 

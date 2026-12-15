@@ -1,0 +1,279 @@
+import { z } from "zod";
+import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
+import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
+import { lookViewOf } from "@/lib/looks/view";
+import { pageLookOf } from "@/lib/looks/looks";
+import { NO_LOOK_YET } from "@/lib/looks/words";
+import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
+import { platformOrigin } from "@/lib/platform/origin";
+import { loadThemeInput } from "@/lib/raise/docs/theme";
+import { readBrandMap, type BrandMapRead } from "@/lib/brandMap/store";
+import { searchBrand } from "@/lib/search/query";
+import type { SearchKind } from "@/lib/search/types";
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
+import type { LaunchPage } from "@/lib/types/launchPage";
+import { isClosed } from "@/lib/waitlist/closed";
+import { isSearchEnabled } from "@/lib/search/flags";
+import { isSitesLooksEnabled, isSitesPagesEnabled } from "../flags";
+import { pageOrigins } from "../origins";
+import { pageStatus } from "../launchPages";
+import { currentPageKey } from "../pageKeys";
+import { pageResults } from "../pageResults";
+import { sitesDone, sitesRefuse, sitesTool, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
+import { SITES_READ_WORDS as W } from "./words";
+
+/**
+ * The Sites read tools (slice 4): the brand, its look, its ideas, an idea's waitlist and its
+ * page's results, and search over what the brand wrote, for the key's brand only. Brand content
+ * and totals: never a person's name, contact details or answers, and never the idea's sender
+ * addresses. Each says plainly when its own switch is off.
+ */
+
+/**
+ * The search kinds an editor may read: what the brand wrote, and the pages and files its programmes
+ * read (knowledge), never people, private papers, competitors' articles or research from outside
+ * (Google results, imported files, Search Console terms), so a page never takes another business's
+ * words or figures as the brand's own.
+ */
+export const SITE_SEARCH_KINDS = [
+  "article",
+  "newsletter",
+  "ebook",
+  "post",
+  "idea_board",
+  "brand_kit",
+  "subject",
+  "situation",
+  "question",
+  "note",
+  "knowledge",
+  "image",
+] as const satisfies readonly SearchKind[];
+
+/** Kinds that hold what the brand's programmes read rather than what the brand wrote: marked so in each hit. */
+const READ_KINDS: ReadonlySet<string> = new Set(["knowledge"]);
+
+const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
+
+const dbOf = (call: SitesCall): FirestoreLike | undefined => call.deps.regionDb?.(call.ctx.region);
+const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : null);
+const cap = (s: string | null | undefined, n: number) => (s ? (s.length > n ? `${s.slice(0, n)}…` : s) : null);
+
+/** An idea the key's brand has, that pages are for (a link only list has none). Null otherwise. */
+export async function ideaOf(call: SitesCall, id: string): Promise<Campaign | null> {
+  if (id === "." || id === ".." || /^__.*__$/.test(id)) return null;
+  const c = await forTenant(call.ctx, dbOf(call)).campaigns.getById(id);
+  return c && !c.linkOnly ? c : null;
+}
+
+/** The brand as the key read it, its uploaded fonts, and no logo (the tools never send one). */
+const themeDeps = (call: SitesCall) => ({ loadTenant: async () => call.brand, logos: async () => [], ...(call.deps.brandFonts ? { fonts: call.deps.brandFonts } : {}) });
+
+const missing = (): SitesAnswer => sitesRefuse(404, "not_found", W.ideaMissing);
+
+async function pagesOf(call: SitesCall, campaignId: string): Promise<LaunchPage[]> {
+  return forTenant(call.ctx, dbOf(call))
+    .launchPages.find({ where: [["campaignId", "==", campaignId]], limit: 80 })
+    .catch(() => [] as LaunchPage[]);
+}
+
+const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, status: pageStatus(p), checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
+
+/** An idea as an editor reads it: its words and plan, never its sender addresses or who set what. */
+function ideaLine(c: Campaign) {
+  return {
+    id: c.id,
+    name: c.waitlistName,
+    product: c.productName ?? null,
+    kind: c.idea?.justAList ? "list" : "idea",
+    status: c.idea?.status ? IDEA_STATUS_LABEL[c.idea.status] : null,
+    closed: isClosed(c),
+    startedOn: day(c.createdAt),
+  };
+}
+
+// get_brand -------------------------------------------------------------------------------------
+
+const getBrand = sitesTool({
+  name: "get_brand",
+  title: "Read the brand",
+  description: "The brand's name, its voice, its colours and fonts, what it is and isn't from its brand map, the words it avoids, and its privacy policy address. Read it before writing a page.",
+  kind: "read",
+  input: z.object({}).strict(),
+  run: async (call) => {
+    const brand = call.brand;
+    const { tenant: _t, ...theme } = await loadThemeInput(call.ctx, themeDeps(call));
+    const view = lookViewOf(theme, brand, call.origin);
+    const map = await readBrandMap(call.ctx, dbOf(call)).catch((): BrandMapRead => ({ state: "unreadable" }));
+    const identity = map.state === "ok" ? map.map.identity : null;
+    const palette = (brand.brandKit?.palette ?? []).filter((c) => /^#[0-9a-fA-F]{6}$/.test(c.hex ?? "")).slice(0, 12);
+    return sitesDone({
+      name: brand.tenantName,
+      voice: cap(resolveBrandVoiceText({ tenantBrandVoice: brand.brandVoice }), 4000) ?? W.noVoice,
+      colour: view.colour,
+      palette: palette.map((c) => ({ hex: c.hex, name: c.name?.trim().slice(0, 60) || null })),
+      fonts: view.fonts,
+      map: identity
+        ? {
+            name: identity.name || brand.tenantName,
+            category: identity.category || null,
+            statement: identity.statement || null,
+            isNot: identity.isNot,
+            avoid: identity.avoid.map((a) => ({ term: a.term, useInstead: a.useInstead })),
+            site: identity.site || null,
+            subjects: map.state === "ok" ? map.map.subjects.slice(0, 12).map((s) => s.name) : [],
+          }
+        : null,
+      ...(identity ? {} : { noMap: W.noMap }),
+      privacyPolicy: brand.emailSenderConfig?.privacyPolicyUrl?.trim() || null,
+    });
+  },
+});
+
+// get_look --------------------------------------------------------------------------------------
+
+const getLook = sitesTool({
+  name: "get_look",
+  title: "Read the brand's look",
+  description: "The look the brand picked for its pages (one of six), what each look is like, the colour and fonts they use, and the public links to its CSS and tokens once one is picked.",
+  kind: "read",
+  input: z.object({}).strict(),
+  run: async (call) => {
+    if (!isSitesLooksEnabled()) return sitesDone({ look: null, off: W.lookOff });
+    const brand = call.brand;
+    const { tenant: _t, ...theme } = await loadThemeInput(call.ctx, themeDeps(call));
+    const view = lookViewOf(theme, brand, call.origin);
+    const picked = view.key ? pageLookOf(view.key)! : null;
+    return sitesDone({
+      look: picked ? { key: picked.key, label: picked.label, line: picked.line } : null,
+      ...(picked ? { use: W.lookUse } : { noLook: NO_LOOK_YET }),
+      looks: view.choices.map((c) => ({ key: c.key, label: c.label, line: c.line })),
+      colour: view.colour,
+      fonts: view.fonts,
+      links: view.links,
+    });
+  },
+});
+
+// list_ideas, get_idea --------------------------------------------------------------------------
+
+const listIdeas = sitesTool({
+  name: "list_ideas",
+  title: "List the brand's ideas",
+  description: "The brand's ideas and sign up lists, newest first, with their status and whether they still take sign ups. Closed ones only when asked.",
+  kind: "read",
+  input: z.object({ include_closed: z.boolean().optional().describe("Include ideas that take no new sign ups.") }).strict(),
+  run: async (call, args) => {
+    const rows = await forTenant(call.ctx, dbOf(call)).campaigns.find({ orderBy: [["createdAt", "desc"]], limit: 100 });
+    const shown = rows.filter((c) => !c.linkOnly && (args.include_closed || !isClosed(c))).slice(0, 50);
+    return sitesDone({ ideas: shown.map(ideaLine), count: shown.length });
+  },
+});
+
+const getIdea = sitesTool({
+  name: "get_idea",
+  title: "Read an idea",
+  description: "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, and the pages connected to it with their last check.",
+  kind: "read",
+  input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
+  run: async (call, args) => {
+    const c = await ideaOf(call, args.idea);
+    if (!c) return missing();
+    const pages = await pagesOf(call, c.id);
+    const s = c.strategy;
+    return sitesDone({
+      ...ideaLine(c),
+      hypothesis: c.idea?.hypothesis ?? null,
+      outcome: c.idea?.outcome ?? null,
+      plan: s
+        ? { goal: s.campaignGoal, target: s.targetCount, audience: s.targetAudience, tone: s.brandTone, toneNotes: cap(s.customToneInstructions, 1000), language: s.defaultLocale ?? null, languages: s.supportedLocales ?? [] }
+        : null,
+      pages: pages.map(pageLine),
+    });
+  },
+});
+
+// get_waitlist ----------------------------------------------------------------------------------
+
+const getWaitlist = sitesTool({
+  name: "get_waitlist",
+  title: "Read an idea's waitlist",
+  description: "What the idea's waitlist asks for (email, phone, names, its questions), whether it is open, its page key if it has one, and the sites it takes sign ups from. get_page_kit gives the code to put it on a page.",
+  kind: "read",
+  input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
+  run: async (call, args) => {
+    const c = await ideaOf(call, args.idea);
+    if (!c) return missing();
+    const key = await currentPageKey(call.ctx, c.id, { db: dbOf(call) }).catch(() => null);
+    const origins = pageOrigins(call.brand.allowedOrigins ?? [], [platformOrigin(), call.origin]);
+    return sitesDone({
+      idea: c.id,
+      name: c.waitlistName,
+      open: !isClosed(c),
+      asks: c.requiredContactDetail,
+      names: c.usesFirstnameLastname,
+      questions: c.questions.map((q) => ({ question: q.question_value, options: q.answer_value ?? null, optional: q.optional })),
+      leaderboard: c.usesLeaderboard,
+      pageKey: key ? key.keyId : null,
+      ...(key ? {} : { noPageKey: W.noPageKey }),
+      sites: origins,
+      ...(origins.length ? {} : { noSites: W.noOrigins }),
+    });
+  },
+});
+
+// get_page_results ------------------------------------------------------------------------------
+
+const getPageResults = sitesTool({
+  name: "get_page_results",
+  title: "Read how an idea's pages are doing",
+  description: "Visits, sign ups and the sign up rate on the idea's pages over the last 7 or 30 days, per page and per source, each number explained. Totals only, never who signed up.",
+  kind: "read",
+  input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas."), days: z.union([z.literal(7), z.literal(30)]).default(7).describe("7 or 30.") }).strict(),
+  run: async (call, args) => {
+    if (!isSitesPagesEnabled()) return sitesDone({ results: null, off: W.pagesOff });
+    const c = await ideaOf(call, args.idea);
+    if (!c) return missing();
+    const r = await pageResults(call.ctx, c.id, args.days, { db: dbOf(call) });
+    const body: Record<string, unknown> = { ...r, name: c.waitlistName };
+    return sitesDone({ ...body, meanings: meaningsOf(numberKeys(body)) });
+  },
+});
+
+// search_brand ----------------------------------------------------------------------------------
+
+const searchBrandTool = sitesTool({
+  name: "search_brand",
+  title: "Search what the brand wrote",
+  description:
+    "Search the brand's articles, posts, brand map and ideas, and the pages and files it reads from, for words or a meaning, for facts and phrases to use on a page. Never searches people, competitors or outside research.",
+  kind: "read",
+  input: z
+    .object({
+      query: z.string().trim().min(1).max(200).describe("Words or a question."),
+      limit: z.number().int().min(1).max(10).optional().describe("At most 10; 5 when left out."),
+    })
+    .strict(),
+  run: async (call, args) => {
+    if (!isSearchEnabled()) return sitesDone({ hits: [], off: W.searchOff });
+    // The kinds are fixed here, so no people kinds are ever asked for. No viewer: an outside editor
+    // borrows no connection's grant (Vizzy's included), so no connection's searches come back.
+    const out = await searchBrand(
+      call.ctx,
+      args.query,
+      { kinds: [...SITE_SEARCH_KINDS], limit: args.limit ?? 5 },
+      { db: dbOf(call), controlDb: call.deps.controlDb, regionDb: call.deps.regionDb },
+    );
+    if (!out.ok) return sitesDone({ hits: [], off: out.error === "search_disabled" ? W.searchOff : W.searchNotGranted });
+    const hits = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
+    return sitesDone({
+      hits: hits.map((h) => ({ kind: h.kind, by: READ_KINDS.has(h.kind) ? "read" : "brand", title: h.title, snippet: h.snippet, url: h.url })),
+      about: W.searchRead,
+    });
+  },
+});
+
+/** The read tools, in the order tools/list gives them. */
+export const SITES_READ_TOOLS: readonly SitesTool[] = [getBrand, getLook, listIdeas, getIdea, getWaitlist, getPageResults, searchBrandTool];

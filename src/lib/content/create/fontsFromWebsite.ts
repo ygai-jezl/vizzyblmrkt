@@ -380,6 +380,11 @@ const defaultDeps: SiteFontDeps = {
   },
 };
 
+/** Whether Google Fonts has this family: one request for its stylesheet, 4 seconds at most, never throws. */
+export function isGoogleFontFamily(family: string): Promise<boolean> {
+  return defaultDeps.isGoogleFamily(family).catch(() => false);
+}
+
 export async function detectSiteFonts(
   domain: string,
   deps: SiteFontDeps = defaultDeps,

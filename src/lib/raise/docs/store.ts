@@ -3,6 +3,7 @@ import { forTenant } from "@/lib/tenant";
 import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { WhereClause } from "@/lib/tenant";
+import { isRaiseSlidesExportEnabled } from "./flags";
 import { kindLabel } from "./outlines";
 import { indexDeckAfterSave, removeDeckAfterDelete, type SearchableDeck } from "./search";
 import { talkSeconds, wordsOf } from "./text";
@@ -15,6 +16,7 @@ import {
   parseRaiseDoc,
   type DeckAudience,
   type DeckChange,
+  type DeckFileExport,
   type DeckStage,
   type DeckVersion,
   type OutlineId,
@@ -60,12 +62,19 @@ const AT = "2026-12-07T10:00:00.000Z";
 const changeLineMax = (by: string) => bytesOf({ n: 999_999, note: "x".repeat(L.note), by, at: AT }) + 1;
 /** A context line as big as one can be. */
 const SOURCE_LINE_MAX = bytesOf({ id: "P30", text: "x".repeat(L.sourceText), label: "brand_strategy", url: "x".repeat(600), at: AT }) + 1;
+/** A saved copy's line as big as one can be. */
+const EXPORT_LINE_MAX = bytesOf({ kind: "google_slides", fileId: "x".repeat(128), url: "x".repeat(200), version: 999_999, at: AT, by: "x".repeat(128) }) + 1;
+/** How far recording copies may take a deck past its budget before the oldest go: their 20 lines. */
+const EXPORTS_ROOM = L.exports * EXPORT_LINE_MAX;
 
 /**
  * The most the deck can be after more saves with `pins` sent: everything but the versions, version
  * 1 and the pinned versions, room for one more version the size of the newest, and room for
- * `changes` to grow to its 200 lines and `sources` to its 30, each as big as a line can be. While
- * this is within the budget, every later save of the same size fits. Pure.
+ * `changes` to grow to its 200 lines and `sources` to its 30, each as big as a line can be. The
+ * copies saved to Google Slides count as they are, plus room for one more only while saving is on
+ * (RAISE_SLIDES_EXPORT_ENABLED) and the deck has fewer than 20, so a deck that never saves one
+ * keeps its room for versions. While this is within the budget, every later save of the same size
+ * fits. Pure but for that switch.
  */
 export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): number {
   const keep = new Set<number>([1, ...pins]);
@@ -75,7 +84,8 @@ export function bytesAfterNextSave(doc: RaiseDoc, pins: readonly number[]): numb
   const by = doc.changes.reduce((a, c) => (c.by.length > a.length ? c.by : a), "x".repeat(40));
   const changesRoom = Math.max(0, L.changes - doc.changes.length) * changeLineMax(by);
   const sourcesRoom = Math.max(0, L.sources - doc.sources.length) * SOURCE_LINE_MAX;
-  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + changesRoom + sourcesRoom + SAVE_ROOM;
+  const exportsRoom = isRaiseSlidesExportEnabled() && (doc.exports?.length ?? 0) < L.exports ? EXPORT_LINE_MAX : 0;
+  return bytesOf({ ...rest, sent: [...pins], versions: kept }) + (newest ? bytesOf(newest) : 0) + changesRoom + sourcesRoom + exportsRoom + SAVE_ROOM;
 }
 
 /**
@@ -509,16 +519,44 @@ export async function markVersionSent(ctx: TenantContext, id: string, n: number,
   return outcome;
 }
 
-export interface DeckExport {
-  exportedAt: string;
-  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources" | "look" | "sent" | "copyOf" | "fund">;
+/**
+ * Keep a copy saved as Google Slides on the deck (Save to Google Slides): newest first, the last 20.
+ * The line stays when its version is trimmed and when later versions are saved, and is never carried
+ * to a fund's deck. A line is small, so it is written up to the budget plus the room bytesAfterNextSave
+ * keeps for 20 of them; past that the oldest copies' lines go first. The files stay in Drive either way.
+ */
+export async function recordDeckExport(ctx: TenantContext, id: string, entry: DeckFileExport, deps: StoreDeps = {}): Promise<RaiseResult<RaiseDoc>> {
+  if (!isRaiseDocId(id)) return fail(404, "not_found");
+  let outcome = fail(404, "not_found") as RaiseResult<RaiseDoc>;
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const doc = parseRaiseDoc(raw);
+    if (!doc) {
+      outcome = fail(raw ? 500 : 404, raw ? "unreadable" : "not_found");
+      return null;
+    }
+    let exports = [entry, ...(doc.exports ?? []).filter((e) => e.fileId !== entry.fileId)].slice(0, L.exports);
+    while (exports.length > 1 && bytesOf({ ...doc, exports }) > L.bytes + EXPORTS_ROOM) exports = exports.slice(0, -1);
+    const next = { ...doc, exports };
+    if (!parseRaiseDoc(next)) {
+      outcome = fail(400, "invalid_export");
+      return null;
+    }
+    outcome = { ok: true, value: next };
+    return { exports };
+  });
+  return outcome;
 }
 
-/** The deck and its kept versions as data, for Download data. The export path. */
+export interface DeckExport {
+  exportedAt: string;
+  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources" | "look" | "sent" | "copyOf" | "fund" | "exports">;
+}
+
+/** The deck, its kept versions and the links of its saved copies as data, for Download data. The export path. */
 export async function exportRaiseDoc(ctx: TenantContext, id: string, deps: StoreDeps = {}): Promise<DeckExport | null> {
   const doc = await readRaiseDoc(ctx, id, deps);
   if (!doc) return null;
-  const { title, audience, stage, version, current, versions, changes, sources, look, sent, copyOf, fund } = doc;
-  const extra = { ...(look ? { look } : {}), ...(sent ? { sent } : {}), ...(copyOf ? { copyOf } : {}), ...(fund ? { fund } : {}) };
+  const { title, audience, stage, version, current, versions, changes, sources, look, sent, copyOf, fund, exports } = doc;
+  const extra = { ...(look ? { look } : {}), ...(sent ? { sent } : {}), ...(copyOf ? { copyOf } : {}), ...(fund ? { fund } : {}), ...(exports?.length ? { exports } : {}) };
   return { exportedAt: nowOf(deps), deck: { id: doc.id, title, audience, stage, version, current, versions, changes, sources, ...extra } };
 }

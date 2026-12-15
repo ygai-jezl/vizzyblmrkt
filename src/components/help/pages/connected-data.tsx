@@ -1,12 +1,17 @@
 import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
-import { CONNECTED_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords } from "@/components/admin/connectors/words";
+import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
-import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
-import { COLLECT_HELP, connectedDataHelp, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
+import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { allConnectors } from "@/lib/connectors/catalog";
+import { withSaving } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -16,7 +21,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -81,22 +86,70 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
           </UL>
         </>
       ) : null}
-      <H3>What it reads</H3>
+      <H3>{readsTitleOf(c.gives === "files")}</H3>
       <Pairs head={["From " + c.name, "In YouGrow"]} rows={c.shares.map((s) => [s.detail ? `${s.what} (${s.detail})` : s.what, `${s.direction}. ${s.where}`])} />
-      <UL>
-        {c.numbers.map((n) => (
-          <li key={n.name}>
-            <strong>{n.name}</strong>: {n.definition}
-            {n.caveat ? ` ${n.caveat}` : null}
-          </li>
-        ))}
-      </UL>
+      {c.numbers.length ? (
+        <UL>
+          {c.numbers.map((n) => (
+            <li key={n.name}>
+              <strong>{n.name}</strong>: {n.definition}
+              {n.caveat ? ` ${n.caveat}` : null}
+            </li>
+          ))}
+        </UL>
+      ) : null}
       {c.days.map((d) => (
         <P key={d}>{d}</P>
       ))}
-      <P>
-        {c.lag} {c.disconnect}
-      </P>
+      {c.gives === "files" ? (
+        <>
+          <H3>{DRIVE_COPY.pick}</H3>
+          <Steps>
+            <li>
+              On <Open href="/admin/account/connections/connected">Connected</Open>, press the connection.
+            </li>
+            <li>
+              Press <strong>{DRIVE_COPY.pick}</strong>. Google&apos;s Picker opens on your Google account&apos;s files.
+            </li>
+            <li>Pick a Google Doc, Slides deck or Sheet. The card names the file you picked.</li>
+          </Steps>
+          <P>
+            Only the admin who last signed in to a Google account picks its files, since Google&apos;s Picker shows that
+            account&apos;s whole Drive. Another admin who can sign in to that Google account too, such as one your team shares or
+            one a teammate who left connected, presses <strong>{DRIVE_COPY.signInAgain}</strong> on its card and signs in with it.
+            They pick its files from then on. Signing in from Browse with a Google account your brand has connected already does
+            the same: it signs that connection in again, and mends it if its sign in had stopped working. A paused connection stays
+            paused until an admin presses <strong>{CONNECTED_COPY.resume}</strong>. To pick from your own
+            Google account instead, connect it from Browse. Any admin can disconnect it, which deletes the sign in and the Google
+            address YouGrow kept.
+          </P>
+          <P>
+            This shows Google&apos;s Picker opens on that Google account&apos;s files, and names what you picked. YouGrow doesn&apos;t
+            open the file here and keeps nothing.{" "}
+            {slidesExport
+              ? "It can only ever reach files you pick and the Slides files it makes for you, never the rest of your Drive."
+              : "It can only ever reach files you pick, never the rest of your Drive."}
+          </P>
+          {slidesExport ? (
+            <P>
+              The admin who signed in can also save a Raise kit deck to this Drive: each save makes a new Google Slides file, and
+              YouGrow never changes or deletes it afterwards. See <Open href="/help/raise-kit#slides">Save to Google Slides</Open>.
+            </P>
+          ) : null}
+          {roomDrive ? (
+            <>
+              <H3>In your data room</H3>
+              <P>
+                On Content › Raise kit › Room, press <strong>{ROOM_DRIVE_WORDS.pick}</strong> on an item to pick its file. YouGrow keeps
+                the file&apos;s name, kind, link and edit date, and checks again whether it is in the trash and who can open it: anyone,
+                anyone with the link, people at your organisation, or only people you add, never who by name. YouGrow never changes who
+                can open a file. See <Open href="/help/data-room#drive-checks">Data room</Open>.
+              </P>
+            </>
+          ) : null}
+        </>
+      ) : null}
+      <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
       {collect && c.collect ? (
         <P>
           {c.collect.where} {c.collect.lag} {c.collect.keeps}
@@ -117,8 +170,11 @@ function ConnectorSection({ c, collect }: { c: ConnectorHelp; collect: boolean }
  * (CONNECTORS_SEARCH_TEXT_ENABLED, ADR-0013), and `connectorSignals` whether collected numbers
  * suggest what to write (CONNECTOR_SIGNALS_ENABLED). `sharing` is whether organisations share
  * connections (CONNECTORS_SHARING_ENABLED): then a part your organisation gives your brand, as the
- * brand's own Connected view shows it, has its own section. The How to drawer passes what the
- * server said.
+ * brand's own Connected view shows it, has its own section. `roomDrive` is whether a data room
+ * item's file can be picked from Google Drive (isRoomDriveEnabled): then the Drive section says what
+ * the room keeps and checks. `slidesExport` is whether Save to Google Slides is on
+ * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
+ * line. The How to drawer passes what the server said.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -127,17 +183,28 @@ export default function ConnectedDataHelp({
   connectorSignals = isConnectorSignalsEnabled(),
   sharing = isConnectorsSharingEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
+  slidesExport = isRaiseSlidesExportEnabled(),
+  roomDrive = isRoomDriveEnabled(),
 }: HelpBodyProps = {}) {
-  const help = connectedDataHelp();
+  // Saving to Google Slides adds Drive's write line and its words only while it is offered.
+  const help = connectedDataHelp(allConnectors().map((m) => withSaving(m, slidesExport)));
   const google = help.connectors.filter((c) => c.signIn || c.share);
+  // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
+  const numbers = help.connectors.filter((c) => c.gives === "numbers");
+  const files = help.connectors.filter((c) => c.gives === "files");
+  // Choosing who can read it isn't for a files connector: only admins use one.
+  const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
   const health = help.health;
   return (
     <article>
       <H1>Connected data</H1>
       <Lead>
-        Bring numbers from {names(help.connectors)} into YouGrow, read live when you
+        Bring numbers from {names(numbers)} into YouGrow, read live when you
         {connectorsChat ? " or Vizzy ask" : " ask"}. Each connection shows exactly what it reads, and admins choose who can read it.
+        {files.length
+          ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
+          : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>
@@ -152,6 +219,7 @@ export default function ConnectedDataHelp({
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
+            {files.length ? <li>For Google Drive and Slides: a Google account with the files you want to use</li> : null}
           </>
         }
         unlocks={
@@ -167,6 +235,7 @@ export default function ConnectedDataHelp({
               </li>
             ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
+            {files.length ? <li>{FILES_UNLOCKS}</li> : null}
           </>
         }
       />
@@ -180,6 +249,7 @@ export default function ConnectedDataHelp({
         <li>Connect it the way that page offers, as below for each tool.</li>
         <li>
           On <Open href="/admin/account/connections/connected">Connected</Open>, choose who can read it.
+          {notForFiles ? ` ${notForFiles}` : null}
         </li>
       </Steps>
       <P>
@@ -197,7 +267,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} />
       ))}
 
       {google.length ? (
@@ -210,6 +280,7 @@ export default function ConnectedDataHelp({
           <P>{help.signIn.reconnect}</P>
           <P>{help.signIn.removeAccess}</P>
           <P>{help.signIn.disconnect}</P>
+          {files.length ? <P>{filesSignInLine(files.map((c) => c.name))}</P> : null}
 
           <H2 id="share-access">Sharing access instead</H2>
           <P>{help.share.what}</P>
@@ -231,6 +302,7 @@ export default function ConnectedDataHelp({
         </li>
         <li>
           Press <strong>{CONNECTED_COPY.checkNow}</strong> on it any time. &quot;{CONNECTED_COPY.checkedOk}&quot; means it reads.
+          {files.length ? ` For ${names(files)}, it means its sign in still works.` : null}
         </li>
       </Checks>
       <Pairs
@@ -250,6 +322,12 @@ export default function ConnectedDataHelp({
         what it leaves at the tool. {health.disconnected} The activity on Connected shows the latest changes, and the
         activity log is kept for 90 days.
       </P>
+      {files.length ? (
+        <P>
+          For {names(files)}: {CONNECTED_COPY.filesManageHint} When your copy turns it off, no one can pick its files until it is
+          turned back on.
+        </P>
+      ) : null}
       <P>
         When your brand has two connections to one tool, such as two Cloudflare zones, each banner and activity line on
         Connected says which one, as in &quot;{activityWords({ kind: "paused", code: null }, "Cloudflare for acme.example", "token_fields")}&quot;.
@@ -338,6 +416,7 @@ export default function ConnectedDataHelp({
           </>
         ) : null}
         . A new connection starts with only admins.
+        {notForFiles ? ` ${notForFiles}` : null}
       </P>
       {raiseNumbers ? (
         <P>
@@ -473,6 +552,20 @@ export default function ConnectedDataHelp({
           [help.signInReasons.state_expired, "Start again and finish within 10 minutes."],
           [help.signInReasons.no_refresh_token, "Remove YouGrow in your Google account, then sign in again."],
           [help.signInReasons.site_not_visible, "Sign in with the Google account that can see the site this connection reads."],
+          ...(files.length
+            ? ([
+                [help.signInReasons.files_scope_not_granted, "Start again and tick the permission on Google's screen. It covers only the files you use with YouGrow."],
+                [help.signInReasons.other_google_account, `Press ${CONNECTED_COPY.reconnect} or ${DRIVE_COPY.signInAgain}, whichever the connection's card shows, and sign in with the Google account it shows. To use another account, connect it on its own.`],
+                [FILES_ACCOUNT_MESSAGE, `The connection's Google account now signs in as another account. Press ${CONNECTED_COPY.reconnect} and sign in with the Google address it shows.`],
+                [help.signInReasons.save_failed, "Nothing was saved. Sign in again in a minute: YouGrow keeps one connection per Google account, so it can't make two."],
+                [DRIVE_OFF_MESSAGE, "Whoever runs your copy turns on CONNECTOR_GOOGLE_DRIVE_ENABLED."],
+                [PICKER_UNCONFIGURED, "Whoever runs your copy adds CONNECTOR_GOOGLE_PICKER_KEY and CONNECTOR_GOOGLE_PROJECT_NUMBER, as its self host guide explains."],
+                [DRIVE_COPY.notYours, `Google's Picker shows the whole Drive of the account it opens on, so only the admin who last signed in opens it. Press ${DRIVE_COPY.signInAgain} and sign in with that Google account, or connect your own from Browse.`],
+                [PICKER_NOT_YOURS, `The same: press ${DRIVE_COPY.signInAgain} on the connection's card, or connect your own Google account from Browse and pick your files on that connection.`],
+                [FILES_GRANTS_MESSAGE, "Only admins use Google Drive and Slides, and Vizzy never reads it, so there is no one to share it with."],
+                [DRIVE_COPY.didntLoad, "Something stopped Google's script from loading, such as a blocker in your browser. Allow apis.google.com, then press the button again."],
+              ] satisfies Array<[string, string]>)
+            : []),
           [CONNECTED_COPY.askAdmin, "You're a member, so you see the connection but can't reconnect it. An admin presses Reconnect on Connected."],
           ...(sharing
             ? ([

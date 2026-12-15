@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { EVIDENCE_NOTE, agentRaiseDocs, agentRaiseEvidence, numberOut, raiseAgentGate } from "./agentApi";
-import { createRaiseDoc } from "./store";
+import { createRaiseDoc, recordDeckExport } from "./store";
+import { slidesFileUrl } from "./types";
 import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { typedBlock } from "./metrics";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides, weeksOf } from "./testing/fixtures";
@@ -89,6 +90,23 @@ describe("reading decks for Vizzy", () => {
     expect(body.doc.versions).toEqual([{ n: 1, note: "First draft by Vizzy.", by: "Vizzy", at: NOW.toISOString() }]);
     // None left out yet: Vizzy says so when the deck has more changes than it is shown.
     expect(body.doc.olderVersions).toBe(0);
+    // No Google Slides copies yet: the list is left out.
+    expect(body.doc).not.toHaveProperty("slidesCopies");
+    const fileId = "1AbCdEfGhIjKlMnOp";
+    await recordDeckExport(ACME, doc.id, { kind: "google_slides", fileId, url: slidesFileUrl(fileId), version: 1, at: NOW.toISOString(), by: "usr_admin" }, { db, now: () => NOW });
+    const copied = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { slidesCopies: unknown } };
+    expect(copied.doc.slidesCopies).toEqual([{ version: 1, at: NOW.toISOString(), by: "You", link: slidesFileUrl(fileId) }]);
+    // Vizzy names Save to Google Slides only where the deck page has it: the switch on and the plan allowing it.
+    expect(copied.doc).not.toHaveProperty("slidesSave");
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    const on = (await agentRaiseDocs(ACME, doc.id, { ...deps(), granted: async () => true })).body as { doc: Record<string, unknown> };
+    expect(on.doc.slidesSave).toBe(true);
+    const notInPlan = (await agentRaiseDocs(ACME, doc.id, { ...deps(), granted: async () => false })).body as { doc: Record<string, unknown> };
+    expect(notInPlan.doc).not.toHaveProperty("slidesSave");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
     // RAISE_MORE_CURRENCIES_ENABLED: only then does Vizzy read which currencies this deck takes.
     expect(body.doc).not.toHaveProperty("currencies");
     vi.stubEnv("RAISE_MORE_CURRENCIES_ENABLED", "true");

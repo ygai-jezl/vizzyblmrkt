@@ -404,6 +404,57 @@ export const PDF_WORDS = {
   cancel: "Cancel",
 } as const;
 
+// ----- Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED) -------------------------------------
+
+export const SLIDES_WORDS = {
+  button: "Save to Google Slides",
+  title: "Before you save",
+  /** The file's name in Drive. */
+  fileName: (title: string, n: number) => `${title}, version ${n}`,
+  eachSave: (title: string, n: number) => `Each save makes a new file in your Drive named "${title}, version ${n}". YouGrow never changes it afterwards.`,
+  /** Under eachSave: whose Drive, by the connection's Google account. */
+  goesIn: (account: string) => `It goes in the Drive of ${account}.`,
+  needs: (n: number) => `${n} ${n === 1 ? "slide still has" : "slides still have"} Needs. They go in each slide's speaker notes, not on the slide.`,
+  save: "Save to Google Slides",
+  cancel: "Cancel",
+  saving: "Saving to Google Slides. This takes up to a minute.",
+  saved: (n: number) => `Saved version ${n} to Google Slides.`,
+  open: "Open in Slides",
+  saveFirst: "Save your changes first.",
+  connectFirst: "Connect Google Drive and Slides first. Each save makes a new file in your Drive.",
+  connect: "Connect Google Drive and Slides",
+  notSigner: "Only the admin who signed in to this Google account can save to its Drive.",
+  /** The page named one Google account, and the save would now go to another (one connected in another tab). */
+  accountsChanged: "Your Google accounts changed since this page opened. Reload the page and save again.",
+  noPictures: "Saved without the chart pictures: Google couldn't fetch them from this copy of YouGrow.",
+  /** Some charts in, some left out. */
+  chartsSome: (n: number) => `Saved without ${n === 1 ? "1 chart picture" : `${n} chart pictures`}: Google couldn't add ${n === 1 ? "it" : "them"}.`,
+  logoNamed: "Google couldn't add your logo, so the slides use your brand's name.",
+  logoMissing: "Saved without your logo: Google couldn't add it or your brand's name.",
+  webpLogo: "Slides can't show a WebP logo, so the slides use your brand's name.",
+  /** This copy can't hand Google picture links (not https, or no key to seal them). */
+  logoOff: "This copy of YouGrow can't send pictures to Google, so the slides use your brand's name instead of your logo.",
+  fontSwap: (from: string, to: string) => `Slides doesn't have ${from}, so the slides use ${to}.`,
+  notFilled: "Google made the file but couldn't fill it. Open it in Drive to delete it, then try again.",
+  /** Saved, but its line on the deck couldn't be written: the link here is the way to it. */
+  notListed: "The copy is in your Drive, but YouGrow couldn't list it in this deck's Versions. Open it from here, or find it in Drive.",
+  signInRefused: "Google ended the sign in for this connection. Press Reconnect on it in Connected data, then save again.",
+  driveFull: "Your Google Drive is full, so Google couldn't make the file. Free up space in Drive, then save again.",
+  refused: "Google refused to make the file.",
+  apiOff: "Google refused to make the file. Whoever runs this copy of YouGrow turns on the Google Slides API for it.",
+  busy: "Google is busy right now. Try again in a minute.",
+  failed: "Google couldn't make the file. Try again in a minute.",
+  /** No answer to the create: Google may have made the file anyway. */
+  maybeMade: (name: string) => `Google didn't answer in time, and may have made an empty file named "${name}". Look in Drive before you save again.`,
+  rateLimited: "You saved several copies just now. Try again in a few minutes.",
+  /** A copy in the Versions drawer: "Google Slides copy of version 5, 14 Dec, by you". */
+  copyLine: (n: number, date: string, by: "You" | "A teammate" | "Vizzy" = "You") => `Google Slides copy of version ${n}, ${date}, by ${by === "Vizzy" ? by : by.toLowerCase()}`,
+  copyOpen: "Open",
+  copiesStay: "Copies stay in your Drive when you delete this deck.",
+  /** Over a slide's Needs in its speaker notes. */
+  stillToAdd: "Still to add",
+} as const;
+
 // ----- Content page card and the Raise kit list -------------------------------------------------
 
 export const CARD_WORDS = {

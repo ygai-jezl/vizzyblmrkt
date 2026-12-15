@@ -185,6 +185,8 @@ export const KEPT_OFF = {
   CONNECTOR_STRIPE_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_MONTHS_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_STRIPE_ENABLED" },
   CONNECTOR_SEARCH_CONSOLE_ENABLED: { addon: null, why: "needs a Google OAuth client or the identities project (docs/self-host.md, Connect Google data on your own copy)" },
+  CONNECTOR_GOOGLE_DRIVE_ENABLED: { addon: null, why: "needs a Google OAuth client with drive.file and a Picker key (docs/self-host.md, Google Drive and Slides)" },
+  RAISE_SLIDES_EXPORT_ENABLED: { addon: null, why: "needs CONNECTOR_GOOGLE_DRIVE_ENABLED and the Google Slides API (docs/self-host.md, Google Drive and Slides)" },
   CONNECTOR_GA4_ENABLED: { addon: null, why: "needs the identities project, or a Google OAuth client with CONNECTOR_GA4_SIGNIN_ENABLED (docs/self-host.md, Google Analytics and share access)" },
   CONNECTOR_GA4_SIGNIN_ENABLED: {
     addon: null,

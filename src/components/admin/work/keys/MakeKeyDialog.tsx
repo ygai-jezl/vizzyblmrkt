@@ -6,7 +6,7 @@ import { Button, inputClass } from "@/components/admin/connect/ui";
 import { useSignOut } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
-import { WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp } from "@/lib/work/keys/types";
+import { isSessionApp, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
@@ -27,6 +27,8 @@ import { KeyShownOnce } from "./KeyShownOnce";
  */
 
 type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
+  /** YouGrow's tools for your editor are on: the Sites tick and the Antigravity app show. */
+  sites?: boolean;
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
   transcripts?: (Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> & Partial<Pick<TranscriptsRow, "name" | "keyOff" | "turnOnHere">>) | null;
 };
@@ -40,16 +42,38 @@ export interface MakeKeyForm {
   sessions?: boolean;
   /** Keep full transcripts: on unless the person turns it off, where the organisation keeps them. */
   transcripts?: boolean;
+  /** What the key opens, once the person changed it; until then it follows the app. */
+  permissions?: WorkKeyPermission[];
 }
 
-/** A key keeps transcripts only when it records sessions and the organisation keeps them (decision S15). */
-export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
-  return recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
+/**
+ * What a key opens while the Sites tools are on: what the person ticked, else Sites alone for an
+ * Antigravity key (building a page needs no more; Work is a tick away) and Work alone for the rest. Null while they're off, when keys open Work as before.
+ */
+export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, sites: boolean | undefined): WorkKeyPermission[] | null {
+  if (!sites) return null;
+  if (form.permissions) return WORK_KEY_PERMISSIONS.filter((p) => form.permissions!.includes(p));
+  return form.app === "antigravity" ? ["sites"] : ["work"];
 }
 
-/** Only a Claude Code key that writes back records coding sessions (decision S15). */
-export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions">, writeBack: boolean): boolean | null {
-  return form.app === "claude_code" && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
+/** The apps a key can be made for: Antigravity only while the Sites tools are on. */
+export function appsFor(sites: boolean | undefined): WorkKeyApp[] {
+  return WORK_KEY_APPS.filter((a) => a !== "antigravity" || sites === true);
+}
+
+/** A key keeps transcripts only when it records sessions, is Claude Code's, and the organisation keeps them (decision S15). */
+export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts" | "permissions">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
+  return form.app === "claude_code" && recordsFor(form, facts.writeBack) === true && facts.transcripts?.keysMayKeep ? form.transcripts !== false : null;
+}
+
+/**
+ * Only a Claude Code or Antigravity key that opens Work and writes back records coding sessions
+ * (decision S15). An Antigravity key opens Sites alone until Work is ticked.
+ */
+export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "permissions">, writeBack: boolean): boolean | null {
+  const opens = form.permissions ?? (form.app === "antigravity" ? ["sites"] : ["work"]);
+  if (!opens.includes("work")) return null;
+  return isSessionApp(form.app) && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
 }
 
 /** The access a key gets: a script, and every key where the plan connects read only, reads only. */
@@ -95,6 +119,7 @@ export function MakeKeyFields({
   const { access, fixed } = accessFor(form, facts.writeBack);
   const records = recordsFor(form, facts.writeBack);
   const keeps = transcriptsFor(form, facts);
+  const opens = permissionsFor(form, facts.sites);
   const lines: ReactNode[] = [facts.sees];
   if (access === "read_write") lines.push(facts.waits);
   return (
@@ -111,7 +136,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={WORK_KEY_APPS.map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}
@@ -119,6 +144,23 @@ export function MakeKeyFields({
         options={[...WORK_KEY_ACCESS].reverse().map((a) => ({ id: a, label: WORK_KEY_ACCESS_LABEL[a] }))}
         onChange={(a) => onChange({ ...form, access: a })}
       />
+      {opens !== null ? (
+        <fieldset className="space-y-1.5">
+          <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{KEYS_PAGE_COPY.opens}</legend>
+          {WORK_KEY_PERMISSIONS.map((p) => (
+            <label key={p} className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={opens.includes(p)}
+                onChange={(e) => onChange({ ...form, permissions: e.target.checked ? [...opens, p] : opens.filter((x) => x !== p) })}
+              />
+              <span>{p === "work" ? KEYS_PAGE_COPY.opensWork : KEYS_PAGE_COPY.opensSites}</span>
+            </label>
+          ))}
+          {opens.length === 0 ? <p className="text-xs text-red-700 dark:text-red-400">{KEYS_PAGE_COPY.opensNone}</p> : null}
+        </fieldset>
+      ) : null}
       {fixed ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{!facts.writeBack && facts.readOnly ? facts.readOnly.dialog : KEYS_PAGE_COPY.scriptReadOnly}</p> : null}
       <Choice legend={KEYS_PAGE_COPY.expires} value={form.expiresInDays} options={facts.expiryDays.map((d) => ({ id: d, label: `${d} days` }))} onChange={(d) => onChange({ ...form, expiresInDays: d })} />
       {records !== null ? (
@@ -126,7 +168,7 @@ export function MakeKeyFields({
           <input type="checkbox" className="mt-0.5" checked={records} onChange={(e) => onChange({ ...form, sessions: e.target.checked })} />
           <span>
             <span className="font-medium">{SESSION_COPY.record}</span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{SESSION_COPY.recordHint}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{form.app === "antigravity" ? SESSION_COPY.recordHintAntigravity : SESSION_COPY.recordHint}</span>
           </span>
         </label>
       ) : null}
@@ -177,16 +219,18 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
     setBusy(true);
     setError(null);
     const { access } = accessFor(form, facts.writeBack);
-    const r = await workCall<{ key: string; record: { app: WorkKeyApp } }>("/keys", "POST", {
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp; records?: boolean } }>("/keys", "POST", {
       name: form.name.trim(),
       app: form.app,
       access,
       expiresInDays: form.expiresInDays,
       sessions: recordsFor(form, facts.writeBack) === true,
       transcripts: transcriptsFor(form, facts) === true,
+      ...(permissionsFor(form, facts.sites) ? { permissions: permissionsFor(form, facts.sites) } : {}),
     });
     setBusy(false);
-    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: recordsFor(form, facts.writeBack) === true });
+    // The hook's line shows only when the server kept recording on: the plan may have changed since the page loaded.
+    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: typeof r.data.record?.records === "boolean" ? r.data.record.records : recordsFor(form, facts.writeBack) === true });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
     setError(workErrorText(r.data));
   };
@@ -255,7 +299,7 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
       footer={
         <>
           <Button onClick={close}>{KEYS_PAGE_COPY.cancel}</Button>
-          <Button tone="primary" disabled={busy || !form.name.trim()} onClick={() => void make()}>
+          <Button tone="primary" disabled={busy || !form.name.trim() || permissionsFor(form, facts.sites)?.length === 0} onClick={() => void make()}>
             {busy ? KEYS_PAGE_COPY.making : KEYS_PAGE_COPY.makeIt}
           </Button>
         </>

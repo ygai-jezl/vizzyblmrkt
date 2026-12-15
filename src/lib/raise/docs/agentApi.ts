@@ -10,7 +10,8 @@ import { deckChecks } from "./checks";
 import { reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
-import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
 import { KIND_LABEL } from "./words";
 import { lookChoices, lookOf } from "./looks";
@@ -68,6 +69,8 @@ export interface AgentDeps extends StoreDeps {
   metrics?: MetricDeps;
   /** The brand's record, for its kind of business (tests pass their own). */
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** brandCanUse(ctx, "raise_kit"), asked only for whether the deck page offers Save to Google Slides; for tests. */
+  granted?: (ctx: TenantContext) => Promise<boolean>;
 }
 
 /** The whole months a slide wants an item over, and the number to ask for them by. */
@@ -219,6 +222,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
   const options = real ? null : await numberOptions(reader);
   // RAISE_LOOK_RESULTS_ENABLED: where the people sent each look are now, numbers only (null when off or not granted).
   const looks = opts.lookResults && isRaiseReasonsEnabled() ? await lookResultsFor(ctx, { db: deps.db }) : null;
+  // RAISE_SLIDES_EXPORT_ENABLED and the brand's plan: only then does the deck page have Save to Google Slides for Vizzy to name.
+  const slidesSave = isRaiseSlidesExportEnabled() && (await (deps.granted ?? ((c: TenantContext) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false));
   return {
     doc: {
       id: doc.id,
@@ -242,6 +247,9 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       versions: doc.changes.slice(0, VERSIONS_SHOWN).map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at })),
       // How many older changes are left out, so Vizzy never answers as if these were all of them.
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),
+      // Copies saved as Google Slides (RAISE_SLIDES_EXPORT_ENABLED), newest first: still listed with the switch off. Left out with none.
+      ...(doc.exports?.length ? { slidesCopies: doc.exports.map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), link: e.url })) } : {}),
+      ...(slidesSave ? { slidesSave: true as const } : {}),
       // The currency codes a typed amount on this deck can be in: with RAISE_MORE_CURRENCIES_ENABLED,
       // or off when the deck already holds one beyond GBP, USD and EUR. Off with none, left out as before.
       ...(isRaiseMoreCurrenciesEnabled() || currencies.length > FIRST_CURRENCIES.length ? { currencies } : {}),

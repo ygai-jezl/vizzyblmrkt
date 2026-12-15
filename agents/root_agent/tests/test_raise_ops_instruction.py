@@ -213,3 +213,21 @@ def test_the_board_read_names_its_looks_block():
     doc = _flat(get_raise_pipeline.__doc__ or "")
     assert "`looks` counts the people sent each deck look" in doc
     assert "only a look whose `call` is \"better\" does better" in doc
+
+
+def test_google_slides_copies_are_read_and_the_button_is_named_never_pressed():
+    from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import get_raise_doc
+
+    text = _flat(RAISE_OPS_INSTRUCTION)
+    assert "`slidescopies` lists the copies saved as google slides" in text
+    assert "give its `link` exactly" in text
+    assert "you can't save one yourself" in text
+    # The button only where the deck page has it: slidesSave says so.
+    assert "when `slidessave` is true, name the save to google slides button on the deck's page" in text
+    assert "each save makes a new file" in text
+    assert "without `slidessave`, say saving to google slides isn't available here" in text
+    assert "name save as pdf on the deck's page instead" in text
+    doc = _flat(get_raise_doc.__doc__ or "")
+    assert "`slidescopies` (only when there are some)" in doc
+    assert "`slidessave` is true only when the deck's page has a save to google slides button" in doc
+    assert "you can't make a copy: the person presses it" in doc

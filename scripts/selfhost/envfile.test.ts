@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { addMissing, baseSwitches, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, valueEntry } from "./envfile.mjs";
+import { addMissing, baseSwitches, coreSections, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, valueEntry } from "./envfile.mjs";
 import { KEPT_OFF, RUNTIME_ROLES, switchesForAddon } from "./spec.mjs";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
@@ -93,6 +93,22 @@ describe("the switches npm run selfhost leaves off", () => {
     for (const addon of ["x", "linkedin", "vizzy", "knowledge", "github-app", "bigquery", "recaptcha", "search"]) {
       expect(switchesForAddon(addon), addon).not.toContain("CONNECTORS_SHARING_ENABLED");
     }
+  });
+
+  it("keep Save to Google Slides off on a new copy, and no add-on turns it on", () => {
+    // Saving needs the Drive connection and the Slides API, both turned on by hand; with the switch
+    // on and the API off, the button shows and every save is refused.
+    expect(KEPT_OFF.RAISE_SLIDES_EXPORT_ENABLED.addon).toBeNull();
+    expect(KEPT_OFF.RAISE_SLIDES_EXPORT_ENABLED.why).toContain("CONNECTOR_GOOGLE_DRIVE_ENABLED");
+    expect(KEPT_OFF.RAISE_SLIDES_EXPORT_ENABLED.why).toContain("Google Slides API");
+    expect(dashesIn(KEPT_OFF.RAISE_SLIDES_EXPORT_ENABLED.why)).toEqual([]);
+    expect(aiTellsIn(KEPT_OFF.RAISE_SLIDES_EXPORT_ENABLED.why)).toEqual([]);
+    for (const addon of ["x", "linkedin", "vizzy", "knowledge", "github-app", "bigquery", "recaptcha", "search", "password"]) {
+      expect(switchesForAddon(addon), addon).not.toContain("RAISE_SLIDES_EXPORT_ENABLED");
+    }
+    const written = coreSections({ project: "my-project", switches: baseSwitches(base) }).flatMap((s) => s.entries);
+    expect(written.map((e) => e.name)).not.toContain("RAISE_SLIDES_EXPORT_ENABLED");
+    expect(written.map((e) => e.name)).toContain("RAISE_KIT_ENABLED");
   });
 
   it("keep the in-app join off on a new copy, and no add-on turns it on", () => {

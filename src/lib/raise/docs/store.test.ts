@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import {
+  bytesAfterNextSave,
   changeNote,
+  copyRaiseDoc,
   countRaiseDocs,
   createRaiseDoc,
   deleteRaiseDoc,
@@ -9,13 +11,14 @@ import {
   listDecksForSearch,
   listRaiseDocs,
   readRaiseDoc,
+  recordDeckExport,
   restoreRaiseVersion,
   saveRaiseVersion,
   trimVersions,
   type NewDeck,
 } from "./store";
 import { ACME, FERNHILL, NOW, preSeedSlides, slide } from "./testing/fixtures";
-import { RAISE_DOC_LIMITS, type DeckVersion, type RaiseDoc, type Slide } from "./types";
+import { RAISE_DOC_LIMITS, parseRaiseDoc, slidesFileUrl, type DeckFileExport, type DeckVersion, type RaiseDoc, type Slide } from "./types";
 
 const at = (min: number) => () => new Date(NOW.getTime() + min * 60_000);
 const newDeck = (over: Partial<NewDeck> = {}): NewDeck => ({
@@ -35,6 +38,7 @@ let db: FakeFirestore;
 beforeEach(() => {
   db = new FakeFirestore();
 });
+afterEach(() => vi.unstubAllEnvs());
 
 async function made(over: Partial<NewDeck> = {}): Promise<RaiseDoc> {
   const r = await createRaiseDoc(ACME, newDeck(over), { db, now: at(0) });
@@ -180,5 +184,86 @@ describe("change notes", () => {
     expect(changeNote({ title: "x", slides: [a!, b!, c!] }, { title: "x", slides: [b!, a!, c!] })).toBe("Moved slides.");
     expect(changeNote({ title: "x", slides: [a!] }, { title: "x", slides: [{ ...a!, layout: "big_number", points: ["One"] }] })).toBe("Changed slide 1 layout and points.");
     expect(changeNote({ title: "x", slides: [a!] }, { title: "x", slides: [a!] })).toBe("Saved with no changes.");
+  });
+});
+
+describe("copies saved as Google Slides", () => {
+  const copy = (i: number, version = 1): DeckFileExport => {
+    const fileId = `made-up-file-${String(i).padStart(4, "0")}`;
+    return { kind: "google_slides", fileId, url: slidesFileUrl(fileId), version, at: new Date(NOW.getTime() + i * 60_000).toISOString(), by: "usr_admin" };
+  };
+
+  it("keeps the last 20, newest first, and a second record of the same file once", async () => {
+    const doc = await made();
+    for (let i = 1; i <= 22; i += 1) expect((await recordDeckExport(ACME, doc.id, copy(i), { db })).ok).toBe(true);
+    const stored = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(stored.exports).toHaveLength(RAISE_DOC_LIMITS.exports);
+    expect(stored.exports![0]!.fileId).toBe("made-up-file-0022");
+    expect(stored.exports!.at(-1)!.fileId).toBe("made-up-file-0003");
+    await recordDeckExport(ACME, doc.id, copy(10), { db });
+    const again = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(again.exports!.filter((e) => e.fileId === "made-up-file-0010")).toHaveLength(1);
+    expect(again.exports![0]!.fileId).toBe("made-up-file-0010");
+  });
+
+  it("keeps a copy's line when later saves trim the version it came from", async () => {
+    const doc = await made();
+    let version = doc.version;
+    expect((await recordDeckExport(ACME, doc.id, copy(1, 2), { db })).ok).toBe(true);
+    for (let i = 0; i < RAISE_DOC_LIMITS.versionsKept + 2; i += 1) {
+      const slides = preSeedSlides().map((s, j) => (j === 0 ? { ...s, headline: `Acme, take ${i}` } : s));
+      const r = await saveRaiseVersion(ACME, doc.id, { baseVersion: version, slides, by: "usr_admin" }, { db, now: at(i + 1) });
+      if (!r.ok) throw new Error(r.error);
+      version = r.value.doc.version;
+    }
+    const stored = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    expect(stored.versions.some((v) => v.n === 2)).toBe(false);
+    expect(stored.exports).toEqual([copy(1, 2)]);
+  });
+
+  it("refuses a line whose link isn't made from its file id, and another brand's deck", async () => {
+    const doc = await made();
+    const bad = { ...copy(1), url: "https://docs.google.com.example.test/presentation/d/x/edit" };
+    expect(await recordDeckExport(ACME, doc.id, bad, { db })).toEqual({ ok: false, status: 400, error: "invalid_export" });
+    expect(await recordDeckExport(FERNHILL, doc.id, copy(1), { db })).toMatchObject({ ok: false, status: 404 });
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.exports).toBeUndefined();
+    expect(parseRaiseDoc({ ...doc, exports: [{ ...copy(1), fileId: "no spaces allowed here" }] })).toBeNull();
+  });
+
+  it("keeps room in the byte budget for one more copy only while saving is on, and none with 20", async () => {
+    const doc = await made();
+    const off = bytesAfterNextSave(doc, []);
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    const on = bytesAfterNextSave(doc, []);
+    // One line, not 20: about 550 bytes.
+    expect(on - off).toBeGreaterThan(400);
+    expect(on - off).toBeLessThan(700);
+    const full = { ...doc, exports: Array.from({ length: 20 }, (_, i) => copy(i + 1)) };
+    const fullOn = bytesAfterNextSave(full, []);
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "false");
+    expect(bytesAfterNextSave(full, [])).toBe(fullOn);
+  });
+
+  it("puts the copies in the data download, never in a fund's deck, and a recorded copy takes the room kept for it", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    vi.stubEnv("RAISE_SLIDES_EXPORT_ENABLED", "true");
+    const doc = await made();
+    const before = bytesAfterNextSave(doc, []);
+    await recordDeckExport(ACME, doc.id, copy(1), { db });
+    const out = (await exportRaiseDoc(ACME, doc.id, { db }))!;
+    expect(out.deck.exports).toEqual([copy(1)]);
+    const fund = await copyRaiseDoc(ACME, doc.id, { fund: "Northwind Ventures", look: "clean", by: "usr_admin" }, { db });
+    if (!fund.ok) throw new Error(fund.error);
+    expect(fund.value.exports).toBeUndefined();
+    // The copy took the line kept for it, and the budget now keeps one for the next: about one line more.
+    const stored = (await readRaiseDoc(ACME, doc.id, { db }))!;
+    const grew = bytesAfterNextSave(stored, []) - before;
+    expect(grew).toBeGreaterThan(0);
+    expect(grew).toBeLessThan(700);
   });
 });

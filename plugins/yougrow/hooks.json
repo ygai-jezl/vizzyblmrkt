@@ -1,0 +1,18 @@
+{
+  "yougrow-work": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/work-session.mjs start",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/work-session.mjs stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

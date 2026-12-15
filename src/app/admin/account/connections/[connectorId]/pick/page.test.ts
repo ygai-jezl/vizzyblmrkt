@@ -61,4 +61,12 @@ describe("the picker page", () => {
     state.screen = base({ connections: [connectionView({ connectorId: "search-console" })] });
     expect(String((await open("search-console", "dcn_aaaaaaaaaaaaaaaaaaaa")).props.children)).toContain("isn't waiting for a property");
   });
+
+  it("never opens on a Google Drive and Slides connection, whose account is a Google id it never shows", async () => {
+    const drive = connectionView({ id: "dcn_drdrdrdrdrdrdrdrdrdr", connectorId: "google-drive", connectorName: "Google Drive and Slides", label: "Google Drive and Slides", gives: "files", details: { method: "oauth_pkce", account: "01234567890123456789" } });
+    state.screen = base({ connectors: [listingFor("google-drive", ["oauth_pkce"])], connections: [drive] });
+    const el = await open("google-drive", drive.id);
+    expect(String(el.props.children)).toContain("isn't waiting for a property");
+    expect(JSON.stringify(el.props)).not.toContain("01234567890123456789");
+  });
 });

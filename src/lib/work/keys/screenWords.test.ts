@@ -5,9 +5,16 @@ import { WORK_KEY_APPS } from "./types";
 import {
   ADDRESS_PLACEHOLDER,
   agoWords,
+  ANTIGRAVITY_HOOK_NOTE,
   connectLines,
   KEY_PROMPT_LINES,
+  KEY_VARIABLE,
+  keyBlock,
   copyOrigin,
+  antigravityOrigin,
+  antigravityMcpLines,
+  ANTIGRAVITY_NOTE,
+  ANTIGRAVITY_READY,
   everyoneKeysTitle,
   freshUntilOf,
   KEY_CAN_WORDS,
@@ -17,6 +24,7 @@ import {
   keyUsedWords,
   KEYS_PAGE_COPY,
   maskedKey,
+  pluginInstallLine,
   revokeTitle,
   signInFresh,
   workKeyUrls,
@@ -89,9 +97,17 @@ describe("the lines that connect an app", () => {
   const urls = workKeyUrls("https://app.lumen.example");
 
   it("name this copy's MCP server and REST reads, from the address the page was opened on", () => {
-    expect(urls).toEqual({ mcp: "https://app.lumen.example/api/mcp/work", rest: "https://app.lumen.example/api/v2/work" });
+    expect(urls).toEqual({ mcp: "https://app.lumen.example/api/mcp/work", rest: "https://app.lumen.example/api/v2/work", sites: "https://app.lumen.example/api/mcp/sites" });
     expect(copyOrigin("http://localhost:3002")).toBe("http://localhost:3002");
     expect(copyOrigin("https://App.Lumen.Example/")).toBe("https://app.lumen.example");
+    // Antigravity's lines use https for every copy but one on this computer.
+    expect(antigravityOrigin("https://App.Lumen.Example/")).toBe("https://app.lumen.example");
+    expect(antigravityOrigin("http://app.lumen.example")).toBe("https://app.lumen.example");
+    expect(antigravityOrigin("http://app.lumen.example:8080")).toBe("https://app.lumen.example:8080");
+    expect(antigravityOrigin("http://localhost:3002")).toBe("http://localhost:3002");
+    expect(antigravityOrigin("http://127.0.0.1:3002")).toBe("http://127.0.0.1:3002");
+    expect(antigravityOrigin("http://localhost.evil.example")).toBe("https://localhost.evil.example");
+    expect(antigravityOrigin("javascript:alert(1)")).toBe(ADDRESS_PLACEHOLDER);
     // The lines go into a shell, so anything but a plain host is a placeholder.
     for (const bad of ["https://app.lumen.example;rm -rf ~", "https://$(whoami).example", "https://a b.example", "ftp://app.lumen.example", "", "https://.example", "https://a..example"]) {
       expect(copyOrigin(bad), bad).toBe(ADDRESS_PLACEHOLDER);
@@ -110,10 +126,10 @@ describe("the lines that connect an app", () => {
       "export YOUGROW_WORK_KEY",
       "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
-      "npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example",
+      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
       ")",
     ]);
-    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     expect(claude.lines).toContain(claude.hookLine);
     expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");
@@ -165,6 +181,50 @@ describe("the lines that connect an app", () => {
       expect(all, app).not.toMatch(/ygw_[a-z2-7]{20}_/);
       expect(all, app).not.toContain("--scope project ");
     }
+  });
+
+  it("for Antigravity, one block: install the plugin, then add both servers with the key from the prompt, never a line with the key", () => {
+    const plugin = "https://github.com/acme/yougrow-plugin";
+    const ag = connectLines("antigravity", { ...urls, plugin }, { records: false });
+    expect(ag.label).toBe("Antigravity");
+    const mcp = [
+      'agy mcp add --header "Authorization: Bearer $YOUGROW_WORK_KEY" yougrow-sites https://app.lumen.example/api/mcp/sites',
+      'agy mcp add --header "Authorization: Bearer $YOUGROW_WORK_KEY" yougrow-work https://app.lumen.example/api/mcp/work',
+    ];
+    expect(antigravityMcpLines("https://app.lumen.example")).toEqual(mcp);
+    expect(ag.lines).toEqual([pluginInstallLine(plugin), ...keyBlock(mcp)]);
+    expect(ag.lines[0]).toBe("agy plugin install https://github.com/acme/yougrow-plugin");
+    expect(ag.lines.join("\n")).not.toMatch(/ygw_/);
+    // Nothing to fill in inside Antigravity: no address to type, no plugin dialog.
+    expect(ag.intro).toContain("paste the key and press Enter");
+    expect(ag.intro).toContain(ANTIGRAVITY_READY);
+    expect(ag.intro).not.toContain("without https://");
+    expect(ag.note).toBe(ANTIGRAVITY_NOTE);
+    expect(ag.note).toContain("Never paste the key into a chat");
+    expect(ag.hookLine).toBeNull();
+    expect(ag.file).toBeNull();
+    // Without a plugin source (the Sites tools off) the block still adds the servers.
+    expect(connectLines("antigravity", urls, { records: false }).lines).toEqual(keyBlock(mcp));
+  });
+
+  it("for Antigravity, https for every copy but one on this computer, so npm run local works too", () => {
+    const remote = connectLines("antigravity", { ...workKeyUrls("http://app.lumen.example"), plugin: "https://github.com/acme/p" }).lines.join("\n");
+    expect(remote).toContain("yougrow-sites https://app.lumen.example/api/mcp/sites");
+    expect(remote).toContain("work-hook install https://app.lumen.example --for antigravity");
+    expect(remote).not.toContain("http://app.lumen.example");
+    const local = connectLines("antigravity", workKeyUrls("http://localhost:3002"), { records: false }).lines.join("\n");
+    expect(local).toContain("yougrow-work http://localhost:3002/api/mcp/work");
+  });
+
+  it("for an Antigravity key that records sessions, add the hook's line after the servers, in the same block (website builder slice 4)", () => {
+    const plugin = "https://github.com/acme/yougrow-plugin";
+    const ag = connectLines("antigravity", { ...urls, plugin });
+    expect(ag.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example --for antigravity");
+    expect(ag.lines).toEqual([pluginInstallLine(plugin), ...keyBlock([...antigravityMcpLines("https://app.lumen.example"), `export ${KEY_VARIABLE}`, ag.hookLine!])]);
+    expect(ag.lines.join("\n")).not.toMatch(/ygw_/);
+    expect(ag.intro).toContain("paste the key and press Enter");
+    expect(ag.note).toContain(ANTIGRAVITY_HOOK_NOTE);
+    expect(ag.note).toContain("Never paste the key into a chat");
   });
 });
 

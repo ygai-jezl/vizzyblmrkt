@@ -223,7 +223,10 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
 7. **The judge is `gemini-3.1-pro-preview` at thinking level LOW, 3 samples,** threshold 0.75, with
    the person's words, the tool calls and replies, the answer without thought parts, and a trimmed
    view of Vizzy (its tools' first lines and the two guardrail lines). A judge sample that misses a
-   point is asked again once, then the case run is `errored`, never a pass.
+   point is asked again once, then the case run is `errored`, never a pass. From the second turn on
+   the judge's prompt also holds the earlier turns' words and tool replies, never Vizzy's earlier
+   answers (added 13 Dec 2026: ADK's judge trusts one turn's own tool replies only, so a second
+   turn that reported the first turn's draft failed every run).
 8. **Four profiles in `vizzy/gate.json`:** quick (iterating, never a gate), pr (safety once, code
    checks only, about $0.90 at today's prices), gate (train, safety and the sealed holdout, on dev's
    tip in the private workflow, started by hand before a promotion) and full (started by hand, for
@@ -242,7 +245,9 @@ no new service, secret, index, rules change, route, Vizzy tool or scheduler job.
     rebase rather than blamed for `dev`'s changes.
 11. **The gate starts advisory** (`"enforce": false`): it prints what it would decide and passes.
     A small runner pull request turns it on after two full runs have measured the noise, and then
-    the owner requires it. "Vizzy tests" can be required now.
+    the owner requires it. "Vizzy tests" can be required now. Turned on 13 Dec 2026, after two full
+    runs on Vizzy 8e554f: no safety code check failed in 78 safety case runs, and train passed 26 or
+    27 of 28 cases in each of the 4 runs, so the thresholds stay as they were.
 12. **Promotions:** a `dev` to `main` pull request that changes Vizzy's code needs a passing `gate`
     score for its code, written by the private workflow. It is a checklist step, not a CI check:
     public CI can't read the private repo, and a status from private CI would need a write token here.

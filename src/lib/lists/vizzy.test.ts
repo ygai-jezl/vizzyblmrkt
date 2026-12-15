@@ -7,11 +7,11 @@ import { authorListDraft } from "@/lib/canvas/kinds/listDraft";
 import { authorListEntries } from "@/lib/canvas/kinds/listEntries";
 import type { EmailJob } from "@/lib/types/emailJob";
 import { changeList, createList, readableList } from "./definitions";
-import { cardErrorStatus, decideCardRequest, decideMoveRequest, readCardRequest } from "./adminApi";
+import { cardErrorStatus, decideCardRequest, decideMoveRequest, getListRequest, readCardRequest } from "./adminApi";
 import { LIST_MESSAGES, listErrorText } from "./words";
 import { closeListDraft, draftList, readListDraft } from "./drafts";
 import { loadPersonTimeline } from "@/lib/audience/personTimelineView";
-import { addFromCard, decideMove, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
+import { addFromCard, decideMove, dismissCard, listReviewItems, proposeListEntries, readAddCard } from "./proposals";
 
 vi.mock("@/lib/mailchimp", () => ({ removeSignupFromAudience: vi.fn(async () => ({ ok: true })) }));
 
@@ -89,6 +89,47 @@ describe("draft_list", () => {
     await expireAgentActions(admin, { now: new Date(T0 + 8 * DAY).toISOString(), db });
     expect(await forTenant(admin, db).agentActions.getById(r.action.id)).toMatchObject({ state: "declined", proposal: null });
     expect(await readListDraft(admin, r.action.id, { db, nowMs: T0 + 8 * DAY })).toBeNull();
+  });
+});
+
+describe("the list's own page offers Vizzy's waiting adds", () => {
+  it("lists this list's open cards for an admin, by count and stage, and leaves out others, the expired and the decided", async () => {
+    const { db, list } = await world();
+    person(db, 1);
+    person(db, 2);
+    const other = await createList({ ...admin, source: "idtoken" }, { template: "beta_testers", label: "Second list", currency: "GBP", nowIso: new Date(T0).toISOString(), newId: id }, db);
+    if (!other.ok) throw new Error(other.error);
+    const open = await proposeListEntries(admin, { list: "Beta testers", stage: "Accepted", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    const elsewhere = await proposeListEntries(admin, { list: "Second list", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    const expired = await proposeListEntries(admin, { list: "Beta testers", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 - 8 * DAY });
+    const dismissed = await proposeListEntries(admin, { list: "Beta testers", source: { kind: "idea", name: "Agency audits" } }, { db, nowMs: T0 });
+    if (!open.ok || open.kind !== "add" || !elsewhere.ok || !expired.ok || !dismissed.ok || dismissed.kind !== "add") throw new Error("setup");
+    const ctx = { ...admin, source: "idtoken" as const };
+    expect(await dismissCard(ctx, dismissed.action.id, dismissed.action.rev, { db, nowMs: T0 })).toEqual({ ok: true, dismissed: true });
+    const now = () => new Date(T0 + 60_000);
+
+    const r = await getListRequest(ctx, list.key, { db, now });
+    expect(r.status).toBe(200);
+    expect((r.body as { waiting?: unknown }).waiting).toEqual([{ id: open.action.id, count: 2, stage: "Accepted" }]);
+    // Counts and the stage only: nobody's name or address.
+    expect(JSON.stringify(r.body)).not.toContain("@example.com");
+
+    // A member reads the list as before, with nothing waiting.
+    const asMember = await getListRequest({ ...member, source: "idtoken" }, list.key, { db, now });
+    expect(asMember.status).toBe(200);
+    expect(asMember.body).not.toHaveProperty("waiting");
+    // So does an admin while LISTS_VIZZY_ENABLED is off.
+    vi.stubEnv("LISTS_VIZZY_ENABLED", "false");
+    expect((await getListRequest(ctx, list.key, { db, now })).body).not.toHaveProperty("waiting");
+  });
+
+  it("says plainly what a card on the list waits for", async () => {
+    const { db } = await world();
+    person(db, 1);
+    const told = await authorListEntries({ ctx: admin, input: { kind: "list_entries", action: "save_draft", list: "Beta testers", source: { kind: "idea", name: "Agency audits" } }, brief: "", made }, { db, nowMs: T0 });
+    expect(told).toMatchObject({ ok: true, card: { note: "An admin adds them on the list.", cta: "Open on the list" } });
+    expect(told.ok && told.summary).toContain("The card opens the list with them ready to add");
+    expect(told.ok && told.summary).not.toContain("Review");
   });
 });
 

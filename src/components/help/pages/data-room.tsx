@@ -2,15 +2,18 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
-import { ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
  * /help/data-room, shown only while RAISE_ROOM_ENABLED is on. The tab's words are quoted from
  * src/lib/raise/room/words.ts, so the page says what the screen says. The examples use a made-up
  * app, Acme. With RAISE_ROOM_VIZZY_ENABLED (`roomVizzy`), a section on asking Vizzy about the room.
+ * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), how to pick a file from Google Drive, what
+ * the room keeps and checks about it, and its lines and messages.
  */
-export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled() }: HelpBodyProps = {}) {
+export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomVizzy = isRaiseRoomVizzyEnabled(), roomDrive = isRoomDriveEnabled() }: HelpBodyProps = {}) {
+  const D = ROOM_DRIVE_WORDS;
   return (
     <article>
       <H1>Data room</H1>
@@ -52,6 +55,15 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           {ROOM_WHERE_WORDS.google_drive}, and mark it <strong>{ROOM_STATUS_WORDS.ready}</strong>, <strong>{ROOM_STATUS_WORDS.missing}</strong>{" "}
           or <strong>{ROOM_STATUS_WORDS.not_needed}</strong>.
         </li>
+        {roomDrive ? (
+          <li>
+            For a file in Google Drive, press <strong>{D.pick}</strong> on the item instead and choose the file in Google&apos;s Picker.
+            YouGrow asks Drive for the file&apos;s name and link, and fills in the link and where it lives for you. Picking doesn&apos;t
+            mark the item {ROOM_STATUS_WORDS.ready}. The button shows once you connect your own Google account in{" "}
+            <Open href="/admin/account/connections/browse">{D.connectOwnPage}</Open>; only the admin who connected an account picks
+            with it.
+          </li>
+        ) : null}
         <li>
           Hide what doesn&apos;t apply to you, and use <strong>{ROOM_WORDS.add}</strong> for anything else, such as a lease for a shop or a
           licence for a clinic.
@@ -66,6 +78,13 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
       <UL>
         <li>Each item&apos;s name, status, the link you pasted, where it lives and a one line note. Never the file.</li>
         <li>Links must start with https. Email addresses and links are taken out of notes, so keep personal details out of them.</li>
+        {roomDrive ? (
+          <li>
+            For a file picked from Google Drive: its name, kind, link and edit date, and the last check. The check says whether the file
+            is in the trash and who can open it (anyone on the internet, anyone with the link, people at your organisation, or only
+            people you add), never who by name. YouGrow never changes who can open a file.
+          </li>
+        ) : null}
         <li>Your team sees the room. Only admins change it.</li>
         {roomChat ? (
           <li>
@@ -78,6 +97,63 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
         </li>
       </UL>
 
+      {roomDrive ? (
+        <>
+          <H2 id="drive-checks">Files picked from Drive</H2>
+          <P>
+            Under an item with a picked file, the Room tab shows the file, for example &quot;
+            {D.file("Seed deck v7", "Google Slides", "2 days ago")}&quot;, when it was last checked, and what the check found.
+          </P>
+          <UL>
+            <li>
+              YouGrow checks the file when you pick it, when an admin presses <strong>{D.checkAgain}</strong>, and when someone opens the
+              Room tab, for up to 10 files not checked for 6 hours.
+            </li>
+            <li>
+              Pasting another link, or choosing another place for where it lives, drops the file and its checks. The link you paste
+              stays. Clearing where it lives keeps the file.
+            </li>
+            <li>
+              A file Google can only say so much about, such as one in a shared drive or one you can&apos;t share, shows no line about who can
+              open it.
+            </li>
+            <li>
+              While the connection is paused, disconnected or signed out, YouGrow can&apos;t check the file. What Drive said at the last
+              check stays, with that check&apos;s date: the file was in the trash, Drive couldn&apos;t find it or didn&apos;t let YouGrow check it,
+              or anyone with the link or anyone on the internet could open it. A check Drive answers, or picking the file again, replaces
+              it.
+            </li>
+            <li>
+              An investor&apos;s room page shows no {ROOM_WORDS.open} for a file in the trash or one Drive can&apos;t find, and doesn&apos;t
+              count it as ready. It reads the last check Drive answered, even while the connection can&apos;t be used, and never asks
+              Drive. People a trashed file is shared with may still open it until it&apos;s deleted forever.
+            </li>
+          </UL>
+          <Messages
+            rows={[
+              [D.link, "Change the file's sharing in Drive to only the people you add, then press Check again."],
+              [D.public, "Change the file's sharing in Drive, then press Check again."],
+              [D.people, "Investors you send the room to need access from you in Drive, or they see Google's request access screen."],
+              [D.domain, "Add investors in Drive, or they see Google's request access screen."],
+              [D.trashed, "Its owner, or a manager of its shared drive, can restore it and change its sharing, or delete it forever. Then press Check again."],
+              [D.gone, "Pick the file again, or paste a new link with Edit."],
+              [D.noAccess, "Pick the file again so Drive lets YouGrow check it."],
+              [
+                D.lastTrashed("12 Dec"),
+                "Its owner, or a manager of its shared drive, can restore it and change its sharing, or delete it forever. Once the connection works again, press Check again.",
+              ],
+              [D.lastGone("12 Dec"), "Pick the file again, or paste a new link with Edit."],
+              [D.lastNoAccess("12 Dec"), "Once the connection works again, pick the file again so Drive lets YouGrow check it."],
+              [D.lastPublic("12 Dec"), "Change the file's sharing in Drive. Once the connection works again, press Check again."],
+              [D.lastLink("12 Dec"), "Change the file's sharing in Drive to only the people you add. Once the connection works again, press Check again."],
+              [D.paused, "Resume the connection on Settings › Connections › Connected, then press Check again."],
+              [D.disconnected, "Connect the account again from Browse, then pick the file again."],
+              [D.signinEnded, "Press Sign in again on the connection's card, then press Check again."],
+            ]}
+          />
+        </>
+      ) : null}
+
       {roomVizzy ? (
         <>
           <H2 id="ask-vizzy">Ask Vizzy about your room</H2>
@@ -87,6 +163,12 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           </P>
           <UL>
             <li>Vizzy reads each item&apos;s name, status, where it lives and your note. It never sees a link and never opens a file.</li>
+            {roomDrive ? (
+              <li>
+                For a file picked from Drive, Vizzy reads its name, kind and edit date and the line under it from the last check, such as
+                &quot;{D.link}&quot;, and tells you about a warning. It never sees the file&apos;s link and never changes who can open it.
+              </li>
+            ) : null}
             <li>
               Answer that an item isn&apos;t ready yet, or isn&apos;t needed, and Vizzy suggests {ROOM_STATUS_WORDS.missing} or{" "}
               {ROOM_STATUS_WORDS.not_needed} with a short note. The suggestion waits under the item on the Room tab and in Review, for
@@ -113,6 +195,7 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
         <li>An item you marked Ready shows {ROOM_WORDS.open}, and it opens your file in your own tool.</li>
         <li>The count at the top goes up as you mark items Ready.</li>
         {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
+        {roomDrive ? <li>A file you pick from Drive shows its name and &quot;{D.checked("just now")}&quot; under its item.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>
@@ -123,6 +206,25 @@ export default function DataRoomHelp({ ideaWords, roomChat = isRoomChatEnabled()
           [ROOM_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
           ...(roomVizzy
             ? ([[ROOM_MESSAGES.suggestion_stale!, "Someone changed the item after Vizzy suggested it, so nothing was changed. Ask Vizzy again if it still fits."]] as Array<[string, string]>)
+            : []),
+          ...(roomDrive
+            ? ([
+                [ROOM_MESSAGES.not_signer!, "Google's Picker shows the whole Drive of the account it opens on, so only the admin who connected it picks with it."],
+                [ROOM_MESSAGES.file_gone!, "The file was deleted, or that Google account can't open it any more."],
+                [ROOM_MESSAGES.file_no_access!, "Drive refused this file. Pick it again in the Picker."],
+                [ROOM_MESSAGES.file_no_link!, "Drive sent no link to open the file with, so there is nothing to put on the item."],
+                [ROOM_MESSAGES.drive_paused!, "An admin paused the connection. Resume it, then pick or check again."],
+                [ROOM_MESSAGES.drive_disconnected!, "The Google account was disconnected. Connect it again, then pick the file again."],
+                [ROOM_MESSAGES.drive_signin_ended!, "Google ended the sign in, for example after a password change. Sign in again on the connection's card."],
+                [ROOM_MESSAGES.drive_vault_unconfigured!, "This copy of YouGrow is missing a setting it needs to keep sign ins safe. Ask whoever runs it to add it, then try again. Nothing was changed."],
+                [ROOM_MESSAGES.drive_signin_unconfigured!, "This copy of YouGrow is missing its Google sign in settings, so signing in again won't help. Ask whoever runs it to set them up, then try again. Nothing was changed."],
+                [
+                  ROOM_MESSAGES.drive_held!,
+                  "Calls on that Google connection failed several times, or Google asked YouGrow to slow down, so YouGrow waits up to an hour before calling again. The connection shows Paused on Settings › Connections › Connected until then. Nothing was changed.",
+                ],
+                [ROOM_MESSAGES.drive_later!, "Too many requests at once, at Google or within YouGrow's own limits, or Google didn't answer in time. Nothing was changed."],
+                [ROOM_MESSAGES.no_file!, "Someone pasted another link on the item since the page loaded."],
+              ] as Array<[string, string]>)
             : []),
         ]}
       />

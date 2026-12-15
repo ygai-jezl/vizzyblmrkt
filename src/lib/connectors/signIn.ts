@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   changeDataConnection,
   changeOrganisationConnection,
+  claimDataConnection,
   consumeConnectionState,
   createConnectionState,
   createDataConnection,
@@ -25,12 +26,12 @@ import { checkedConnectorsOrigin, exchangeGoogleCode, googleAuthorizeUrl, google
 import { isConnectorsSharingEnabled } from "./flags";
 import { VERIFY_HOOKS } from "./handlers";
 import { healthyAt } from "./health";
-import { oauthMethod, type ConnectorManifest } from "./manifest";
+import { givesFiles, oauthMethod, type ConnectorManifest } from "./manifest";
 import { connectorMessage, type SignInReason } from "./messages";
 import { organisationConnectionRoom } from "./organisation";
 import type { OrganisationOwner } from "./organisationOwner";
 import { getConnector, knownConnector, methodSwitchOn } from "./registry";
-import { newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
+import { filesConnectionId, newDataConnectionId, outcomePlan, type ServiceDeps, type ServiceResult } from "./service";
 import { storesOf } from "./sources";
 import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
 import { isVaultConfigured, sealConnectorSecret, signConnectorState, verifyConnectorState } from "./vault";
@@ -363,7 +364,7 @@ export async function finishSignIn(
   if (!swapped.ok) return fail("exchange_failed");
   const tokens = swapped.tokens;
   const granted = new Set(tokens.scopes);
-  if (!method.scopes.every((s) => granted.has(s))) return fail("scope_not_granted");
+  if (!method.scopes.every((s) => granted.has(s))) return fail(givesFiles(m) ? "files_scope_not_granted" : "scope_not_granted");
   if ([...granted].some((s) => !method.scopes.includes(s))) return fail("scope_too_wide");
   if (!tokens.refreshToken) return fail("no_refresh_token");
   if (organisationId) {
@@ -381,27 +382,89 @@ export async function finishSignIn(
   const verify = VERIFY_HOOKS[m.verify.hook];
   if (!verify) return fail("connector_off");
   const checked = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account, token: tokens.accessToken }, deps);
-  if (!checked.ok) return fail(checked.code === "account_refused" && account ? "site_not_visible" : "check_failed");
-
+  if (!checked.ok) return fail(checked.code === "account_refused" && account ? (givesFiles(m) ? "other_google_account" : "site_not_visible") : "check_failed");
   const at = now.toISOString();
-  const secrets = {
-    [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, id, ACCESS_SLOT, tokens.accessToken, now),
-    [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, id, REFRESH_SLOT, tokens.refreshToken, now),
-  };
-  const signedIn = { secrets, tokenExpiresAt: tokens.expiresAt, refresh: { leaseId: null, leaseUntil: null }, health: healthyAt(now) };
+  const refreshToken = tokens.refreshToken;
+  // The new tokens, sealed with the connection they go on bound in.
+  const signedInOn = (target: string) => ({
+    secrets: {
+      [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, target, ACCESS_SLOT, tokens.accessToken, now),
+      [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, target, REFRESH_SLOT, refreshToken, now),
+    },
+    tokenExpiresAt: tokens.expiresAt,
+    refresh: { leaseId: null, leaseUntil: null },
+    health: healthyAt(now),
+  });
+
+  // A files connector's account is the signed in Google account's stable id, and its label that
+  // account's address, both from its verify request, so there is nothing to pick.
+  if (givesFiles(m)) {
+    if (!checked.account) return fail("check_failed");
+    return claimFiles(ctx, m, uid, { account: checked.account, label: checked.label ?? m.name, at, sealed: signedInOn }, cookieName, fail, deps);
+  }
 
   if (again) {
     const r = await changeDataConnection(
       ctx,
       id,
-      (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null),
+      (cur) => (cur.status === "connected" ? { patch: signedInOn(id), activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null),
       deps.db,
     );
-    if (r.ok) return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
-    return fail("check_failed");
+    return r.ok ? { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName } : fail("check_failed");
   }
-  await saveNew(ctx, m, id, uid, at, signedIn, deps);
+  await saveNew(ctx, m, id, uid, at, signedInOn(id), "", m.name, deps);
   return { ok: true, connectorId: m.id, connectionId: id, reconnected: false, cookieName };
+}
+
+type SignedIn = Pick<DataConnection, "secrets" | "tokenExpiresAt" | "refresh" | "health">;
+
+/**
+ * A files connection is one per brand and Google account: its id is fixed by them
+ * (filesConnectionId), and every sign in for that account, from Browse or Sign in again on its
+ * card, claims that one document in one transaction, so two sign ins at once can never make two.
+ * Missing, it is made. Connected (paused or not), it is signed in again: the new tokens sealed
+ * under its id, this admin its signer, its address renewed and its health mended; a pause stays,
+ * as it is an admin's choice. Disconnected (or purged), it is connected again in place. A failed
+ * transaction saves nothing, and logs only its error's code.
+ */
+async function claimFiles(
+  ctx: TenantContext,
+  m: ConnectorManifest,
+  uid: string,
+  signedIn: { account: string; label: string; at: string; sealed: (target: string) => SignedIn },
+  cookieName: string,
+  fail: (reason: SignInReason) => FinishedSignIn,
+  deps: SignInDeps,
+): Promise<FinishedSignIn> {
+  const { account, label, at } = signedIn;
+  const id = filesConnectionId(ctx.tenantId, m.id, account);
+  const sealed = signedIn.sealed(id);
+  const signer = { ...sealed, ownerUid: uid, account, label };
+  let again = false;
+  try {
+    const r = await claimDataConnection(
+      ctx,
+      { id, connectorId: m.id, method: "oauth_pkce", grants: [], ...signer, pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null },
+      [{ kind: "connected", by: uid, at }],
+      (cur) => {
+        again = false;
+        if (cur.connectorId !== m.id || cur.method !== "oauth_pkce" || cur.source) return null;
+        if (cur.status === "connected") {
+          again = true;
+          return { patch: signer, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] };
+        }
+        return { patch: { ...signer, status: "connected", disconnectedAt: null, pausedAt: null, pausedBy: null }, activity: [{ kind: "connected", by: uid, at }] };
+      },
+      deps.db,
+    );
+    if (!r.ok) return fail("check_failed");
+    return { ok: true, connectorId: m.id, connectionId: id, reconnected: !r.created && again, cookieName };
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    const named = typeof code === "number" || (typeof code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(code)) ? String(code) : "error";
+    console.warn(`[connectors] saving a files connection's sign in didn't go through (${named})`);
+    return fail("save_failed");
+  }
 }
 
 async function saveNew(
@@ -411,6 +474,8 @@ async function saveNew(
   uid: string,
   at: string,
   signedIn: Pick<DataConnection, "secrets" | "tokenExpiresAt" | "refresh" | "health">,
+  account: string,
+  label: string,
   deps: SignInDeps,
 ): Promise<void> {
   await createDataConnection(
@@ -419,8 +484,8 @@ async function saveNew(
       id,
       connectorId: m.id,
       method: "oauth_pkce",
-      label: m.name,
-      account: "",
+      label,
+      account,
       ownerUid: uid,
       grants: [],
       ...signedIn,

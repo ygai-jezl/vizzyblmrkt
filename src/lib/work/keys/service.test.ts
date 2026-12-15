@@ -5,7 +5,7 @@ import { HEARTH, LEO, makeWorld, PEOPLE, PRIYA, T0, type World } from "../testin
 import { LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, SAM } from "../testing/fixtures";
 import { storedKey } from "../testing/keys";
 import { __resetWorkKeyCaches, authenticateWorkKey } from "./auth";
-import { listWorkKeys, makeWorkKey, MakeWorkKeyBodySchema, reserveKeyDay, revokeWorkKey, type WorkKeyDeps } from "./service";
+import { listWorkKeys, makeWorkKey, MakeWorkKeyBodySchema, permissionsToMake, reserveKeyDay, revokeWorkKey, type WorkKeyDeps } from "./service";
 import { parseWorkKey } from "./token";
 import { WORK_KEY_LINES, WORK_KEY_MESSAGES } from "./words";
 
@@ -135,6 +135,71 @@ describe("making a key", () => {
     signedIn = { userId: LEO, at: minutesAgo(1) };
     const r = value(await makeWorkKey(await w.scope(PEOPLE.leo), body(), deps));
     expect(r.record.brandId).toBe(LUMEN_EU);
+  });
+});
+
+describe("what a key opens (slice 4)", () => {
+  const sitesOn = () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+  };
+
+  it("with the Sites tools off, refuses Sites and Antigravity and stores keys exactly as before", async () => {
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await makeWorkKey(nina, body({ permissions: ["sites"] }), deps)).toEqual({ ok: false, status: 400, error: "sites_off", message: WORK_KEY_MESSAGES.sites_off });
+    expect(await makeWorkKey(nina, body({ permissions: ["work", "sites"] }), deps)).toMatchObject({ ok: false, error: "sites_off" });
+    expect(await makeWorkKey(nina, body({ app: "antigravity" }), deps)).toMatchObject({ ok: false, error: "sites_off" });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
+    const made = value(await makeWorkKey(nina, body({ permissions: ["work"] }), deps));
+    expect(w.control.raw(WORK_KEYS, made.record.id)).not.toHaveProperty("permissions");
+    expect(made.record.opens).toEqual(["work"]);
+    expect(value(await listWorkKeys(nina, deps)).sites).toBe(false);
+  });
+
+  it("with them on, keeps what was ticked: Sites alone for Antigravity unless changed, Work for the rest", async () => {
+    sitesOn();
+    const nina = await w.scope(PEOPLE.nina);
+    const ag = value(await makeWorkKey(nina, body({ name: "Antigravity", app: "antigravity" }), deps));
+    expect(ag.record).toMatchObject({ app: "antigravity", appLabel: "Antigravity", opens: ["sites"], opensLabel: "Sites", access: "read_write" });
+    expect(w.control.raw(WORK_KEYS, ag.record.id)).toMatchObject({ permissions: ["sites"] });
+    const agBoth = value(await makeWorkKey(nina, body({ name: "Antigravity and Work", app: "antigravity", permissions: ["sites", "work"] }), deps));
+    expect(agBoth.record).toMatchObject({ opens: ["work", "sites"], opensLabel: "Work and Sites" });
+    const cc = value(await makeWorkKey(nina, body({ name: "Laptop" }), deps));
+    expect(cc.record.opens).toEqual(["work"]);
+    const sitesOnly = value(await makeWorkKey(nina, body({ name: "Pages", app: "cursor", permissions: ["sites", "sites"] }), deps));
+    expect(sitesOnly.record).toMatchObject({ opens: ["sites"], opensLabel: "Sites" });
+    expect(value(await listWorkKeys(nina, deps)).sites).toBe(true);
+  });
+
+  it("needs at least one tick, and records sessions only on a key that opens Work", async () => {
+    sitesOn();
+    expect(MakeWorkKeyBodySchema.safeParse({ name: "A", app: "cursor", permissions: [] }).success).toBe(false);
+    expect(MakeWorkKeyBodySchema.safeParse({ name: "A", app: "cursor", permissions: ["drive"] }).success).toBe(false);
+    const nina = await w.scope(PEOPLE.nina);
+    const made = value(await makeWorkKey(nina, body({ name: "Pages", permissions: ["sites"] }), deps));
+    expect(made.record.records).toBe(false);
+    expect(await getWorkKey(made.record.id, w.control)).toMatchObject({ sessions: false, transcripts: false });
+  });
+
+  it("records sessions on an Antigravity key with Work ticked, never keeps its transcripts, and records none with Sites alone", async () => {
+    sitesOn();
+    const nina = await w.scope(PEOPLE.nina);
+    const both = value(await makeWorkKey(nina, body({ name: "Antigravity", app: "antigravity", permissions: ["sites", "work"], sessions: true, transcripts: true }), deps));
+    expect(w.control.raw(WORK_KEYS, both.record.id)).toMatchObject({ sessions: true, transcripts: false });
+    expect(both.record).toMatchObject({ records: true, sessions: 0 });
+    const sites = value(await makeWorkKey(nina, body({ name: "Pages", app: "antigravity", sessions: true }), deps));
+    expect(w.control.raw(WORK_KEYS, sites.record.id)).toMatchObject({ sessions: false, transcripts: false });
+    expect(sites.record.records).toBe(false);
+  });
+
+  it("works out what to make before anything is read", () => {
+    expect(permissionsToMake({ app: "antigravity" }, true)).toEqual(["sites"]);
+    expect(permissionsToMake({ app: "claude_code" }, true)).toEqual(["work"]);
+    expect(permissionsToMake({ app: "claude_code", permissions: ["sites", "work", "sites"] }, true)).toEqual(["work", "sites"]);
+    expect(permissionsToMake({ app: "claude_code" }, false)).toEqual(["work"]);
+    expect(permissionsToMake({ app: "antigravity", permissions: ["work"] }, false)).toBeNull();
+    expect(permissionsToMake({ app: "cursor", permissions: ["sites"] }, false)).toBeNull();
   });
 });
 

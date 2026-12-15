@@ -66,8 +66,8 @@ def _firm_ids(firm_ids: "list | None") -> "list[str]":
 
 
 def propose(state: "dict | None", firm_ids: "list | None", list_name: str, stage: str = "", purpose: str = "") -> dict:
-    """One Review card to add the people at these firms to a People list; or, when the list isn't
-    there yet, New list filled in, whose card follows once an admin saves it. Never raises."""
+    """One card to add the people at these firms to a People list; or, when the list isn't there
+    yet, New list filled in, whose save opens the list with the people ready to add. Never raises."""
     firms = _firm_ids(firm_ids)
     if not firms:
         return {"status": "needs_firms", "message": "Name the firms by their ids (co_...) from investor_fit_read."}

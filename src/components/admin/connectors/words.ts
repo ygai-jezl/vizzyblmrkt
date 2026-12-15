@@ -1,5 +1,5 @@
 import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CONNECTOR_ERRORS, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
@@ -44,6 +44,7 @@ export const CATEGORY_GROUPS: ReadonlyArray<{ id: string; label: string; categor
   { id: "crm", label: "Customers", categories: ["crm"] },
   { id: "shop", label: "Shop", categories: ["shop"] },
   { id: "payments", label: "Payments and sales", categories: ["payments"] },
+  { id: "files", label: "Files and documents", categories: ["files"] },
 ];
 
 /** The display group a manifest's category falls in; one this build doesn't know shows as itself. */
@@ -182,6 +183,8 @@ export const LISTING_COPY = {
   grantsLost: "Connected, but who can read it didn't carry over. On Connected, tick these again:",
   openConnected: "Open Connected",
   readsTitle: "What it reads",
+  /** A files connector reads no data: it uses the files a person picks. The help page says the same. */
+  filesReadsTitle: "What it uses",
   numbersTitle: "Numbers it gives",
   dataFrom: "Data from",
   openingGoogle: "Opening Google…",
@@ -195,8 +198,16 @@ export const LISTING_COPY = {
   choose: "Choose a property",
   connectedBanner: "Connected. Choose who can read it on Connected.",
   reconnectedBanner: "Signed in again. The property it reads, who can read it and its history all stay.",
+  filesConnectedBanner: "Connected. Press Try Google's Picker on Connected to see it open on your files.",
+  filesReconnectedBanner: "Signed in again with the same Google account, so you pick its files now. Its history stays.",
+  filesReconnectedPausedBanner: "Signed in again with the same Google account. It's paused, so press Resume on Connected to pick its files. Its history stays.",
   signInFallback: "The sign in didn't finish. Start again.",
   googleLimit: "Google lets one Google account keep up to 100 sign ins with YouGrow. Past that, the oldest stops working.",
+  filesYouNeed: "A Google account with the files you want to pick.",
+  filesLimit: "YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.",
+  /** The same, while saving to Google Slides is offered (the listing has files.save). */
+  filesLimitSaving: "YouGrow can only ever reach files you pick in Google's Picker and the Slides files it makes for you, never the rest of your Drive.",
+  filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;
 
 /**
@@ -240,10 +251,10 @@ export function typedWhyWords(name: string, field: string, pick: { cantList: str
   return listed ? `${name} listed more than fit here, so type the ${field} of the one you want.` : pick.cantList;
 }
 
-/** "What it reads": the manifest's read lines, then what it never does. */
+/** "What it reads": the manifest's read lines (and a files connector's write lines), then what it never does. */
 export function readsOf(listing: Pick<ConnectorListing, "shares">): { rows: Array<{ what: string; detail: string; where: string }>; never: string[] } {
   return {
-    rows: listing.shares.filter((s) => s.direction === "read").map((s) => ({ what: s.what, detail: s.detail ?? "", where: s.where })),
+    rows: listing.shares.filter((s) => s.direction !== "never").map((s) => ({ what: s.what, detail: s.detail ?? "", where: s.where })),
     never: listing.shares.filter((s) => s.direction === "never").map((s) => s.where),
   };
 }
@@ -260,8 +271,29 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
     }
   }
   // Each stream's lag, and what is kept of it while collected numbers are on.
-  return { numbers, lag: [...new Set(listing.produces.flatMap((p) => [p.lag, ...(p.collect ? [p.collect] : [])]))] };
+  return { numbers, lag: [...new Set(listing.produces.flatMap((p) => [p.lag, ...(p.collect ? [p.collect] : [])]))].filter(Boolean) };
 }
+
+/** Whether a connector gives files a person picks (Google Drive and Slides) rather than numbers. */
+export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
+  !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
+
+/**
+ * The Listing's Sign in with Google card, in a line: a files connector says what the help page's steps
+ * say (the account whose files, then what Google's screen asks); a numbers connector, the property
+ * it reads and that it asks to read only.
+ */
+export function signInLineOf(listing: Pick<ConnectorListing, "name" | "connect" | "produces">): string {
+  if (listingGivesFiles(listing)) {
+    const oauth = listing.connect.find((c) => c.method === "oauth_pkce");
+    const asks = oauth && oauth.method === "oauth_pkce" ? oauth.asks : undefined;
+    return asks ? `${FILES_SIGN_IN_PICK} ${asks}` : FILES_SIGN_IN_PICK;
+  }
+  return `Pick the Google account that can see your property. YouGrow asks only to read your ${listing.name} data.`;
+}
+
+/** The heading over what a connector reads, on its Listing and its help page: a files connector's is what it uses. */
+export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.filesReadsTitle : LISTING_COPY.readsTitle);
 
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
@@ -285,7 +317,8 @@ export const shareMethodOf = (listing: Pick<ConnectorListing, "connect">) => lis
 const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /** The "You need" line: the token's permissions, or access to the property for Google. */
-export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready">): string {
+export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
+  if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
   if (token) {
     const which = token.permissions.length === 1 ? "this permission" : "these permissions";
@@ -299,15 +332,20 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 }
 
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
-export function limitsOf(listing: Pick<ConnectorListing, "ready">, chat: boolean): string[] {
+export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
+  if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   const reads = chat
     ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
     : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
-export const whoCanSeeOf = (chat: boolean) =>
-  chat ? "Admins connect and disconnect. You choose whether members and Vizzy can read it." : "Admins connect and disconnect. You choose whether members can read it.";
+export const whoCanSeeOf = (chat: boolean, files = false) =>
+  files
+    ? LISTING_COPY.filesWhoCanSee
+    : chat
+      ? "Admins connect and disconnect. You choose whether members and Vizzy can read it."
+      : "Admins connect and disconnect. You choose whether members can read it.";
 
 /** The brand's shared connection to this connector still waiting for its property, if any (admins only see its address). */
 export function waitingShareOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
@@ -413,6 +451,21 @@ export function listedNoteOf(listing: Pick<ConnectorListing, "shares">): string 
 
 // --- Connected -----------------------------------------------------------------------------------
 
+/**
+ * Google Drive and Slides on its connection's card: try Google's Picker. It shows the Picker opens on
+ * the account's files and names what was picked; YouGrow opens nothing and keeps nothing here.
+ */
+export const DRIVE_COPY = {
+  lead: "Try Google's Picker here: it opens on this Google account's files, and the card names the file you pick. YouGrow doesn't open it and keeps nothing.",
+  pick: CARD_BUTTONS.pick,
+  opening: "Opening Google's Picker…",
+  didntLoad: "Google's Picker didn't load. Check your connection and try again.",
+  notYours: "Only the admin who last signed in to this Google account picks its files. Sign in again with it to pick them yourself, or connect your own Google account on Browse.",
+  signInAgain: CARD_BUTTONS.signInAgain,
+  openingGoogle: "Opening Google…",
+  picked: (names: readonly string[]) => `You picked ${names.join(", ")} in Google's Picker. Nothing was kept.`,
+} as const;
+
 export const CONNECTED_COPY = {
   none: "Nothing is connected yet. Browse to connect your first one.",
   grantsLead: "Choose who can read it. Admins always can.",
@@ -422,7 +475,7 @@ export const CONNECTED_COPY = {
   pause: "Pause",
   resume: "Resume",
   disconnect: "Disconnect",
-  reconnect: "Reconnect",
+  reconnect: CARD_BUTTONS.reconnect,
   manageHint: "Disconnect deletes what YouGrow stored for it. Pause stops every read until you resume.",
   checkedOk: "Working: the check went through.",
   activity: "Activity",
@@ -435,20 +488,34 @@ export const CONNECTED_COPY = {
   readsYou: "You can read it",
   readsAdmins: "Admins only",
   pausedByAdmin: "Paused by an admin. Press Resume to read it again.",
+  /** A files connection reads nothing: Resume lets its signer pick files again, as the Listing's banner says. */
+  filesPausedByAdmin: "Paused by an admin. Press Resume to pick its files again.",
+  // A files connection (Google Drive and Slides) has no numbers to read: these say what is true of it.
+  filesTurnedOff: "This connector is turned off in this copy of YouGrow, so no one can pick its files. It works again when it is turned back on.",
+  filesConfirmDisconnect: "YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are.",
+  filesManageHint: "Disconnect deletes the sign in YouGrow keeps for it. Pause keeps Google's Picker closed until you resume.",
   chooseRow: "Choose a connection in the table to manage it.",
 } as const;
 
 /** The note after a Disconnect: which connection went, then what to do at the tool. */
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
-/** What a connection reads, as its panel and Disconnect name it: its label when it has its own, else its account. */
-export function readsWords(c: Pick<ConnectionView, "connectorName" | "label" | "details">): string {
+/** The fields that name a connection in words. */
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives">;
+
+/**
+ * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
+ * its account. A files connection's account is the signer's Google id, never shown: with no address
+ * from Google its label is the connector's name, and it reads as nothing more.
+ */
+export function readsWords(c: Named): string {
   if (c.label && c.label !== c.connectorName) return c.label;
+  if (c.gives === "files") return "";
   return c.details?.account ? accountWords(c.details.account) : "";
 }
 
 /** A connection by its connector and what it reads: "Cloudflare for acme.example". */
-export function connectionWords(c: Pick<ConnectionView, "connectorName" | "label" | "details">): string {
+export function connectionWords(c: Named): string {
   const reads = readsWords(c);
   return reads ? `${c.connectorName} for ${reads}` : c.connectorName;
 }
@@ -458,14 +525,15 @@ export function connectionWords(c: Pick<ConnectionView, "connectorName" | "label
  * another connection to the same tool, which one ("Cloudflare for acme.example").
  */
 export function nameAmong(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details">,
+  c: Pick<ConnectionView, "id" | "connectorId"> & Named,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">>,
 ): string {
   return among.some((o) => o.id !== c.id && o.connectorId === c.connectorId) ? connectionWords(c) : c.connectorName;
 }
 
 /** Disconnect's confirm, naming the connection it disconnects. */
-export const confirmDisconnectWords = (c: Pick<ConnectionView, "connectorName" | "label" | "details">) => `Disconnect ${connectionWords(c)}? ${CONNECTED_COPY.confirmDisconnect}`;
+export const confirmDisconnectWords = (c: Named) =>
+  `Disconnect ${connectionWords(c)}? ${c.gives === "files" ? CONNECTED_COPY.filesConfirmDisconnect : CONNECTED_COPY.confirmDisconnect}`;
 
 export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   token_fields: "API token",
@@ -522,7 +590,7 @@ export const STATE_LABELS = ["Working", "Check failed", "Needs attention", "Paus
  * which ("Cloudflare for acme.example turned the token down.").
  */
 export function bannerWords(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "needsAccount" | "health" | "part">,
+  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part">,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">> = [],
 ): string {
   const name = nameAmong(c, among);
@@ -692,7 +760,8 @@ function readersOf(c: Pick<ConnectionView, "details">): { members: boolean; vizz
  * The Manage card's last line: what Disconnect deletes, with collected numbers when they are on, and
  * the suggestions they made only when the connection is used for planning (members and Vizzy read it).
  */
-export function manageHintOf(c: Pick<ConnectionView, "details">, opts: { collect: boolean; planning?: boolean }): string {
+export function manageHintOf(c: Pick<ConnectionView, "details"> & Partial<Pick<ConnectionView, "gives">>, opts: { collect: boolean; planning?: boolean }): string {
+  if (c.gives === "files") return CONNECTED_COPY.filesManageHint;
   if (!opts.collect || !c.details?.collect) return CONNECTED_COPY.manageHint;
   const { members, vizzy } = readersOf(c);
   return opts.planning && c.details.collect.feedsPlanning && members && vizzy ? COLLECTED_COPY.manageHintPlanning : COLLECTED_COPY.manageHint;
@@ -714,7 +783,9 @@ export function selectedOf(connections: readonly ConnectionView[], id: string | 
 }
 
 /** Who may read it beyond admins, from its grants (Vizzy only while Vizzy reads connected data). */
-export function whoCanReadOf(c: Pick<ConnectionView, "details">, chat: boolean): string {
+export function whoCanReadOf(c: Pick<ConnectionView, "details"> & Partial<Pick<ConnectionView, "gives">>, chat: boolean): string {
+  // A files connection's picks are its admins' only, whatever its grants say.
+  if (c.gives === "files") return "Admins";
   const grants = c.details?.grants ?? [];
   const who = ["Admins"];
   if (grants.some((g) => g.to === "members")) who.push("members");
@@ -768,7 +839,12 @@ const SHORT: Readonly<Record<string, string>> = {
   part_ended: "its organisation doesn't give it now",
   sharing_off: "sharing is off in this copy",
 };
-const shortWhy = (code: string | null) => (code && SHORT[code]) || "it didn't go through";
+/** A files connection's own short words, where the general ones talk about reading or questions. */
+const FILES_SHORT: Readonly<Record<string, string>> = {
+  account_refused: "another Google account signed in",
+  query_refused: "Google refused the call",
+};
+const shortWhy = (code: string | null, files = false) => (code && ((files && FILES_SHORT[code]) || SHORT[code])) || "it didn't go through";
 
 const GRANT_WORDS: Readonly<Record<string, string>> = {
   "members,agent:vizzy": "Members and Vizzy may read",
@@ -786,6 +862,7 @@ export function activityWords(
   name: string,
   method: ConnectMethodName | undefined,
   part?: Pick<NonNullable<ConnectionView["part"]>, "organisation" | "brand"> | null,
+  files = false,
 ): string {
   const org = orgOf(part?.organisation);
   switch (e.kind) {
@@ -796,9 +873,9 @@ export function activityWords(
     case "verified":
       return `${name} checked: working`;
     case "failed":
-      return `${name} check failed: ${shortWhy(e.code)}`;
+      return `${name} check failed: ${shortWhy(e.code, files)}`;
     case "paused":
-      return e.code ? `Calls to ${name} paused for a while: ${shortWhy(e.code)}` : `${name} paused`;
+      return e.code ? `Calls to ${name} paused for a while: ${shortWhy(e.code, files)}` : `${name} paused`;
     case "resumed":
       return `${name} resumed`;
     case "grants_changed":
@@ -840,7 +917,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
     .flatMap((c) =>
       (c.details?.recent ?? []).map((e, i) => ({
         at: e.at,
-        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part),
+        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files"),
         by: e.kind === "purged" ? "operator" : e.by,
         key: `${c.id}:${i}`,
       })),
@@ -850,15 +927,15 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
 }
 
 /** The line under a connection's state: paused and why, the problem in its own words, or when it last worked. */
-export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "status" | "details" | "part" | "connectorName" | "label">, now: Date): string | null {
+export function healthLine(c: Pick<ConnectionView, "health" | "connectorOn" | "status" | "details" | "part" | "connectorName" | "label"> & Partial<Pick<ConnectionView, "gives">>, now: Date): string | null {
   if (c.status !== "connected") return null;
-  if (!c.connectorOn) return CONNECTED_COPY.turnedOff;
+  if (!c.connectorOn) return c.gives === "files" ? CONNECTED_COPY.filesTurnedOff : CONNECTED_COPY.turnedOff;
   if (c.part) {
     const quiet = partLineWords(c.part.reads);
     if (quiet) return quiet;
     if (!c.details?.pausedAt && c.health.state === "broken") return c.part.reads === "source" ? partSourceWords(c.connectorName, c.part.organisation) : partCantReadWords(c);
   }
-  if (c.details?.pausedAt) return CONNECTED_COPY.pausedByAdmin;
+  if (c.details?.pausedAt) return c.gives === "files" ? CONNECTED_COPY.filesPausedByAdmin : CONNECTED_COPY.pausedByAdmin;
   if (c.health.state === "paused" && c.health.pausedUntil && Date.parse(c.health.pausedUntil) > now.getTime()) {
     const min = Math.max(1, Math.ceil((Date.parse(c.health.pausedUntil) - now.getTime()) / 60_000));
     const left = `Calls start again by themselves in about ${min === 1 ? "1 minute" : `${min} minutes`}.`;

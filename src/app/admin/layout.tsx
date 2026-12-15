@@ -30,7 +30,7 @@ import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/l
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "@/lib/raise/room/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
@@ -51,11 +51,12 @@ import { isAgentRecordDecksEnabled, isAgentRecordEnabled } from "@/lib/agentReco
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
-import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -256,6 +257,7 @@ export default async function AdminLayout({
               roomChat={isRoomChatEnabled()}
               roomQuestions={isRoomQuestionsEnabled()}
               roomVizzy={isRaiseRoomVizzyEnabled()}
+              roomDrive={isRoomDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}
@@ -276,6 +278,7 @@ export default async function AdminLayout({
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
+              sitesKeys={isSitesMcpEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}
@@ -288,6 +291,7 @@ export default async function AdminLayout({
               raiseFollowUps={isRaiseFollowupsEnabled()}
               raiseKit={isRaiseKitEnabled()}
               raiseNumbers={isRaiseNumbersEnabled()}
+              slidesExport={isRaiseSlidesExportEnabled()}
               paste={isPasteEnabled()}
               vizzyPaste={isVizzyPasteEnabled()}
               lists={isListsEnabled()}

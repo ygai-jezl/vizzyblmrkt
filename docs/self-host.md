@@ -376,6 +376,48 @@ needs the identities project above, and `npm run selfhost` keeps the switch off.
 - Without `CONNECTORS_IDENTITIES_PROJECT`, share access isn't offered and Sign in with Google still
   works.
 
+**Google Drive and Slides.** `CONNECTOR_GOOGLE_DRIVE_ENABLED` lets an admin sign in with Google and
+try Google's Picker on their own files: the card names the file they pick, and YouGrow doesn't open
+it or keep it. It uses the same Google sign
+in client and project as Search Console above, and asks for one permission,
+`https://www.googleapis.com/auth/drive.file`, which lets YouGrow see, edit, create and delete only
+the files someone uses with it (here, the files they pick in the Picker and the Slides files it
+makes), never the rest of anyone's
+Drive. Google classes it as non
+sensitive, so publishing needs only Google's brand check. `npm run selfhost` keeps the switch off.
+
+1. Turn on the two APIs it calls (these change only the project named): `gcloud services enable
+   drive.googleapis.com picker.googleapis.com --project <identities-project-id>`.
+2. In **Google Auth Platform**, **Data Access**, add `https://www.googleapis.com/auth/drive.file`.
+3. In **APIs and services**, **Credentials**, create an API key for the Picker. Limit it to the
+   Google Picker API, and to websites: your app's addresses (`https://<your app address>/*`) and
+   `https://docs.google.com/*`, where the Picker runs. Google's Picker guide lists both.
+4. In `apphosting.live.yaml`, set `CONNECTOR_GOOGLE_PICKER_KEY` to that key and
+   `CONNECTOR_GOOGLE_PROJECT_NUMBER` to the project's number (IAM and admin, Settings), which the
+   Picker uses as its app id. Neither is a secret: the browser uses both. The key and the sign in
+   client must be in the same project, or the Picker can't open the files it lists. Then set
+   `CONNECTOR_GOOGLE_DRIVE_ENABLED` to `"true"` and roll out.
+
+- Without the key or the project number, the connection still signs in, and picking a file says
+  the Picker isn't set up on this copy.
+
+**Save to Google Slides.** `RAISE_SLIDES_EXPORT_ENABLED` lets the admin who signed in to a Google
+Drive and Slides connection save a Raise kit deck version as a new Google Slides file in that Drive.
+It needs `RAISE_KIT_ENABLED` and `CONNECTOR_GOOGLE_DRIVE_ENABLED` on, and the same `drive.file`
+permission: no new one. YouGrow never changes or deletes a file it saved. `npm run selfhost` keeps
+the switch off.
+
+1. Turn on the Slides API in the same project (this changes only the project named):
+   `gcloud services enable slides.googleapis.com --project <identities-project-id>`. Until then a
+   save says Google refused to make the file.
+2. Set `RAISE_SLIDES_EXPORT_ENABLED` to `"true"` in `apphosting.live.yaml` and roll out.
+
+- Charts go in as pictures that Google fetches from your app once, through a link that lasts 15
+  minutes. That needs the app on a public `https` address and `CONNECTORS_VAULT_KEY` set. Without
+  either, a deck saves without its chart pictures and the page says so.
+- Each brand can save 3 copies a minute and 30 an hour. Google allows 60 writes a minute for each
+  person, and a save usually takes 2 to 6 of them.
+
 **Vizzy reading connected data.** `CONNECTORS_CHAT_ENABLED` lets Vizzy list a brand's connections and
 read them live (addon `vizzy`, and a Vizzy redeploy with its connector tools). Vizzy reads only the
 connections an admin lets it read, never changes one, and every number it gives has its meaning.

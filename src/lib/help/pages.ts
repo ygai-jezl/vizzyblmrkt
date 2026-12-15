@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -44,7 +44,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
 }
 
 /**
@@ -79,6 +79,8 @@ export interface HelpBodyProps {
   roomQuestions?: boolean;
   /** Vizzy reads the data room and suggests changes for an admin to confirm (isRaiseRoomVizzyEnabled()). */
   roomVizzy?: boolean;
+  /** An admin picks a data room item's file from Google Drive, and the room checks it (isRoomDriveEnabled()). */
+  roomDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
   applicationsVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
@@ -131,6 +133,8 @@ export interface HelpBodyProps {
   workKeys?: boolean;
   /** Work's delivery line: where a task's pull requests are, from Building to On for users (isWorkDeliveryEnabled(), ADR-0038, a server switch, from the shell too). */
   workDelivery?: boolean;
+  /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
+  sitesKeys?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -158,6 +162,8 @@ export interface HelpBodyProps {
    * look for, and the fix pass (isRaiseNumbersEnabled(), a server switch: the drawer gets it from the admin shell).
    */
   raiseNumbers?: boolean;
+  /** Admins can save a deck version to Google Slides (isRaiseSlidesExportEnabled()). */
+  slidesExport?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -285,6 +291,13 @@ export const HELP_PAGES: HelpPage[] = [
     "launch",
     "Read the Page card: visits, sign-ups and the sign-up rate for each page and source, Your pages and Connect a page.",
     "sites_pages",
+  ),
+  page(
+    "build-in-antigravity",
+    "Build your page in Antigravity",
+    "launch",
+    "Build an idea's page in Antigravity with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
+    "editor_door",
   ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
@@ -426,6 +439,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // The Page card, Your pages and their checks (SITES_PAGES_ENABLED).
   if (p.onlyWhen === "sites_pages") return isSitesPagesEnabled();
   if (p.onlyWhen === "sites_looks") return isSitesLooksEnabled();
+  // Build in Antigravity on an idea's Page & widget tab (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
+  if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

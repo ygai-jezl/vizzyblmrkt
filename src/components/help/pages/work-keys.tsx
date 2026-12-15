@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
@@ -8,7 +10,7 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ANTIGRAVITY_REMOVE_LINES, connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -16,6 +18,7 @@ import {
   WORK_KEY_CALL_LIMITS,
   WORK_KEY_EXPIRY_DAYS,
   WORK_KEY_LIMITS,
+  WORK_KEY_PERMISSION_LABEL,
   WORK_KEY_REVOKE_LABEL,
   WORK_KEY_REVOKE_WHY,
   WORK_KEY_SCAN_PATTERN,
@@ -26,7 +29,7 @@ import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { REMOVED_WORDS, removedLabel } from "@/lib/work/sessions/scan";
-import { HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
+import { antigravityHookLine, HOOK_CLOUD_ENTRIES_LINE, HOOK_UNINSTALL_ANTIGRAVITY_LINE, HOOK_UNINSTALL_LINE, hookAlertTitle, hookOldLine, hookUpdateLine, TRANSCRIPT_COPY, TRANSCRIPT_LIMITS, TRANSCRIPT_MESSAGES, transcriptKeyOffLine, transcriptNoOwnersLine, transcriptOffLine, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
 
 /** A key's expiry as its row on Work keys says it, 6 days before: "expires in 6 days". */
 const EXPIRING_EXAMPLE = keyExpiryWords(
@@ -55,7 +58,7 @@ const orWords = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "
 const URLS = workKeyUrls("");
 const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URLS);
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled() }: HelpBodyProps = {}) {
   const claude = lines("claude_code");
   const cursor = lines("cursor");
   const other = lines("mcp_other");
@@ -110,8 +113,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         <li>
           Press <strong>{KEYS_PAGE_COPY.make}</strong>. Give it a <strong>{KEYS_PAGE_COPY.name}</strong>, such as Laptop, and
           pick the <strong>{KEYS_PAGE_COPY.app}</strong>: {WORK_KEY_APP_LABEL.claude_code}, {WORK_KEY_APP_LABEL.cursor},{" "}
+          {sitesKeys ? `${WORK_KEY_APP_LABEL.antigravity}, ` : ""}
           {WORK_KEY_APP_LABEL.mcp_other} or {KEYS_PAGE_COPY.scriptApp}.
         </li>
+        {sitesKeys ? (
+          <li>
+            Tick what the key opens under <strong>{KEYS_PAGE_COPY.opens}</strong>: <strong>{WORK_KEY_PERMISSION_LABEL.work}</strong>{" "}
+            ({KEYS_PAGE_COPY.opensWork.replace(/^Work: /, "")}), <strong>{WORK_KEY_PERMISSION_LABEL.sites}</strong> (
+            {KEYS_PAGE_COPY.opensSites.replace(/^Sites: /, "")}), or both. An {WORK_KEY_APP_LABEL.antigravity} key starts with{" "}
+            {WORK_KEY_PERMISSION_LABEL.sites} only, since building a page needs no more: tick {WORK_KEY_PERMISSION_LABEL.work} too if you
+            also plan your work in {WORK_KEY_APP_LABEL.antigravity}. The other apps start with {WORK_KEY_PERMISSION_LABEL.work} only. Keys
+            made before this open {WORK_KEY_PERMISSION_LABEL.work} only.
+          </li>
+        ) : null}
         <li>
           Pick the <strong>{KEYS_PAGE_COPY.access}</strong>: {WORK_KEY_ACCESS_LABEL.read_write} or{" "}
           {WORK_KEY_ACCESS_LABEL.read}. Then pick how long it lasts under <strong>{KEYS_PAGE_COPY.expires}</strong>:{" "}
@@ -172,6 +186,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
       <P>{script.intro}</P>
       <Code title="Terminal">{script.lines.join("\n")}</Code>
       <P>{script.note}</P>
+      {sitesKeys ? (
+        <>
+          <H3>{WORK_KEY_APP_LABEL.antigravity}</H3>
+          <P>
+            An {WORK_KEY_APP_LABEL.antigravity} key&apos;s lines are one block: they install the YouGrow plugin and add both servers to
+            Antigravity with <C>agy mcp add</C>, with the key in Antigravity&apos;s own settings, so there&apos;s nothing to fill in
+            inside Antigravity. A server the key doesn&apos;t open lists no tools there and says why, so a key with only{" "}
+            {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The lines use https for every address except your own
+            computer&apos;s. What they do and what the editor can do are in{" "}
+            <Open href="/help/build-in-antigravity#setup">Build your page in Antigravity</Open>.
+          </P>
+        </>
+      ) : null}
       <P>
         Then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
         and when it expires. The tools, the reads for scripts and their errors are in{" "}
@@ -238,6 +265,13 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           out of a task unless the agent asks for them, and then they come back quoted.
         </li>
         <li>No call runs an AI model, so keys use none of your AI credits.</li>
+        {sitesKeys ? (
+          <li>
+            A key with {WORK_KEY_PERMISSION_LABEL.sites} ticked also opens YouGrow&apos;s tools for building a page in your own AI
+            editor, and only those of the brand you made it in. What they read and the two things they can do are in{" "}
+            <Open href="/help/build-in-antigravity#can">Build your page in Antigravity</Open>.
+          </li>
+        ) : null}
       </UL>
 
       <H2 id="plans">Plans and approvals</H2>
@@ -351,7 +385,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         computer is kept as a coding session: its name, who ran it, the repo and branch, its pull requests and commits, the line
         to resume it, Claude Code&apos;s summaries when it compacts, and its closing note. Tom builds Hearth Bakery&apos;s order site two
         days a week, so every chat he has about #42 Order cut-off time on the website stays on #42. A session records; it
-        approves, closes and builds nothing. Keys for Cursor, other MCP apps and scripts record none for now.
+        approves, closes and builds nothing.{" "}
+        {sitesKeys ? (
+          <>
+            An {WORK_KEY_APP_LABEL.antigravity} key with {WORK_KEY_PERMISSION_LABEL.work} ticked records each Antigravity
+            conversation the same way, without a transcript: see Record Antigravity conversations below.{" "}
+          </>
+        ) : null}
+        Keys for Cursor, other MCP apps and scripts record none for now.
       </P>
       <H3>Record the chats on your computer</H3>
       <P>
@@ -382,6 +423,44 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
         Whatever goes wrong, the hook ends quietly and the chat carries on. To take it off your computer, with its key:{" "}
         <C>{HOOK_UNINSTALL_LINE}</C>. To update it, run the install line again.
       </P>
+      {sitesKeys ? (
+        <>
+          <H3>Record Antigravity conversations</H3>
+          <P>
+            For an {WORK_KEY_APP_LABEL.antigravity} key with {WORK_KEY_PERMISSION_LABEL.work} ticked and{" "}
+            <strong>{SESSION_COPY.record}</strong> on, the {WORK_KEY_APP_LABEL.antigravity} lines end with one more line:{" "}
+            <C>{antigravityHookLine("https://your-yougrow-address")}</C>. It checks the key with Work, asks first, and keeps the
+            key in your system keychain, or a private file where there is none, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
+            hooks run it (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
+          </P>
+          <UL>
+            <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>
+            <li>
+              When the agent stops with nothing left running, it sends the number of turns and the new commits, and the session
+              waits for you. Antigravity runs no hook when you write again and never says a conversation closed, so on Today it
+              shows Doing when it starts, then Waiting from the agent&apos;s first stop, with when it last stopped, until a closing
+              note or Close ends it. Work tools the agent calls in later turns land on the session when it is the only one your
+              key used in the last 2 hours; otherwise the agent passes the session&apos;s id, as the chat&apos;s first lines ask.
+            </li>
+            <li>
+              It keeps no transcript, summary or chat name, and says nothing about what the chat is doing now: Antigravity runs no
+              hook when you write again. A subagent&apos;s conversation counts as part of the one that started it.
+            </li>
+            <li>Work records Antigravity conversations only while your copy of YouGrow has the Sites tools on.</li>
+          </UL>
+          <P>
+            To stop recording, with the key the hook keeps: <C>{HOOK_UNINSTALL_ANTIGRAVITY_LINE}</C>. The Claude Code hook stays,
+            and the YouGrow tools keep working in Antigravity. To take those off too, with their key:{" "}
+            {ANTIGRAVITY_REMOVE_LINES.map((l, i) => (
+              <span key={l}>
+                {i > 0 ? ", " : ""}
+                <C>{l}</C>
+              </span>
+            ))}
+            .
+          </P>
+        </>
+      ) : null}
       <H3>Claude Code on the web</H3>
       <P>
         Your own settings don&apos;t reach a cloud session. To record those, commit the hooks that{" "}
@@ -637,6 +716,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [WORK_KEY_MESSAGES.account_disabled, "Whoever runs your copy of YouGrow turns the account back on, or a teammate makes a key of their own."],
           [WORK_KEY_MESSAGES.brand_unavailable, "Make a key in a brand you can open, or ask whoever runs your copy of YouGrow about the brand."],
           [KEY_CALL_MESSAGES.work_off, <>Whoever runs your copy of YouGrow turns on <C>WORK_KEYS_ENABLED</C>.</>],
+          ...(sitesKeys
+            ? ([
+                [KEY_CALL_MESSAGES.no_work, `Make a key with ${WORK_KEY_PERMISSION_LABEL.work} ticked on Work keys, and connect it in place of this one.`],
+                [KEY_CALL_MESSAGES.no_sites, `Make a key with ${WORK_KEY_PERMISSION_LABEL.sites} ticked on Work keys, and connect it in place of this one.`],
+              ] as Array<[string, string]>)
+            : []),
           [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],
@@ -653,6 +738,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled() }: HelpB
           [STOPPED_LINES.key_revoked, "Make a new key on Work keys and run its lines again on that computer."],
           [STOPPED_LINES.read_only, "Make a Claude Code key with Read and write back, and Record coding sessions ticked."],
           [STOPPED_LINES.sessions_off, "Make a key with Record coding sessions ticked, and revoke the old one."],
+          ...(sitesKeys ? ([[STOPPED_LINES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>]] as Array<[string, ReactNode]>) : []),
           [KEY_CALL_MESSAGES.sessions_at_once, "Nothing to do: Work records the next chat once one of the others ends."],
           [KEY_CALL_MESSAGES.session_unknown, "Your agent's Work tools often use an older key, or another copy, than the hook that recorded the chat. Run your newest Claude Code key's lines again on that computer, then start a new chat."],
           [WORK_MESSAGES.session_tasks_full, "Unlink the session from a task it no longer works on, on that task."],

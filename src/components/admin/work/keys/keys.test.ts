@@ -18,7 +18,7 @@ vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
 const { KeysPage } = await import("./KeysPage");
 const { KeyShownOnce } = await import("./KeyShownOnce");
 const { KeyList } = await import("./KeyList");
-const { MakeKeyFields, accessFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
+const { MakeKeyFields, accessFor, appsFor, permissionsFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
 const { TranscriptsSetting } = await import("./TranscriptsSetting");
 const { RevokeWhy } = await import("./RevokeDialog");
 const { loginPath } = await import("../../LogoutButton");
@@ -50,6 +50,7 @@ const facts = {
   readOnly: null,
   expiryDays: [30, 90, 365] as const,
   defaultExpiryDays: 90,
+  sites: false,
 };
 const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
   page: { name: "Lumen", brand: { id: "ten_lumen", name: "Lumen Notes" }, intro: WORK_KEY_LINES.intro, everyone: { scope: "organisation", leavers: WORK_KEY_LINES.leavers, otherBrands: null }, ...facts },
@@ -142,6 +143,33 @@ describe("making a key", () => {
     expect(recordsFor({ app: "claude_code", access: "read_write" }, false)).toBeNull();
     const cursor = html(createElement(MakeKeyFields, { facts, form: { name: "", app: "cursor", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
     expect(cursor).not.toContain("Record coding sessions");
+  });
+
+  it("offers Antigravity and what the key opens only while the Sites tools are on", () => {
+    const form = { name: "", app: "claude_code" as const, access: "read_write" as const, expiresInDays: 90 };
+    const off = html(createElement(MakeKeyFields, { facts, form, onChange: () => {} }));
+    expect(off).not.toContain("Antigravity");
+    expect(off).not.toContain(KEYS_PAGE_COPY.opens);
+    const on = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form, onChange: () => {} }));
+    expect(on).toContain("Antigravity");
+    expect(on).toContain(KEYS_PAGE_COPY.opens);
+    expect(on).toContain(KEYS_PAGE_COPY.opensWork);
+    expect(on).toContain(KEYS_PAGE_COPY.opensSites.replace(/'/g, "&#x27;"));
+    expect(appsFor(false)).not.toContain("antigravity");
+    expect(appsFor(true)).toContain("antigravity");
+    expect(permissionsFor(form, false)).toBeNull();
+    expect(permissionsFor(form, true)).toEqual(["work"]);
+    expect(permissionsFor({ app: "antigravity" }, true)).toEqual(["sites"]);
+    expect(permissionsFor({ app: "antigravity", permissions: ["sites", "work"] }, true)).toEqual(["work", "sites"]);
+    const none = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { ...form, permissions: [] }, onChange: () => {} }));
+    expect(none).toContain(KEYS_PAGE_COPY.opensNone);
+    // A key that doesn't open Work records no coding sessions.
+    expect(recordsFor({ ...form, permissions: ["sites"] }, true)).toBeNull();
+    // An Antigravity key opens Sites alone until Work is ticked; then it may record, never keep transcripts.
+    expect(recordsFor({ ...form, app: "antigravity" }, true)).toBeNull();
+    expect(recordsFor({ ...form, app: "antigravity", permissions: ["work", "sites"] }, true)).toBe(true);
+    expect(transcriptsFor({ ...form, app: "antigravity", permissions: ["work", "sites"] }, { writeBack: true, transcripts: { keysMayKeep: true, keyHint: "" } })).toBeNull();
+    expect(html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { ...form, permissions: ["sites"] }, onChange: () => {} }))).not.toContain("Record coding sessions");
   });
 
   it("offers Keep full transcripts, ticked, only where the organisation keeps them and the key records sessions", () => {
@@ -246,13 +274,25 @@ describe("a key shown once", () => {
     const { token } = newWorkKey();
     const records = html(createElement(KeyShownOnce, { token, app: "claude_code", urls, records: true }));
     expect(records).toContain("  export YOUGROW_WORK_KEY");
-    expect(records).toContain("  npx -y @yougrowai/node@0.6.2 work-hook install https://app.lumen.example");
+    expect(records).toContain("  npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
     // The block ends the key's life in the terminal, so there is no unset line.
     expect(records).not.toContain("unset YOUGROW_WORK_KEY");
     expect(records).not.toContain(token);
     const none = html(createElement(KeyShownOnce, { token, app: "claude_code", urls }));
     expect(none).not.toContain("work-hook install");
     expect(none).not.toContain("export YOUGROW_WORK_KEY");
+  });
+
+  it("shows Antigravity's lines only for an Antigravity key: they replace both of its YouGrow servers", () => {
+    const { token } = newWorkKey();
+    const withPlugin = { ...urls, plugin: "https://github.com/acme/yougrow/tree/main/plugins/yougrow" };
+    const claude = html(createElement(KeyShownOnce, { token, app: "claude_code", urls: withPlugin }));
+    expect(claude).not.toContain(">Antigravity</button>");
+    expect(claude).not.toContain("agy mcp add");
+    const ag = html(createElement(KeyShownOnce, { token, app: "antigravity", urls: withPlugin }));
+    expect(ag).toContain(">Antigravity</button>");
+    expect(ag).toContain("agy mcp add --header &quot;Authorization: Bearer $YOUGROW_WORK_KEY&quot; yougrow-sites");
+    expect(ag).not.toContain(token);
   });
 
   it("opens on the tab for the key's app", () => {

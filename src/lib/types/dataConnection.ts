@@ -198,10 +198,15 @@ export const DataConnectionSchema = z.object({
   label: z.string(),
   /**
    * What was connected, not secret: a zone id, a site. Empty after a sign in until an admin picks
-   * which site or property it reads; nothing is read until then.
+   * which site or property it reads; nothing is read until then. On a files connection (Google
+   * Drive and Slides), the signer's Google id, with their Google address as its label; Disconnect
+   * and the purge clear both.
    */
   account: z.string(),
-  /** The admin who connected. Kept for the record; gives no extra rights. */
+  /**
+   * The admin who connected. Kept for the record; gives no extra rights, except on a files
+   * connection: there it is whoever signed in last, the only admin who opens its Picker.
+   */
   ownerUid: z.string(),
   grants: z.array(ConnectionGrantSchema),
   /**

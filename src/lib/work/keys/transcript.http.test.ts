@@ -8,6 +8,7 @@ import { storedKey } from "../testing/keys";
 import { agentId } from "../testing/sessions";
 import { makeWorld, T0, type World } from "../testing/world";
 import { __resetWorkKeyCaches } from "./auth";
+import { KEY_CALL_MESSAGES } from "./words";
 import { handleWorkMcp, handleWorkRead, handleWorkSessionEvent, handleWorkTranscriptPart, type WorkKeyHttpDeps } from "./http";
 
 // The hook's transcript door (PUT /api/v2/work/sessions/{id}/transcript/{part}, K's Work slice,
@@ -125,6 +126,16 @@ describe("the transcript door", () => {
     expect(await json(await handleWorkTranscriptPart(put(gzipSync(line("x"))).req, "ws_nosuchsessionaaaaaaa", "1", deps))).toMatchObject({ error: "session_unknown" });
     header = (await storedKey(w.control, NINA, LUMEN_US, { sessions: false })).header;
     expect(await json(await handleWorkTranscriptPart(put(gzipSync(line("x"))).req, session, "1", deps))).toMatchObject({ error: "sessions_off" });
+  });
+
+  it("refuses an Antigravity key's part, keeping nothing: its chats are recorded without a transcript", async () => {
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    header = (await storedKey(w.control, NINA, LUMEN_US, { app: "antigravity", permissions: ["work", "sites"], transcripts: true })).header;
+    const r = put(gzipSync(line("x")));
+    const answer = await handleWorkTranscriptPart(r.req, session, "1", deps);
+    expect(answer.status).toBe(403);
+    expect(await json(answer)).toMatchObject({ error: "transcripts_app", message: KEY_CALL_MESSAGES.transcripts_app });
+    expect(r.pulled()).toBe(0);
   });
 
   it("answers 404 while Work keys are off, before reading the key", async () => {

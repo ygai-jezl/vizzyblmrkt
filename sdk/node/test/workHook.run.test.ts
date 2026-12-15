@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { join } from "node:path";
 import { appendFileSync, writeFileSync } from "node:fs";
-import { cloudAddress, whereOf } from "../src/workHook/events.js";
-import { copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
-import { keepNotice, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
+import { cloudAddress, parseAntigravityInput, whereOf } from "../src/workHook/events.js";
+import { antigravityOutput, copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
+import { keepNotice, pathsFor, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
 import { MADE_UP, SESSION_ID } from "./scan-vectors";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, noGit, started, tempHome, WORK_SESSION, type RunCall, type Sent, type TempHome } from "./workHook.helpers";
 
@@ -54,6 +54,7 @@ function installed(o: { config?: boolean } = {}): Setup {
       const flushes: number[] = [];
       const statusSenders: number[] = [];
       const d: RunDeps = {
+        app: "claude_code",
         paths: h.paths,
         env,
         now: () => now,
@@ -586,5 +587,119 @@ describe("what the chat is doing now", () => {
     await runHookEvent("prompt", "installed", deps({ now: 1_010_000 }).d);
     await runHookEvent("end", "installed", deps({ input: { reason: "prompt_input_exit" }, now: 1_011_000 }).d);
     expect(readState(h.paths, SESSION_ID)).toMatchObject({ statusDue: null, statusSent: null });
+  });
+});
+
+describe("Antigravity conversations, through the YouGrow plugin's hooks (website builder slice 4)", () => {
+  const CONVERSATION = "3b5f8e2a-9c41-4d7e-b6a0-000000000007";
+
+  /** An Antigravity hook installed beside nothing else, its key in its own private file. */
+  function antigravity(o: { config?: boolean } = {}) {
+    const h = tempHome();
+    home = h;
+    const paths = pathsFor(h.home, "antigravity");
+    if (o.config !== false) {
+      writeConfig(paths, { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-12-14T09:00:00.000Z", version: "0.7.0" });
+      writeFileAtomic(paths.keyFile, `${madeUpWorkKey()}\n`);
+    }
+    const deps = (input: Record<string, unknown>, a: (r: Sent) => ReturnType<typeof started> = () => started(), run: RunDeps["run"] = noGit) => {
+      const work = fakeWork(a);
+      const printed: string[] = [];
+      const flushes: number[] = [];
+      const d: RunDeps = {
+        app: "antigravity",
+        paths,
+        env: {},
+        now: () => 1_000_000,
+        readInput: async () => JSON.stringify({ conversationId: CONVERSATION, rootConversationId: CONVERSATION, workspacePaths: [join(h.home, "orders-site")], cwd: join(h.home, "orders-site", "src"), transcriptPath: join(h.home, "t.jsonl"), modelName: "gemini-3-pro", hookEventName: "x", ...input }),
+        print: (t) => printed.push(t),
+        request: work.request,
+        run,
+        spawnFlush: () => flushes.push(1),
+        spawnStatus: () => flushes.push(2),
+      };
+      return { d, sent: work.sent, printed, flushes };
+    };
+    return { h, paths, deps };
+  }
+
+  it("starts a session from SessionStart, with the workspace's folder, and prints Work's lines as one JSON step", async () => {
+    const { h, paths, deps } = antigravity();
+    const r = deps({ hookEventName: "SessionStart" }, () => started(), git().run);
+    await runHookEvent("start", "installed", r.d);
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]!.json).toEqual({
+      v: 1,
+      event: "start",
+      agentSessionId: CONVERSATION,
+      source: "startup",
+      model: "gemini-3-pro",
+      where: "local",
+      repo: { provider: "github", name: "hearth-example/orders-site" },
+      branch: "feat/work-42-order-cutoff",
+      head: HEAD,
+      folder: "orders-site",
+    });
+    expect(r.printed).toHaveLength(1);
+    expect(JSON.parse(r.printed[0]!)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: `This chat is recorded in Work as session ${WORK_SESSION} for Work task 42, Order cut-off time on the website.` } }] });
+    expect(r.flushes).toEqual([]);
+    expect(readState(paths, CONVERSATION)).toMatchObject({ session: WORK_SESSION, transcriptPath: null });
+    expect(paths.sessions).toBe(join(h.home, ".yougrow", "sessions-antigravity"));
+  });
+
+  it("sends the stop and the end only once the agent is fully idle, with no status and no transcript", async () => {
+    const { deps } = antigravity();
+    await runHookEvent("start", "installed", deps({}).d);
+    const busy = deps({ hookEventName: "Stop", fullyIdle: false });
+    await runHookEvent("stop", "installed", busy.d);
+    expect(busy.sent).toEqual([]);
+    const idle = deps({ hookEventName: "Stop", fullyIdle: true, terminationReason: "done" });
+    await runHookEvent("stop", "installed", idle.d);
+    // Antigravity has no SessionEnd: each idle stop ends the session, so it waits for its person.
+    expect(idle.sent.map((s) => [s.method, s.json?.event])).toEqual([["POST", "stop"], ["POST", "end"]]);
+    expect(idle.sent[0]!.json).not.toHaveProperty("status");
+    expect(idle.sent[1]!.json).toEqual({ v: 1, event: "end", agentSessionId: CONVERSATION, reason: "other" });
+    expect(idle.printed).toEqual([]);
+    expect(idle.flushes).toEqual([]);
+    // The next turn's stop, within the minute, still goes, so its commits are never left behind.
+    const again = deps({ hookEventName: "Stop", fullyIdle: true });
+    await runHookEvent("stop", "installed", again.d);
+    expect(again.sent.map((s) => s.json?.event)).toEqual(["stop", "end"]);
+  });
+
+  it("sends nothing for a subagent's conversation, a bad id, another event, or without its own install", async () => {
+    const { deps } = antigravity();
+    for (const input of [{ rootConversationId: "9d2e4c61-0000-4000-8000-000000000001" }, { conversationId: "short" }, { conversationId: 42 }]) {
+      const r = deps(input);
+      await runHookEvent("start", "installed", r.d);
+      expect(r.sent).toEqual([]);
+      expect(r.printed).toEqual([]);
+    }
+    for (const event of ["precompact", "compact", "end", "prompt", "notify", "failure", "flush", "status"] as const) {
+      const r = deps({ fullyIdle: true });
+      await runHookEvent(event, "installed", r.d);
+      expect(r.sent).toEqual([]);
+    }
+    const run = deps({});
+    await runHookEvent("start", "run", run.d);
+    expect(run.sent).toEqual([]);
+
+    // A Claude Code install alone records nothing from Antigravity.
+    const only = antigravity({ config: false });
+    writeConfig(pathsFor(only.h.home), { v: 1, url: COPY, store: "file", account: "app.hearth.example", installedAt: "2026-12-14T09:00:00.000Z", version: "0.7.0" });
+    writeFileAtomic(pathsFor(only.h.home).keyFile, `${madeUpWorkKey()}\n`);
+    const none = only.deps({});
+    await runHookEvent("start", "installed", none.d);
+    expect(none.sent).toEqual([]);
+  });
+
+  it("reads a relative workspace or cwd as no folder, and prints {} when there is nothing to say", async () => {
+    expect(parseAntigravityInput(JSON.stringify({ conversationId: CONVERSATION, workspacePaths: ["orders-site"], cwd: "src" }))).toMatchObject({ sessionId: CONVERSATION, cwd: null, transcriptPath: null, fullyIdle: false });
+    expect(parseAntigravityInput("not json")).toBeNull();
+    expect(antigravityOutput(null)).toBe("{}");
+    const { deps } = antigravity();
+    const quiet = deps({}, () => answer(201, { session: WORK_SESSION }));
+    await runHookEvent("start", "installed", quiet.d);
+    expect(quiet.printed).toEqual([]);
   });
 });

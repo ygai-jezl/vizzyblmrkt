@@ -13,7 +13,7 @@ import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
-import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { ownFilesConnections } from "@/lib/connectors/files";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
 import { roomView } from "@/lib/raise/room/types";
@@ -91,6 +91,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
           vizzy={isRaiseRoomVizzyEnabled()}
           drive={driveOn ? { mine, now: new Date().toISOString() } : undefined}
           now={new Date().toISOString()}
+          views={isRoomViewsEnabled()}
           viewsPeople={isRoomViewsPeopleEnabled()}
         />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}

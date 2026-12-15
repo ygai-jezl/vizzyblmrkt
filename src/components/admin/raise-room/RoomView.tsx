@@ -22,7 +22,7 @@ import {
   fileLine,
   roomMessage,
   shortDay,
-  viewsLines,
+  viewsItemLines,
 } from "@/lib/raise/room/words";
 
 /**
@@ -41,7 +41,8 @@ import {
  *
  * With RAISE_ROOM_VIEWS_ENABLED, under an item whose link is one of the brand's Papermark links: how
  * often and by how many people it was opened, and with personal data on the brand's own people who
- * opened it by name, then how many more; when it was checked, with Check again for admins.
+ * opened it by name, then how many more; what the last try that couldn't finish found; when it was
+ * checked, or Not checked yet, with Check again for admins.
  */
 
 /** Pick from Drive on the Room tab: the admin's own Google Drive and Slides connections, and the server's time for "3 hours ago". */
@@ -114,6 +115,7 @@ export function RoomView({
   vizzy = false,
   drive,
   now,
+  views = false,
   viewsPeople = false,
 }: {
   initial: Room;
@@ -127,6 +129,8 @@ export function RoomView({
   drive?: RoomDrive;
   /** The server's time, for "2 days ago" before the page loads. */
   now?: string;
+  /** Who opened a Papermark item's link (isRoomViewsEnabled): a Papermark item shows its check, or Not checked yet. */
+  views?: boolean;
   /** Who opened a Papermark item's link names the brand's own people (isRoomViewsPeopleEnabled). */
   viewsPeople?: boolean;
 }) {
@@ -289,7 +293,9 @@ export function RoomView({
                       : null}
                   </div>
                   {drive && item.file ? <FileLines file={item.file} nowMs={nowMs} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "check", id: item.id }, item.id)} /> : null}
-                  {item.views ? <ViewsLines views={item.views} nowMs={nowMs} people={viewsPeople} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "views", id: item.id }, item.id)} /> : null}
+                  {views && item.where === "papermark" && item.link ? (
+                    <ViewsLines item={item} nowMs={nowMs} people={viewsPeople} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "views", id: item.id }, item.id)} />
+                  ) : null}
                   {(() => {
                     const s = waiting.get(item.id);
                     if (!s) return null;
@@ -489,9 +495,9 @@ function FileLines({ file, nowMs, busy, canCheck, onCheck }: { file: NonNullable
   );
 }
 
-/** Under a Papermark item: what Papermark last said about its link, who opened it, and when it was checked. */
-function ViewsLines({ views, nowMs, people, busy, canCheck, onCheck }: { views: NonNullable<RoomItemView["views"]>; nowMs: number; people: boolean; busy: boolean; canCheck: boolean; onCheck: () => void }) {
-  const lines = viewsLines(views, nowMs, people);
+/** Under a Papermark item: what Papermark last said about its link, who opened it, what the last try found, and when, or Not checked yet. */
+function ViewsLines({ item, nowMs, people, busy, canCheck, onCheck }: { item: Pick<RoomItemView, "views" | "viewsTried">; nowMs: number; people: boolean; busy: boolean; canCheck: boolean; onCheck: () => void }) {
+  const { lines, when } = viewsItemLines(item, nowMs, people);
   return (
     <div className="mt-1 space-y-0.5 text-xs">
       {lines.map((line, i) => (
@@ -500,7 +506,9 @@ function ViewsLines({ views, nowMs, people, busy, canCheck, onCheck }: { views: 
         </p>
       ))}
       <p className="flex flex-wrap items-center gap-x-2 text-neutral-500">
-        <span>{VW.checked(agoWords(views.at, nowMs))}</span>
+        {when.map((w) => (
+          <span key={w}>{w}</span>
+        ))}
         {canCheck ? (
           <button type="button" className="text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy} onClick={onCheck}>
             {VW.checkAgain}

@@ -86,6 +86,22 @@ describe("deleteLaunch", () => {
     expect(db.raw("launch_pages", "lp:camp2:0123456789abcdef")).toBeDefined();
   });
 
+  it("removes the idea's page made from blocks and its versions, and counts them", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("site_pages", "camp1", { tenantId: "ten_A", campaignId: "camp1", liveVersion: 2 });
+    db.seed("site_page_versions", "camp1_v1", { tenantId: "ten_A", campaignId: "camp1", number: 1 });
+    db.seed("site_page_versions", "camp1_v2", { tenantId: "ten_A", campaignId: "camp1", number: 2 });
+    db.seed("site_pages", "camp2", { tenantId: "ten_A", campaignId: "camp2", liveVersion: 1 });
+    db.seed("site_page_versions", "camp2_v1", { tenantId: "ten_A", campaignId: "camp2", number: 1 });
+    const result = await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ sitePages: 1, sitePageVersions: 2 });
+    expect(db.raw("site_pages", "camp1")).toBeUndefined();
+    expect(db.raw("site_page_versions", "camp1_v2")).toBeUndefined();
+    expect(db.raw("site_pages", "camp2")).toBeDefined();
+    expect(db.raw("site_page_versions", "camp2_v1")).toBeDefined();
+  });
+
   it("also purges the launch's invites and invite waves, and counts them", async () => {
     const db = new FakeFirestore();
     seedLaunch(db, "ten_A", "camp1");

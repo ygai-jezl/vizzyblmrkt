@@ -247,7 +247,8 @@ export async function finishMcpSignIn(
       [ACCESS_SLOT]: sealConnectorSecret(ctx.tenantId, id, ACCESS_SLOT, tokens.accessToken, now),
       [REFRESH_SLOT]: sealConnectorSecret(ctx.tenantId, id, REFRESH_SLOT, refreshToken, now),
     },
-    oauth: grant,
+    // Whether the account's id is a number goes with it, so calls fill it as the tool gave it.
+    oauth: checked.accountIsNumber ? { ...grant, accountIsNumber: true as const } : grant,
     tokenExpiresAt: tokens.expiresAt,
     refresh: { leaseId: null, leaseUntil: null },
     health: healthyAt(now),

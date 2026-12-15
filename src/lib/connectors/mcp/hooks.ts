@@ -1,5 +1,5 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
 import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
@@ -80,20 +80,26 @@ const accountOf = (v: unknown) => keyText(v)?.toLowerCase().slice(0, 200) ?? nul
 /** The most accounts one sign in lists for the picker. */
 const MAX_ACCOUNTS = 200;
 
-/** The accounts a sign in can read, from its accounts tool: each by its exact id (one line) and its name. */
-async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; more: boolean } | HookFailure> {
+/**
+ * The accounts a sign in can read, from its accounts tool: each by its exact id (one line) and its
+ * name, and which ids the tool gave as numbers, so calls fill those as numbers.
+ */
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; more: boolean; numbers: ReadonlySet<string> } | HookFailure> {
   const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
   if (!r.ok) return r;
   const rows = valueAt(resultData(r.result), spec.rows);
   if (!Array.isArray(rows)) return failed("bad_response");
   const accounts: ConnectorAccount[] = [];
+  const numbers = new Set<string>();
   for (const row of rows) {
-    const id = keyText(valueAt(row, spec.id));
+    const raw = valueAt(row, spec.id);
+    const id = keyText(raw);
     if (!id || id.length > 200 || accounts.some((a) => a.id === id)) continue;
+    if (typeof raw === "number" && Number.isSafeInteger(raw)) numbers.add(id);
     const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
     accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
   }
-  return { ok: true, accounts: accounts.slice(0, MAX_ACCOUNTS), more: accounts.length > MAX_ACCOUNTS };
+  return { ok: true, accounts: accounts.slice(0, MAX_ACCOUNTS), more: accounts.length > MAX_ACCOUNTS, numbers };
 }
 
 export const mcpAccounts: AccountsHook = async (input, deps) => {
@@ -101,7 +107,10 @@ export const mcpAccounts: AccountsHook = async (input, deps) => {
   const target = targetOf(input);
   const spec = method?.auth.kind === "oauth" ? method.auth.accounts : undefined;
   if (!spec || !target) return failed("query_refused");
-  return withMcpSession(target, deps, (session) => accountsIn(session, spec));
+  return withMcpSession(target, deps, async (session) => {
+    const r = await accountsIn(session, spec);
+    return r.ok ? { ok: true as const, accounts: r.accounts, more: r.more } : r;
+  });
 };
 
 export const mcpVerify: VerifyHook = async (input, deps) => {
@@ -125,10 +134,12 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
       if (!accounts.ok) return accounts;
       if (input.account) {
         const found = accounts.accounts.find((a) => a.id === input.account);
-        return found ? { ok: true as const, account: found.id, label: found.label } : failed("account_refused");
+        return found ? { ok: true as const, account: found.id, label: found.label, ...(accounts.numbers.has(found.id) ? { accountIsNumber: true as const } : {}) } : failed("account_refused");
       }
       const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
-      return only ? { ok: true as const, account: only.id, label: only.label } : { ok: true as const, account: "" };
+      return only
+        ? { ok: true as const, account: only.id, label: only.label, ...(accounts.numbers.has(only.id) ? { accountIsNumber: true as const } : {}) }
+        : { ok: true as const, account: "" };
     }
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
@@ -162,16 +173,25 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
   };
 }
 
+/**
+ * The account as a call fills it: a number when an MCP sign in's accounts tool listed it as one
+ * (so a tool that takes a numeric id gets one), else the text kept on the connection.
+ */
+export function accountFill(input: Pick<HookInput, "account" | "connection">): string | number {
+  const n = Number(input.account);
+  return input.connection.oauth?.accountIsNumber && input.account !== "" && Number.isSafeInteger(n) && String(n) === input.account ? n : input.account;
+}
+
 /** The fills a read offers: its days and their first and last moments, its rows, the account, the page and the provider's id. */
-function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC", id?: string): FillValues {
-  const pageUrl = pageUrlOf(account, page);
+function fillsFor(input: Pick<HookInput, "account" | "connection">, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC", id?: string): FillValues {
+  const pageUrl = pageUrlOf(input.account, page);
   return {
     from,
     to,
     fromTime: dayStartInstant(from, timeZone),
     toTime: dayEndInstant(to, timeZone),
     limit: Math.min(limit, LIVE_LIMITS.maxRows),
-    account,
+    account: accountFill(input),
     ...(page ? { page } : {}),
     ...(pageUrl ? { pageUrl } : {}),
     ...(id ? { id } : {}),
@@ -323,7 +343,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
   const limit = Math.min(query.limit, rowsCapOf(stream));
-  const args = callArgs(block, fillsFor(input.account, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
+  const args = callArgs(block, fillsFor(input, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
   if (!args) return failed("query_refused");
 
   // One session: the stream's call (page by page for a list with a cursor), the account's currency
@@ -380,7 +400,7 @@ export const mcpCollect: CollectHook = async (input, deps) => {
   const sorted = plan.map((p) => p.day).sort();
   const from = sorted[0]!;
   const to = sorted.at(-1)!;
-  const args = callArgs(block, fillsFor(input.account, from, to, daysIn(from, to), undefined, zone));
+  const args = callArgs(block, fillsFor(input, from, to, daysIn(from, to), undefined, zone));
   if (!args) return { ...base, failure: failed("query_refused") };
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));

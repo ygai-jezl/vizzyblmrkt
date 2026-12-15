@@ -1179,7 +1179,11 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
       const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease, ...(label ? { label } : {}) });
       leased = planned?.kind === "leased";
       erase = planned?.kind === "plan" ? planned.erase : null;
-      return planned?.kind === "plan" ? planned.plan : null;
+      if (planned?.kind !== "plan") return null;
+      // An MCP sign in keeps whether the picked account's id is a number, so calls fill it as the tool gave it.
+      if (cur.method !== "mcp_oauth" || !cur.oauth) return planned.plan;
+      const { accountIsNumber: _was, ...grant } = cur.oauth;
+      return { ...planned.plan, patch: { ...planned.plan.patch, oauth: checked.accountIsNumber ? { ...grant, accountIsNumber: true as const } : grant } };
     },
     deps.db,
   );

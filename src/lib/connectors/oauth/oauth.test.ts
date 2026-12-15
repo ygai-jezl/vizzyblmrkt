@@ -202,6 +202,40 @@ describe("signing in", () => {
     expect((call.params.arguments as Record<string, unknown>).company).toBe("Cmp_2");
   });
 
+  it("fills a company the accounts tool lists by a number as a number, and one listed as text as text", async () => {
+    const companies = [
+      { id: 4021, name: "One Ltd" },
+      { id: "0042", name: "Two Ltd" },
+    ];
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), list_companies: () => ({ companies }) } }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    const companyOfLastRead = async () => {
+      await readLiveFor(A, adminA, id, { stream: "daily", period: "last_7_days" }, deps(s));
+      const call = s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "history").at(-1)!;
+      return (call.params.arguments as Record<string, unknown>).company;
+    };
+    expect(await pickAccount(A, adminA, id, { account: "4021" }, deps(s))).toMatchObject({ ok: true });
+    expect((await load(A, id)).oauth).toMatchObject({ accountIsNumber: true });
+    expect(await companyOfLastRead()).toBe(4021);
+    // A text id that looks like a number stays text, leading zero and all.
+    expect(await pickAccount(A, adminA, id, { account: "0042" }, deps(s))).toMatchObject({ ok: true });
+    expect((await load(A, id)).oauth?.accountIsNumber).toBeUndefined();
+    expect(await companyOfLastRead()).toBe("0042");
+  });
+
+  it("keeps a numeric company a number when it is the only one, and on a sign in again", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), list_companies: () => ({ companies: [{ id: 77, name: "One Ltd" }] }) } }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    expect(await load(A, id)).toMatchObject({ account: "77", oauth: { accountIsNumber: true } });
+    expect((await signIn(A, adminA, s, { body: { connectionId: id } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect((await load(A, id)).oauth).toMatchObject({ accountIsNumber: true });
+    await readLiveFor(A, adminA, id, { stream: "daily", period: "last_7_days" }, deps(s));
+    const call = s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "history").at(-1)!;
+    expect((call.params.arguments as Record<string, unknown>).company).toBe(77);
+  });
+
   it("takes the only company by itself", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
     await signIn(A, adminA, s);

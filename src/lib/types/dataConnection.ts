@@ -216,6 +216,8 @@ export const McpOAuthGrantSchema = z
     resource: z.string().url().max(500),
     redirectUri: z.string().url().max(500),
     issRequired: z.boolean(),
+    /** The account picked was a number in the accounts tool's answer, so each call fills it as a number. */
+    accountIsNumber: z.literal(true).optional(),
   })
   .strict();
 export type McpOAuthGrant = z.infer<typeof McpOAuthGrantSchema>;

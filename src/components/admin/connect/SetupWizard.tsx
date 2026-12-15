@@ -34,7 +34,7 @@ export function SetupWizard({
   open: boolean;
   kind: "custom" | "sandbox";
   /** Connecting another environment of an existing product (nav v2 phase 3). */
-  preset?: { name: string; environment: "staging" | "production" } | null;
+  preset?: { name: string; environment: "staging" | "production"; builtWith?: "base44" } | null;
   /**
    * Set while BASE44_CONNECT_ENABLED is on: the name step asks how the app is built. `ai` while
    * BASE44_MCP_ENABLED is on too: the Base44 step offers a key for Base44's AI.
@@ -63,7 +63,7 @@ export function SetupWizard({
       setError(null);
       setCreated(null);
       setStored(false);
-      setBuilt("other");
+      setBuilt(preset?.builtWith === "base44" ? "base44" : "other");
     }
   }, [open, kind, preset]);
 

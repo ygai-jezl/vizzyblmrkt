@@ -48,7 +48,7 @@ export const BASE44_WORDS = {
     title: "Connect Base44's AI to YouGrow",
     intro: "Base44's AI calls YouGrow itself: it gets the function to write and the name of the secret to ask you for, checks your first sign up arrives, and can propose your app's steps for you to review.",
     keyTitle: "Make a key for Base44's AI",
-    keyText: "The key opens Sites and Products for this brand, and nothing in Work. YouGrow shows it once.",
+    keyText: "The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it. YouGrow shows it once.",
     makeKey: "Make key",
     making: "Making the key",
     shownOnce: "Copy it now: YouGrow shows it once. Paste it only into Base44's settings, never into the AI chat or your app's code.",

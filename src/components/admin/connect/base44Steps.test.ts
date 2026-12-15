@@ -65,7 +65,7 @@ describe("Connect your Base44 app", () => {
   });
 
   it("route 2 makes a Base44 key for Sites and Products only, and waits for it before the settings", () => {
-    expect(base44KeyRequest("Notes app")).toEqual({ name: "Base44: Notes app", app: "base44", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["sites", "products"] });
+    expect(base44KeyRequest("Notes app")).toEqual({ name: "Base44 workspace, from Notes app", app: "base44", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["sites", "products"] });
     expect(base44KeyName("x".repeat(80))).toHaveLength(60);
     const html = text(renderToStaticMarkup(createElement(Base44AiKey, { ai: { urls: URLS }, productName: "Notes app", afterSignIn: "/admin/products/con_1?tab=guide" })));
     for (const w of [BASE44_WORDS.ai.intro, BASE44_WORDS.ai.keyTitle, BASE44_WORDS.ai.makeKey, BASE44_WORDS.ai.addTitle, BASE44_WORDS.ai.addWait, BASE44_WORDS.ai.askTitle, BASE44_WORDS.ai.prompt]) expect(html, w).toContain(w);

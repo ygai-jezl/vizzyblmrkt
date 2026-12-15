@@ -17,9 +17,9 @@ export interface Base44Ai {
   urls: ConnectUrls;
 }
 
-/** The key's name on Work keys: the product it's for. */
+/** The key's name on Work keys: for a Base44 workspace, and where it was made. It opens the whole brand, not one product. */
 export function base44KeyName(productName: string): string {
-  const name = `Base44: ${productName.replace(/\s+/g, " ").trim()}`;
+  const name = `Base44 workspace, from ${productName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
 }
 

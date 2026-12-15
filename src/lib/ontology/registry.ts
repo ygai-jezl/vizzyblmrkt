@@ -825,7 +825,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "repo_map",
     name: "Product map",
-    description: "What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog.",
+    description: "What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For a Base44 app, Base44's AI can propose one too, used nowhere until a person accepts from it.",
     place: "product",
     status: "built",
     madeBy: ["product_map"],

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { environmentOf } from "@/lib/connect/environments";
 import { buildIntegrationGuide } from "@/lib/connect/integrationGuide";
-import { listRepoAnalyses, PROPOSALS_PER_DAY, proposeProductMap } from "@/lib/connect/repoAnalysis";
+import { latestUsableMap, PROPOSALS_PER_DAY, proposeProductMap } from "@/lib/connect/repoAnalysis";
 import { docsOrigin, isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { forTenant } from "@/lib/tenant";
 import type { ProductConnection } from "@/lib/types/productConnection";
@@ -103,7 +103,7 @@ const getConnectKit = sitesTool({
     if ("ok" in app) return app;
     const origin = docsOrigin(call.origin);
     const docs = isDevelopersDocsEnabled();
-    const analysis = (await listRepoAnalyses(call.ctx, app.id, dbOf(call))).find((a) => a.map) ?? null;
+    const analysis = await latestUsableMap(call.ctx, app.id, dbOf(call));
     const guide = buildIntegrationGuide({ connection: app, analysis, origin, productName: app.name, docs });
     return sitesDone({
       app: appLine(app),

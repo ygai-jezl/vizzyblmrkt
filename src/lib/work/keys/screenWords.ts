@@ -256,7 +256,7 @@ export const ANTIGRAVITY_NOTE =
  * stops, and never the chat.
  */
 export const BASE44_KEY_NOTE =
-  "Base44 keeps the key in your workspace's settings and sends it only to your YouGrow. With Read only, Base44's AI can read but can't make a page key or propose your catalog. Never paste the key into the AI chat or into your app's code.";
+  "Base44 keeps the key in your workspace's settings and sends it only to your YouGrow. Everyone in that workspace, and every app in it, can use the key with your role in this brand, so add it only to a workspace your own team uses. With Read only, Base44's AI can read but can't make a page key or propose your catalog. Never paste the key into the AI chat or into your app's code.";
 
 /** What the Antigravity lines say to do once they have run. */
 export const ANTIGRAVITY_READY = "Then open Antigravity, or restart it if it's open: the YouGrow tools are there, with nothing to fill in.";

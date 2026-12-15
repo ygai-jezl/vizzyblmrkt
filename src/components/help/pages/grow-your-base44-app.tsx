@@ -132,7 +132,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             </li>
           </Steps>
           <P>
-            The key opens Sites and Products for this brand, and nothing in Work: it&apos;s on{" "}
+            The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44
+            workspace you add it to, and every app there, can use it, so add it only to a workspace your own team uses. It&apos;s on{" "}
             <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other keys, where you can stop it. If Base44&apos;s AI
             proposes your app&apos;s steps, they wait on your product&apos;s <strong>Learn from repo</strong> tab, marked{" "}
             <strong>{W.learn.from}</strong>. Tick what&apos;s right, then add it to the catalog: nothing changes until you do.

@@ -21,6 +21,8 @@ export function summariseAnalysis(a: RepoAnalysis, connectionId: string) {
   return {
     id: a.id,
     status: a.status,
+    // "base44": proposed by Base44's AI, with no code behind it, waiting for a person until acceptedAt.
+    source: a.source === "base44" ? "base44" : "repo",
     repos: a.repos.map((r) => ({ url: r.url, ref: r.ref })),
     createdAt: a.createdAt,
     finishedAt: a.finishedAt ?? null,

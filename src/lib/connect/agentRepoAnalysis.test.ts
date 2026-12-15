@@ -45,6 +45,9 @@ describe("Vizzy's view of a repo analysis", () => {
       { id: "stage_score", label: "Stage score", unit: null, source: "", appliesWhen: "teams with a catalogue", confidence: "medium", backedByCode: false },
     ]);
     expect(body.analysis.reviewUrl).toBe(`/admin/products/${connection.id}`);
+    expect(body.analysis).toMatchObject({ source: "repo" });
+    db.seed("repo_analyses", "ra_2", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: "2026-09-24T10:00:00Z", repos: [], map: { summary: "Proposed." } });
+    expect(((await agentGetRepoAnalysis(ctx, connection.id, db)).body as { analysis: { id: string; source: string; acceptedAt: null } }).analysis).toMatchObject({ id: "ra_2", source: "base44", acceptedAt: null });
     const text = JSON.stringify(r.body);
     expect(text).not.toContain("PRIVATE_ALGO");
     expect(text).not.toContain("secret-sauce");

@@ -5,10 +5,10 @@ import {
   getPageReport,
   listPageReportsFor,
   liftPageTakedown,
+  movePageReportsFor,
   putPageTakedown,
   setPageReportState,
   type PageReportRecord,
-  type PageReportState,
 } from "@/lib/tenant";
 // From the store itself, not the barrel: the schema reads it as this module loads, and route tests mock "@/lib/tenant".
 import { PAGE_REPORT_REASONS } from "@/lib/tenant/pageReports";
@@ -43,16 +43,26 @@ export interface ReportDeps {
   nowMs?: number;
 }
 
-/** A visitor's report on an idea's page. Not found for a link only list or no idea; 410 while taken down. */
+/**
+ * Open reports one page keeps at most. Past it the page is already in front of the people who run
+ * the copy, so a further report is thanked and not kept: a flood can't fill their list.
+ */
+export const OPEN_REPORTS_PER_PAGE = 20;
+
+/**
+ * A visitor's report on an idea's page. Not found for a link only list or no idea; 410 while taken
+ * down. `id` is null when the page already has OPEN_REPORTS_PER_PAGE open reports.
+ */
 export async function sendPageReport(
   ctx: TenantContext,
   campaignId: string,
   input: { reason: PageReportRecord["reason"]; details?: string },
   deps: ReportDeps = {},
-): Promise<ServiceResult<{ id: string }>> {
+): Promise<ServiceResult<{ id: string | null }>> {
   const campaign = await forTenant(ctx, deps.db).campaigns.getById(campaignId);
   if (!campaign || campaign.linkOnly) return { ok: false, status: 404, error: "unknown_page" };
   if (await isTakenDown(ctx.tenantId, campaignId, { db: deps.controlDb, nowMs: deps.nowMs })) return { ok: false, status: 410, error: "page_taken_down" };
+  if ((await listPageReportsFor(ctx.tenantId, campaignId, deps.controlDb, "open")).length >= OPEN_REPORTS_PER_PAGE) return { ok: true, value: { id: null } };
   const details = cleanText(input.details ?? "").slice(0, REPORT_DETAILS_MAX).trim();
   const row = await addPageReport(
     { tenantId: ctx.tenantId, region: ctx.region, campaignId, reason: input.reason, details, createdAt: new Date(deps.nowMs ?? Date.now()).toISOString() },
@@ -64,10 +74,6 @@ export async function sendPageReport(
 /** Who decided: the signed in person who runs the copy. */
 export interface Operator {
   userId: string;
-}
-
-async function decide(rows: PageReportRecord[], from: PageReportState, to: PageReportState, op: Operator, at: string, db?: FirestoreLike): Promise<void> {
-  await Promise.all(rows.filter((r) => r.state === from).map((r) => setPageReportState(r.id, { state: to, decidedAt: at, decidedBy: op.userId }, db)));
 }
 
 /**
@@ -82,7 +88,7 @@ export async function takeDownPage(op: Operator, reportId: string, deps: ReportD
   const put = await putPageTakedown({ tenantId: report.tenantId, campaignId: report.campaignId, reason: report.reason, reportId: report.id, takenDownAt: at, takenDownBy: op.userId }, deps.controlDb);
   forgetTakedown(report.tenantId, report.campaignId);
   if (!put) return { ok: false, status: 409, error: "already_taken_down" };
-  await decide(await listPageReportsFor(report.tenantId, report.campaignId, deps.controlDb), "open", "taken_down", op, at, deps.controlDb);
+  await movePageReportsFor(report.tenantId, report.campaignId, { from: "open", state: "taken_down", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
   return { ok: true, value: { ...report, state: "taken_down", decidedAt: at, decidedBy: op.userId } };
 }
 
@@ -104,6 +110,6 @@ export async function restoreTakenDownPage(op: Operator, reportId: string, deps:
   const at = new Date(deps.nowMs ?? Date.now()).toISOString();
   await liftPageTakedown(report.tenantId, report.campaignId, deps.controlDb);
   forgetTakedown(report.tenantId, report.campaignId);
-  await decide(await listPageReportsFor(report.tenantId, report.campaignId, deps.controlDb), "taken_down", "restored", op, at, deps.controlDb);
+  await movePageReportsFor(report.tenantId, report.campaignId, { from: "taken_down", state: "restored", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
   return { ok: true, value: { ...report, state: "restored", decidedAt: at, decidedBy: op.userId } };
 }

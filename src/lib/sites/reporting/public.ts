@@ -11,8 +11,10 @@ import { ReportInputSchema, sendPageReport, type ReportDeps } from "./service";
 /**
  * POST /api/report (SITES_PUBLISH_ENABLED): Report this page, from the report form on this same
  * address. The brand comes from `?t=` or the address, as for a sign-up (routing only). Limited per
- * visitor and per page (the counters keep a hash, never an address), then reCAPTCHA (action
- * "report"), then kept with no name, address or IP. 410 while the page is taken down.
+ * visitor (the counter keeps a hash, never an address), then reCAPTCHA (action "report"), then per
+ * page, then kept with no name, address or IP. 410 while the page is taken down. The page's counter
+ * comes after reCAPTCHA, so requests that fail it can't use up the page's reports and keep real
+ * visitors from reporting it.
  */
 
 /** Per visitor: a few a minute, a dozen an hour. */
@@ -31,11 +33,10 @@ export async function handleReport(req: Request, deps: ReportDeps & { limited?: 
   const body = ReportInputSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return json(400, { error: "invalid_input" });
   const limited = deps.limited ?? ((subject: string, config: RateLimitConfig) => isRateLimited(subject, config));
-  if ((await limited(`ip:${clientIp(req.headers)}`, REPORT_VISITOR_LIMIT)) || (await limited(`page:${ctx.tenantId}:${body.data.idea}`, REPORT_PAGE_LIMIT))) {
-    return json(429, { error: "too_many" });
-  }
+  if (await limited(`ip:${clientIp(req.headers)}`, REPORT_VISITOR_LIMIT)) return json(429, { error: "too_many" });
   const captcha = await verifyRecaptcha(body.data.recaptchaToken, "report");
   if (!captcha.ok) return json(400, { error: "captcha_failed" });
+  if (await limited(`page:${ctx.tenantId}:${body.data.idea}`, REPORT_PAGE_LIMIT)) return json(429, { error: "too_many" });
   const sent = await sendPageReport(ctx, body.data.idea, { reason: body.data.reason, details: body.data.details }, deps);
   if (!sent.ok) return json(sent.status, { error: sent.error });
   return json(201, { ok: true });

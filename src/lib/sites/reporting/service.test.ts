@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getPageReport, getPageTakedown, liftPageTakedown, listPageReports, putPageTakedown } from "@/lib/tenant";
-import { dismissPageReport, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
+import { dismissPageReport, OPEN_REPORTS_PER_PAGE, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
 import { __resetTakedowns, isTakenDown, TAKEDOWN_TTL_MS } from "./takedowns";
 
 // Report this page, and what the people who run the copy do with a report.
@@ -32,7 +32,7 @@ describe("sending a report", () => {
     const { fake, deps } = world();
     const r = await sendPageReport(A, "spring", { reason: "scam", details: `  Asks for card details\u0007 ${"x".repeat(2000)}` }, deps);
     expect(r.ok).toBe(true);
-    const id = r.ok ? r.value.id : "";
+    const id = (r.ok && r.value.id) || "";
     const kept = fake.raw("page_reports", id) as Record<string, unknown>;
     expect(kept).toMatchObject({ tenantId: "ten_A", region: "us", campaignId: "spring", reason: "scam", state: "open", createdAt: "2026-12-14T10:00:00.000Z" });
     expect((kept.details as string).length).toBe(1000);
@@ -48,6 +48,20 @@ describe("sending a report", () => {
     await putPageTakedown({ tenantId: "ten_A", campaignId: "spring", reason: "scam", reportId: null, takenDownAt: "x", takenDownBy: "u" }, db);
     expect(await sendPageReport(A, "spring", { reason: "spam" }, deps)).toMatchObject({ ok: false, status: 410, error: "page_taken_down" });
   });
+
+  it("thanks but keeps no more once a page has 20 open reports, and keeps one again after a decision", async () => {
+    const { fake, deps } = world();
+    const ids: string[] = [];
+    for (let i = 0; i < OPEN_REPORTS_PER_PAGE; i++) {
+      const r = await sendPageReport(A, "spring", { reason: "spam" }, deps);
+      ids.push((r.ok && r.value.id) || "");
+    }
+    expect(await sendPageReport(A, "spring", { reason: "scam" }, deps)).toEqual({ ok: true, value: { id: null } });
+    expect(fake.dump("page_reports")).toHaveLength(OPEN_REPORTS_PER_PAGE);
+    await dismissPageReport(OP, ids[0]!, deps);
+    const again = await sendPageReport(A, "spring", { reason: "scam" }, deps);
+    expect(again.ok && again.value.id).toMatch(/^prp_/);
+  });
 });
 
 describe("taking a page down, dismissing and restoring", () => {
@@ -55,19 +69,31 @@ describe("taking a page down, dismissing and restoring", () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
     const two = await sendPageReport(A, "spring", { reason: "spam" }, deps);
-    const id = one.ok ? one.value.id : "";
+    const id = (one.ok && one.value.id) || "";
     const done = await takeDownPage(OP, id, deps);
     expect(done).toMatchObject({ ok: true, value: { state: "taken_down", decidedBy: "u_op" } });
     expect(await getPageTakedown("ten_A", "spring", db)).toMatchObject({ reportId: id, takenDownBy: "u_op", reason: "scam" });
-    expect((await getPageReport(two.ok ? two.value.id : "", db))?.state).toBe("taken_down");
+    expect((await getPageReport((two.ok && two.value.id) || "", db))?.state).toBe("taken_down");
     expect(await listPageReports("open", db)).toEqual([]);
     expect(await isTakenDown("ten_A", "spring", { db })).toBe(true);
+  });
+
+  it("decides every open report on the page, past what one read returns, and none on another page", async () => {
+    const { fake, db, deps } = world();
+    for (let i = 0; i < 305; i++) {
+      fake.seed("page_reports", `prp_${String(i).padStart(24, "0")}`, { id: `prp_${String(i).padStart(24, "0")}`, tenantId: "ten_A", region: "us", campaignId: "spring", reason: "spam", details: "", createdAt: "2026-12-14T09:00:00.000Z", state: "open", decidedAt: null, decidedBy: null });
+    }
+    fake.seed("page_reports", "prp_other", { id: "prp_other", tenantId: "ten_A", region: "us", campaignId: "updates", reason: "spam", details: "", createdAt: "2026-12-14T09:00:00.000Z", state: "open", decidedAt: null, decidedBy: null });
+    expect(await takeDownPage(OP, `prp_${"0".repeat(24)}`, deps)).toMatchObject({ ok: true });
+    const rows = fake.dump("page_reports") as Array<{ campaignId: string; state: string }>;
+    expect(rows.filter((r) => r.campaignId === "spring" && r.state !== "taken_down")).toEqual([]);
+    expect((await getPageReport("prp_other", db))?.state).toBe("open");
   });
 
   it("refuses a second take down, and a decision on a report already decided", async () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
-    const id = one.ok ? one.value.id : "";
+    const id = (one.ok && one.value.id) || "";
     await putPageTakedown({ tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: null, takenDownAt: "x", takenDownBy: "u" }, db);
     expect(await takeDownPage(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "already_taken_down" });
     expect(await dismissPageReport(OP, id, deps)).toMatchObject({ ok: true });
@@ -78,7 +104,7 @@ describe("taking a page down, dismissing and restoring", () => {
   it("restores a page taken down: the take down is lifted and its reports say restored", async () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
-    const id = one.ok ? one.value.id : "";
+    const id = (one.ok && one.value.id) || "";
     await takeDownPage(OP, id, deps);
     expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "restored" } });
     expect(await getPageTakedown("ten_A", "spring", db)).toBeNull();

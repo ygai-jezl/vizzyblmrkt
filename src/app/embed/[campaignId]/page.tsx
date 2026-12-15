@@ -21,6 +21,7 @@ import {
 import { waitlistNameSizeClass, signupCountSizeClass } from "@/lib/widget/textSize";
 import { EmbedAutoResize } from "./EmbedAutoResize";
 import { isSitesVisitsEnabled } from "@/lib/sites/flags";
+import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 
 export const runtime = "nodejs";
@@ -63,6 +64,8 @@ export default async function EmbedPage({
   const stored = await repo.campaigns.getById(campaignId);
   // A link only list (an updates list) has its own page only: it is never embedded on a site.
   if (!stored || stored.linkOnly) notFound();
+  // A page taken down after a report (SITES_PUBLISH_ENABLED) refuses sign-ups, so its form isn't drawn either.
+  if (await isTakenDown(ctx.tenantId, campaignId)) notFound();
 
   // Per-visitor content language: ?lng= / cookie → Accept-Language → launch
   // default, clamped to the launch's supported set (campaign over tenant).

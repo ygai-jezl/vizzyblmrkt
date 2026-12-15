@@ -86,13 +86,41 @@ export async function listPageReports(state: PageReportState, db: FirestoreLike 
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/** One idea's reports, newest first. */
-export async function listPageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
-  const snap = await db.collection(COLLECTION).where("tenantId", "==", tenantId).where("campaignId", "==", campaignId).limit(PAGE_REPORTS_LISTED).get();
+/**
+ * One idea's reports, newest first, up to PAGE_REPORTS_LISTED, in one state when `state` is given.
+ * Equality filters only, so no composite index is needed.
+ */
+export async function listPageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb(), state?: PageReportState): Promise<PageReportRecord[]> {
+  let query = db.collection(COLLECTION).where("tenantId", "==", tenantId).where("campaignId", "==", campaignId);
+  if (state) query = query.where("state", "==", state);
+  const snap = await query.limit(PAGE_REPORTS_LISTED).get();
   return snap.docs
     .map((d) => read(d.id, d.data()))
-    .filter((r): r is PageReportRecord => r !== null && r.tenantId === tenantId)
+    .filter((r): r is PageReportRecord => r !== null && r.tenantId === tenantId && r.campaignId === campaignId && (!state || r.state === state))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** How many rounds of PAGE_REPORTS_LISTED a change to every one of an idea's reports reads at most. */
+const ROUNDS = 50;
+
+/**
+ * Move every one of an idea's reports in one state to another, round by round, so a page with more
+ * reports than one read returns still has them all decided. Returns how many changed.
+ */
+export async function movePageReportsFor(
+  tenantId: string,
+  campaignId: string,
+  change: { from: PageReportState; state: PageReportState; decidedAt: string; decidedBy: string },
+  db: FirestoreLike = defaultDb(),
+): Promise<number> {
+  let moved = 0;
+  for (let round = 0; round < ROUNDS; round++) {
+    const rows = await listPageReportsFor(tenantId, campaignId, db, change.from);
+    await Promise.all(rows.map((r) => setPageReportState(r.id, { state: change.state, decidedAt: change.decidedAt, decidedBy: change.decidedBy }, db)));
+    moved += rows.length;
+    if (rows.length < PAGE_REPORTS_LISTED) break;
+  }
+  return moved;
 }
 
 /** Record a decision on a report. */
@@ -104,9 +132,14 @@ export async function setPageReportState(
   await db.collection(COLLECTION).doc(id).update({ ...change });
 }
 
-/** Erase an idea's reports, with the idea. Returns how many went. */
+/** Erase every one of an idea's reports, with the idea, round by round. Returns how many went. */
 export async function deletePageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<number> {
-  const rows = await listPageReportsFor(tenantId, campaignId, db);
-  await Promise.all(rows.map((r) => db.collection(COLLECTION).doc(r.id).delete()));
-  return rows.length;
+  let gone = 0;
+  for (let round = 0; round < ROUNDS; round++) {
+    const rows = await listPageReportsFor(tenantId, campaignId, db);
+    await Promise.all(rows.map((r) => db.collection(COLLECTION).doc(r.id).delete()));
+    gone += rows.length;
+    if (rows.length < PAGE_REPORTS_LISTED) break;
+  }
+  return gone;
 }

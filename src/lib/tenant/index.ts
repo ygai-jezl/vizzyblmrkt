@@ -174,7 +174,7 @@ export { putLaunchKey, getLaunchKey, deleteLaunchKey } from "./launchKeys";
 export type { LaunchKeyRecord } from "./launchKeys";
 export { putPageKey, getPageKey, deletePageKey } from "./pageKeys";
 export type { PageKeyRecord } from "./pageKeys";
-export { addPageReport, getPageReport, listPageReports, listPageReportsFor, setPageReportState, deletePageReportsFor, PAGE_REPORT_REASONS, PAGE_REPORT_STATES, PAGE_REPORTS_LISTED } from "./pageReports";
+export { addPageReport, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, setPageReportState, deletePageReportsFor, PAGE_REPORT_REASONS, PAGE_REPORT_STATES, PAGE_REPORTS_LISTED } from "./pageReports";
 export type { PageReportRecord, PageReportReason, PageReportState } from "./pageReports";
 export { putPageTakedown, getPageTakedown, liftPageTakedown, pageTakedownId } from "./pageTakedowns";
 export type { PageTakedownRecord } from "./pageTakedowns";

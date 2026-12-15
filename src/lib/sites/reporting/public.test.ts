@@ -48,12 +48,27 @@ describe("POST /api/report", () => {
     expect(fake.dump("page_reports")).toEqual([expect.objectContaining({ tenantId: "ten_A", campaignId: "spring", reason: "impersonation", details: "Uses another shop's name.", state: "open" })]);
   });
 
-  it("is too many when either limit is reached, before reCAPTCHA", async () => {
+  it("is too many when the visitor's limit is reached, before reCAPTCHA", async () => {
     const { db } = world();
-    const res = await handleReport(post({ idea: "spring", reason: "spam" }), { db, controlDb: db, limited: async (s) => s.startsWith("page:") });
+    const res = await handleReport(post({ idea: "spring", reason: "spam" }), { db, controlDb: db, limited: async (s) => s.startsWith("ip:") });
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: "too_many" });
     expect(verifyRecaptcha).not.toHaveBeenCalled();
+  });
+
+  it("is too many when the page's limit is reached, and keeps nothing", async () => {
+    const { fake, db } = world();
+    const res = await handleReport(post({ idea: "spring", reason: "spam" }), { db, controlDb: db, limited: async (s) => s.startsWith("page:") });
+    expect(res.status).toBe(429);
+    expect(fake.dump("page_reports")).toEqual([]);
+  });
+
+  it("never charges the page's limit for a request that fails reCAPTCHA, so a flood of them can't keep real visitors from reporting", async () => {
+    const { db } = world();
+    const limited = vi.fn(async (_subject: string, _config: unknown) => false);
+    m.captcha = { ok: false, skipped: false };
+    expect((await handleReport(post({ idea: "spring", reason: "spam" }), { db, controlDb: db, limited })).status).toBe(400);
+    expect(limited.mock.calls.map((c) => c[0])).toEqual(["ip:203.0.113.9"]);
   });
 
   it("refuses a failed reCAPTCHA, a body it doesn't know, another address, and is not found with the switch off", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { FirestoreLike } from "./types";
-import { addPageReport, deletePageReportsFor, getPageReport, listPageReports, listPageReportsFor, setPageReportState } from "./pageReports";
+import { addPageReport, deletePageReportsFor, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, PAGE_REPORTS_LISTED, setPageReportState } from "./pageReports";
 import { getPageTakedown, liftPageTakedown, pageTakedownId, putPageTakedown } from "./pageTakedowns";
 
 // Page reports and take downs: control plane, read across brands by the people who run the copy.
@@ -33,6 +33,18 @@ describe("page reports", () => {
     expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(1);
     expect(await getPageReport(mine.id, db)).toBeNull();
     expect(await getPageReport(other.id, db)).not.toBeNull();
+  });
+
+  it("lists one state of an idea's reports, and erases every one of them past what one read returns", async () => {
+    const fake = new FakeFirestore();
+    const db = fake as unknown as FirestoreLike;
+    for (let i = 0; i < PAGE_REPORTS_LISTED + 5; i++) await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db);
+    const dismissed = await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db);
+    await setPageReportState(dismissed.id, { state: "dismissed", decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" }, db);
+    expect((await listPageReportsFor("ten_A", "spring", db, "dismissed")).map((r) => r.id)).toEqual([dismissed.id]);
+    expect(await movePageReportsFor("ten_A", "spring", { from: "open", state: "taken_down", decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" }, db)).toBe(PAGE_REPORTS_LISTED + 5);
+    expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(PAGE_REPORTS_LISTED + 6);
+    expect(fake.dump("page_reports")).toEqual([]);
   });
 });
 

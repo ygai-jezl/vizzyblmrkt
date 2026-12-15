@@ -318,7 +318,8 @@ export function tokenMethodOf(listing: Pick<ConnectorListing, "connect">): Token
   const token = listing.connect.find((c): c is TokenFieldsMethod => c.method === "token_fields");
   if (token) return token;
   const mcp = listing.connect.find((c): c is McpMethod => c.method === "mcp");
-  return mcp ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
+  // An MCP server signed in to with OAuth (ADR-0046) has nothing to paste: it shows a Sign in card.
+  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
 }
 
 /** Whether a Listing can connect with a pasted token or key right now. */

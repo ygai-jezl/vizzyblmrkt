@@ -8,7 +8,7 @@ import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
 import type { PeopleIn } from "../handlers/types";
 import { checkLiveRequest } from "../live";
-import { mcpMethod, parseManifest, type ConnectorManifest, type ConnectorManifestInput } from "../manifest";
+import { mcpKeyOf, mcpMethod, parseManifest, type ConnectorManifest, type ConnectorManifestInput } from "../manifest";
 import { PEOPLE_UNAVAILABLE, planRefusedMessage } from "../messages";
 import { detailNote, listedNowNote, asTheyStandNote, mcpLive, mcpVerify, stoppedEarlyNote } from "../mcp/hooks";
 import { unmatchedNote, unnamedNote } from "../people";
@@ -167,7 +167,7 @@ describe("the Papermark manifest", () => {
   });
 
   it("asks for a pm_live_ token made with the Read Only preset, and checks it with a read", () => {
-    const method = mcpMethod(manifest)!;
+    const method = mcpKeyOf(manifest)!;
     const pattern = new RegExp(method.auth.field.pattern);
     expect(pattern.test(KEY)).toBe(true);
     expect(pattern.test("pm_test_madeup0000000000")).toBe(false);

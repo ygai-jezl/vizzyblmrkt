@@ -2,7 +2,7 @@ import { meaningsOf } from "@/lib/metrics/meanings";
 import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpKeyOf, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "./messages";
 
 /**
@@ -78,7 +78,8 @@ export const PEOPLE_ONLY = "Only once whoever runs your copy turns on personal d
 
 export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const token = m.connect.find((c) => c.method === "token_fields");
-  const key = mcpMethod(m);
+  const key = mcpKeyOf(m);
+  const mcpSignIn = mcpOAuthOf(m);
   const signIn = oauthMethod(m);
   const share = shareMethod(m);
   // A stream read by month waits on its own switch (CONNECTOR_MONTHS_ENABLED), so the page describes
@@ -122,7 +123,11 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
         : key
           ? { kind: "key", permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
           : null,
-    signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
+    signIn: signIn
+      ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) }
+      : mcpSignIn
+        ? { steps: mcpSignIn.steps, reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => mcpSignIn.permissions.includes(n) || mcpSignIn.auth.scopes.includes(n))).map((s) => s.what) }
+        : null,
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }
       : null,

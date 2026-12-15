@@ -6,12 +6,13 @@ import {
   isGa4SignInEnabled,
   isGoogleDriveConnectorEnabled,
   isMcpConnectorsEnabled,
+  isMcpOAuthEnabled,
   isPapermarkConnectorEnabled,
   isSearchConsoleConnectorEnabled,
   isStripeConnectorEnabled,
   isVizzyblConnectorEnabled,
 } from "./flags";
-import { isGoogleSignInConfigured } from "./google";
+import { isGoogleSignInConfigured, isSignInOriginAvailable } from "./google";
 import { isShareAccessConfigured } from "./shareAccess";
 import { allConnectors, knownConnector } from "./catalog";
 import { offeredAs, type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type Offered, type ProducedStream } from "./manifest";
@@ -75,13 +76,15 @@ export function methodSwitchOn(c: ConnectMethod): boolean {
 /**
  * Whether this copy has what a sign-in method needs: Sign in with Google needs its client and,
  * in production, CONNECTORS_OAUTH_ORIGIN, plus its own switch when it names one; share access
- * the identities project; an MCP server the MCP switch.
+ * the identities project; an MCP server the MCP switch, and for a sign in to it CONNECTOR_MCP_OAUTH_ENABLED
+ * and the sign in address.
  */
 function methodReady(c: ConnectMethod, built: readonly ConnectMethodName[]): boolean {
   if (!built.includes(c.method)) return false;
   if (c.method === "oauth_pkce") return c.client === "google" && methodSwitchOn(c) && isGoogleSignInConfigured();
   if (c.method === "share_access") return isShareAccessConfigured();
-  if (c.method === "mcp") return isMcpConnectorsEnabled();
+  // A sign in to an MCP server (ADR-0046) also needs its own switch and an address to come back to.
+  if (c.method === "mcp") return isMcpConnectorsEnabled() && (c.auth.kind === "bearer" || (isMcpOAuthEnabled() && isSignInOriginAvailable()));
   return true;
 }
 

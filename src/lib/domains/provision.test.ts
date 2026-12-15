@@ -3,17 +3,21 @@ import { provisionWebRouting, revokeWebRouting } from "./provision";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { DomainOwnership } from "@/lib/types/tenant";
 
-// A one-shot hook that runs just before the origin is written, to land another brand's write there.
-const hooks = vi.hoisted(() => ({ beforeAdd: null as null | (() => void) }));
+// One-shot hooks that run just before and just after the origin is written, to land another write there.
+const hooks = vi.hoisted(() => ({ beforeAdd: null as null | (() => void), afterAdd: null as null | (() => void) }));
 vi.mock("@/lib/tenant", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/tenant")>();
   return {
     ...real,
-    addAllowedOrigin: (...args: Parameters<typeof real.addAllowedOrigin>) => {
-      const hook = hooks.beforeAdd;
+    addAllowedOrigin: async (...args: Parameters<typeof real.addAllowedOrigin>) => {
+      const before = hooks.beforeAdd;
       hooks.beforeAdd = null;
-      hook?.();
-      return real.addAllowedOrigin(...args);
+      before?.();
+      const out = await real.addAllowedOrigin(...args);
+      const after = hooks.afterAdd;
+      hooks.afterAdd = null;
+      after?.();
+      return out;
     },
   };
 });
@@ -68,6 +72,15 @@ describe("provisionWebRouting", () => {
       expect(registered, method).toBe(false);
       expect(db.dump("domain_grants"), method).toEqual([]);
     }
+    // Found already there, then taken back by another enable that gave way to a tag proof: nothing
+    // to grant, so routing is never left on with no origin.
+    {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_me", tenant({ allowedOrigins: ["https://acme.com"] }));
+      hooks.afterAdd = () => db.seed("tenants", "ten_me", tenant({ allowedOrigins: [] }));
+      expect(await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership, now: NOW, db, registrar: okRegistrar })).toEqual({ ok: false, reason: "tag_held" });
+      expect(db.dump("domain_grants")).toEqual([]);
+    }
     // Once the tag proof is stale, a weak proof goes ahead, and leaves the stale claim be.
     const db = new FakeFirestore();
     db.seed("tenants", "ten_me", tenant());
@@ -83,9 +96,13 @@ describe("provisionWebRouting", () => {
     db.seed("tenants", "ten_squat", tenant({ tenantName: "Squat", pageTagOrigins: ["https://acme.com"], pageTagClaims: [claim("proven")] }));
     db.seed("tenants", "ten_unrelated", tenant({ tenantName: "Other", pageTagOrigins: ["https://other.example"], pageTagClaims: [{ ...claim("proven"), origin: "https://other.example" }] }));
 
-    const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method: "dns_txt" }, now: NOW, db, registrar: okRegistrar });
+    const LATER = "2026-06-18T20:00:04.000Z";
+    const res = await provisionWebRouting({ tenantId: "ten_me", host: "acme.com", ownership: { ...ownership, method: "dns_txt" }, now: NOW, db, registrar: okRegistrar, clock: () => Date.parse(LATER) });
 
     expect(res).toMatchObject({ ok: true, tagHoldsReleased: 1 });
+    // The drop and its revoke line carry the time of the drop, not of the request.
+    expect((db.raw("tenants", "ten_squat")?.pageTagClaims as Array<Record<string, unknown>>)[0]).toMatchObject({ droppedAt: LATER });
+    expect(db.dump("domain_grants").find((g) => g.tenantId === "ten_squat")).toMatchObject({ createdAt: LATER });
     expect(db.raw("tenants", "ten_squat")?.pageTagOrigins).toEqual([]);
     expect((db.raw("tenants", "ten_squat")?.pageTagClaims as Array<Record<string, unknown>>)[0]).toMatchObject({ state: "dropped", droppedWhy: "taken" });
     expect(db.raw("tenants", "ten_me")?.pageTagOrigins).toEqual(["https://acme.com"]);

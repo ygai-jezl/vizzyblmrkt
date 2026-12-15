@@ -1,7 +1,7 @@
 import { normalizeHost } from "./registrableDomain";
 import { isReservedHost } from "./reservedHosts";
 import { globalOriginConflict } from "./ownership";
-import { addAllowedOrigin, dropPageTagClaim, getTenantsByPageTagOrigin, logDomainGrant, removeAllowedOrigin } from "@/lib/tenant";
+import { addAllowedOrigin, dropPageTagClaim, getTenantById, getTenantsByPageTagOrigin, logDomainGrant, removeAllowedOrigin } from "@/lib/tenant";
 import {
   registerRecaptchaDomain,
   type RegisterDomainResult,
@@ -29,6 +29,8 @@ export interface ProvisionWebRoutingInput {
   db?: FirestoreLike;
   /** Override the reCAPTCHA registrar (tests). */
   registrar?: (host: string) => Promise<RegisterDomainResult>;
+  /** The clock a release of tag holds reads at each drop (tests). */
+  clock?: () => number;
 }
 
 export interface ProvisionWebRoutingResult {
@@ -68,11 +70,14 @@ async function liveTagHoldByOther(origin: string, tenantId: string, now: string,
  * here never undoes the grant: the tag holder's next weekly check finds the origin routed to
  * another brand and drops it then.
  */
-async function releaseTagHolds(origin: string, tenantId: string, now: string, db?: FirestoreLike): Promise<number> {
+async function releaseTagHolds(origin: string, tenantId: string, clock: () => number, db?: FirestoreLike): Promise<number> {
   let released = 0;
   try {
     for (const other of await getTenantsByPageTagOrigin(origin, db)) {
       if (other.id === tenantId) continue;
+      // Stamped when the drop happens, not when the request began (a DNS lookup and the reCAPTCHA
+      // call come between), so a tag check's grant line that came first always sorts first.
+      const now = new Date(clock()).toISOString();
       const dropped = await dropPageTagClaim(other.id, { origin, now }, db);
       if (!dropped) continue;
       released += 1;
@@ -121,6 +126,11 @@ export async function provisionWebRouting(
     if (added) await removeAllowedOrigin(input.tenantId, origin, input.db);
     return { ok: false, reason: "tag_held" };
   }
+  // Found already there: another enable of this brand's added it, and may have taken it back again
+  // since, giving way to a tag proof. Then this one has nothing to grant either.
+  if (!strong && !added && !(await getTenantById(input.tenantId, input.db))?.allowedOrigins?.includes(origin)) {
+    return { ok: false, reason: "tag_held" };
+  }
   const registrar = input.registrar ?? registerRecaptchaDomain;
   const recaptcha = await registrar(host);
 
@@ -137,7 +147,7 @@ export async function provisionWebRouting(
     input.db,
   );
 
-  const tagHoldsReleased = strong ? await releaseTagHolds(origin, input.tenantId, input.now, input.db) : 0;
+  const tagHoldsReleased = strong ? await releaseTagHolds(origin, input.tenantId, input.clock ?? Date.now, input.db) : 0;
 
   return { ok: true, origin, allowedOriginsAdded: added, recaptcha, ...(tagHoldsReleased ? { tagHoldsReleased } : {}) };
 }

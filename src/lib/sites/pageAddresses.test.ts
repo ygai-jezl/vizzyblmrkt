@@ -184,7 +184,7 @@ describe("a proof racing a DNS grant", () => {
     // A's weekly check reads the page; meanwhile brand B verifies the origin by DNS, which drops A.
     const { provisionWebRouting } = await import("@/lib/domains/provision");
     db.onBeforeCommit = async () => {
-      const granted = await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T2, verifiedBy: "u_other", evidence: "dns" }, now: T2, db, registrar: async () => ({ ok: true }) });
+      const granted = await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T2, verifiedBy: "u_other", evidence: "dns" }, now: T2, db, registrar: async () => ({ ok: true }), clock: () => Date.parse(T2) });
       expect(granted).toMatchObject({ ok: true, tagHoldsReleased: 1 });
     };
     const claim = (await (await import("@/lib/tenant")).readPageTagClaims("ten_a", db))[0]!;
@@ -280,13 +280,14 @@ describe("a check's time and its audit lines", () => {
   });
 
   // Brand B's DNS grant is written in two steps around A's check: its origin lands before A's proof
-  // is written, and its release of tag holds (with its own revoke line) just before A gives way.
+  // is written, and its release of tag holds (with its own revoke line) just before A gives way. Its
+  // request began before A's check did (T0), as a DNS lookup takes a while; the drop happens at T3.
   function dnsGrantAround(db: FakeFirestore) {
     db.onBeforeCommit = async () => {
       db.seed("tenants", "ten_b", tenant("Other", { allowedOrigins: [ORIGIN] }));
       db.onBeforeCommit = async () => {
         const { provisionWebRouting } = await import("@/lib/domains/provision");
-        await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T3, verifiedBy: "u_other", evidence: "dns" }, now: T3, db, registrar: async () => ({ ok: true }) });
+        await provisionWebRouting({ tenantId: "ten_b", host: new URL(ORIGIN).hostname, ownership: { method: "dns_txt", verifiedAt: T0, verifiedBy: "u_other", evidence: "dns" }, now: T0, db, registrar: async () => ({ ok: true }), clock: () => Date.parse(T3) });
       };
     };
   }

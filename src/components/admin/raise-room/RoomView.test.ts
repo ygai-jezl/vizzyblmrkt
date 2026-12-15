@@ -2,13 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { roomView, type RoomFileCheck, type RoomDoc } from "@/lib/raise/room/types";
-import { ROOM_DRIVE_WORDS as DW, agoWords, fileKind } from "@/lib/raise/room/words";
+import { ROOM_DRIVE_WORDS as DW, ROOM_MESSAGES, agoWords, fileKind } from "@/lib/raise/room/words";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { RoomView, pickLabel } = await import("./RoomView");
+const { RoomView, afterAnswer, pickLabel } = await import("./RoomView");
 
 // The Room tab with Pick from Drive: what an admin and a member see under an item with a picked
 // file, and the Pick from Drive buttons. Made-up brand, people and files.
@@ -136,5 +136,18 @@ describe("the file line's words", () => {
     expect(fileKind("application/pdf")).toBe("PDF");
     expect(fileKind("image/png")).toBe("Image");
     expect(fileKind("application/x-made-up")).toBe("File");
+  });
+});
+
+describe("an answer to a change on the Room tab", () => {
+  it("shows the room a refusal comes with, and still the refusal's message under its item", () => {
+    const room = roomView(roomWith(), undefined, { files: true });
+    // A Check again that couldn't finish: the room with its try, and why.
+    expect(afterAnswer({ ok: false, room, error: "views_later" }, "s_cap_table")).toEqual({ room, error: { text: ROOM_MESSAGES.views_later, itemId: "s_cap_table" } });
+    // A suggestion set aside as stale: the room as it is now, and why.
+    expect(afterAnswer({ ok: false, room, error: "suggestion_stale" }, "s_cap_table")).toEqual({ room, error: { text: ROOM_MESSAGES.suggestion_stale, itemId: "s_cap_table" } });
+    // A refusal with no room keeps what the tab shows.
+    expect(afterAnswer({ ok: false, error: "room_unreadable" }, null)).toEqual({ room: null, error: { text: ROOM_MESSAGES.room_unreadable, itemId: null } });
+    expect(afterAnswer({ ok: true, room }, "s_cap_table")).toEqual({ room, error: null });
   });
 });

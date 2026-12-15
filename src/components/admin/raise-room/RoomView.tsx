@@ -94,6 +94,15 @@ export function waitingByItem(suggestions: readonly WaitingRoomChange[] | undefi
 /** A refusal, with the item it is about, or null when it is about the whole room (the list, Add an item). */
 export type RoomError = { text: string; itemId: string | null };
 
+/**
+ * What the tab does with an answer to a change: shows the room it came with, a refusal's too (a Check
+ * again that couldn't finish keeps its try, a suggestion set aside shows what changed it), and the
+ * refusal's message under the item it was about.
+ */
+export function afterAnswer(r: { ok: boolean; room?: Room; error?: string }, itemId: string | null): { room: Room | null; error: RoomError | null } {
+  return { room: r.room ?? null, error: r.ok && r.room ? null : { text: roomMessage(r.error), itemId } };
+}
+
 /** The refusal to show at one place: under an item's row (its id) or under the list (null). */
 export function errorAt(error: RoomError | null, at: string | null): string | null {
   return error && error.itemId === at ? error.text : null;
@@ -178,14 +187,14 @@ export function RoomView({
     setBusy(false);
     // What waits comes back with every answer, a refusal too, so a line set aside goes at once.
     if (r.suggestions) setSuggestions(r.suggestions);
-    // So does the room, with some refusals (a Check again that couldn't finish keeps its try): shown
-    // with the refusal's message under it.
-    if (r.room) {
-      setRoom(r.room);
+    // So does the room, with some refusals: shown with the refusal's message under it (afterAnswer).
+    const next = afterAnswer(r, itemId);
+    if (next.room) {
+      setRoom(next.room);
       setNowMs(Date.now());
     }
-    if (r.ok && r.room) return true;
-    setError({ text: roomMessage(r.error), itemId });
+    if (!next.error) return true;
+    setError(next.error);
     return false;
   }
 

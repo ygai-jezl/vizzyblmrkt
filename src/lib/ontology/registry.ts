@@ -2101,7 +2101,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     place: "company",
     status: "built",
     home: "brand",
-    personal: "team",
+    personal: "people",
     stores: [
       regional(
         "raise_docs",
@@ -2133,7 +2133,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       gaps: [
         "no path deletes a whole brand and everything it holds",
         "a team member's erase does not find a team slide that names them: it is free text",
-        "the data room (kind room) has no delete or export path yet: an admin clears each item, and a team member's erase leaves their user id in an item's `by`",
+        "the data room (kind room) has no brand level delete or export: an admin clears each item, and a team member's erase leaves their user id in an item's `by`",
         "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet",
       ],
     },

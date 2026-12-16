@@ -482,6 +482,9 @@ export const MCP_MAX_DETAILS = 20;
  * keys and numbers is in a row. No code per connector: the engine reads any stream from this.
  *
  * - oneRow: the rows path names one object (a link's totals), read as a single row.
+ * - without: a row with a value at this path (anything but missing, null or empty text) is left
+ *   out, so a list's sub items whose numbers a top row already counts (a sub plan whose shares
+ *   come out of its parent's) aren't counted twice. The stream then holds top rows only.
  * - cursor: a list in pages. The engine sends the page's cursor in `arg`, reads the next one at
  *   `next` (none, null or empty is the last page), and follows at most `maxPages` pages or until it
  *   has the rows asked for. A list still going after its last page says the read stopped early.
@@ -512,6 +515,7 @@ export const McpStreamSchema = z
     /** The tool's own decimal places for a currency where they differ from ISO 4217 (Stripe writes ISK and UGX with 2, MGA with none). */
     currencyDigits: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().min(0).max(4)).optional(),
     oneRow: z.literal(true).optional(),
+    without: JsonPath.optional(),
     cursor: z.object({ arg: ArgName, next: JsonPath, maxPages: z.number().int().min(2).max(MCP_MAX_PAGES) }).strict().optional(),
     detail: z
       .object({
@@ -534,6 +538,7 @@ export const McpStreamSchema = z
     const fills = Object.values(s.fill ?? {});
     if (new Set(fills).size !== fills.length) ctx.addIssue({ code: "custom", message: "a fill is used twice" });
     if (s.oneRow && (s.cursor || s.more)) ctx.addIssue({ code: "custom", message: "a stream read as one row has no pages (cursor or more)" });
+    if (s.oneRow && s.without) ctx.addIssue({ code: "custom", message: "a stream read as one row leaves no row out (without)" });
     if (s.cursor && s.more) ctx.addIssue({ code: "custom", message: "a list in pages says it has more by its cursor, not more" });
     if (s.cursor) {
       const name = s.cursor.arg;

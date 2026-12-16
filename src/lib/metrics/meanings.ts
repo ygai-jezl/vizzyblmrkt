@@ -451,15 +451,15 @@ export const MEANINGS = {
   capPoolReserved: {
     name: "Option pool reserved",
     definition: "Shares set aside in one equity plan for options and other awards to people who work for the company.",
-    grain: "one equity plan, as it stands now",
+    grain: "one top equity plan, as it stands now",
     unit: "count",
     source: "Carta, from the company's equity plans",
-    caveat: "A plan that poured its shares into another isn't listed; the plan it went to counts them.",
+    caveat: "A sub plan's shares come out of its parent's, so only top plans are read and their totals add up. A plan that poured its shares into another isn't listed; the plan it went to counts them.",
   },
   capPoolAvailable: {
     name: "Option pool available",
     definition: "Shares in one equity plan not yet granted, so still free to award.",
-    grain: "one equity plan, as it stands now",
+    grain: "one top equity plan, as it stands now",
     unit: "count",
     source: "Carta, from the company's equity plans",
     caveat: "It can be more than the plan reserved when other plans poured shares into it. Carta may give none for a plan.",

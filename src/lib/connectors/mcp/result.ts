@@ -203,6 +203,9 @@ export function instantOf(value: string): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
+/** A value is set when it is anything but missing, null or empty text. */
+const isSet = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
+
 /** A plain object (not a list or null). */
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -214,11 +217,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * zero. `unpriced` is true when a row gave an amount of money but no currency it could be read in,
  * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't.
  */
-export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean } | null {
+export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow" | "without">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean } | null {
   const found = valueAt(data, block.rows);
   // One row only when the object holds at least one of the stream's keys or numbers: a wrapped or other object isn't it.
-  const list = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
-  if (!Array.isArray(list)) return null;
+  const given = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
+  if (!Array.isArray(given)) return null;
+  // A sub item a top row already counts is left out (without).
+  const list = block.without ? given.filter((item) => !isSet(valueAt(item, block.without!))) : given;
   const money = rules.money;
   let unpriced = false;
   const rows = list.map((item) => {

@@ -289,6 +289,7 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
     results: [
       { equity_plan_id: 12, name: "UK EMI sub plan", reserved_quantity: "200000", available_quantity: null, is_expired: false, expiration_date: null, parent_plan_id: 11 },
       { equity_plan_id: 11, name: "2024 Stock Plan", reserved_quantity: "1000000", available_quantity: "420000", is_expired: false, expiration_date: "2034-01-10", parent_plan_id: null },
+      { equity_plan_id: 3, name: "2016 Stock Plan", reserved_quantity: "50000", available_quantity: null, is_expired: true, expiration_date: "2026-01-10" },
     ],
     next: null,
   }),
@@ -498,14 +499,16 @@ describe("Carta's streams, read live", () => {
     expect(readCalls(s).filter((c) => c.name === "cap_table__list__share_classes").map((c) => c.arguments)).toEqual([{ company: "101" }, { company: "101", after: "page-2" }]);
   });
 
-  it("reads each equity plan's pool reserved and available, a plan Carta gives none for left without", async () => {
+  it("reads each top equity plan's pool reserved and available, never a sub plan its parent already counts, and a plan Carta gives none for left without", async () => {
     const s = server();
     await connected(s);
     const r = await read(s, "option_pool");
+    // The EMI sub plan's 200,000 come out of the 2024 plan's 1,000,000: the pool adds up to 1,050,000, not 1,250,000.
     expect(r.ok && r.value.rows).toEqual([
-      { expires: "2034-01-10", plan: "2024 Stock Plan", parentPlan: null, capPoolReserved: 1_000_000, capPoolAvailable: 420_000 },
-      { expires: null, plan: "UK EMI sub plan", parentPlan: "11", capPoolReserved: 200_000, capPoolAvailable: null },
+      { expires: "2026-01-10", plan: "2016 Stock Plan", capPoolReserved: 50_000, capPoolAvailable: null },
+      { expires: "2034-01-10", plan: "2024 Stock Plan", capPoolReserved: 1_000_000, capPoolAvailable: 420_000 },
     ]);
+    expect(JSON.stringify(r)).not.toContain("UK EMI sub plan");
     expect(readCalls(s).at(-1)).toEqual({ name: "cap_table__list__equity_plans", arguments: { size: 100, corporation_id: "101" } });
   });
 
@@ -593,7 +596,7 @@ describe("Carta's streams, read live", () => {
     expect(conn.streams.map((x) => x.stream)).toEqual(manifest.produces.map((p) => p.stream));
     expect(await agentLiveRead(A, vizzy, { connectionId: ID, stream: "option_pool", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({
       status: 200,
-      body: { rows: [{ plan: "2024 Stock Plan", capPoolAvailable: 420_000 }, { plan: "UK EMI sub plan" }] },
+      body: { rows: [{ plan: "2016 Stock Plan" }, { plan: "2024 Stock Plan", capPoolAvailable: 420_000 }] },
     });
   });
 });

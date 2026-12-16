@@ -352,6 +352,9 @@ describe("reading a result as data", () => {
     expect(keyText("two\nlines")).toBe("two lines");
     expect(keyText({})).toBeNull();
     expect(streamRows({ data: [{ n: "4", m: 4 }] }, { rows: "data", keys: {}, measures: { a: "n", b: "m" } })).toEqual({ rows: [{ a: null, b: 4 }], more: false, unpriced: false });
+    // without: a row with a value at that path is left out, so a sub item its top row counts isn't counted twice.
+    const top = { rows: "data", keys: { name: "n" }, measures: { v: "v" }, without: "parent" };
+    expect(streamRows({ data: [{ n: "a", v: 10 }, { n: "b", v: 2, parent: 1 }, { n: "c", v: 3, parent: null }, { n: "d", v: 4, parent: "" }, { n: "e", v: 5, parent: { id: 1 } }] }, top)!.rows.map((r) => r.name)).toEqual(["a", "c", "d"]);
     // Money: an amount with no currency is dropped and marked unpriced; no amount at all isn't.
     const money = { money: { currencyKey: "currency", measures: new Set(["paid"]), minorUnits: false, accountCurrency: null } };
     const priced = { rows: "data", keys: { currency: "c" }, measures: { paid: "a" } };

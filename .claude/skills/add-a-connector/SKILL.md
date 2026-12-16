@@ -117,6 +117,8 @@ produces: [{
 - A list in pages names its `cursor` (the argument it sends, the path to the next one, at most 10
   pages); it then lists up to 500 rows a read. `oneRow` reads an object as one row. `detail` makes
   one more call per row for numbers the list lacks, at most 20 a read, the newest per `latestPer`.
+  `without` leaves out rows with a value at a path, so sub items a top row already counts (a sub
+  plan whose shares come from its parent) aren't added twice.
 - Besides numbers, a stream can be `records` (the tool's own things, no numbers) or `events` (rows
   that name one person by email and say when, in `at`). A stream with a key that joins on `person`
   is `personal`, with a `personal` shares line: it is offered only while

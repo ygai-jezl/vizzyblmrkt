@@ -575,6 +575,9 @@ describe("records, events and reads for one id", () => {
     const oneRowPaged = rooms();
     (oneRowPaged.produces[1] as { mcp: Record<string, unknown> }).mcp.more = "more";
     expect(issues(oneRowPaged).join()).toContain("a stream read as one row has no pages");
+    const oneRowWithout = rooms();
+    (oneRowWithout.produces[1] as { mcp: Record<string, unknown> }).mcp.without = "parent_id";
+    expect(issues(oneRowWithout).join()).toContain("a stream read as one row leaves no row out (without)");
     const badFrom = rooms();
     (views(badFrom).mcp.detail as Record<string, unknown>).from = "nowhere";
     expect(issues(badFrom).join()).toContain("detail.from must be one of the stream's keys");

@@ -164,9 +164,9 @@ export const cartaManifest: ConnectorManifestInput = {
     },
     {
       stream: "option_pool",
-      description: "Each equity plan's shares reserved and still available to award, with the day the plan expires.",
+      description: "Each top equity plan's shares reserved and still free to award, with the day it expires. Sub plans take their shares from these, so they aren't listed.",
       shape: "numbers",
-      keys: ["expires", "plan", "parentPlan"],
+      keys: ["expires", "plan"],
       measures: ["capPoolReserved", "capPoolAvailable"],
       joins: { expires: "day" },
       lagDays: 0,
@@ -179,8 +179,10 @@ export const cartaManifest: ConnectorManifestInput = {
         fill: COMPANY,
         cursor: pages(2),
         rows: "results",
+        // A sub plan (a sub-pool) reserves shares from its parent's, so only top plans are read and the pool adds up (carta-equity-plans plan-changes.md:42-43).
+        without: "parent_plan_id",
         numbersAsText: true,
-        keys: { expires: "expiration_date", plan: "name", parentPlan: "parent_plan_id" },
+        keys: { expires: "expiration_date", plan: "name" },
         measures: { capPoolReserved: "reserved_quantity", capPoolAvailable: "available_quantity" },
       },
     },

@@ -534,6 +534,9 @@ describe("records, events and reads for one id", () => {
     const collecting = clone(testMcpManifest) as unknown as { connect: Array<Record<string, unknown>> };
     collecting.connect[0]!.toolErrors = { code: "error.code", missing: ["not_found"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no missing item codes");
+    // Nor role codes: a role refusal leaves health alone, so the day would be retried forever.
+    collecting.connect[0]!.toolErrors = { code: "error.code", role: ["role_required"] };
+    expect(issues(collecting as never).join()).toContain("a connector that collects names no role codes");
     // A personal stream of any shape matches its people through a key that joins on person.
     const unmatched = rooms();
     unmatched.produces[0]!.personal = true;

@@ -117,7 +117,7 @@ def parse_site_page_response(status_code: int, body_text: str) -> dict:
 
 
 # Replace in the page languages: English, French, German, Spanish, Japanese and Arabic.
-_REPLACE = re.compile(r"\breplac(?:e|ing)\b|\bremplac\w*|\bersetz\w*|\breemplaz\w*|置き換|差し替|استبد", re.IGNORECASE)
+_REPLACE = re.compile(r"\breplac(?:e|ing)\b|\brempla[cç]\w*|\bersetz\w*|\breempl[aá][zc]\w*|置き換|差し替|استبد", re.IGNORECASE)
 _WRITE_WORDS = "write the draft for "
 
 

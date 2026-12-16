@@ -84,6 +84,14 @@ describe("the small rules", () => {
     expect(quotesSomeone('Choose "Yes" when asked, then "Confirm"')).toBe(false);
     expect(quotesSomeone('Our 12" pots and 14" planters')).toBe(false);
     expect(quotesSomeone("「参加」を押してください")).toBe(false);
+    // The same words with another apostrophe or the punctuation around them are still the sources' words.
+    const fr = "Je m'inscris maintenant\nÚnete a la lista\n今すぐ参加しよう";
+    expect(quotesSomeone("Cliquez sur « Je m’inscris maintenant »", fr)).toBe(false);
+    expect(quotesSomeone("Pulsa «¡Únete a la lista!»", fr)).toBe(false);
+    expect(quotesSomeone("「今すぐ参加しよう！」を押す", fr)).toBe(false);
+    // A mark opened and never closed is someone speaking too; an inch mark isn't.
+    expect(quotesSomeone("One plant a month. “Honestly the best thing I have bought")).toBe(true);
+    expect(quotesSomeone('Pots from 12" across, all hand thrown')).toBe(false);
   });
 
   it("reads numbers as written, without thousands commas", () => {
@@ -91,6 +99,8 @@ describe("the small rules", () => {
     // Digits in any script count as numbers too, read as their value, with their own marks.
     expect(numbersIn("٥٠٠٠ and ５０００ and ٣٠")).toEqual(["5000", "5000", "30"]);
     expect(numbersIn("خصم ٢٠٪ و ١٢٬٣٤٥ و ٣٫٥ and 20％")).toEqual(["20%", "12345", "3.5", "20%"]);
+    // French, German and full width styles read as the same value.
+    expect(numbersIn("20 % und 20\u202F% und 1.000 und 1 000 und 3,5 und １，０００人 und ３．５kg")).toEqual(["20%", "20%", "1000", "1000", "3.5", "1000", "3.5"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {
@@ -118,6 +128,13 @@ describe("applyFloor", () => {
     const r = await applyFloor({ ...input(model({ proof: ["Q9", "Q7", "Q1"] })), quotes: forged }, null);
     expect(blockOf(r.draft, "proof").quotes.map((q) => q.quote)).toEqual(["The care notes meant my calathea finally stopped dying."]);
     expect(r.droppedQuotes).toEqual(["Q9", "Q7"]);
+  });
+
+  it("sees a made up quote cut off at the field's limit", async () => {
+    const lede = "One rare plant a month, with care notes. “Honestly the best thing I have bought all year, my flat finally feels alive and every plant has thrived”";
+    const r = await applyFloor(input(model({ hero: { ...model().hero, lede } })), vi.fn<Rewrite>());
+    expect(blockOf(r.draft, "hero").lede).toBe(blockOf(fallback, "hero").lede);
+    expect(r.fellBack).toContain("hero.lede");
   });
 
   it("keeps the join words in quotation marks, as the sources have them", async () => {

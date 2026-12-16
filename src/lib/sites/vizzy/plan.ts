@@ -64,7 +64,9 @@ export const PLAN_QUESTIONS = 5;
 const QUOTE_MIN = 20;
 // Quotation marks around 20 to 280 characters with no mark of the same kind inside, in the marks each
 // page language uses: “curly”, "straight", „German“, «French» and 「Japanese」.
-const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/g;
+// Straight marks need words right inside them, so the words between two quoted words ("Starter" box
+// ... "Collector") are never taken for a quote.
+const QUOTED = /“([^“”\n]{20,280})”|"(\S[^"\n]{18,278}\S)"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/g;
 // A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60
 // characters on the line. In a script without capitals (Arabic, Japanese) the name needs a comma, a
 // dash or a bracket before it, so the sentence running on after a quote isn't taken for one.
@@ -72,8 +74,12 @@ const AFTER = /^\s{0,8}(?:[,:]?\s{0,4}(?:[—–-]\s{0,4})?(\p{Lu}[^\n"“”„
 // How far after a quote its name is looked for.
 const NAME_WINDOW = 200;
 // The end of a sentence after a word: a full stop, ! or ? (؟ in Arabic) after two lower case or
-// uncased letters, so "Dr. Okafor" stays whole, or a Japanese 。.
-const SENTENCE_END = /(?<=\p{Ll}{2}|\p{Lo}{2})[.!?؟](?:\s|$)|。/u;
+// uncased letters, but not after a title (Dr. Okafor, Mrs. Smith, Sra. García), or a Japanese 。.
+const SENTENCE_END = /(?<=\p{Ll}{2}|\p{Lo}{2})(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|St|Mme|Mlle|Hr|Fr))[.!?؟](?:\s|$)|。/u;
+// A Japanese name ends at its honorific, or before は or が: what follows is the sentence (佐藤さんは語る).
+const JAPANESE_NAME_END = /^(.+?(?:さん|様|さま|氏|くん|ちゃん))(?=\p{Script=Hiragana})|^(\P{Script=Hiragana}+?)(?=[はが])/u;
+// An Arabic speech verb before the name (تقول ليلى): the name is what follows it.
+const ARABIC_SAYS = /^(?:تقول|يقول|قالت|قال|تضيف|يضيف|أضافت|أضاف)\s+/u;
 // Japanese written without spaces: a name is short, and never starts with hiragana, which starts a
 // clause running on (と話す, という声).
 const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -92,7 +98,9 @@ export function passesHouseWords(text: string): boolean {
 function nameAfter(rest: string): string {
   const m = AFTER.exec(rest);
   if (!m) return "";
-  let name = (m[1] ?? m[2] ?? "").split(SENTENCE_END)[0]!.trim().replace(/[.,;:،、]+$/, "").trim();
+  let name = (m[1] ?? m[2] ?? "").split(SENTENCE_END)[0]!.trim().replace(/[.,;:،、]+$/, "").trim().replace(ARABIC_SAYS, "");
+  const japanese = JAPANESE_NAME_END.exec(name);
+  if (japanese) name = japanese[1] ?? japanese[2] ?? name;
   if (name.split(/\s+/).length > 6) return "";
   if (JAPANESE.test(name) && !/\s/.test(name) && (/^\p{Script=Hiragana}/u.test(name) || [...name].length > JAPANESE_NAME_MAX)) return "";
   if (name.length > BLOCK_LIMITS.quoteName) name = "";

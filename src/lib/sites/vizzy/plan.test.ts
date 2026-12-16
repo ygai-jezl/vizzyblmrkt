@@ -75,7 +75,25 @@ describe("findQuotes", () => {
   });
 
   it("keeps a full stop after a title in a name", () => {
-    expect(findQuotes([passage("K1", '"Every plant arrived healthy and green, as promised." Dr. Okafor, Lagos')]).map((x) => x.name)).toEqual(["Dr. Okafor, Lagos"]);
+    const k = [
+      passage("K1", '"Every plant arrived healthy and green, as promised." Dr. Okafor, Lagos'),
+      passage("K2", '"The care cards are the best part of every single box." Mrs. Smith, Leeds'),
+      passage("K3", '"Cada planta llegó sana y con una nota muy clara." Sra. García'),
+    ];
+    expect(findQuotes(k).map((x) => x.name)).toEqual(["Dr. Okafor, Lagos", "Mrs. Smith, Leeds", "Sra. García"]);
+  });
+
+  it("never takes the words between two quoted words for a quote", () => {
+    expect(findQuotes([passage("K1", 'Our "Starter" box ships monthly, and the "Collector" box ships twice a month.')])).toEqual([]);
+  });
+
+  it("stops a Japanese or Arabic name before the sentence it runs into", () => {
+    const k = [
+      passage("K1", "「梱包がとても丁寧で、植物が一つも傷まずに届いて本当に驚きました」――佐藤さんは語る。"),
+      passage("K2", "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」、山田様が話してくれた。"),
+      passage("K3", "«كانت التجربة رائعة من البداية حتى وصول الصندوق»، تقول ليلى."),
+    ];
+    expect(findQuotes(k).map((x) => x.name)).toEqual(["佐藤さん", "山田様", "ليلى"]);
   });
 
   it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {

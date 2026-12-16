@@ -74,9 +74,10 @@ export interface FloorResult {
 const LINKS = /\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
 // A bare web address with no www., on a common ending: claim-now.example/join, GROWKIT.COM.
 const BARE_DOMAIN = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/gi;
-// A number in words people read: digits in any script, with thousands or decimals (Arabic ٬ and ٫
-// too), and an optional percent (%, ٪ or ％).
-const NUMBERS = /\p{Nd}+(?:[.,٫٬]\p{Nd}+)*[%٪％]?/gu;
+// A number in words people read: digits in any script, with thousands or decimals in each page
+// language's marks (1,000 and 1.000 and 1 000, 3.5 and 3,5, Arabic ٬ and ٫, full width ， and ．),
+// and an optional percent (%, ٪ or ％), with the space French and German put before it.
+const NUMBERS = /\p{Nd}+(?:(?:[.,٫٬，．]|[ \u00A0\u202F](?=\p{Nd}{3}(?!\p{Nd})))\p{Nd}+)*(?:[ \u00A0\u202F]?[%٪％])?/gu;
 // A run of digits with spaces, dots, dashes, slashes or brackets between, as a phone number is
 // written, Japanese full width marks and long dashes included.
 const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()（）./\-‐‑‒–—―－ー]{5,}\p{Nd}/gu;
@@ -90,7 +91,16 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const QUOTE_WORDS = 3;
 const QUOTE_CHARS = 6;
 const NONE: ReadonlySet<string> = new Set();
-const said = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+// A limit no field reaches, to read a field whole.
+const UNCUT = 100_000;
+// Words as said, to find them in the sources: one space, lower case, one kind of apostrophe.
+const said = (s: string) => s.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+// Punctuation and spaces around quoted words (¡…!, 「…！」), left out when they are looked for.
+const ends = (s: string) => s.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
+// An opening quotation mark left open: the words after it are someone speaking too. A straight mark
+// right after a digit is an inch mark (12" pots).
+const OPENERS = /[“„«‘「『]|(?<!\p{Nd})"/gu;
+const QUOTE_LOOK = 280;
 
 /** The bare web addresses a text holds, as written in lower case. */
 export function bareDomainsIn(text: string): string[] {
@@ -119,11 +129,15 @@ export function holdsContact(text: string): boolean {
  */
 export function quotesSomeone(text: string, sources = ""): boolean {
   const known = said(sources);
-  for (const m of text.matchAll(QUOTED_SPANS)) {
-    const inner = said(m.slice(1).find((g) => g !== undefined) ?? "").replace(/[.,;:!?。、]+$/u, "");
+  const unsourced = (words: string) => {
+    const inner = ends(said(words));
     const long = CJK.test(inner) ? [...inner].length >= QUOTE_CHARS : inner.split(" ").length >= QUOTE_WORDS;
-    if (long && !known.includes(inner)) return true;
-  }
+    return long && !known.includes(inner);
+  };
+  for (const m of text.matchAll(QUOTED_SPANS)) if (unsourced(m.slice(1).find((g) => g !== undefined) ?? "")) return true;
+  // A mark the model opened and never closed, or one cut off at the field's limit.
+  const rest = text.replace(QUOTED_SPANS, " ");
+  for (const m of rest.matchAll(OPENERS)) if (unsourced(rest.slice(m.index! + 1, m.index! + 1 + QUOTE_LOOK))) return true;
   return false;
 }
 
@@ -162,13 +176,18 @@ function asciiDigit(d: string): string {
   return String((cp - start) % 10);
 }
 
-/** A number as its value is written in ASCII digits, without thousands marks: ٣٠ and ３０ are 30, ٢٠٪ is 20%. */
+/**
+ * A number as its value, in ASCII digits: ٣٠ and ３０ are 30, ٢٠٪ and 20 % are 20%. A mark before
+ * exactly three digits groups thousands (1,000 and 1.000 and 1 000 are 1000); any other is the
+ * decimal point (3,5 and 3.5 are 3.5). The page's words and the sources are read the same way.
+ */
 const normNumber = (n: string) =>
   n
     .replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : asciiDigit(d)))
-    .replace(/[,٬]/g, "")
-    .replace(/٫/g, ".")
+    .replace(/[ \u00A0\u202F]/g, "")
     .replace(/[٪％]/g, "%")
+    .replace(/[.,٫٬，．](?=\d{3}(?!\d))/g, "")
+    .replace(/[,٫٬，．]/g, ".")
     .replace(/\.$/, "");
 
 /** The numbers a text holds, as written without thousands commas. */
@@ -235,8 +254,9 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
     const text = texts[f.key];
     if (!text) continue;
     // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge: a field quoting
-    // words the sources don't have keeps its starting words.
-    if (quotesSomeone(text, everything)) {
+    // words the sources don't have keeps its starting words. Read before the limit cuts it too, so
+    // a quote cut off at its closing mark is still seen.
+    if (quotesSomeone(text, everything) || quotesSomeone(tidyField(f.text, UNCUT, own), everything)) {
       texts[f.key] = f.fallback ?? "";
       fellBack.push(f.key);
       continue;

@@ -137,6 +137,9 @@ def test_replace_counts_only_when_the_operator_asked_this_turn():
     assert sp.person_asked_to_replace("No problem, replace it")
     assert sp.person_asked_to_replace("Oui, remplace-le")
     assert sp.person_asked_to_replace("下書きを置き換えてください")
+    assert sp.person_asked_to_replace("Sí, reemplázalo")
+    assert sp.person_asked_to_replace("Reemplace el borrador")
+    assert sp.person_asked_to_replace("Oui, remplaçons-le")
 
 
 def test_write_answers_needs_replace_unless_the_operators_own_message_asked(posted):

@@ -136,6 +136,8 @@ def test_cap_table_figures_never_go_into_raise_materials():
         assert place in line
     assert "even when the operator says it, and never pass one to a helper to add" in line
     assert "The founder adds those figures themselves on the slide or the update's page; in an answer, leave an [Add: ...] gap." in line
+    # The app's check is a backstop that reads words and figures, not a promise: Vizzy leaves them out itself.
+    assert "The app checks what you save and refuses the ones it finds, so leave them out yourself." in line
 
 
 def test_cap_table_line_adds_no_number_and_is_not_a_guardrail_the_judge_reads():

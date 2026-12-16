@@ -150,7 +150,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
       { audience: req.audience!, stage: req.audience === "investor" ? req.stage : undefined, title: req.title, brief: clip(brief, 1500), by: "vizzy" },
       { db: deps.db, now: deps.now, ...deps.draft },
     );
-    if (!r.ok) return refused(r.status, r.error);
+    if (!r.ok) return refused(r.status, r.error, r.issues);
     const { doc, drafted, warnings, menu } = r.value;
     await recordDeckDraft(ctx, doc, { db: deps.db });
     const first = CHAT_WORDS.drafted(doc.current.slides.length, kindLabel(doc.audience, doc.stage));

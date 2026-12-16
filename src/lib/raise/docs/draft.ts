@@ -19,6 +19,7 @@ import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type Metri
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
+import { capTableIssues } from "./capTableCheck";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import {
@@ -795,6 +796,12 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   const title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);
   const warnings = answer?.warnings ?? [];
   const slides = answer?.slides ?? (await outlineDeck(c, title, warnings));
+  // A draft Vizzy asked for is read before it is saved, as its changes are: a cap table figure
+  // never goes on a deck from the chat, whatever the brief or the model said (capTableCheck.ts).
+  if (input.by === "vizzy") {
+    const issues = capTableIssues([], slides, { after: title });
+    if (issues.length) return { ok: false, status: 422, error: "invalid_input", issues };
+  }
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the
   // chat asked for the deck. Nothing learns for decks yet, so reading after the call changes no
   // prompt. The deck keeps no stamp: its `made` names the prompt that wrote it.

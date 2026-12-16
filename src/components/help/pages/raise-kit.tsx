@@ -346,8 +346,9 @@ export default function RaiseKitHelp({
               to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
             </li>
             <li>
-              Vizzy never adds a cap table figure to a deck, such as fully diluted shares, the option pool, a valuation or ownership,
-              even one you say in the chat. Type those on the slide yourself.
+              Vizzy leaves cap table figures off a deck, such as fully diluted shares, the option pool, a valuation or ownership, even
+              one you say in the chat. YouGrow checks each change Vizzy makes, its words as well as its numbers, and refuses one it
+              finds. Type those on the slide yourself.
             </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>

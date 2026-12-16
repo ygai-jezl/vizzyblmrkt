@@ -189,11 +189,14 @@ describe("changes made in code", () => {
 
   it("never types a cap table figure onto a deck, whether its name or the person's words name it", async () => {
     const doc = await deck();
-    for (const op of [
+    const ops: Array<Extract<Op, { change: "typed_number" }>> = [
       { change: "typed_number", slide: 2, name: "Fully diluted shares", value: 10000000, unit: "count", quote: "we have 10,000,000 shares" },
       { change: "typed_number", slide: 2, name: "Shares", value: 10000000, unit: "count", quote: "10,000,000 fully diluted, from Carta" },
       { change: "typed_number", slide: 2, name: "Founder ownership", value: 62, unit: "percent", quote: "founders hold 62" },
-    ] as const) {
+      { change: "typed_number", slide: 2, name: "SAFEs raised", value: 1200000, unit: "money", quote: "we have $1,200,000 in SAFEs" },
+      { change: "typed_number", slide: 2, name: "Held", value: 62, unit: "percent", quote: "62 then 64", series: [{ label: "Founder ownership", value: 62 }, { label: "Now", value: 64 }] },
+    ];
+    for (const op of ops) {
       const r = await revise(doc, [op]);
       expect(r, op.name).toMatchObject({ ok: false, error: "invalid_ops" });
       expect(JSON.stringify(r), op.name).toContain("a cap table figure, and those never go on a deck from the chat: the person adds it on the slide themselves");
@@ -243,6 +246,31 @@ describe("changes the model writes", () => {
     expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@3", notes: "Shops keep joining." });
     expect(whyNow).toMatchObject({ headline: doc.current.slides[4]!.headline, notes: "Say why owners care now, then pause." });
     expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
+  });
+
+  it("reads what the model wrote before it saves, and refuses a cap table figure the ask never held", async () => {
+    const doc = await deck((slides) => {
+      slides[4] = { ...slides[4]!, points: ["Post money valuation $20M, typed by the founder"] };
+      return slides;
+    });
+    const capped = { ok: false, error: "invalid_ops" };
+    const cases: Array<[Op[], Record<string, unknown>, string]> = [
+      [[{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], { task: "T1", headline: "Founder ownership is approx. 62% after this round", notes: "Shops keep joining." }, "slides.4.headline"],
+      [[{ change: "rewrite", slide: 4, ask: "Tighter" }], { task: "T1", headline: "Shops keep joining", points: ["Valuation? $20M."], notes: "Shops keep joining." }, "slides.4.points.1"],
+      [[{ change: "notes", slide: 5, ask: "Shorter" }], { task: "T1", notes: "Our 409A is done. It came in at $0.50 a share." }, "slides.5.notes"],
+      [[{ change: "add", after: 2, section: "product", ask: "Show the product" }], { task: "T1", headline: "How Acme works", points: ["We hold twelve per cent in the option pool"], notes: "Walk through it." }, "slides.3.points.1"],
+    ];
+    for (const [ops, slide, where] of cases) {
+      generate.mockResolvedValueOnce(JSON.stringify({ slides: [slide] }));
+      const r = await revise(doc, ops);
+      expect(r, where).toMatchObject(capped);
+      expect(JSON.stringify(r), where).toContain(`${where}: ${OP_ISSUES.capTable("").split(",")[0]}`);
+    }
+    // Nothing was saved, and the founder's own figure on slide 5 never stops a change that keeps it.
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", notes: "Say why owners care now, then pause." }] }));
+    const kept = await revise(doc, [{ change: "notes", slide: 5, ask: "Shorter" }]);
+    expect(kept).toMatchObject({ ok: true, value: { saved: true } });
   });
 
   it("writes a new slide after the one named, numbers filled by the server", async () => {

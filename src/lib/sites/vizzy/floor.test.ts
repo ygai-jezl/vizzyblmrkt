@@ -3,7 +3,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
 import { blockOf } from "../blocks/schema";
-import { applyFloor, foundWordForWord, numbersIn, stripLinks, undash, type ModelPage, type Rewrite } from "./floor";
+import { applyFloor, foundWordForWord, holdsContact, numbersIn, quotesSomeone, stripLinks, undash, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -52,10 +52,25 @@ describe("the small rules", () => {
   it("takes out any address the model wrote", () => {
     expect(stripLinks("Read more at https://evil.example.com/x today")).toBe("Read more at today");
     expect(stripLinks("Write to sam@example.com or www.example.com.")).toBe("Write to or");
+    expect(stripLinks("Claim yours at claim-now.example/join today")).toBe("Claim yours at today");
+    // The brand's own name stays, even when it is a web address.
+    expect(stripLinks("Plantbox.co sends one plant a month", new Set(["plantbox.co"]))).toBe("Plantbox.co sends one plant a month");
+    expect(stripLinks("Node.js and 2.5 kg pots stay")).toBe("Node.js and 2.5 kg pots stay");
+  });
+
+  it("knows a contact detail and a quotation when it sees one", () => {
+    expect(holdsContact("Jane, jane@example.com")).toBe(true);
+    expect(holdsContact("call 07700 900123")).toBe(true);
+    expect(holdsContact("see claim.example")).toBe(true);
+    expect(holdsContact("from 2024-2026, 14 days")).toBe(false);
+    expect(quotesSomeone('As Priya said, "Changed how I grow plants."')).toBe(true);
+    expect(quotesSomeone("The “no dig” way, for small flats")).toBe(false);
   });
 
   it("reads numbers as written, without thousands commas", () => {
     expect(numbersIn("Over 1,200 plants, 14 days, 20% off")).toEqual(["1200", "14", "20%"]);
+    // Digits in any script count as numbers too.
+    expect(numbersIn("٥٠٠٠ and ５０００")).toEqual(["٥٠٠٠", "５０００"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {
@@ -70,7 +85,8 @@ describe("applyFloor", () => {
     const r = await applyFloor(input(model()), rewrite);
     expect(rewrite).not.toHaveBeenCalled();
     expect(blockOf(r.draft, "hero")).toMatchObject({ heading: "One rare plant a month", button: "Join the list" });
-    expect(blockOf(r.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "Tester calls, March" }]);
+    // The words and who said them, never the file they came from.
+    expect(blockOf(r.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
     expect(blockOf(r.draft, "faq").items).toEqual([{ question: "What if a plant arrives damaged?", answer: "We replace it free within 14 days." }]);
     expect(blockOf(r.draft, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "hello@fernhill.example.com" });
     expect(r.draft.look).toBe("paper");
@@ -78,10 +94,20 @@ describe("applyFloor", () => {
   });
 
   it("drops a quote id it didn't offer and one whose words aren't in the passages", async () => {
-    const forged = [...quotes, { id: "Q9", quote: "Best plant shop in the world, truly.", name: "Anon", from: "Reviews", passageId: "K1" }];
+    const forged = [...quotes, { id: "Q9", quote: "Best plant shop in the world, truly.", name: "Anon", source: "Reviews", passageId: "K1" }];
     const r = await applyFloor({ ...input(model({ proof: ["Q9", "Q7", "Q1"] })), quotes: forged }, null);
     expect(blockOf(r.draft, "proof").quotes.map((q) => q.quote)).toEqual(["The care notes meant my calathea finally stopped dying."]);
     expect(r.droppedQuotes).toEqual(["Q9", "Q7"]);
+  });
+
+  it("falls back for a field that quotes someone, and for a number in another script the sources don't have", async () => {
+    const rewrite = vi.fn<Rewrite>(async () => null);
+    const r = await applyFloor(input(model({ hero: { ...model().hero, lede: 'Priya says "it changed how I grow plants at home".' }, waitlist: { ...model().waitlist, line: "Join ٥٠٠٠ plant parents." } })), rewrite);
+    expect(blockOf(r.draft, "hero").lede).toBe(blockOf(fallback, "hero").lede);
+    expect(blockOf(r.draft, "waitlist").line).toBe(blockOf(fallback, "waitlist").line);
+    expect(r.fellBack.sort()).toEqual(["hero.lede", "waitlist.line"]);
+    // Only the number is asked again: a quote is never written again.
+    expect(rewrite.mock.calls[0]![0].map((a) => a.key)).toEqual(["waitlist.line"]);
   });
 
   it("writes a field with an unsourced number again once, and keeps the new words", async () => {

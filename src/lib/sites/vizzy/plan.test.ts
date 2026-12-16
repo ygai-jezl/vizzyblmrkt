@@ -44,9 +44,21 @@ describe("findQuotes", () => {
   it("finds quotes word for word with the name after them and the page they came from", () => {
     const q = findQuotes(sources().knowledge);
     expect(q).toEqual([
-      { id: "Q1", quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "Tester calls, March", passageId: "K1" },
-      { id: "Q2", quote: "Arrived in perfect shape, wrapped like treasure.", name: "Priya", from: "Tester calls, March", passageId: "K1" },
+      { id: "Q1", quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", source: "Tester calls, March", passageId: "K1" },
+      { id: "Q2", quote: "Arrived in perfect shape, wrapped like treasure.", name: "Priya", source: "Tester calls, March", passageId: "K1" },
     ]);
+  });
+
+  it("offers no quote without a name, or with an address, an email or a phone number in it or its name", () => {
+    const k = [
+      passage("K1", '"This box saved my monstera, honestly the best thing I bought." Jane Smith, jane.smith@example.com, 07700 900123'),
+      passage("K2", '"Every plant arrived healthy, see claim-now.example/join for yours." Max'),
+      passage("K3", '"Call me on 0161 496 0000 if you want a cutting from mine." Ruth'),
+      passage("K4", '"The plants are lovely and the notes are even better than that."'),
+      passage("K5", '"The care card taught me more than any plant book ever did." notes_2026/interview'),
+      passage("K6", '"Two years in and every plant from them is still thriving." Ola, Bristol'),
+    ];
+    expect(findQuotes(k).map((x) => [x.quote, x.name])).toEqual([["Two years in and every plant from them is still thriving.", "Ola, Bristol"]]);
   });
 
   it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {

@@ -50,7 +50,7 @@ export const avoidText = (s: PageSources) => (s.brand.avoid.length ? s.brand.avo
 export const voiceText = (s: PageSources) => fenced(s.voice) || "(none set: plain, warm and direct)";
 export const knowledgeText = (s: PageSources) => (s.knowledge.length ? s.knowledge.map((k) => `${k.id}${k.title ? ` (${fenced(k.title)})` : ""}: ${fenced(k.text)}`).join("\n") : "(none)");
 export const quotesText = (quotes: readonly QuoteCandidate[]) =>
-  quotes.length ? quotes.map((q) => `${q.id}: "${fenced(q.quote)}" (${[q.name, q.from].filter(Boolean).map(fenced).join("; ")})`).join("\n") : "(none)";
+  quotes.length ? quotes.map((q) => `${q.id}: "${fenced(q.quote)}" (${[q.name, q.source].filter(Boolean).map(fenced).join("; ")})`).join("\n") : "(none)";
 export const questionsText = (questions: readonly string[]) => (questions.length ? questions.map((q, i) => `${i + 1}. ${fenced(q)}`).join("\n") : "(none)");
 
 /**

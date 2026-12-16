@@ -10,15 +10,18 @@ import type { PageSources } from "./sources";
  * for every brand, run in code on every word the model wrote, so it never rests on the model
  * keeping to its prompt.
  *
- * - Quotes: the model only picks quotes by their id; the words, the name and where it came from
- *   are put in here from the brand's knowledge, and a quote not found word for word in the
- *   passages read for this page is dropped. Vizzy never writes a quote, a name or a review.
- * - Numbers: every number in a field must be in the sources. A field with any other number is
- *   written again once, then falls back to Make a page's words for that field.
+ * - Quotes: the model only picks quotes by their id; the words and the name are put in here as
+ *   written in the brand's knowledge, and a quote not found word for word in the passages read
+ *   for this page is dropped. A quote or name holding an address, an email or a phone number was
+ *   never offered (plan.ts), and the page never says which file a quote came from. Vizzy never
+ *   writes a quote, a name or a review: any other field that quotes someone falls back.
+ * - Numbers: every number in a field, in any script, must be in the sources. A field with any
+ *   other number is written again once, then falls back to Make a page's words for that field.
  * - Dashes used as punctuation become commas.
  * - A field with an AI tell is written again once, then falls back.
- * - Links come only from settings: any address in the model's words is taken out, and the
- *   footer's contact is the reply address from settings.
+ * - Links come only from settings: any address in the model's words is taken out, a bare one
+ *   (claim.example/join) too unless it is the brand's or the idea's own name, and the footer's
+ *   contact is the reply address from settings.
  * - FAQ questions are the brand map's own words; the model picks them by number and answers.
  */
 
@@ -68,17 +71,51 @@ export interface FloorResult {
 
 // An address the model wrote: a web address, a bare www. address or an email address.
 const LINKS = /\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
-// A number in words people read: digits, with thousands or decimals, and an optional percent.
-const NUMBERS = /\d+(?:[.,]\d+)*%?/g;
+// A bare web address with no www., on a common ending: claim-now.example/join.
+const BARE_DOMAIN = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/gi;
+// A number in words people read: digits in any script, with thousands or decimals, and an optional percent.
+const NUMBERS = /\p{Nd}+(?:[.,]\p{Nd}+)*%?/gu;
+// A run of digits with spaces, dots, dashes or brackets between, as a phone number is written.
+const DIGIT_RUN = /\p{Nd}[\p{Nd}\s().-]{5,}\p{Nd}/gu;
+// Words in quotation marks, as a quote or a review is written.
+const QUOTATION = /[“"„«][^“”"„«»\n]{12,}[”"»]|‘[^‘’\n]{12,}’/;
+const NONE: ReadonlySet<string> = new Set();
 
-/** Takes out any address the model wrote, and tidies what's left. */
-export function stripLinks(text: string): string {
-  return text.replace(LINKS, "").replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+/** The bare web addresses a text holds, as written in lower case. */
+export function bareDomainsIn(text: string): string[] {
+  return (text.match(BARE_DOMAIN) ?? []).map((d) => d.toLowerCase());
+}
+
+/** Whether a text holds an address, an email address or a phone number (nine digits or more). */
+export function holdsContact(text: string): boolean {
+  if (text.includes("@") || new RegExp(LINKS.source, "i").test(text) || bareDomainsIn(text).length > 0) return true;
+  return (text.match(DIGIT_RUN) ?? []).some((run) => (run.match(/\p{Nd}/gu) ?? []).length >= 9);
+}
+
+/** Whether a text quotes someone: words in quotation marks. */
+export function quotesSomeone(text: string): boolean {
+  return QUOTATION.test(text);
+}
+
+/** Takes out any address the model wrote, a bare one too unless `keep` has it, and tidies what's left. */
+export function stripLinks(text: string, keep: ReadonlySet<string> = NONE): string {
+  return text
+    .replace(LINKS, "")
+    .replace(BARE_DOMAIN, (d) => (keep.has(d.toLowerCase()) ? d : ""))
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .trim();
+}
+
+/** Bare web addresses the page may keep: those in the brand's and the idea's own names. */
+export function ownDomains(s: Pick<PageSources, "brand" | "idea">): ReadonlySet<string> {
+  return new Set([s.brand.name, s.idea.name, s.idea.product].flatMap((n) => bareDomainsIn(n ?? "")));
 }
 
 /** Dashes used as punctuation become commas; a dash between digits (a range) stays. */
 export function undash(text: string): string {
-  const digit = (c: string | undefined) => !!c && /\d/.test(c);
+  const digit = (c: string | undefined) => !!c && /\p{Nd}/u.test(c);
   let out = text.replace(/ ?[—–] ?/g, (m, at: number, s: string) => (digit(s[at - 1]) && digit(s[at + m.length]) ? m : ", "));
   out = out.replace(/(?<=\S) - (?=\S)/g, (m, at: number, s: string) => (digit(s[at - 1]) && digit(s[at + m.length]) ? m : ", "));
   return out.replace(/,\s*,/g, ",").replace(/\s+,/g, ",").replace(/^,\s*/, "").replace(/,\s*$/, "");
@@ -119,9 +156,9 @@ export interface FloorField {
   needsCount?: boolean;
 }
 
-/** Cleans a field the model wrote: no addresses, no dashes as punctuation, within its limit. */
-export function tidyField(text: string, max: number): string {
-  return fit(undash(stripLinks(cleanText(text ?? ""))), max);
+/** Cleans a field the model wrote: no addresses but the brand's own, no dashes as punctuation, within its limit. */
+export function tidyField(text: string, max: number, keep: ReadonlySet<string> = NONE): string {
+  return fit(undash(stripLinks(cleanText(text ?? ""), keep)), max);
 }
 
 function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["problem"] | null {
@@ -136,23 +173,32 @@ function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["proble
  */
 export async function floorFields(fields: FloorField[], sources: PageSources, rewrite: Rewrite | null): Promise<{ texts: Record<string, string>; rewritten: string[]; fellBack: string[] }> {
   const known = new Set(numbersIn(sourceText(sources)));
+  const own = ownDomains(sources);
   const texts: Record<string, string> = {};
   for (const f of fields) {
-    texts[f.key] = tidyField(f.text, f.max);
+    texts[f.key] = tidyField(f.text, f.max, own);
     if (f.needsCount && !texts[f.key]!.includes(COUNT_TOKEN)) texts[f.key] = f.fallback ?? "";
   }
   const asks: RewriteAsk[] = [];
-  for (const f of fields) {
-    const problem = texts[f.key] ? problemOf(texts[f.key]!, known) : null;
-    if (problem) asks.push({ key: f.key, text: texts[f.key]!, max: f.max, problem });
-  }
   const rewritten: string[] = [];
   const fellBack: string[] = [];
+  for (const f of fields) {
+    const text = texts[f.key];
+    if (!text) continue;
+    // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge: the field keeps its starting words.
+    if (quotesSomeone(text)) {
+      texts[f.key] = f.fallback ?? "";
+      fellBack.push(f.key);
+      continue;
+    }
+    const problem = problemOf(text, known);
+    if (problem) asks.push({ key: f.key, text, max: f.max, problem });
+  }
   const again = asks.length && rewrite ? await rewrite(asks).catch(() => null) : null;
   for (const ask of asks) {
     const f = fields.find((x) => x.key === ask.key)!;
-    const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max) : null;
-    if (next && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+    const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max, own) : null;
+    if (next && !quotesSomeone(next) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
       texts[f.key] = next;
       rewritten.push(f.key);
     } else {
@@ -170,7 +216,8 @@ export function quotesFrom(ids: readonly string[], offered: readonly QuoteCandid
   for (const id of new Set(ids)) {
     const c = offered.find((q) => q.id === id);
     if (!c || !foundWordForWord(c.quote, sources)) dropped.push(id);
-    else if (quotes.length < BLOCK_LIMITS.quotes) quotes.push({ quote: c.quote, name: c.name, from: c.from });
+    // The words and who said them, as written there; never the file they came from.
+    else if (quotes.length < BLOCK_LIMITS.quotes) quotes.push({ quote: c.quote, name: c.name, from: "" });
   }
   return { quotes, dropped };
 }

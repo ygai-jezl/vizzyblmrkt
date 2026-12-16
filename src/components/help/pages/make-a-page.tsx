@@ -127,17 +127,27 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>Hero</strong>: the offer in one line, from what the {w.one} says.
             </li>
             <li>
-              <strong>Proof</strong>: only quotes it finds word for word in your knowledge, with who said them. A quote it can&apos;t
-              find there is left out, and Proof stays hidden when there are none.
+              <strong>Proof</strong>: only quotes it finds word for word in your knowledge, with the name written after them there.
+              A quote with no name, or with a web address, an email address or a phone number, is left out, and so is one it
+              can&apos;t find word for word. The page never says which file a quote came from. Proof stays hidden when there are
+              none.
             </li>
             <li>
               <strong>FAQ</strong>: questions from your brand map that your knowledge or the {w.one} answers. With none answered yet,
               FAQ stays hidden.
             </li>
             <li>
-              <strong>Waitlist</strong>, <strong>Count</strong> and <strong>Footer</strong>: the same as in the first draft.
+              <strong>Waitlist</strong> and <strong>Count</strong>: a heading and a line written for the {w.one}, with the same form
+              and count as the first draft.
             </li>
-            <li>Every line Vizzy writes keeps to your house rules. A line that doesn&apos;t keeps the page&apos;s starting words.</li>
+            <li>
+              <strong>Footer</strong>: your brand&apos;s name, your privacy policy link and the reply address from your email
+              settings, so check it is one you want on a public page.
+            </li>
+            <li>
+              Every line Vizzy writes keeps to your house rules, uses only numbers your sources have, and has no web address and no
+              quote of its own. A line that doesn&apos;t keeps the page&apos;s starting words.
+            </li>
           </UL>
           <P>
             The looks: your brand&apos;s look first (<strong>{LOOK_REASONS.yours}</strong>), or Clean when you haven&apos;t picked one
@@ -158,7 +168,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             </li>
             <li>
               When you have the editor open as Vizzy changes the draft, the editor shows the change if you had nothing waiting to
-              save. If you had, it asks you to reload the page first.
+              save. If you had, or Publish or Restore is open, it asks you to reload the page first, and Publish won&apos;t go ahead
+              with a draft you haven&apos;t seen.
             </li>
           </UL>
           <P>

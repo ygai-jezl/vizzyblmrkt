@@ -6,6 +6,7 @@ import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
 import type { SitePage } from "@/lib/types/sitePage";
 import { textPairs } from "../blocks/layouts";
 import { BLOCK_KINDS, BLOCK_LIMITS, type BlockKind } from "../blocks/schema";
+import { holdsContact } from "./floor";
 import { SITE_EDITOR_WORDS } from "../words";
 import type { PageSources, Passage } from "./sources";
 import { LOOK_REASONS, PLAN_WORDS } from "./words";
@@ -24,10 +25,10 @@ export interface QuoteCandidate {
   /** "Q1", "Q2": how the prompt names it. */
   id: string;
   quote: string;
-  /** The name after the quote, as written there, or "". */
+  /** The name after the quote, as written there. A quote without one isn't offered. */
   name: string;
-  /** The title of the page or file it came from, as written there. */
-  from: string;
+  /** The title of the page or file it came from: for the plan card and the prompt, never the page. */
+  source: string;
   passageId: string;
 }
 
@@ -67,6 +68,8 @@ const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"/g;
 const AFTER = /^\s*[,:]?\s*(?:[—–-]\s*)?(\p{Lu}[^\n"“”()]{0,59})/u;
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
+// What a person's name and place never hold: digits, or the marks of a file or an address.
+const NOT_A_NAME = /[\p{Nd}@/\\_]/u;
 
 /** Whether words pass the house words: no dashes as punctuation and none of the AI tells. */
 export function passesHouseWords(text: string): boolean {
@@ -92,11 +95,12 @@ export function findQuotes(passages: readonly Passage[], max: number = BLOCK_LIM
       const quote = tidy(m[1] ?? m[2] ?? "");
       if (quote.length < QUOTE_MIN || quote.length > BLOCK_LIMITS.quote || seen.has(quote.toLowerCase())) continue;
       const name = nameAfter(p.text.slice((m.index ?? 0) + m[0].length));
-      const from = tidy(p.title).slice(0, BLOCK_LIMITS.quoteFrom);
-      if (!passesHouseWords(quote) || (name && !passesHouseWords(name)) || (from && !passesHouseWords(from))) continue;
-      if (!name && !from) continue;
+      const source = tidy(p.title).slice(0, BLOCK_LIMITS.quoteFrom);
+      // A quote on a page says who said it, and never carries an address, an email or a phone number.
+      if (!name || NOT_A_NAME.test(name) || holdsContact(name) || holdsContact(quote)) continue;
+      if (!passesHouseWords(quote) || !passesHouseWords(name)) continue;
       seen.add(quote.toLowerCase());
-      out.push({ id: `Q${out.length + 1}`, quote, name, from, passageId: p.id });
+      out.push({ id: `Q${out.length + 1}`, quote, name, source, passageId: p.id });
       if (out.length >= max) return out;
     }
   }
@@ -177,7 +181,7 @@ export function dealLooks(theme: ThemeInput, brandLook: PageLookKey | null, kind
 export function planPage(sources: PageSources, page: SitePage | null, theme: ThemeInput, readable?: (key: PageLookKey) => boolean): PagePlan {
   const quotes = findQuotes(sources.knowledge);
   const questions = answerableQuestions(sources);
-  const firstQuoteFrom = quotes.find((q) => q.from)?.from;
+  const firstQuoteFrom = quotes.find((q) => q.source)?.source;
   const says: Record<BlockKind, { says: string; shown: boolean }> = {
     hero: { says: PLAN_WORDS.hero, shown: true },
     waitlist: { says: PLAN_WORDS.waitlist, shown: true },

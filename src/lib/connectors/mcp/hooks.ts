@@ -1,6 +1,6 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { CollectHook, CollectResult, HookFailure, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpStream, type ProducedStream } from "../manifest";
+import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
@@ -16,7 +16,10 @@ import type { McpSession } from "./client";
  * - mcp.verify lists the server's tools (every tool the manifest calls must be there), calls the
  *   verify tool and reads the account the key belongs to from its result. On a saved connection
  *   the key must still read that same account. A provider whose answers name no account gives the
- *   connector's id as the account (verify.account left out).
+ *   connector's id as the account (verify.account left out). A sign in that can read several
+ *   accounts (ADR-0046, auth.accounts) lists them instead: a saved connection's account must be
+ *   one of them, and a new one takes the only one listed, or none until an admin picks.
+ * - mcp.accounts lists those accounts for the picker, each by its exact id and its name.
  * - mcp.live reads one stream: the window worked out as the other connectors do (a named period
  *   ends on the stream's last complete day, its lag after today in its zone; explicit days are
  *   capped there with a note), the arguments filled from it, and the rows mapped to the stream's
@@ -52,8 +55,12 @@ const failed = (code: ConnectorErrorCode): HookFailure => ({ ok: false, code, re
 
 /** The note when rows aren't where the manifest says. */
 export const noRowsNote = (provider: string) => `${provider} answered in a shape this connector doesn't read, so this answer has no rows.`;
-/** The note when amounts came without their currency, the account's included: they have no figure. */
-export const noCurrencyNote = (provider: string) => `${provider} didn't say which currency these amounts are in, so they have no figure. Check the key can read your account's details.`;
+/**
+ * The note when amounts came without their currency, the account's included: they have no figure.
+ * `signIn` is a sign in to the MCP server (ADR-0046), with the word for its account, as there is no key.
+ */
+export const noCurrencyNote = (provider: string, signIn?: { noun: string }) =>
+  `${provider} didn't say which currency these amounts are in, so they have no figure. ${signIn ? `Check the login you signed in with can read the ${signIn.noun}'s details.` : "Check the key can read your account's details."}`;
 /** The note for a stream whose call takes no days. */
 export const asTheyStandNote = (provider: string) => `${provider} gives these numbers as they stand now, not for the days asked.`;
 /** The same for a stream of the provider's records or of people's events, which aren't numbers. */
@@ -74,20 +81,73 @@ function targetOf(input: { manifest: ConnectorManifest; connection: McpTarget["c
 /** An account as a connection stores it: one line, lower case. */
 const accountOf = (v: unknown) => keyText(v)?.toLowerCase().slice(0, 200) ?? null;
 
+/** The most accounts one sign in lists for the picker. */
+const MAX_ACCOUNTS = 200;
+
+/**
+ * Every account a sign in can read, from its accounts tool: each by its exact id (one line) and its
+ * name, and which ids the tool gave as numbers, so calls fill those as numbers. The whole list, so
+ * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS.
+ */
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string> } | HookFailure> {
+  const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
+  if (!r.ok) return r;
+  const rows = valueAt(resultData(r.result), spec.rows);
+  if (!Array.isArray(rows)) return failed("bad_response");
+  const accounts: ConnectorAccount[] = [];
+  const seen = new Set<string>();
+  const numbers = new Set<string>();
+  for (const row of rows) {
+    const raw = valueAt(row, spec.id);
+    const id = keyText(raw);
+    if (!id || id.length > 200 || seen.has(id)) continue;
+    seen.add(id);
+    if (typeof raw === "number" && Number.isSafeInteger(raw)) numbers.add(id);
+    const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
+    accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
+  }
+  return { ok: true, accounts, numbers };
+}
+
+export const mcpAccounts: AccountsHook = async (input, deps) => {
+  const method = mcpMethod(input.manifest);
+  const target = targetOf(input);
+  const spec = method?.auth.kind === "oauth" ? method.auth.accounts : undefined;
+  if (!spec || !target) return failed("query_refused");
+  return withMcpSession(target, deps, async (session) => {
+    const r = await accountsIn(session, spec);
+    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.accounts.length > MAX_ACCOUNTS } : r;
+  });
+};
+
 export const mcpVerify: VerifyHook = async (input, deps) => {
   const method = mcpMethod(input.manifest);
   const target = targetOf(input);
   if (!method || !target) return failed("query_refused");
+  const pick = method.auth.kind === "oauth" ? method.auth.accounts : undefined;
   return withMcpSession(target, deps, async (session) => {
     const listed = await session.listTools();
     if (!listed.ok) return listed;
-    const wanted = [method.verify.tool, ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
+    const wanted = [method.verify.tool, ...(pick ? [pick.tool] : []), ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
     if (wanted.some((t) => !listed.tools.includes(t))) return failed("tool_missing");
     const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
     // No path: the provider names no account, so the connector's own id stands for it, once the tool answered with something.
     if (!method.verify.account && (data === null || typeof data !== "object")) return failed("bad_response");
+    if (pick) {
+      // A sign in that reads several accounts: a saved connection's must be listed; a new one takes the only one, or waits for a pick.
+      const accounts = await accountsIn(session, pick);
+      if (!accounts.ok) return accounts;
+      if (input.account) {
+        const found = accounts.accounts.find((a) => a.id === input.account);
+        return found ? { ok: true as const, account: found.id, label: found.label, ...(accounts.numbers.has(found.id) ? { accountIsNumber: true as const } : {}) } : failed("account_refused");
+      }
+      const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
+      return only
+        ? { ok: true as const, account: only.id, label: only.label, ...(accounts.numbers.has(only.id) ? { accountIsNumber: true as const } : {}) }
+        : { ok: true as const, account: "" };
+    }
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
     // Check now on a saved connection: the key must still read the account it was connected for.
@@ -120,16 +180,25 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
   };
 }
 
+/**
+ * The account as a call fills it: a number when an MCP sign in's accounts tool listed it as one
+ * (so a tool that takes a numeric id gets one), else the text kept on the connection.
+ */
+export function accountFill(input: Pick<HookInput, "account" | "connection">): string | number {
+  const n = Number(input.account);
+  return input.connection.oauth?.accountIsNumber && input.account !== "" && Number.isSafeInteger(n) && String(n) === input.account ? n : input.account;
+}
+
 /** The fills a read offers: its days and their first and last moments, its rows, the account, the page and the provider's id. */
-function fillsFor(account: string, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC", id?: string): FillValues {
-  const pageUrl = pageUrlOf(account, page);
+function fillsFor(input: Pick<HookInput, "account" | "connection">, from: string, to: string, limit: number, page: string | undefined, timeZone = "UTC", id?: string): FillValues {
+  const pageUrl = pageUrlOf(input.account, page);
   return {
     from,
     to,
     fromTime: dayStartInstant(from, timeZone),
     toTime: dayEndInstant(to, timeZone),
     limit: Math.min(limit, LIVE_LIMITS.maxRows),
-    account,
+    account: accountFill(input),
     ...(page ? { page } : {}),
     ...(pageUrl ? { pageUrl } : {}),
     ...(id ? { id } : {}),
@@ -281,7 +350,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
   const limit = Math.min(query.limit, rowsCapOf(stream));
-  const args = callArgs(block, fillsFor(input.account, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
+  const args = callArgs(block, fillsFor(input, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
   if (!args) return failed("query_refused");
 
   // One session: the stream's call (page by page for a list with a cursor), the account's currency
@@ -309,7 +378,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
   if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
   notes.push(...r.details);
-  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name));
+  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
   // anything else in the tool's own order (events newest first).
@@ -338,7 +407,7 @@ export const mcpCollect: CollectHook = async (input, deps) => {
   const sorted = plan.map((p) => p.day).sort();
   const from = sorted[0]!;
   const to = sorted.at(-1)!;
-  const args = callArgs(block, fillsFor(input.account, from, to, daysIn(from, to), undefined, zone));
+  const args = callArgs(block, fillsFor(input, from, to, daysIn(from, to), undefined, zone));
   if (!args) return { ...base, failure: failed("query_refused") };
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));

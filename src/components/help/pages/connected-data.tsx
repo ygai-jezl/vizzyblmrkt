@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, signedInAccountNeededMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -47,6 +47,17 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
               <li key={s}>{s}</li>
             ))}
           </Steps>
+        </>
+      ) : null}
+      {c.mcpSignIn ? (
+        <>
+          <H3>Sign in to {c.name}</H3>
+          <Steps>
+            {c.mcpSignIn.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </Steps>
+          <P>To remove YouGrow there later: {c.mcpSignIn.remove}</P>
         </>
       ) : null}
       {c.share ? (
@@ -228,6 +239,7 @@ export default function ConnectedDataHelp({
   // Vizzy reads the numbers of a connector that says so (vizzy.read); the rest feed features only.
   const forVizzy = numbers.filter((c) => c.vizzy);
   const files = help.connectors.filter((c) => c.gives === "files");
+  const mcpSignIns = help.connectors.filter((c) => c.mcpSignIn);
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
@@ -331,6 +343,16 @@ export default function ConnectedDataHelp({
           <P>{help.share.hidden}</P>
           <P>{help.share.disconnect}</P>
           <P>{help.share.workspace}</P>
+        </>
+      ) : null}
+
+      {mcpSignIns.length ? (
+        <>
+          <H2 id="mcp-sign-in">Signing in on a tool&apos;s own screen</H2>
+          <P>{help.mcpSignIn.what}</P>
+          <P>{help.mcpSignIn.pick}</P>
+          <P>{help.mcpSignIn.refresh}</P>
+          <P>{help.mcpSignIn.disconnect}</P>
         </>
       ) : null}
 
@@ -591,6 +613,20 @@ export default function ConnectedDataHelp({
           [help.messages.paused, "An admin presses Resume on Connected."],
           [PICKER_COPY.noneSignedIn, "The Google account you signed in with can't see the site or property. Sign in again with one that can."],
           [help.signInReasons.denied, "Start again and allow access on Google's screen."],
+          ...(mcpSignIns.length
+            ? ([
+                [help.messages.signin_again, "Press Reconnect on Connected and sign in to the tool again."],
+                [help.signInReasons.provider_denied, "Start again and allow access on the tool's screen."],
+                [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
+                [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
+                [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
+                [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first. The message names the account in the tool's own word, such as company."],
+                [help.messages.oauth_unconfigured, "Whoever runs your copy checks the tool's app settings, then you sign in again."],
+                [help.signInReasons.account_gone, "Sign in again with the login that can see the account, or choose another on Connected."],
+                [MCP_SIGN_IN_BUSY, "A brand can start 5 sign ins a minute and 30 an hour. Try again in a minute, and if it shows again, wait up to an hour."],
+                [signedInAccountNeededMessage("account"), "On Connected, choose the one this brand uses. The message names it in the tool's own word, such as company."],
+              ] as Array<[string, string]>)
+            : []),
           [help.signInReasons.scope_not_granted, "Start again and tick the permission to read on Google's screen."],
           [help.signInReasons.wrong_browser, "Start again in the browser you'll finish in."],
           [help.signInReasons.wrong_admin, "Each admin finishes the sign in they started. Start your own."],

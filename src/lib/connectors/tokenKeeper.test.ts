@@ -25,7 +25,7 @@ const sent = (i = 0) => Object.fromEntries(new URLSearchParams(String((transport
 const load = async () => (await forTenant(A, db).dataConnections.getById(ID))!;
 const activity = () => db.dump("data_connection_activity").map((a) => `${a.kind}${a.code ? `:${a.code}` : ""}`);
 
-async function seed(over: { expiresAt: string; lease?: RefreshLease; refreshFor?: string } = { expiresAt: inMs(30 * MIN) }) {
+async function seed(over: { expiresAt: string; lease?: RefreshLease; refreshFor?: string; noRefresh?: true } = { expiresAt: inMs(30 * MIN) }) {
   const at = new Date(NOW.getTime() - 60 * MIN);
   await createDataConnection(
     A,
@@ -39,7 +39,7 @@ async function seed(over: { expiresAt: string; lease?: RefreshLease; refreshFor?
       grants: [],
       secrets: {
         [ACCESS_SLOT]: sealConnectorSecret("ten_a", ID, ACCESS_SLOT, "made-up-old-access", at),
-        [REFRESH_SLOT]: sealConnectorSecret("ten_a", over.refreshFor ?? ID, REFRESH_SLOT, "made-up-refresh", at),
+        ...(over.noRefresh ? {} : { [REFRESH_SLOT]: sealConnectorSecret("ten_a", over.refreshFor ?? ID, REFRESH_SLOT, "made-up-refresh", at) }),
       },
       tokenExpiresAt: over.expiresAt,
       refresh: over.lease ?? { leaseId: null, leaseUntil: null },
@@ -204,5 +204,15 @@ describe("the token keeper", () => {
     expect(await freshAccessToken(A, await load(), "usr_admin", deps())).toMatchObject({ ok: false, code: "signin_unconfigured" });
     expect(transport).not.toHaveBeenCalled();
     expect((await load()).refresh).toEqual({ leaseId: null, leaseUntil: null });
+  });
+
+  it("treats a Google sign in with no refresh token kept as one that can't be opened, never as ended", async () => {
+    await seed({ expiresAt: inMs(-MIN), noRefresh: true });
+    expect(await freshAccessToken(A, await load(), "usr_admin", deps())).toMatchObject({ ok: false, code: "secret_unopenable" });
+    expect(transport).not.toHaveBeenCalled();
+    const conn = await load();
+    expect(conn.health.state).toBe("ok");
+    expect(conn.refresh).toEqual({ leaseId: null, leaseUntil: null });
+    expect(activity()).not.toContain("refresh_failed:signin_refused");
   });
 });

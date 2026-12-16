@@ -36,6 +36,10 @@ export const CONNECTOR_ERRORS = {
   disconnected: "This connection was disconnected. Connect again to read its numbers.",
   signin_refused: "Google asked YouGrow to sign in again, often because access was removed in the Google account or the sign in ran out. Reconnect to sign in again.",
   signin_unconfigured: "This copy of YouGrow has no working Google sign in yet (CONNECTOR_GOOGLE_CLIENT_ID and its secret). Ask whoever runs it to set one up.",
+  // A sign in to a vendor's MCP server (ADR-0046).
+  signin_again: "The provider ended YouGrow's sign in, often because access was removed there or the sign in ran out. Sign in again to fix it.",
+  oauth_off: "Signing in to this provider is turned off on this copy of YouGrow, so nothing was read.",
+  oauth_unconfigured: "This copy of YouGrow can't sign in to this provider right now, because the client it registered there isn't set up here. Ask whoever runs it to check.",
   account_needed: "Pick which site or property this connection reads first.",
   share_not_visible:
     "We can't see your property yet. Check that you added the address exactly as shown, with the role shown, then press Check access again. A new address can take a few minutes to start working.",
@@ -71,6 +75,20 @@ export const PEOPLE_UNAVAILABLE = "YouGrow couldn't check who is in this brand j
 export const KEPT_AT_GOOGLE_MESSAGE =
   "Disconnected. YouGrow didn't remove its access at Google, because your organisation's shared connection may use the same Google account and would stop for every brand. Its saved sign in is deleted here.";
 
+/**
+ * What Disconnect on a sign in to an MCP server says when YouGrow didn't end its access at the
+ * vendor, because another connection to the same connector in this brand signs in there as the same
+ * client, and ending this grant could end that one too (ADR-0046). It promises nothing about a
+ * later Disconnect: two people may have used different logins at the vendor, and this grant then
+ * stays until it is removed there. `remove` is the manifest's steps for removing YouGrow there.
+ */
+export const mcpKeptMessage = (name: string, remove: string) =>
+  `Disconnected. Another ${name} connection in this brand signs in the same way, so YouGrow didn't end the access at ${name}: that could end the other connection too. YouGrow no longer holds this sign in. ${remove}`.trim();
+
+/** The same, when YouGrow couldn't check for another connection that signs in the same way, so it didn't end the access in case. */
+export const mcpKeptUncheckedMessage = (name: string, remove: string) =>
+  `Disconnected. YouGrow couldn't check whether another ${name} connection in this brand signs in the same way, so it didn't end the access at ${name}, in case that ended the other connection too. YouGrow no longer holds this sign in. ${remove}`.trim();
+
 export function isConnectorErrorCode(code: unknown): code is ConnectorErrorCode {
   return typeof code === "string" && Object.prototype.hasOwnProperty.call(CONNECTOR_ERRORS, code);
 }
@@ -102,6 +120,33 @@ export function keyCheckRefusedMessage(name: string): string {
 export function otherAccountKeyMessage(name: string): string {
   return `${name} says this key belongs to another account, so nothing was changed. Paste the key for the account this connection reads, or connect the new one as a connection of its own.`;
 }
+
+/**
+ * account_refused on a sign in to an MCP server that picked one of several accounts (ADR-0046): the
+ * account it reads is no longer one its sign in lists. In the vendor's word for one (company).
+ */
+export function signedInAccountGoneMessage(name: string, noun: string, picks = true): string {
+  return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can${picks ? `, or choose another ${noun}` : ""}.`;
+}
+
+/**
+ * A sign in to an MCP server refused at its start: this brand started too many (ADR-0046), 5 in a
+ * minute or 30 in an hour, so the words cover both waits.
+ */
+export const MCP_SIGN_IN_BUSY = "Too many sign ins were started for this brand recently, so this one didn't start. Try again in a minute. If this shows again, wait up to an hour.";
+
+/** A sign in to an MCP server whose account another connection of this brand reads already, in the tool's word for it. */
+export function signInAccountTakenMessage(noun: string): string {
+  return `Another connection reads this ${noun} already, so nothing was saved. Check or disconnect it on Connected.`;
+}
+
+/** A sign in again to an MCP server that can't see the account its connection reads any more, in the tool's word for it. */
+export function signInAccountGoneMessage(noun: string): string {
+  return `This sign in can't see the ${noun} this connection reads any more, so nothing was changed. Sign in with the login that can see it.`;
+}
+
+/** A live read on a sign in to an MCP server that hasn't chosen what it reads yet (account_needed), in the tool's word for it. */
+export const signedInAccountNeededMessage = (noun: string) => `Choose which ${noun} this connection reads first.`;
 
 /**
  * A key whose plan with the provider has no API (an MCP tool refusing for the plan, toolErrors):
@@ -163,8 +208,13 @@ export const FILES_ERRORS = {
 
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null }): string {
+export function connectorMessage(
+  code: string | null | undefined,
+  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
+): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
+  if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
@@ -201,6 +251,19 @@ export const SIGNIN_REASONS = {
   // Connecting for an organisation (Connectors 3): checked again, live, when Google sends you back.
   not_owner: "Only an owner of your organisation can connect for it. Ask an owner, or connect for this brand instead.",
   sharing_off: "Sharing connections across brands is off in this copy, so nothing was connected.",
+  // A sign in to a vendor's MCP server (ADR-0046): the provider's own screen, not Google's.
+  provider_denied: "Access wasn't given on the provider's screen, so nothing was connected.",
+  provider_stopped: "The provider stopped the sign in. Try again, or ask whoever runs YouGrow to check this connector.",
+  provider_no_code: "The provider didn't send the sign in back. Start again.",
+  discovery_failed: "YouGrow couldn't find how to sign in to this provider, so nothing was connected. Try again later.",
+  registration_refused: "The provider wouldn't let YouGrow sign in as an app, so nothing was connected. Ask whoever runs your copy of YouGrow to register it with the provider.",
+  provider_exchange_failed: "The provider wouldn't finish the sign in. Start again.",
+  wrong_issuer: "The sign in came back from somewhere other than where it started, so nothing was saved. Start again.",
+  provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
+  provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
+  account_taken: signInAccountTakenMessage("account"),
+  oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
+  account_gone: signInAccountGoneMessage("account"),
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

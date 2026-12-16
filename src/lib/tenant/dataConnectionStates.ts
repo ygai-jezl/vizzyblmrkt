@@ -3,7 +3,7 @@ import { isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { regionalStoreFor } from "./ontologyEvents";
 import type { FirestoreLike, TenantContext } from "./types";
-import { DATA_CONNECTION_ID_RE, DATA_CONNECTION_STATE_ID_RE, ORGANISATION_CONNECTION_ID_RE, type DataConnectionState } from "@/lib/types/dataConnection";
+import { DATA_CONNECTION_ID_RE, DATA_CONNECTION_STATE_ID_RE, McpOAuthGrantSchema, ORGANISATION_CONNECTION_ID_RE, type DataConnectionState, type McpOAuthGrant } from "@/lib/types/dataConnection";
 
 /**
  * Sign in states for connected data (Connectors 1b, ADR-0011): the server half of a sign in with
@@ -41,6 +41,8 @@ export interface NewConnectionState {
   /** For an organisation's sign in: the organisation, and the connection signed in again (or null). */
   organisationId?: string | null;
   sourceId?: string | null;
+  /** A sign in to an MCP server (ADR-0046): the server, issuer and client found at the start, used at the callback. */
+  oauth?: McpOAuthGrant | null;
   /** Canonical ISO instant. */
   createdAt: string;
 }
@@ -51,6 +53,12 @@ export type ConsumeOutcome = { ok: true; state: StoredConnectionState } | { ok: 
 
 function invalid(field: string): never {
   throw new TenantValidationError(`bad_connection_state:${field}`);
+}
+
+/** A stored MCP sign in's server and client, when it is one and reads back whole. */
+function oauthOf(raw: unknown): { oauth?: McpOAuthGrant } {
+  const parsed = raw === undefined ? null : McpOAuthGrantSchema.safeParse(raw);
+  return parsed?.success ? { oauth: parsed.data } : {};
 }
 
 /** Make the server record for a sign in. An id that exists already, in any brand, is refused. */
@@ -64,6 +72,8 @@ export async function createConnectionState(ctx: TenantContext, input: NewConnec
   if (organisationId !== null && (!organisationId || organisationId.length > 160)) invalid("organisationId");
   if (sourceId !== null && (organisationId === null || !ORGANISATION_CONNECTION_ID_RE.test(sourceId))) invalid("sourceId");
   if (organisationId !== null && input.connectionId !== null) invalid("connectionId");
+  const oauth = input.oauth ?? null;
+  if (oauth !== null && (organisationId !== null || !McpOAuthGrantSchema.safeParse(oauth).success)) invalid("oauth");
   const created = Date.parse(input.createdAt);
   if (Number.isNaN(created) || new Date(created).toISOString() !== input.createdAt) invalid("createdAt");
   const expiresAt = new Date(created + STATE_VALID_MS);
@@ -74,6 +84,7 @@ export async function createConnectionState(ctx: TenantContext, input: NewConnec
     uid: input.uid,
     connectionId: input.connectionId,
     ...(organisationId !== null ? { organisationId, sourceId } : {}),
+    ...(oauth !== null ? { oauth } : {}),
     createdAt: input.createdAt,
     expiresAt: expiresAt.toISOString(),
     usedAt: null,
@@ -130,6 +141,7 @@ export async function consumeConnectionState(
         ...(typeof data.organisationId === "string"
           ? { organisationId: data.organisationId, sourceId: typeof data.sourceId === "string" && ORGANISATION_CONNECTION_ID_RE.test(data.sourceId) ? data.sourceId : null }
           : {}),
+        ...oauthOf(data.oauth),
         createdAt: String(data.createdAt),
         expiresAt: String(data.expiresAt),
         usedAt,

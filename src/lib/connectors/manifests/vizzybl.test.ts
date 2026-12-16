@@ -7,7 +7,7 @@ import { readByUse } from "../byUse";
 import { EMPTY_CURSOR } from "../collect/schedule";
 import type { ConnectorActor } from "../grants";
 import { readLive } from "../live";
-import { collectedStream, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
+import { collectedStream, mcpKeyOf, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
 import { mcpCollect, mcpVerify } from "../mcp/hooks";
 import { getConnector, listConnectors, readyMethods } from "../registry";
 import { check, connect, disconnect, readLiveFor, setGrants } from "../service";
@@ -107,7 +107,7 @@ describe("the Vizzybl manifest", () => {
   });
 
   it("takes only a Vizzybl key", () => {
-    const pattern = new RegExp(mcpMethod(manifest)!.auth.field.pattern);
+    const pattern = new RegExp(mcpKeyOf(manifest)!.auth.field.pattern);
     expect(pattern.test(KEY)).toBe(true);
     expect(pattern.test("sk-madeup-0000000000000000")).toBe(false);
   });

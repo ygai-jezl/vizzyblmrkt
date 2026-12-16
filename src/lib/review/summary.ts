@@ -65,7 +65,8 @@ import { signalReviewItems } from "@/lib/connectors/signals/review";
 import { voiceChatSources } from "@/lib/voiceInsights/source";
 import { dayWords } from "@/lib/connectors/period";
 import { getConnector, knownConnector } from "@/lib/connectors/registry";
-import { givesFiles } from "@/lib/connectors/manifest";
+import { givesFiles, mcpAccountNoun } from "@/lib/connectors/manifest";
+import { withArticle } from "@/lib/connectors/pickWords";
 import { COLLECT_FAILED_DAYS } from "@/lib/connectors/health";
 import { productName } from "@/lib/connectors/messages";
 import { PartCache, partFactsOf, type PartFacts, type SourceDeps } from "@/lib/connectors/sources";
@@ -837,10 +838,16 @@ export function dataSourceItem(c: DataConnection, now: Date = new Date(), part?:
         ? `It can't read its property since ${since}, so no new numbers are collected. Add YouGrow's address to the property again.`
         : c.method === "oauth_pkce"
           ? `It can't be read since ${since}, so no new numbers are collected. Reconnect it by signing in with Google again.`
-          : `It can't be read since ${since}, so no new numbers are collected. Reconnect it with a new token.`;
+          : c.method === "mcp_oauth"
+            ? `It can't be read since ${since}, so no new numbers are collected. Reconnect it by signing in again.`
+            : `It can't be read since ${since}, so no new numbers are collected. Reconnect it with a new token.`;
     return { ...base, title: `${name} needs you`, detail: fix, action: "Fix" };
   }
-  if (!c.account) return { ...base, title: `${name} needs you`, detail: "It reads nothing until a property is chosen, so no numbers are collected.", action: "Choose" };
+  if (!c.account) {
+    // A sign in to an MCP server names its own account (ADR-0046).
+    const what = c.method === "mcp_oauth" ? withArticle((known && mcpAccountNoun(known)) ?? "account") : "a property";
+    return { ...base, title: `${name} needs you`, detail: `It reads nothing until ${what} is chosen, so no numbers are collected.`, action: "Choose" };
+  }
   const failedSince = c.collect?.failedSince;
   if (failedSince && now.getTime() - Date.parse(failedSince) >= COLLECT_FAILED_DAYS * DAY_MS) {
     return { ...base, title: `${name} needs you`, detail: `Collecting its numbers has failed since ${dayOf(failedSince)}, so the newest are missing. Press Check now on it to see why.`, action: "Fix" };

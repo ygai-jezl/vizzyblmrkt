@@ -7,10 +7,10 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { givesFiles, LIVE_LIMITS, streamOf, type LiveBy, type ProducedStream } from "./manifest";
+import { givesFiles, LIVE_LIMITS, mcpAccountNoun, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId } from "./mcp/result";
 import { LIVE_PERIODS } from "./period";
-import { connectorMessage } from "./messages";
+import { connectorMessage, signedInAccountNeededMessage } from "./messages";
 import { getConnector, knownConnector, withOfferedStreams } from "./registry";
 import { readLiveFor, type ServiceDeps } from "./service";
 import { PartCache, partLive } from "./sources";
@@ -59,7 +59,11 @@ function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state
   if (!can(actor, "read_live", c.grants)) return NO_MEMBER_READ;
   if (partRefused) return partRefused;
   if (!on) return "This connector is turned off in this copy of YouGrow.";
-  if (!c.account) return connectorMessage("account_needed");
+  if (!c.account) {
+    // A sign in to an MCP server says it in the tool's word for an account; Google's words otherwise.
+    const known = knownConnector(c.connectorId);
+    return known && mcpOAuthOf(known) ? signedInAccountNeededMessage(mcpAccountNoun(known) ?? "account") : connectorMessage("account_needed");
+  }
   if (state === "paused") return connectorMessage("paused");
   return null;
 }

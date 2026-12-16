@@ -5,7 +5,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { REGION_CONFIGS } from "@/lib/tenant/region";
 import type { Region } from "@/lib/types/tenant";
 import { meaningsOf } from "@/lib/metrics/meanings";
-import { ConnectionGrantSchema, DATA_CONNECTION_ID_RE, freshCollect, type ActivityKind, type ConnectionGrant, type ConnectionServiceAccount, type DataConnection } from "@/lib/types/dataConnection";
+import { ConnectionGrantSchema, DATA_CONNECTION_ID_RE, freshCollect, type ActivityKind, type ConnectionGrant, type ConnectionServiceAccount, type DataConnection, type McpOAuthGrant } from "@/lib/types/dataConnection";
 import { eraseConnectionData, pendingWith, type SearchIndexOf } from "./erase";
 import { can, feedsPlanning, grantsCode, normaliseGrants, type ConnectorActor } from "./grants";
 import { searchConsoleManifest } from "./manifests/searchConsole";
@@ -15,19 +15,21 @@ import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt,
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
-import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled } from "./flags";
+import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
 import { revokeGoogleToken } from "./google";
 import { createShareAccount, deleteShareAccount, forgetShareTokens, identitiesProject, projectOfShareAccount, shareAccessToken, type ShareDeps, type ShareResult } from "./shareAccess";
 import { organisationSignInMayShareAccount, PartCache, partFactsOf, partFailure, sourceToken, storesOf, type PartFacts, type PartReads, type SourceDeps } from "./sources";
-import { freshAccessToken, REFRESH_SLOT } from "./tokenKeeper";
+import { ACCESS_SLOT, freshAccessToken, freshMcpAccessToken, REFRESH_SLOT, type KeeperResult } from "./tokenKeeper";
+import { mcpClientProof, sameGrantKept } from "./oauth/clients";
+import { revokeAtSource } from "./oauth/tokens";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, VaultOpenError, type SealedSecret } from "./vault";
 
 /**
@@ -82,6 +84,7 @@ const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "secret_unopenable",
   "disconnected",
   "signin_refused",
+  "signin_again",
   "account_needed",
   "share_not_visible",
   "share_access_lost",
@@ -95,7 +98,7 @@ const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "source_paused",
   "sharing_off",
 ]);
-const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigured", "signin_unconfigured", "share_unconfigured", "share_quota"]);
+const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigured", "signin_unconfigured", "share_unconfigured", "share_quota", "oauth_off", "oauth_unconfigured"]);
 
 /**
  * A provider or vault failure: busy is 429; a pause, a dead token or sign in, no site picked yet,
@@ -103,7 +106,7 @@ const UNCONFIGURED: ReadonlySet<ConnectorErrorCode> = new Set(["vault_unconfigur
  * it may 409; this copy missing a key, a Google
  * client or its identities project, or that project being full, 503; the rest 502.
  */
-export function providerRefusal(code: ConnectorErrorCode, about?: { name: string; chat: boolean; files?: boolean; plan?: string | null }): ServiceResult<never> {
+export function providerRefusal(code: ConnectorErrorCode, about?: Parameters<typeof connectorMessage>[1]): ServiceResult<never> {
   const status = code === "busy" ? 429 : code === "item_not_found" ? 404 : CONFLICTS.has(code) ? 409 : UNCONFIGURED.has(code) ? 503 : 502;
   return refuse(status, code, connectorMessage(code, about));
 }
@@ -124,7 +127,16 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
 /** A connection's tool and whether Vizzy reads connected data, so its messages can name the tool. */
 const aboutOf = (connectorId: string) => {
   const known = knownConnector(connectorId);
-  return { name: known?.name ?? connectorId, chat: isConnectorsChatEnabled(), files: !!known && givesFiles(known), plan: known?.planNeeded ?? null };
+  // An MCP sign in's words name what it reads: its accounts noun, or "account" when its connector names its own.
+  const signedIn = !!known && mcpOAuthOf(known) !== null;
+  return {
+    name: known?.name ?? connectorId,
+    chat: isConnectorsChatEnabled(),
+    files: !!known && givesFiles(known),
+    plan: known?.planNeeded ?? null,
+    signedInAccount: signedIn ? (mcpAccountNoun(known) ?? "account") : null,
+    signedInPicks: signedIn && mcpAccountNoun(known) !== null,
+  };
 };
 
 /**
@@ -338,6 +350,12 @@ export interface ConnectionView {
   health: { state: ReturnType<typeof shownState>; lastOkAt: string | null; lastCheckedAt: string | null; message: string | null; pausedUntil: string | null; since?: string | null };
   /** True after a sign in until an admin picks the site or property it reads; never for files. */
   needsAccount: boolean;
+  /**
+   * For a sign in to an MCP server that picks one of several accounts (ADR-0046): what the vendor
+   * calls one (the manifest's noun, else account), so its words say "Choose a company" where
+   * Google's say "Choose a property". Unset for every other connection.
+   */
+  accountNoun?: string;
   canReadLive: boolean;
   /** The last day collected, for anyone who may read it, while collected numbers are on; else null. */
   collectedTo: string | null;
@@ -456,6 +474,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
       since: conn.health.since ?? null,
     },
     needsAccount: !files && conn.status === "connected" && !conn.account,
+    ...(conn.method === "mcp_oauth" && known && mcpAccountNoun(known) ? { accountNoun: mcpAccountNoun(known)! } : {}),
     canReadLive: !files && live && conn.status === "connected" && !!conn.account && can(actor, "read_live", conn.grants),
     collectedTo: null,
   };
@@ -824,6 +843,13 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
     const kept = await freshAccessToken(ctx, conn, by, deps);
     return kept.ok ? { ok: true, token: kept.token } : { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec, recorded: Boolean(kept.recorded) };
   }
+  // A sign in to an MCP server (ADR-0046): kept fresh at its own token endpoint, only while its switch is on.
+  if (conn.method === "mcp_oauth" && conn.oauth) {
+    const method = mcpOAuthOf(manifest);
+    if (!isMcpOAuthEnabled() || !method) return { ok: false, code: "oauth_off", retryAfterSec: null, recorded: false };
+    const kept = await freshMcpAccessToken(ctx, conn, mcpClientProof(method.auth, conn.oauth), by, deps);
+    return kept.ok ? { ok: true, token: kept.token } : { ok: false, code: kept.code, retryAfterSec: kept.retryAfterSec, recorded: Boolean(kept.recorded) };
+  }
   // A pasted token, or an MCP server's key: the secret field that goes out as the bearer token.
   const bearer = pastedFieldsOf(manifest)?.bearer;
   const sealed = bearer ? conn.secrets[bearer] : undefined;
@@ -834,6 +860,47 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
     if (!(err instanceof VaultOpenError)) throw err;
     return { ok: false, code: "secret_unopenable", retryAfterSec: null, recorded: false };
   }
+}
+
+/**
+ * A call with a connection's token, made once more when an MCP server's sign in (mcp_oauth) answers
+ * that the token was refused (a 401, token_refused): the token keeper refreshes it at once, even
+ * before it would run out, and the call is made again with the new token, before any failure is
+ * recorded. Only one retry; any other answer, or a connection signed in another way, comes back as
+ * it is. A refresh that fails answers with its own code (signin_again when the server ended it),
+ * with `recorded` when the keeper already wrote that failure on the connection, so the caller
+ * doesn't write it a second time.
+ */
+export async function retryRefusedToken<R extends { ok: boolean }>(
+  ctx: TenantContext,
+  u: { conn: DataConnection; manifest: ConnectorManifest; token: string },
+  by: string,
+  deps: ServiceDeps,
+  call: (token: string) => Promise<R>,
+): Promise<R & { recorded?: true }> {
+  const first = await call(u.token);
+  if (first.ok || (first as unknown as { code?: string }).code !== "token_refused") return first;
+  const fresh = await forcedMcpToken(ctx, u.conn, u.manifest, by, deps);
+  if (!fresh) return first;
+  if (!fresh.ok) return { ...first, code: fresh.code, retryAfterSec: fresh.retryAfterSec, ...(fresh.recorded ? { recorded: true as const } : {}) };
+  return call(fresh.token);
+}
+
+/** Whether an answer's failure was already written on the connection by the token keeper. */
+const alreadyRecorded = (r: { ok: boolean; recorded?: true }) => !r.ok && r.recorded === true;
+
+/**
+ * A new access token for an MCP server's sign in whose token was just refused; null for any other
+ * connection. The record is read again first: the caller's copy may hold the token from before its
+ * own refresh, and forcing from that one would hand back the stored token, the one just refused.
+ */
+export async function forcedMcpToken(ctx: TenantContext, conn: DataConnection, manifest: ConnectorManifest, by: string, deps: ServiceDeps = {}): Promise<KeeperResult | null> {
+  if (conn.source || conn.method !== "mcp_oauth" || !conn.oauth || !isMcpOAuthEnabled()) return null;
+  const method = mcpOAuthOf(manifest);
+  if (!method) return null;
+  const cur = (await forTenant(ctx, deps.db).dataConnections.getById(conn.id).catch(() => null)) ?? conn;
+  if (cur.method !== "mcp_oauth" || !cur.oauth) return null;
+  return freshMcpAccessToken(ctx, cur, mcpClientProof(method.auth, cur.oauth), by, deps, { force: true });
 }
 
 /** A token for a shared connection's address, with the connector's one read scope. */
@@ -862,7 +929,7 @@ async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, act
   if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };
   const now = nowOf(deps);
   if (isCallPaused(conn, now)) return { ok: false, result: providerRefusal("paused") };
-  if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed") };
+  if (action === "read_live" && !conn.account) return { ok: false, result: providerRefusal("account_needed", aboutOf(conn.connectorId)) };
   const kept = await connectionToken(ctx, conn, manifest, byOf(actor), deps);
   if (kept.ok) return { ok: true, conn, manifest, token: kept.token };
   if (!kept.recorded) {
@@ -970,7 +1037,9 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
   const now = nowOf(deps);
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  const verified = forMethod(u.conn, await verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token }, deps));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps));
+  const recorded = alreadyRecorded(tried);
+  const verified = forMethod(u.conn, tried);
   if (!verified.ok && verified.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const outcome = verified.ok ? verified : { ...verified, code: await partFailure(u.conn, verified.code, byOf(actor), deps) };
@@ -981,8 +1050,9 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
     id,
     (cur) => {
       // Disconnected or purged while Google answered: nothing is written, so a signer's address
-      // never comes back, and no row says it was verified.
-      if (cur.status !== "connected") return null;
+      // never comes back, and no row says it was verified. A failure the token keeper already
+      // wrote is not written again.
+      if (cur.status !== "connected" || recorded) return null;
       const plan = outcomePlan(cur, outcome, actor, now, "verified");
       // Only the account the check asked about is relabelled.
       if (!relabel || relabel === cur.label || cur.account !== u.conn.account) return plan;
@@ -1030,14 +1100,17 @@ export async function readLiveFor(
   const q = checked.query;
   // One lookup of the brand's people for the read: calls spent on a person go only to them, and the answer is matched with it.
   const people = brandPeople(ctx, deps.db);
-  const read0 = forMethod(u.conn, await readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token, query: q, people: people.inBrand }, deps));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, query: q, people: people.inBrand }, deps));
+  const recorded = alreadyRecorded(tried);
+  const read0 = forMethod(u.conn, tried);
   if (!read0.ok && read0.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const r = read0.ok ? read0 : { ...read0, code: await partFailure(u.conn, read0.code, byOf(actor), deps) };
   const read = r.ok
     ? { stream: q.stream, by: q.by, from: r.answer.period.from, to: r.answer.period.to, timeZone: r.answer.period.timeZone, limit: q.limit, period: q.period ?? null, pageFilter: q.page !== undefined }
     : undefined;
-  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
+  // A failure the token keeper already wrote is not written again.
+  if (!recorded) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
   if (!r.ok) return connectionRefusal(u.conn, r.code);
   const stream = streamOf(u.manifest, q.stream);
   if (!stream) return { ok: true, status: 200, value: r.answer };
@@ -1070,9 +1143,10 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
   // A token connection picks its account before it is saved (checkToken) and never changes it here.
   if (!hook || u.conn.method === "token_fields") return refuse(400, "method_not_supported");
   const now = nowOf(deps);
-  const r = forMethod(u.conn, await hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token: u.token }, deps));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps));
+  const r = forMethod(u.conn, tried);
   if (!r.ok) {
-    if (r.code !== "busy") await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r, actor, now, null), deps.db);
+    if (r.code !== "busy" && !alreadyRecorded(tried)) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r, actor, now, null), deps.db);
     return connectionRefusal(u.conn, r.code);
   }
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: true }, actor, now, null), deps.db);
@@ -1097,12 +1171,17 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   if (conn.method === "token_fields") return refuse(400, "method_not_supported");
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
+  // An MCP sign in picks only when its connector lists several accounts; one that names its own has nothing to pick.
+  if (u.conn.method === "mcp_oauth" && !mcpAccountNoun(u.manifest)) return refuse(400, "method_not_supported");
   const account = parsed.data.account;
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  const checked = await verify({ manifest: u.manifest, connection: u.conn, account, token: u.token }, deps);
+  const checked = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account, token }, deps));
   if (!checked.ok) {
-    if (checked.code === "account_refused") return refuse(400, "account_refused", "That site or property isn't one this connection can read. Pick one from the list.");
+    if (checked.code === "account_refused") {
+      const noun = u.conn.method === "mcp_oauth" ? mcpAccountNoun(u.manifest) : null;
+      return refuse(400, "account_refused", `That ${noun ?? "site or property"} isn't one this connection can read. Pick one from the list.`);
+    }
     return connectionRefusal(u.conn, codeFor(u.conn, checked.code));
   }
   const existing = await forTenant(ctx, deps.db).dataConnections.find({
@@ -1122,10 +1201,16 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
     ctx,
     id,
     (cur) => {
-      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease });
+      // An MCP sign in's account is a vendor's id: its name, from the accounts tool, is what Connected shows.
+      const label = u.conn.method === "mcp_oauth" && checked.label ? checked.label : undefined;
+      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease, ...(label ? { label } : {}) });
       leased = planned?.kind === "leased";
       erase = planned?.kind === "plan" ? planned.erase : null;
-      return planned?.kind === "plan" ? planned.plan : null;
+      if (planned?.kind !== "plan") return null;
+      // An MCP sign in keeps whether the picked account's id is a number, so calls fill it as the tool gave it.
+      if (cur.method !== "mcp_oauth" || !cur.oauth) return planned.plan;
+      const { accountIsNumber: _was, ...grant } = cur.oauth;
+      return { ...planned.plan, patch: { ...planned.plan.patch, oauth: checked.accountIsNumber ? { ...grant, accountIsNumber: true as const } : grant } };
     },
     deps.db,
   );
@@ -1544,10 +1629,12 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   const part = await load(ctx, id, deps);
   if (part?.source) return stopUsing(ctx, actor, part, deps);
   let signIn: SealedSecret | null = null;
+  let mcpSignIn: { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null } | null = null;
   let address: ConnectionServiceAccount | null = null;
   let changed = false;
   let ownerUid: string | null = null;
   let fedAnswers = false;
+  let wasMcpSignIn = false;
   const r = await manage(
     ctx,
     actor,
@@ -1555,13 +1642,16 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
     "disconnect",
     (cur, at) => {
       signIn = null;
+      mcpSignIn = null;
       address = null;
       changed = false;
       ownerUid = cur.ownerUid;
+      wasMcpSignIn = cur.method === "mcp_oauth";
       if (cur.status === "disconnected") return null;
       changed = true;
       fedAnswers = feedsPlanning(cur.grants) && givesAiAnswers(cur.connectorId);
       signIn = cur.method === "oauth_pkce" ? (cur.secrets[REFRESH_SLOT] ?? null) : null;
+      mcpSignIn = cur.method === "mcp_oauth" && cur.oauth ? { grant: cur.oauth, refresh: cur.secrets[REFRESH_SLOT] ?? null, access: cur.secrets[ACCESS_SLOT] ?? null } : null;
       address = cur.method === "share_access" && cur.serviceAccount && !cur.serviceAccount.deletedAt ? cur.serviceAccount : null;
       // What it collected is marked for erasing in the same change, so a failed erase is retried.
       const collect = { ...(cur.collect ?? freshCollect()), erasePending: "all" as const, nextAt: null, leaseId: null, leaseUntil: null };
@@ -1595,6 +1685,10 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       }
     }
   }
+  const signedInMcp = mcpSignIn as { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null } | null;
+  if (signedInMcp) return { ok: true, status: 200, value: await endMcpSignIn(ctx, id, r.value, signedInMcp, deps) };
+  // Pressed again on one already disconnected: the words still say how to remove YouGrow at the vendor.
+  if (wasMcpSignIn && !changed) return { ok: true, status: 200, value: { connection: r.value, revoked: false, addressDeleted: null, message: mcpRemoveMessage(r.value.connectorId) } };
   const sa = address as ConnectionServiceAccount | null;
   if (sa) {
     const deleted = await deleteConnectionAddress(ctx, id, sa, byOf(actor), deps);
@@ -1606,6 +1700,65 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
   const known = knownConnector(r.value.connectorId);
   const m = known ? withOfferedUses(known) : null;
   return { ok: true, status: 200, value: { connection: r.value, revoked, addressDeleted: null, message: revoked ? REVOKED_MESSAGE : keptAtGoogle ? KEPT_AT_GOOGLE_MESSAGE : (m?.disconnect ?? "Disconnected.") } };
+}
+
+/** Disconnect's words when an MCP server's sign in was ended there too. */
+export const mcpRevokedMessage = (name: string) => `Disconnected, and YouGrow's access was ended at ${name} too.`;
+
+/**
+ * After Disconnect on a sign in to an MCP server (ADR-0046): revoke it at the server's revocation
+ * endpoint when it lists one (the refresh token, which ends the grant), with the tokens this
+ * connection kept, opened with its own brand and connection bound in, whether or not
+ * CONNECTOR_MCP_OAUTH_ENABLED is on now. Not while another connection of this brand signs in there
+ * as the same client, nor when that can't be checked: the words say why, and how to remove YouGrow's
+ * access there (the manifest's `remove`). Otherwise, when revoking didn't go through, the words are
+ * the same steps.
+ */
+async function endMcpSignIn(
+  ctx: TenantContext,
+  id: string,
+  connection: ConnectionView,
+  signedIn: { grant: McpOAuthGrant; refresh: SealedSecret | null; access: SealedSecret | null },
+  deps: ServiceDeps,
+): Promise<DisconnectOutcome> {
+  const known = knownConnector(connection.connectorId);
+  const method = known ? mcpOAuthOf(known) : null;
+  const open = (slot: string, sealed: SealedSecret | null) => {
+    if (!sealed) return null;
+    try {
+      return openConnectorSecret(ctx.tenantId, id, slot, sealed);
+    } catch (err) {
+      if (err instanceof VaultOpenError) return null;
+      throw err;
+    }
+  };
+  const name = known?.name ?? connection.connectorId;
+  // Never while another connection of this brand signs in as the same client there, nor when that can't be checked.
+  if (signedIn.grant.revocationEndpoint) {
+    const kept = await sameGrantKept(forTenant(ctx, deps.db).dataConnections, connection.connectorId, signedIn.grant, id).then(
+      (other) => (other ? ("other" as const) : null),
+      () => "unchecked" as const,
+    );
+    const remove = mcpRemoveSteps(connection.connectorId);
+    if (kept) return { connection, revoked: false, addressDeleted: null, message: kept === "other" ? mcpKeptMessage(name, remove) : mcpKeptUncheckedMessage(name, remove) };
+  }
+  // Whatever the switch says: revoking only calls the endpoint the sign in kept, through oauthRequest,
+  // so access never stays at the vendor because the feature was turned off after connecting.
+  const revoked = signedIn.grant.revocationEndpoint
+    ? await revokeAtSource(signedIn.grant, method ? mcpClientProof(method.auth, signedIn.grant).secret : null, { refreshToken: open(REFRESH_SLOT, signedIn.refresh), accessToken: open(ACCESS_SLOT, signedIn.access) }, deps)
+    : false;
+  return { connection, revoked, addressDeleted: null, message: revoked ? mcpRevokedMessage(name) : mcpRemoveMessage(connection.connectorId) };
+}
+
+/** Disconnect's words for an MCP server's sign in that wasn't revoked there: how to remove YouGrow at the vendor. */
+function mcpRemoveMessage(connectorId: string): string {
+  return `Disconnected. ${mcpRemoveSteps(connectorId)}`.trim();
+}
+
+/** How to remove YouGrow at an MCP server's vendor: the manifest's `remove`. */
+function mcpRemoveSteps(connectorId: string): string {
+  const known = knownConnector(connectorId);
+  return (known && mcpOAuthOf(known)?.auth.remove) ?? known?.disconnect ?? "";
 }
 
 /**

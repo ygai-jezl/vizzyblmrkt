@@ -181,6 +181,7 @@ export const KEPT_OFF = {
   NEXT_PUBLIC_CONNECTORS_ENABLED: { addon: null, why: "connected data is new: turn it on by hand" },
   CONNECTOR_CLOUDFLARE_ENABLED: { addon: null, why: "connected data is new: turn it on by hand" },
   CONNECTOR_MCP_ENABLED: { addon: null, why: "connected data is new: turn it on by hand" },
+  CONNECTOR_MCP_OAUTH_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_VIZZYBL_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_STRIPE_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_MCP_ENABLED" },
   CONNECTOR_MONTHS_ENABLED: { addon: null, why: "connected data is new: turn it on by hand, with CONNECTOR_STRIPE_ENABLED" },

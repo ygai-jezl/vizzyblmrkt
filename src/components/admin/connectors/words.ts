@@ -1,6 +1,7 @@
-import { LIVE_LIMITS, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { LIVE_LIMITS, mcpAccountNoun, mcpOAuthOf, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, signInAccountGoneMessage, signInAccountTakenMessage, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
+import { chooseWords, withArticle } from "@/lib/connectors/pickWords";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
 import type { OrganisationAccount } from "@/lib/connectors/organisationParts";
@@ -93,7 +94,8 @@ export function connectorStatus(connectorId: string, connections: readonly Conne
   const mine = connections.filter((c) => c.connectorId === connectorId && c.status === "connected");
   if (!mine.length) return { label: "Ready", tone: "plain" };
   if (mine.some((c) => c.health.state === "broken" || c.health.state === "check")) return { label: "Needs attention", tone: "warn" };
-  if (mine.some((c) => c.needsAccount)) return { label: "Choose a property", tone: "warn" };
+  const waiting = mine.find((c) => c.needsAccount);
+  if (waiting) return { label: chooseWords(waiting.accountNoun), tone: "warn" };
   if (mine.every((c) => c.health.state === "paused")) return { label: "Paused", tone: "muted" };
   return { label: "Connected", tone: "ok" };
 }
@@ -235,8 +237,13 @@ export function grantsLostWords(grants: ReadonlyArray<{ to: string }>, chat: boo
   return `${LISTING_COPY.grantsLost} ${boxes.map((b) => `“${b}”`).join(" and ")}.`;
 }
 
-/** Why a sign in with Google didn't finish, from the reason the callback sends back. */
-export function signInReasonWords(reason: string | null | undefined): string {
+/**
+ * Why a sign in didn't finish, from the reason the callback sends back. `noun` is what a sign in to
+ * an MCP server calls the account it reads (signInNounOf), so its account words use it.
+ */
+export function signInReasonWords(reason: string | null | undefined, noun?: string | null): string {
+  if (noun && reason === "account_taken") return signInAccountTakenMessage(noun);
+  if (noun && reason === "account_gone") return signInAccountGoneMessage(noun);
   return reason && Object.prototype.hasOwnProperty.call(SIGNIN_REASONS, reason) ? SIGNIN_REASONS[reason as keyof typeof SIGNIN_REASONS] : LISTING_COPY.signInFallback;
 }
 
@@ -318,7 +325,8 @@ export function tokenMethodOf(listing: Pick<ConnectorListing, "connect">): Token
   const token = listing.connect.find((c): c is TokenFieldsMethod => c.method === "token_fields");
   if (token) return token;
   const mcp = listing.connect.find((c): c is McpMethod => c.method === "mcp");
-  return mcp ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
+  // An MCP server signed in to with OAuth (ADR-0046) has nothing to paste: it shows a Sign in card.
+  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
 }
 
 /** Whether a Listing can connect with a pasted token or key right now. */
@@ -328,7 +336,15 @@ export const shareMethodOf = (listing: Pick<ConnectorListing, "connect">) => lis
 /** "A and B", or "A, B and C". */
 const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
-/** The "You need" line: the token's permissions, or access to the property for Google. */
+/**
+ * What a connector that signs in to its MCP server (ADR-0046) calls the account a sign in reads:
+ * its accounts noun, or "account" when it names its own. Null for every other connector.
+ */
+export function signInNounOf(listing: Pick<ConnectorListing, "connect">): string | null {
+  return mcpOAuthOf(listing) ? (mcpAccountNoun(listing) ?? "account") : null;
+}
+
+/** The "You need" line: the token's permissions, a login at the tool for an MCP sign in, or access to the property for Google. */
 export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
   if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
@@ -337,6 +353,8 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
     const what = token.method === "mcp" ? "API keys, and a key" : "API tokens, and a token";
     return `A ${listing.name} account that can make ${what} with ${which}: ${andList(token.permissions)}.`;
   }
+  const signIn = listing.ready.includes("mcp") ? signInNounOf(listing) : null;
+  if (signIn) return `A ${listing.name} login that can see the ${signIn} this brand uses.`;
   const share = listing.ready.includes("share_access");
   return share
     ? `Access to the site or property in ${listing.name}. To share access, someone who can add users to it.`
@@ -378,9 +396,16 @@ export function waitingShareOf(connections: readonly ConnectionView[], connector
   );
 }
 
-/** A sign in to this connector that hasn't picked its property yet, if any. */
+/** A sign in to this connector (with Google, or to its MCP server) that hasn't picked what it reads yet, if any. */
 export function waitingSignInOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
-  return connections.find((c) => c.connectorId === connectorId && c.status === "connected" && c.needsAccount && c.details?.method === "oauth_pkce") ?? null;
+  return connections.find((c) => c.connectorId === connectorId && c.status === "connected" && c.needsAccount && (c.details?.method === "oauth_pkce" || c.details?.method === "mcp_oauth")) ?? null;
+}
+
+/** Whether a connection can choose, or change, what it reads on the picker: a Google sign in, share access, or an MCP sign in that picks one of several accounts. */
+export function picksWhatItReads(c: Pick<ConnectionView, "details" | "accountNoun" | "part" | "gives">): boolean {
+  if (c.part || c.gives === "files") return false;
+  const method = c.details?.method;
+  return method === "oauth_pkce" || method === "share_access" || (method === "mcp_oauth" && !!c.accountNoun);
 }
 
 /** The token connection a Reconnect replaces: this connector's, connected, by token, turned down. */
@@ -391,6 +416,40 @@ export function replaceableOf(connections: readonly ConnectionView[], connectorI
 }
 
 // --- The property picker ---------------------------------------------------------------------
+
+/** A sign in to a vendor's own MCP server (ADR-0046): its button and card title, and while the browser leaves. */
+export const mcpSignInTitle = (name: string) => `Sign in to ${name}`;
+export const openingProvider = (name: string) => `Opening ${name}…`;
+/** The picker's line for an MCP sign in. */
+export const signedInTo = (name: string) => `Signed in to ${name}`;
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Choosing what a connection reads: a property for Google and share access, and for a sign in to
+ * an MCP server that picks one of several accounts (ADR-0046), the vendor's word for one (its
+ * ConnectionView's accountNoun: company, or account). Without a noun the words are Google's.
+ * chooseWords lives in src/lib/connectors/pickWords.ts, so the breadcrumbs say the same.
+ */
+export { chooseWords };
+export const changeWords = (noun?: string | null) => `Change ${noun ?? "property"}`;
+/** The Listing's line for a sign in that hasn't chosen what it reads. */
+export const signInWaitingWords = (noun?: string | null) => `You signed in, but haven't chosen which ${noun ?? "property"} it reads yet. Nothing is read until you do.`;
+/** The Listing's banner after signing in again. */
+export const reconnectedWords = (noun?: string | null) => `Signed in again. The ${noun ?? "property"} it reads, who can read it and its history all stay.`;
+
+/** The picker's words for a sign in to an MCP server that picks one of several accounts, in the vendor's word for one. */
+export function accountPickerWords(noun: string, name: string) {
+  return {
+    title: `Which ${noun} is this brand's?`,
+    lead: `This sign in can see these in ${name}.`,
+    legend: capital(noun),
+    connect: `Connect this ${noun}`,
+    change: `Read this ${noun}`,
+    none: `This sign in can't see ${withArticle(noun)} here. Sign in again with the login that can.`,
+    gone: `This connection isn't waiting for ${withArticle(noun)}. Start again from Browse.`,
+  };
+}
 
 export const PICKER_COPY = {
   title: "Which property is this brand's?",
@@ -558,17 +617,19 @@ export const confirmDisconnectWords = (c: Named) =>
     c.gives === "files" ? (c.feedsKnowledge ? `${CONNECTED_COPY.filesConfirmDisconnect} ${CONNECTED_COPY.filesConfirmKnowledge}` : CONNECTED_COPY.filesConfirmDisconnect) : CONNECTED_COPY.confirmDisconnect
   }`;
 
-export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
+export const HOW_LABELS: Readonly<Record<ConnectMethodName | "mcp_oauth", string>> = {
   token_fields: "API token",
   oauth_pkce: "Signed in with Google",
   share_access: "Shared access",
   // Kept as a token connection (ADR-0019), so Connected says API token for an MCP key too.
   mcp: "API key",
+  // A sign in to the tool's own MCP server (ADR-0046), kept as its own method.
+  mcp_oauth: "Signed in",
 };
 
-/** What a connection reads, as people read it: a domain property, a URL, a GA4 property, a zone. */
-export function accountWords(account: string): string {
-  if (!account) return "No property chosen yet";
+/** What a connection reads, as people read it: a domain property, a URL, a GA4 property, a zone; `noun` names an MCP sign in's account. */
+export function accountWords(account: string, noun?: string | null): string {
+  if (!account) return `No ${noun ?? "property"} chosen yet`;
   if (account.startsWith("sc-domain:")) return `${account.slice("sc-domain:".length)} (whole domain)`;
   const property = /^properties\/(\d+)$/.exec(account);
   if (property) return `Property ${property[1]}`;
@@ -577,7 +638,7 @@ export function accountWords(account: string): string {
 }
 
 /** A connection's state in the table and on Browse's Connected tab. */
-export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "needsAccount" | "health" | "part">): { label: string; tone: Tone } {
+export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "needsAccount" | "health" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>): { label: string; tone: Tone } {
   if (c.status === "disconnected") return { label: "Disconnected", tone: "muted" };
   if (!c.connectorOn) return { label: "Turned off here", tone: "muted" };
   if (c.part) {
@@ -592,7 +653,7 @@ export function stateOf(c: Pick<ConnectionView, "status" | "connectorOn" | "need
     if (c.health.state === "paused") return { label: "Paused", tone: "muted" };
     if (c.health.state === "broken") return { label: needsWords(c.part.organisation), tone: "warn" };
   }
-  if (c.needsAccount) return { label: "Choose a property", tone: "warn" };
+  if (c.needsAccount) return { label: chooseWords(c.accountNoun), tone: "warn" };
   if (c.health.state === "ok") return { label: "Working", tone: "ok" };
   if (c.health.state === "paused") return { label: "Paused", tone: "muted" };
   if (c.health.state === "check") return { label: "Check failed", tone: "warn" };
@@ -613,11 +674,11 @@ export const STATE_LABELS = ["Working", "Check failed", "Needs attention", "Paus
  * which ("Cloudflare for acme.example turned the token down.").
  */
 export function bannerWords(
-  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part">,
+  c: Pick<ConnectionView, "id" | "connectorId" | "connectorName" | "label" | "details" | "gives" | "needsAccount" | "health" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>,
   among: ReadonlyArray<Pick<ConnectionView, "id" | "connectorId">> = [],
 ): string {
   const name = nameAmong(c, among);
-  if (c.needsAccount) return `${name} is connected, but reads nothing until a property is chosen.`;
+  if (c.needsAccount) return `${name} is connected, but reads nothing until ${withArticle(c.accountNoun ?? "property")} is chosen.`;
   // A part's problem names its organisation; one with its sign in names the tool itself.
   if (c.part && c.part.reads === "source") return partSourceWords(c.connectorName, c.part.organisation);
   if (c.part) return `${name}: ${partCantReadWords(c)}`;
@@ -689,7 +750,7 @@ export const failedWords = (iso: string) => `Collecting failed on ${dayWords(iso
  * collected to a day, with a hint when a day is late or the provider listed nothing.
  */
 export function collectedCell(
-  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount" | "part">,
+  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount" | "part"> & Partial<Pick<ConnectionView, "accountNoun">>,
 ): { main: string; hint: string | null; progress: { value: number; max: number } | null } | null {
   // A part that reads nothing shows nothing it collected, only why.
   const quiet = c.part ? partCellWords(c.part.reads) : null;
@@ -700,7 +761,8 @@ export function collectedCell(
   if (c.details?.pausedAt) return { main: `Paused on ${dayWords(c.details.pausedAt.slice(0, 10))}`, hint: to, progress: null };
   const stopped = stoppedOn(c);
   if (stopped) return { main: `Stopped on ${dayWords(stopped.slice(0, 10))}`, hint: to, progress: null };
-  if (c.needsAccount || !k.lastDay) return { main: c.needsAccount ? "Waits for a property" : COLLECTED_COPY.startsSoon, hint: null, progress: null };
+  // An MCP sign in waits for its own word for an account; Google's waits for a property.
+  if (c.needsAccount || !k.lastDay) return { main: c.needsAccount ? `Waits for ${withArticle(c.accountNoun ?? "property")}` : COLLECTED_COPY.startsSoon, hint: null, progress: null };
   if (!k.filled) return { main: `Filling ${k.keepDays} days: ${k.days} of ${k.keepDays}`, hint: null, progress: { value: k.days, max: k.keepDays } };
   const final = k.finalThrough && k.finalThrough < k.lastDay ? ` (final to ${dayWords(k.finalThrough)})` : "";
   const hint = k.failedOn ? failedWords(k.failedOn) : k.waitingFor ? waitingWords(productOf(c), k.waitingFor) : k.holdReason === "no_data" ? `${productOf(c)} listed no data in the last 10 days.` : null;
@@ -721,7 +783,7 @@ export interface CollectedLine {
  * collected numbers suggest articles (`planning`), whether this connection is used for planning.
  */
 export function collectedLines(
-  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount">,
+  c: Pick<ConnectionView, "connectorName" | "health" | "details" | "needsAccount"> & Partial<Pick<ConnectionView, "accountNoun">>,
   opts: { planning?: boolean; chat?: boolean } = {},
 ): CollectedLine[] {
   const k = c.details?.collect;
@@ -737,7 +799,8 @@ export function collectedLines(
     if (k.lastDay) L(`Collected to ${dayWords(k.lastDay, true)}, ${zone}.`);
   } else if (stopped) {
     L(`Stopped on ${dayWords(stopped.slice(0, 10))}.${k.lastDay ? ` Collected to ${dayWords(k.lastDay, true)}, ${zone}.` : ""}`);
-    H(COLLECTED_COPY.stoppedHint);
+    // A sign in to an MCP server names its own account, or the tool when it picks none.
+    H(c.details?.method === "mcp_oauth" ? `Nothing new is collected until YouGrow can read ${c.accountNoun ? `the ${c.accountNoun}` : c.connectorName} again.` : COLLECTED_COPY.stoppedHint);
   } else if (k.lastDay) {
     const lag = k.finalThrough && k.finalThrough < k.lastDay ? `Days after ${dayWords(k.finalThrough)} may still change a little, so each is read again a week later.` : k.lag;
     L(`Collected to ${dayWords(k.lastDay, true)}, ${zone}. ${lag}`);
@@ -745,7 +808,7 @@ export function collectedLines(
     if (k.waitingFor) H(waitingWords(productOf(c), k.waitingFor));
     if (k.holdReason === "no_data") H(`${productOf(c)} listed no data in the last 10 days.`);
   } else {
-    L(c.needsAccount ? "Nothing is collected until a property is chosen." : COLLECTED_COPY.nothingYet);
+    L(c.needsAccount ? `Nothing is collected until ${withArticle(c.accountNoun ?? "property")} is chosen.` : COLLECTED_COPY.nothingYet);
   }
   if (k.lastDay && k.keptFrom) {
     L(k.filled ? `Kept: ${dayWords(k.keptFrom)} to ${dayWords(k.lastDay)} (${k.days} days).` : `Kept: ${dayWords(k.keptFrom)} to ${dayWords(k.lastDay)} so far (${k.days} of ${k.keepDays} days).`, k.filled ? {} : { progress: { value: k.days, max: k.keepDays } });
@@ -850,6 +913,7 @@ const SHORT: Readonly<Record<string, string>> = {
   signin_refused: "Google ended the sign in",
   share_not_visible: "the address can't see the property",
   share_access_lost: "YouGrow lost access to the property",
+  signin_again: "the sign in ended",
   share_pending: "Google is still setting up the address",
   rate_limited: "the provider asked YouGrow to slow down",
   provider_error: "the provider had a problem",
@@ -883,9 +947,10 @@ const GRANT_WORDS: Readonly<Record<string, string>> = {
 export function activityWords(
   e: { kind: string; code: string | null },
   name: string,
-  method: ConnectMethodName | undefined,
+  method: ConnectMethodName | "mcp_oauth" | undefined,
   part?: Pick<NonNullable<ConnectionView["part"]>, "organisation" | "brand"> | null,
   files = false,
+  noun: string | null = null,
 ): string {
   const org = orgOf(part?.organisation);
   switch (e.kind) {
@@ -905,7 +970,7 @@ export function activityWords(
       return `${GRANT_WORDS[e.code ?? "none"] ?? GRANT_WORDS.none} ${name}`;
     case "account_picked":
       if (e.code === "part_changed") return `${name} changed by ${org}`;
-      return `Property chosen for ${name}`;
+      return noun ? `${capital(noun)} chosen for ${name}` : `Property chosen for ${name}`;
     case "shared":
       return `Google address made for ${name}`;
     case "access_checked":
@@ -915,7 +980,8 @@ export function activityWords(
     case "collected":
       return `Numbers collected for ${name}`;
     case "erased":
-      return e.code === "old_site" ? `Collected numbers for the old property of ${name} deleted` : `Collected numbers for ${name} deleted`;
+      if (e.code === "old_site") return `Collected numbers for the old ${noun ?? "property"} of ${name} deleted`;
+      return `Collected numbers for ${name} deleted`;
     case "disconnected":
       if (e.code === "left") return `${name} ended: ${part?.brand ?? "this brand"} left ${org}`;
       if (e.code === "part_ended") return `${name} taken back by ${org}`;
@@ -940,7 +1006,7 @@ export function activityOf(connections: readonly ConnectionView[], limit = 12): 
     .flatMap((c) =>
       (c.details?.recent ?? []).map((e, i) => ({
         at: e.at,
-        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files"),
+        text: activityWords(e, nameAmong(c, connections), c.details?.method, c.part, c.gives === "files", c.accountNoun ?? null),
         by: e.kind === "purged" ? "operator" : e.by,
         key: `${c.id}:${i}`,
       })),

@@ -124,7 +124,8 @@ export const OrganisationConnectionSchema = z.object({
   /** The region it is kept in: the region of the brand it was connected from. Never changes. */
   region: Region,
   connectorId: z.string(),
-  method: z.enum(DATA_CONNECTION_METHODS),
+  // Never a sign in to an MCP server (mcp_oauth): an MCP connector is never shared.
+  method: z.enum(DATA_CONNECTION_METHODS.filter((m) => m !== "mcp_oauth") as ["token_fields", "oauth_pkce", "share_access"]),
   label: z.string(),
   /** The owner who connected it, by user id. */
   createdBy: z.string(),

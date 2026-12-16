@@ -34,6 +34,17 @@ export function isMcpConnectorsEnabled(): boolean {
 }
 
 /**
+ * Signing in to a vendor's MCP server with OAuth instead of pasting its key (ADR-0046): discovery
+ * from the server's own metadata, a client of this copy's own (registered ahead, a client metadata
+ * document, or registered on the spot), the sign in, refresh and revoke. Needs CONNECTOR_MCP_ENABLED.
+ * Off, no connector whose MCP server signs in this way is offered, its routes refuse, a connection
+ * already made reads nothing, and the client metadata document answers 404.
+ */
+export function isMcpOAuthEnabled(): boolean {
+  return isMcpConnectorsEnabled() && process.env.CONNECTOR_MCP_OAUTH_ENABLED === "true";
+}
+
+/**
  * Vizzybl, an AI answers tool, read from its own MCP server with an API key (ADR-0019). Needs
  * CONNECTORS_ENABLED here, and CONNECTOR_MCP_ENABLED before its way to connect is ready, so it is
  * listed only with both.

@@ -312,7 +312,7 @@ const ShareAccessMethodSchema = z
 // --- MCP servers (ADR-0019) ------------------------------------------------------------------
 
 /** The hooks of the one MCP engine (src/lib/connectors/mcp): every MCP connector names these, and only these. */
-export const MCP_HOOKS = { verify: "mcp.verify", live: "mcp.live", collect: "mcp.collect" } as const;
+export const MCP_HOOKS = { verify: "mcp.verify", live: "mcp.live", collect: "mcp.collect", accounts: "mcp.accounts" } as const;
 
 /** A tool's name, as MCP allows it: letters, digits, underscore, dot and hyphen. */
 const ToolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/, "an MCP tool name");
@@ -362,11 +362,54 @@ export function argsNest(names: readonly string[]): boolean {
 export const MCP_FILLS = ["from", "to", "fromTime", "toTime", "limit", "account", "page", "pageUrl", "id"] as const;
 export type McpFill = (typeof MCP_FILLS)[number];
 
+/** An environment variable a manifest names (a client registered ahead), never its value. */
+const EnvName = z.string().regex(/^CONNECTOR_[A-Z0-9_]{1,60}$/, "an environment variable such as CONNECTOR_ACME_OAUTH_CLIENT_ID");
+/** One OAuth scope, as RFC 6749 section 3.3 allows it. */
+const OAuthScope = z.string().regex(/^[\x21\x23-\x5B\x5D-\x7E]{1,100}$/, "an OAuth scope");
+
+/** A key pasted as one sealed field and sent as `Authorization: Bearer <key>`. */
+const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenFieldSchema }).strict();
+
+/**
+ * Signing in to the MCP server with OAuth (ADR-0046): the server's own metadata says where
+ * (RFC 9728, then RFC 8414), and YouGrow signs in as a public client with PKCE S256.
+ *
+ * - `scopes`: what the sign in asks for, each with a shares line ([] asks for the server's own).
+ * - `issuer`: the vendor's authorization server, pinned and required: discovery that finds another
+ *   is refused, so a catalogue MCP server can't send its sign in on to another vendor's server.
+ * - `client`: a client this copy registered with the vendor ahead, by the names of the environment
+ *   variables that hold its id and, when it has one, its secret (from Secret Manager), named for
+ *   the connector (CONNECTOR_<ID>_OAUTH_CLIENT_ID and CONNECTOR_<ID>_OAUTH_CLIENT_SECRET), and the
+ *   issuer it was registered with. Used first when its id is set and discovery finds that issuer;
+ *   else a client metadata document, else registration on the spot.
+ * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
+ *   lists them, where its rows are, each one's id and name, and what the vendor calls one (`noun`,
+ *   lower case, such as company; account when left out), for the screens' words. With one, it is picked by itself;
+ *   with several, an admin picks one after signing in. The pick is pinned to the connection and
+ *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
+ *   connector has no detail calls (they send only the row's key).
+ * - `remove`: how to remove YouGrow's access at the vendor, said on Disconnect when the server
+ *   has no revocation endpoint or revoking didn't go through.
+ */
+const McpOAuthSchema = z
+  .object({
+    kind: z.literal("oauth"),
+    scopes: z.array(OAuthScope).max(20),
+    issuer: HttpsUrl,
+    client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
+    accounts: z
+      .object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional(), noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional() })
+      .strict()
+      .optional(),
+    remove: Copy(200),
+  })
+  .strict();
+export type McpOAuth = z.infer<typeof McpOAuthSchema>;
+
 /**
  * A connector's own remote MCP server, over Streamable HTTP. `url` is its endpoint, on one of the
  * api hosts. `auth` says how YouGrow signs in to it: `bearer`, a key pasted as one sealed field and
- * sent as `Authorization: Bearer <key>` (OAuth to an MCP server is a later kind of the same
- * method). `verify` is the tool that proves a key works before anything is saved, and the path in
+ * sent as `Authorization: Bearer <key>`, or `oauth`, a sign in at the vendor (McpOAuthSchema). `verify` is the tool that proves a key works before anything is saved, and the path in
  * its result to the account the key reads (and, where it has one, that account's name).
  * `toolErrors` says where a tool that refused (`isError`) names why, in the JSON of its text, and
  * which of the provider's codes mean a plan without the API, a refused key, or slow down.
@@ -375,7 +418,7 @@ const McpMethodSchema = z
   .object({
     method: z.literal("mcp"),
     url: HttpsUrl,
-    auth: z.object({ kind: z.literal("bearer"), field: TokenFieldSchema }).strict(),
+    auth: z.discriminatedUnion("kind", [McpKeyAuthSchema, McpOAuthSchema]),
     /**
      * The tool that proves a key works, and where its result names the account the key reads, that
      * account's name (label) and, for a connector with money, the account's own currency: the one a
@@ -788,13 +831,43 @@ export const ConnectorManifestSchema = z
     const mcp = mcpMethod(m);
     if (mcp) {
       // Data only (ADR-0019): the one MCP engine runs it, so it names the engine's hooks and no code of its own.
-      if (m.connect.length > 1) ctx.addIssue({ code: "custom", message: "an MCP connector connects by mcp alone" });
+      // The start route and the callbacks choose the sign in by connector, so one signs in with Google
+      // or to its MCP server, never both; said first, as the plainest reason.
+      if (mcp.auth.kind === "oauth" && m.connect.some((c) => c.method === "oauth_pkce")) {
+        ctx.addIssue({ code: "custom", message: "a connector signs in with Google (oauth_pkce) or to its MCP server, never both: the start route chooses the sign in by connector" });
+      } else if (m.connect.length > 1) ctx.addIssue({ code: "custom", message: "an MCP connector connects by mcp alone" });
       if (!m.api.hosts.includes(hostOf(mcp.url))) ctx.addIssue({ code: "custom", message: "the MCP server's url is not on a declared host" });
       if (m.verify.url !== mcp.url || m.verify.method !== "POST" || m.verify.hook !== MCP_HOOKS.verify) ctx.addIssue({ code: "custom", message: `an MCP connector verifies with POST to its server's url and ${MCP_HOOKS.verify}` });
       if (m.hooks.live !== MCP_HOOKS.live) ctx.addIssue({ code: "custom", message: `an MCP connector reads live with ${MCP_HOOKS.live}` });
       if (m.hooks.collect && m.hooks.collect !== MCP_HOOKS.collect) ctx.addIssue({ code: "custom", message: `an MCP connector collects with ${MCP_HOOKS.collect}` });
-      if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "an MCP connector names its account from the verify tool, not hooks.accounts" });
-      if (!mcp.auth.field.secret) ctx.addIssue({ code: "custom", message: "an MCP key is a secret field" });
+      if (mcp.auth.kind === "bearer") {
+        if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "an MCP connector names its account from the verify tool, not hooks.accounts" });
+        if (!mcp.auth.field.secret) ctx.addIssue({ code: "custom", message: "an MCP key is a secret field" });
+      } else {
+        // An OAuth sign in that can read several accounts lists them with the engine's own hook, and only then.
+        const accounts = mcp.auth.accounts;
+        if (accounts ? m.hooks.accounts !== MCP_HOOKS.accounts : m.hooks.accounts) ctx.addIssue({ code: "custom", message: `an MCP sign in that picks an account lists them with ${MCP_HOOKS.accounts}, and only then` });
+        if (accounts && mcp.verify.account) ctx.addIssue({ code: "custom", message: "an MCP sign in that picks an account reads it from its accounts tool, not verify.account" });
+        // The verify call names no account, so its currency would be the vendor's default account's, not the one picked.
+        if (accounts && mcp.verify.currency) ctx.addIssue({ code: "custom", message: "an MCP sign in that picks an account can't take its currency from verify.currency, which reads the default account" });
+        // The account picked goes into every call: a call without it would read the vendor's default account instead.
+        if (accounts) {
+          for (const p of m.produces) {
+            if (p.mcp && !Object.values(p.mcp.fill ?? {}).includes("account")) ctx.addIssue({ code: "custom", message: `${p.stream} reads one of several accounts, so its call fills account` });
+            if (p.mcp?.detail) ctx.addIssue({ code: "custom", message: `${p.stream} reads one of several accounts, and its detail call can't name one: leave detail out` });
+          }
+        }
+        for (const sc of mcp.auth.scopes) if (!needs.has(sc)) ctx.addIssue({ code: "custom", message: `the scope ${sc} has no shares line` });
+        if (new Set(mcp.auth.scopes).size !== mcp.auth.scopes.length) ctx.addIssue({ code: "custom", message: "a scope is listed twice" });
+        // A registered client's variables are named for this connector, so one connector never signs in as another's client.
+        const client = mcp.auth.client;
+        if (client) {
+          const name = `CONNECTOR_${m.id.toUpperCase().replace(/-/g, "_")}_OAUTH_CLIENT`;
+          if (client.idEnv !== `${name}_ID`) ctx.addIssue({ code: "custom", message: `a registered client's id is in ${name}_ID` });
+          if (client.secretEnv && client.secretEnv !== `${name}_SECRET`) ctx.addIssue({ code: "custom", message: `a registered client's secret is in ${name}_SECRET` });
+          if (mcp.auth.issuer !== client.issuer) ctx.addIssue({ code: "custom", message: "a registered client's issuer is the one the sign in pins" });
+        }
+      }
       for (const p of mcp.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
@@ -946,16 +1019,37 @@ export function mcpMethod(m: Pick<ConnectorManifest, "connect">): McpMethod | nu
   return (m.connect.find((c) => c.method === "mcp") as McpMethod | undefined) ?? null;
 }
 
+/** The mcp method of a manifest when it signs in with OAuth (ADR-0046), with that sign in; else null. */
+export function mcpOAuthOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & { auth: McpOAuth }) | null {
+  const mcp = mcpMethod(m);
+  return mcp && mcp.auth.kind === "oauth" ? (mcp as McpMethod & { auth: McpOAuth }) : null;
+}
+
+/**
+ * What one account a sign in to an MCP server picks is called (ADR-0046): the manifest's noun, else
+ * "account". Null for a connector whose sign in picks none, and for every other connector.
+ */
+export function mcpAccountNoun(m: Pick<ConnectorManifest, "connect">): string | null {
+  const accounts = mcpOAuthOf(m)?.auth.accounts;
+  return accounts ? (accounts.noun ?? "account") : null;
+}
+
+/** The mcp method of a manifest when it connects with a pasted key; else null. */
+export function mcpKeyOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) | null {
+  const mcp = mcpMethod(m);
+  return mcp && mcp.auth.kind === "bearer" ? (mcp as McpMethod & { auth: z.infer<typeof McpKeyAuthSchema> }) : null;
+}
+
 /**
  * The fields a person pastes to connect, for a connector that connects with them: an API token's
  * (token_fields), or an MCP server's key (mcp), with the secret that goes out as the bearer token
  * and the field that names the account, when one is typed. An MCP key's account comes from its
- * verify tool instead, so it has none.
+ * verify tool instead, so it has none. An MCP server signed in to with OAuth has nothing to paste.
  */
 export function pastedFieldsOf(m: Pick<ConnectorManifest, "connect">): { fields: TokenField[]; bearer: string; account: string | null } | null {
   const token = m.connect.find((c) => c.method === "token_fields") as TokenFieldsMethod | undefined;
   if (token) return { fields: token.fields, bearer: token.auth.field, account: token.account };
-  const mcp = mcpMethod(m);
+  const mcp = mcpKeyOf(m);
   return mcp ? { fields: [mcp.auth.field], bearer: mcp.auth.field.key, account: null } : null;
 }
 

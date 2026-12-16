@@ -405,6 +405,10 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     expect(toolRefusal(withMissing, text("not_found"))).toBe("item_not_found");
     const withServer = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, server: ["internal_server_error"] } }] };
     expect(toolRefusal(withServer, text("internal_server_error"))).toBe("provider_error");
+    // A role that can't see the read, only where the manifest lists its code.
+    expect(toolRefusal(withRules, text("role_required"))).toBe("query_refused");
+    const withRole = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, role: ["role_required"] } }] };
+    expect(toolRefusal(withRole, text("role_required"))).toBe("role_refused");
     expect(toolRefusal(withRules, [{ type: "text", text: "Not JSON at all" }])).toBe("query_refused");
     // Without rules, any refusal is the provider refusing the question, as before.
     expect(toolRefusal(manifest, text("plan_restriction"))).toBe("query_refused");

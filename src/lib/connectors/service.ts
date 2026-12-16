@@ -81,6 +81,7 @@ function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, 
 const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
   "plan_refused",
+  "role_refused",
   "secret_unopenable",
   "disconnected",
   "signin_refused",

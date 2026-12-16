@@ -147,6 +147,7 @@ function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string):
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
   if (rules.missing?.includes(reason)) return "item_not_found";
+  if (rules.role?.includes(reason)) return "role_refused";
   if (rules.server?.includes(reason)) return "provider_error";
   return null;
 }

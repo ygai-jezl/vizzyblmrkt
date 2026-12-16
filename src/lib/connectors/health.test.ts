@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { CONNECTOR_ERRORS, connectorMessage, tokenRefusedMessage } from "./messages";
+import { CONNECTOR_ERRORS, connectorMessage, roleRefusedMessage, signInAgainMessage, tokenRefusedMessage } from "./messages";
 import { FAILURES_BEFORE_PAUSE, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 
 const NOW = new Date("2026-11-21T10:00:00.000Z");
@@ -91,5 +91,26 @@ describe("connection health", () => {
       expect(dashesIn(text), text).toEqual([]);
       expect(aiTellsIn(text), text).toEqual([]);
     }
+  });
+
+  it("names the tool whose role can't see a read, and leaves the connection's health alone", () => {
+    expect(connectorMessage("role_refused", { name: "Ledgerly", chat: true })).toBe("Your Ledgerly role can't see this. A Ledgerly admin can give you more access.");
+    expect(roleRefusedMessage("Acme Ledger")).toBe("Your Acme Ledger role can't see this. An Acme Ledger admin can give you more access.");
+    expect(roleRefusedMessage("Ledgerly")).toBe("Your Ledgerly role can't see this. A Ledgerly admin can give you more access.");
+    expect(connectorMessage("role_refused")).toBe(CONNECTOR_ERRORS.role_refused);
+    expect(healthAfterFailure(ok, "role_refused", NOW)).toBeNull();
+    for (const text of [roleRefusedMessage("Ledgerly"), signInAgainMessage("Ledgerly")]) {
+      expect(dashesIn(text), text).toEqual([]);
+      expect(aiTellsIn(text), text).toEqual([]);
+    }
+  });
+
+  it("says an MCP sign in that ended, or whose token was turned down, needs signing in again, never the key words", () => {
+    const signedIn = { name: "Ledgerly", chat: true, signedInAccount: "company" };
+    expect(connectorMessage("signin_again", signedIn)).toBe("Ledgerly needs you to sign in again.");
+    expect(connectorMessage("token_refused", signedIn)).toBe("Ledgerly needs you to sign in again.");
+    // A pasted key keeps its own words, and no tool named keeps the general ones.
+    expect(connectorMessage("token_refused", { name: "Ledgerly", chat: true })).toBe(tokenRefusedMessage("Ledgerly", "connected", true));
+    expect(connectorMessage("signin_again")).toBe(CONNECTOR_ERRORS.signin_again);
   });
 });

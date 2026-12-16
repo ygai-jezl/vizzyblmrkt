@@ -78,8 +78,11 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
   return healthyAt(now);
 }
 
-/** About one item asked for, not the connection: a deleted link leaves the connection's health alone. */
-const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found"]);
+/**
+ * About one item asked for, not the connection: a deleted link, or a read the role signed in
+ * can't see though it reads the account, leaves the connection's health alone.
+ */
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused"]);
 
 /** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {

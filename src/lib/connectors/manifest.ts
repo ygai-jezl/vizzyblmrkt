@@ -442,9 +442,10 @@ const McpMethodSchema = z
      * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
      * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
-     * there (item_not_found, which leaves the connection's health alone) or the provider's own
-     * fault (provider_error). Any other reason, or a text that isn't JSON, is query_refused. The
-     * provider's words are never kept.
+     * there (item_not_found, which leaves the connection's health alone), a role at the provider
+     * that can't see this read though the login reads the account (role_refused, which leaves
+     * health alone too) or the provider's own fault (provider_error). Any other reason, or a text
+     * that isn't JSON, is query_refused. The provider's words are never kept.
      */
     toolErrors: z
       .object({
@@ -453,6 +454,7 @@ const McpMethodSchema = z
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
+        role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
       })
       .strict()

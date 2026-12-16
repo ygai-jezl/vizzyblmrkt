@@ -26,6 +26,8 @@ export const CONNECTOR_ERRORS = {
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
   item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
+  // The provider's own roles: the login can read the account, but its role there can't see this one read.
+  role_refused: "Your role in the tool can't see this, so nothing was read. An admin there can give you more access.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
@@ -106,6 +108,22 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
 }
 
 /**
+ * A read the provider refused for the role of the login signed in (an MCP tool refusing for the
+ * role, toolErrors role): which tool, and who there can change it. The connection stays well.
+ */
+export function roleRefusedMessage(name: string): string {
+  return `Your ${name} role can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give you more access.`;
+}
+
+/**
+ * A sign in to a vendor's MCP server (ADR-0046) that the vendor ended, or whose token it turned
+ * down after a fresh one: the person signs in there again. Never the words for a pasted token.
+ */
+export function signInAgainMessage(name: string): string {
+  return `${name} needs you to sign in again.`;
+}
+
+/**
  * Connecting a key whose check a vendor's MCP server answered with an error: the check takes
  * nothing typed, so the key most likely lacks a permission the steps list. Nothing was saved.
  */
@@ -176,7 +194,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
 /**
  * The words for a code, or a plain fallback for one this build doesn't know. With `about`, the
  * connection's tool and whether Vizzy reads connected data, a turned down token names its tool,
- * and lost access is dated by `since`, when the failures began.
+ * as does a role that can't see a read, an MCP sign in that ended or was turned down says to sign
+ * in to its tool again, and lost access is dated by `since`, when the failures began.
  */
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
 /** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
@@ -212,7 +231,9 @@ export function connectorMessage(
   code: string | null | undefined,
   about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
 ): string {
+  if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "role_refused" && about) return roleRefusedMessage(about.name);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);

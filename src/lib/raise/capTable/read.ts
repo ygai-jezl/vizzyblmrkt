@@ -13,7 +13,7 @@ import { isRaiseCapTableEnabled } from "./flags";
  * equity.cap_table use (readByUse, ADR-0019) when the Room tab or an application asks, and never
  * kept by this read: nothing here writes to the room, an item, an application or anywhere else. The
  * Raise kit never names the tool: every number is asked for by meaning, and the tool's name comes
- * from the connection (the connector's own name), for "From Carta" lines.
+ * from the connection (the connector's own name), for "From <tool>" lines.
  *
  * - One read is one read by use across the tool's lists (UseAsk.across): one session with the tool
  *   and one outcome on the connection's health, from the brand's connections that give the cap

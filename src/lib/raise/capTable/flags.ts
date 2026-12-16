@@ -5,7 +5,7 @@ import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
 
 /**
  * The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED): a brand's connected cap table totals
- * (equity.cap_table, read through readByUse, ADR-0019), read live, the read keeping no figure, show under the
+ * (the cap table use, read through readByUse, ADR-0019), read live, the read keeping no figure, show under the
  * data room's Cap table, Option pool and Earlier rounds items for the team, and are offered to
  * application answers that ask about rounds, money raised or valuation. Never on a deck, an
  * investor update, Ask the room or anything an investor sees. Needs the Raise kit and the cap table
@@ -31,7 +31,7 @@ export function isApplicationsCapTableEnabled(): boolean {
 
 /**
  * Whether answers to money questions stay out of brand search: while RAISE_CAP_TABLE_ENABLED is on,
- * read alone, so answers saved while it was on stay out even when Carta or its sign in switches go
+ * read alone, so answers saved while it was on stay out even when the cap table tool or its sign in switches go
  * off. An answer may hold a cap table figure, and brand search answers anyone in the brand and Vizzy
  * with no cap table grant. Server only.
  */

@@ -60,7 +60,7 @@ export function capWhyWords(why: CapTableWhy, tool: string, noun = "account"): s
   return CAP_TABLE_COPY.failed(tool);
 }
 
-/** A tool signed in with no company chosen yet, in the connectors' own words: "Choose which company this connection reads first. Only the person who signed in to Carta can choose the company." */
+/** A tool signed in with no company chosen yet, in the connectors' own words: "Choose which company this connection reads first. Only the person who signed in to <tool> can choose the company." */
 export function capUnpickedWords(tool: string, noun: string): string {
   return `${signedInAccountNeededMessage(noun)} ${signerPicksMessage(tool || "your cap table tool", noun)}`;
 }
@@ -133,7 +133,7 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
 }
 
 /**
- * The figures an application answer may use from the cap table, as "Name: display (from Carta, as
+ * The figures an application answer may use from the cap table, as "Name: display (from <tool>, as
  * of 16 Dec)", for the answers that ask about rounds, money raised or valuation only (asksAboutMoney).
  * Empty unless the cap table was read. Pure.
  */

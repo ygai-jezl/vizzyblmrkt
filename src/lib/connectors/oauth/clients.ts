@@ -1,6 +1,6 @@
 import { forgetConnectorOAuthClient, getConnectorOAuthClient, keepConnectorOAuthClient } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { DataConnection, McpOAuthGrant } from "@/lib/types/dataConnection";
+import { GRANT_CLIENT_ID_MAX, type DataConnection, type McpOAuthGrant } from "@/lib/types/dataConnection";
 import { checkedConnectorsOrigin, pinnedConnectorsOrigin } from "../google";
 import type { McpOAuth } from "../manifest";
 import type { AuthServer } from "./discovery";
@@ -35,7 +35,7 @@ export interface OAuthClient {
   auth: ClientAuth;
 }
 
-export type ClientResult = { ok: true; client: OAuthClient } | { ok: false; why: "registration_refused" | "no_client" | "client_other_server" };
+export type ClientResult = { ok: true; client: OAuthClient } | { ok: false; why: "registration_refused" | "no_client" | "client_other_server" | "client_id_too_long" };
 
 export interface ClientDeps extends OAuthDeps {
   /** The control database, where clients registered on the spot are kept. */
@@ -111,6 +111,7 @@ function secretAuth(server: Pick<AuthServer, "authMethods">): ClientAuth {
 /** The client to sign in as, for this connector at this server, coming back to `redirectUri`. */
 export async function resolveClient(input: { connectorId: string; connectorName: string; oauth: McpOAuth; server: AuthServer; redirectUri: string }, deps: ClientDeps = {}): Promise<ClientResult> {
   const registered = registeredClient(input.oauth);
+  if (registered && registered.clientId.length > GRANT_CLIENT_ID_MAX) return { ok: false, why: "client_id_too_long" };
   if (registered) {
     if (input.server.issuer !== input.oauth.client?.issuer) return { ok: false, why: "client_other_server" };
     return { ok: true, client: { clientId: registered.clientId, kind: "registered", auth: registered.secret ? secretAuth(input.server) : "none" } };
@@ -147,7 +148,7 @@ export async function resolveClient(input: { connectorId: string; connectorName:
   // A public client only: a server that hands back a secret, or another way to prove the client
   // (even with "none" beside it, or no method at all), wants a confidential client, so it isn't used.
   const secretSent = !!r.body && typeof r.body === "object" && "client_secret" in r.body;
-  if (!clientId || clientId.length > 1000 || secretSent || (method !== null && method !== "none")) return { ok: false, why: "registration_refused" };
+  if (!clientId || clientId.length > GRANT_CLIENT_ID_MAX || secretSent || (method !== null && method !== "none")) return { ok: false, why: "registration_refused" };
   const saved = await keepConnectorOAuthClient({ connectorId: input.connectorId, issuer: input.server.issuer, redirectUri: input.redirectUri, clientId, registeredAt: now.toISOString() }, deps.controlDb);
   return { ok: true, client: { clientId: saved.clientId, kind: "dcr", auth: "none" } };
 }

@@ -3,7 +3,7 @@ import { changeDataConnection, consumeConnectionState, createConnectionState, cr
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { generatePkce } from "@/lib/social/x/oauth";
-import type { DataConnection, McpOAuthGrant } from "@/lib/types/dataConnection";
+import { GRANT_URL_MAX, type DataConnection, type McpOAuthGrant } from "@/lib/types/dataConnection";
 import { isMcpOAuthEnabled } from "../flags";
 import { can, type ConnectorActor } from "../grants";
 import { VERIFY_HOOKS } from "../handlers";
@@ -66,6 +66,12 @@ function pathOf(url: string): string {
   }
 }
 
+/** The start's words when this copy's own client id for the connector is longer than any client id YouGrow keeps. */
+export const CLIENT_ID_TOO_LONG = "This copy of YouGrow has its own app for this tool, but its client id is too long to keep, so nothing was started. Ask whoever runs it to check.";
+
+/** The start's words when this copy's sign in address makes a callback address too long to keep. */
+export const ORIGIN_TOO_LONG = "This copy of YouGrow's sign in address is too long, so nothing was started. Ask whoever runs it to set a shorter CONNECTORS_OAUTH_ORIGIN.";
+
 /** The start's words when this copy's own client for the connector was registered with another server than the one found. */
 export const CLIENT_OTHER_SERVER = "This copy of YouGrow has its own app for this tool, set up for another sign in server than the one the tool names now, so nothing was started. Ask whoever runs it to check.";
 
@@ -111,8 +117,10 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   if (!found.ok) return refused(502, "discovery_failed", SIGNIN_REASONS.discovery_failed);
   const callbackPath = mcpCallbackPath(m.id);
   const redirectUri = `${origin}${callbackPath}`;
+  if (redirectUri.length > GRANT_URL_MAX) return refused(503, "signin_unconfigured", ORIGIN_TOO_LONG);
   const client = await resolveClient({ connectorId: m.id, connectorName: m.name, oauth: method.auth, server: found.value.server, redirectUri }, deps);
   if (!client.ok && client.why === "client_other_server") return refused(503, "oauth_unconfigured", CLIENT_OTHER_SERVER);
+  if (!client.ok && client.why === "client_id_too_long") return refused(503, "oauth_unconfigured", CLIENT_ID_TOO_LONG);
   if (!client.ok) return refused(502, "registration_refused", SIGNIN_REASONS.registration_refused);
   const grant: McpOAuthGrant = {
     issuer: found.value.server.issuer,

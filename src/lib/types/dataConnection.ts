@@ -195,6 +195,10 @@ export const ConnectionSourceSchema = z
   .strict();
 export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
 
+/** The longest address an MCP sign in's grant keeps, and the longest client id: discovery and the start refuse longer ones. */
+export const GRANT_URL_MAX = 500;
+export const GRANT_CLIENT_ID_MAX = 1000;
+
 /**
  * How a connection signed in to an MCP server with OAuth (ADR-0046) refreshes and revokes: the
  * authorization server found when it signed in (its issuer, compared exactly, and its token and
@@ -207,14 +211,14 @@ export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
  */
 export const McpOAuthGrantSchema = z
   .object({
-    issuer: z.string().url().max(500),
-    tokenEndpoint: z.string().url().max(500),
-    revocationEndpoint: z.string().url().max(500).nullable(),
-    clientId: z.string().min(1).max(1000),
+    issuer: z.string().url().max(GRANT_URL_MAX),
+    tokenEndpoint: z.string().url().max(GRANT_URL_MAX),
+    revocationEndpoint: z.string().url().max(GRANT_URL_MAX).nullable(),
+    clientId: z.string().min(1).max(GRANT_CLIENT_ID_MAX),
     client: z.enum(["registered", "cimd", "dcr"]),
     auth: z.enum(["none", "client_secret_post", "client_secret_basic"]),
-    resource: z.string().url().max(500),
-    redirectUri: z.string().url().max(500),
+    resource: z.string().url().max(GRANT_URL_MAX),
+    redirectUri: z.string().url().max(GRANT_URL_MAX),
     issRequired: z.boolean(),
     /** The account picked was a number in the accounts tool's answer, so each call fills it as a number. */
     accountIsNumber: z.literal(true).optional(),

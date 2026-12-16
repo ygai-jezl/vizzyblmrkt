@@ -22,7 +22,7 @@ vi.mock("../registry", async (importOriginal) => {
   };
 });
 
-const { startMcpSignIn, finishMcpSignIn, CLIENT_OTHER_SERVER, MCP_SIGN_IN_LIMIT } = await import("./signIn");
+const { startMcpSignIn, finishMcpSignIn, CLIENT_ID_TOO_LONG, CLIENT_OTHER_SERVER, MCP_SIGN_IN_LIMIT } = await import("./signIn");
 const { discover } = await import("./discovery");
 const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
@@ -104,6 +104,16 @@ describe("discovery", () => {
 
   it("refuses a server whose metadata names another issuer", async () => {
     expect(await discover("https://mcp.example.test/v1/mcp", deps(server({ declaredIssuer: "https://other.example.test" })))).toEqual({ ok: false, why: "wrong_issuer" });
+  });
+
+  it("refuses, in plain words, a server whose addresses are longer than a sign in keeps, or a client id that is", async () => {
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", longTokenEndpoint: true });
+    expect(await discover("https://mcp.example.test/v1/mcp", deps(s), { issuer: OAUTH_ISSUER })).toEqual({ ok: false, why: "too_long" });
+    expect(await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s))).toMatchObject({ ok: false, status: 502, error: "discovery_failed", message: SIGNIN_REASONS.discovery_failed });
+    expect(db.dump("data_connection_states")).toEqual([]);
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "x".repeat(1001));
+    expect(await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(server()))).toMatchObject({ ok: false, status: 503, error: "oauth_unconfigured", message: CLIENT_ID_TOO_LONG });
+    expect(db.dump("data_connection_states")).toEqual([]);
   });
 
   it("refuses a server without PKCE S256, and one whose metadata redirects", async () => {

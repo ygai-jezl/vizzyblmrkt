@@ -1,3 +1,4 @@
+import { GRANT_URL_MAX } from "@/lib/types/dataConnection";
 import { httpsUrl, oauthRequest, textField, textList, type OAuthDeps } from "./http";
 
 /**
@@ -44,7 +45,7 @@ export interface Discovered {
   server: AuthServer;
 }
 
-export type DiscoveryFailure = "no_resource_metadata" | "no_issuer" | "no_server_metadata" | "wrong_issuer" | "no_s256";
+export type DiscoveryFailure = "no_resource_metadata" | "no_issuer" | "no_server_metadata" | "wrong_issuer" | "no_s256" | "too_long";
 export type DiscoveryResult = { ok: true; value: Discovered } | { ok: false; why: DiscoveryFailure };
 
 const PRM_PATH = "/.well-known/oauth-protected-resource";
@@ -118,12 +119,15 @@ function serverFrom(body: unknown, issuer: string): AuthServer | DiscoveryFailur
   if (!authorizationEndpoint || !tokenEndpoint) return "no_server_metadata";
   if (!(textList(body, "code_challenge_methods_supported") ?? []).includes("S256")) return "no_s256";
   const flag = (name: string) => !!body && typeof body === "object" && (body as Record<string, unknown>)[name] === true;
+  const revocationEndpoint = httpsUrl(textField(body, "revocation_endpoint"))?.toString() ?? null;
+  // What the grant keeps must fit it: a longer address is refused here, in plain words, never at the save.
+  if ([issuer, tokenEndpoint.toString(), revocationEndpoint ?? ""].some((u) => u.length > GRANT_URL_MAX)) return "too_long";
   return {
     issuer,
     authorizationEndpoint: authorizationEndpoint.toString(),
     tokenEndpoint: tokenEndpoint.toString(),
     registrationEndpoint: httpsUrl(textField(body, "registration_endpoint"))?.toString() ?? null,
-    revocationEndpoint: httpsUrl(textField(body, "revocation_endpoint"))?.toString() ?? null,
+    revocationEndpoint,
     cimd: flag("client_id_metadata_document_supported"),
     authMethods: textList(body, "token_endpoint_auth_methods_supported") ?? ["client_secret_basic"],
     issRequired: flag("authorization_response_iss_parameter_supported"),
@@ -141,12 +145,13 @@ export async function discover(mcpUrl: string, deps: OAuthDeps = {}, pin: { issu
     const r = await oauthRequest(candidate, { method: "GET" }, deps);
     if (!r.ok || r.status !== 200 || !r.body || typeof r.body !== "object") continue;
     const server = serverFrom(r.body, prm.issuer);
-    // A server that answers for another issuer, or without S256, is refused outright: no other address is tried.
+    // A server that answers for another issuer, without S256 or with addresses too long to keep, is refused outright: no other address is tried.
     if (typeof server === "string") {
       failure = server;
-      if (server === "wrong_issuer" || server === "no_s256") break;
+      if (server === "wrong_issuer" || server === "no_s256" || server === "too_long") break;
       continue;
     }
+    if (prm.resource.length > GRANT_URL_MAX) return { ok: false, why: "too_long" };
     return { ok: true, value: { resource: prm.resource, server } };
   }
   return { ok: false, why: failure };

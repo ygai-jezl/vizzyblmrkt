@@ -55,6 +55,8 @@ export interface FakeOAuthOptions {
   grantedScope?: string;
   /** The authorization server's metadata redirects. */
   metadataRedirect?: boolean;
+  /** Its metadata names a token endpoint longer than a grant keeps (with a long query string). */
+  longTokenEndpoint?: boolean;
 }
 
 interface IssuedCode {
@@ -118,7 +120,7 @@ export function fakeOAuthServer(opts: FakeOAuthOptions) {
       return json({
         issuer: opts.declaredIssuer ?? issuer,
         authorization_endpoint: authorizeUrl,
-        token_endpoint: `${issuer}/token`,
+        token_endpoint: opts.longTokenEndpoint ? `${issuer}/token?pad=${"a".repeat(600)}` : `${issuer}/token`,
         ...(opts.registration === "none" ? {} : { registration_endpoint: `${issuer}/register` }),
         ...(opts.revocation === false ? {} : { revocation_endpoint: `${issuer}/revoke` }),
         code_challenge_methods_supported: opts.pkce ?? ["S256"],

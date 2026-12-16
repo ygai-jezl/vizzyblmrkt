@@ -14,7 +14,7 @@ import { getConnector, knownConnector } from "../registry";
 import { changePropertyPlan, newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
-import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError } from "../vault";
+import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError, verifyConnectorState } from "../vault";
 import { forgetRegisteredOnTheSpot, mcpClientProof, resolveClient, sameGrantKept } from "./clients";
 import { discover } from "./discovery";
 import { type OAuthDeps } from "./http";
@@ -57,8 +57,11 @@ export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
 /** A scope name safe for a log line: letters, digits and _ . : / - only, up to 100 characters. */
 const SCOPE_NAME = /^[A-Za-z0-9_.:/-]{1,100}$/;
 
-/** An attempt's nonce, as the start makes it: 32 random bytes in base64url. */
+/** An attempt's nonce, and its PKCE verifier, as the start makes them: 32 random bytes in base64url. */
 const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** The purpose an MCP sign in's signed state carries, so a state signed for another flow is refused here. */
+const MCP_STATE_PURPOSE = "mcp";
 
 /** A URL's path, or "" when it isn't one. */
 function pathOf(url: string): string {
@@ -142,8 +145,9 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   const { verifier, challenge } = generatePkce();
   await createConnectionState(ctx, { id: stateIdOf(nonce), connectorId: m.id, uid: actor.uid, connectionId, oauth: grant, createdAt: now.toISOString() }, deps.db);
   // The vendor sees only the nonce, an opaque random value: the signed state with the brand and the
-  // admin goes in this attempt's own cookie, which is sent only to this connector's callback.
-  const signed = signConnectorState({ t: ctx.tenantId, c: m.id, n: nonce, u: actor.uid, ts: now.getTime() });
+  // admin goes in this attempt's own cookie, which is sent only to this connector's callback. Its
+  // purpose (k) marks it as an MCP sign in's, which the finish requires; Google's state has none.
+  const signed = signConnectorState({ t: ctx.tenantId, c: m.id, n: nonce, u: actor.uid, ts: now.getTime(), k: MCP_STATE_PURPOSE });
   const url = new URL(found.value.server.authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", grant.clientId);
@@ -158,7 +162,7 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     status: 200,
     value: {
       url: url.toString(),
-      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}.${signed}`, path: callbackPath, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
+      cookie: { name: stateCookieName(nonce), value: `${verifier}.${signed}`, path: callbackPath, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
     },
   };
 }
@@ -169,9 +173,10 @@ export type FinishedMcpSignIn =
 
 /**
  * Finish a sign in where the vendor sent the browser back to `connectorId`'s callback. The state on
- * the way back is the attempt's nonce only; this browser's cookie for it holds the nonce, the PKCE
- * verifier and the signed state. Checks, in order: the nonce, the cookie, the signed state in it
- * (the same nonce, this callback's connector, its brand, its admin, its age), the switch, the
+ * the way back is the attempt's nonce only; this browser's cookie for it (named from the nonce)
+ * holds the PKCE verifier and the signed state. Checks, in order: the nonce, the cookie, the signed
+ * state in it (an MCP sign in's, the same nonce, this callback's connector, its brand, its admin,
+ * its age), the switch, the
  * server's own answer, the connector, then claims the server record once,
  * then the issuer named in the callback (or its absence); only then swaps the code,
  * checks the scopes and the refresh token, runs the verify tool and saves. Never throws for a
@@ -187,13 +192,15 @@ export async function finishMcpSignIn(
   const nonce = input.query.get("state") ?? "";
   if (!NONCE_RE.test(nonce)) return { ok: false, reason: "bad_state", connectorId: null, cookieName: null };
   const cookieName = stateCookieName(nonce);
-  // The cookie: nonce, verifier (each 43 base64url characters, no dots) and the signed state.
+  // The cookie: the PKCE verifier (43 base64url characters, no dots), then the signed state.
   const cookie = cookieValue(input.cookieHeader, cookieName) ?? "";
-  const [cookieNonce = "", verifier = "", ...rest] = cookie.split(".");
+  const dot = cookie.indexOf(".");
+  const verifier = dot > 0 ? cookie.slice(0, dot) : "";
+  const signed = dot > 0 ? cookie.slice(dot + 1) : "";
   const here = knownConnector(input.connectorId) ? input.connectorId : null;
-  if (!verifier || !sameText(cookieNonce, nonce)) return { ok: false, reason: "wrong_browser", connectorId: here, cookieName };
-  const state = readState(rest.join("."));
-  if (!state || !sameText(state.n, nonce)) return { ok: false, reason: "bad_state", connectorId: null, cookieName };
+  if (!NONCE_RE.test(verifier) || !signed) return { ok: false, reason: "wrong_browser", connectorId: here, cookieName };
+  const state = readState(signed);
+  if (!state || verifyConnectorState(signed)?.k !== MCP_STATE_PURPOSE || !sameText(state.n, nonce)) return { ok: false, reason: "bad_state", connectorId: null, cookieName };
   const connectorId = knownConnector(state.c) ? state.c : null;
   const fail = (reason: SignInReason): FinishedMcpSignIn => ({ ok: false, reason, connectorId, cookieName });
 

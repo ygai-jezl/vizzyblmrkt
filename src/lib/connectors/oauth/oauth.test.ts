@@ -8,7 +8,7 @@ import { CONNECTOR_ERRORS, MCP_SIGN_IN_BUSY, mcpKeptMessage, mcpKeptUncheckedMes
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, soloMcpOAuthManifest, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
-import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "../vault";
+import { openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError, verifyConnectorState } from "../vault";
 
 // The made-up connectors that sign in to their MCP servers, offered as if their switches were on.
 vi.mock("../registry", async (importOriginal) => {
@@ -330,22 +330,31 @@ describe("signing in", () => {
     expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(one.value.url).not.toContain(A.tenantId);
     expect(one.value.url).not.toContain(adminA.uid);
-    const [cookieNonce, verifier, ...signed] = one.value.cookie.value.split(".");
-    expect(cookieNonce).toBe(nonce);
+    // The cookie is named from the nonce and holds the verifier, then the signed state: not the nonce again.
+    const [verifier, ...rest] = one.value.cookie.value.split(".");
+    const signed = rest.join(".");
     expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(signed.join(".")).not.toBe("");
-    expect(one.value.url).not.toContain(signed.join("."));
+    expect(verifier).not.toBe(nonce);
+    expect(signed).not.toBe("");
+    expect(one.value.cookie.value.startsWith(nonce)).toBe(false);
+    expect(one.value.url).not.toContain(signed);
 
     const query = s.approve(one.value.url);
     const back = (value: string) => finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: `${one.value.cookie.name}=${value}` }, deps(s));
     // Another attempt's signed state, or a changed one, in this attempt's cookie.
-    const [, , ...otherSigned] = two.value.cookie.value.split(".");
-    expect(await back(`${nonce}.${verifier}.${otherSigned.join(".")}`)).toMatchObject({ ok: false, reason: "bad_state" });
-    expect(await back(`${nonce}.${verifier}.${signed.join(".")}x`)).toMatchObject({ ok: false, reason: "bad_state" });
-    expect(await back(`${nonce}.${verifier}`)).toMatchObject({ ok: false, reason: "bad_state" });
+    const otherSigned = two.value.cookie.value.split(".").slice(1).join(".");
+    expect(await back(`${verifier}.${otherSigned}`)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await back(`${verifier}.${signed}x`)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await back(verifier!)).toMatchObject({ ok: false, reason: "wrong_browser" });
+    // A state signed without the MCP purpose, as Sign in with Google's is, is refused here.
+    const fields = verifyConnectorState(signed)!;
+    expect(fields.k).toBe("mcp");
+    const { k: _purpose, ...googleLike } = fields;
+    expect(await back(`${verifier}.${signConnectorState(googleLike)}`)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await back(`${verifier}.${signConnectorState({ ...googleLike, k: "google" })}`)).toMatchObject({ ok: false, reason: "bad_state" });
     // A state that isn't a nonce is refused before any cookie is read.
     const signedQuery = new URLSearchParams(query);
-    signedQuery.set("state", signed.join("."));
+    signedQuery.set("state", signed);
     expect(await finishMcpSignIn(A, adminA, { connectorId: M.id, query: signedQuery, cookieHeader: `${one.value.cookie.name}=${one.value.cookie.value}` }, deps(s)))
       .toMatchObject({ ok: false, reason: "bad_state", cookieName: null });
     // The real cookie still finishes the sign in.

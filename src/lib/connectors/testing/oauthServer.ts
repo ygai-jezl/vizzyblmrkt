@@ -278,5 +278,6 @@ export const soloMcpOAuthManifest = {
     },
   ],
   shares: testMcpOAuthManifest.shares,
+  produces: testMcpManifest.produces as unknown as ConnectorManifestInput["produces"],
   disconnect: "Disconnecting deletes the sign in YouGrow keeps.",
 } satisfies ConnectorManifestInput;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { CONNECTOR_ERRORS, connectorMessage, roleRefusedMessage, signInAgainMessage, tokenRefusedMessage } from "./messages";
-import { FAILURES_BEFORE_PAUSE, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
+import { FAILURES_BEFORE_PAUSE, acrossOutcome, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 
 const NOW = new Date("2026-11-21T10:00:00.000Z");
 const ok = healthyAt(new Date("2026-11-21T09:00:00.000Z"));
@@ -112,5 +112,28 @@ describe("connection health", () => {
     // A pasted key keeps its own words, and no tool named keeps the general ones.
     expect(connectorMessage("token_refused", { name: "Ledgerly", chat: true })).toBe(tokenRefusedMessage("Ledgerly", "connected", true));
     expect(connectorMessage("signin_again")).toBe(CONNECTOR_ERRORS.signin_again);
+  });
+});
+
+describe("one outcome for a read of several streams", () => {
+  const fail = (code: "rate_limited" | "query_refused" | "provider_error" | "account_refused" | "busy") => ({ ok: false as const, code, retryAfterSec: code === "rate_limited" ? 120 : null });
+  const read = { ok: true as const, read: true };
+  const empty = { ok: true as const, read: false };
+
+  it("pauses on a rate limit on any stream, even with others read, keeping its Retry-After", () => {
+    expect(acrossOutcome([read, fail("rate_limited"), read])).toEqual(fail("rate_limited"));
+    expect(acrossOutcome([read, fail("query_refused"), fail("rate_limited")])).toEqual(fail("rate_limited"));
+  });
+
+  it("counts a failure about the connection first, and one stream failing while others read never", () => {
+    expect(acrossOutcome([fail("rate_limited"), fail("account_refused")])).toEqual(fail("account_refused"));
+    expect(acrossOutcome([read, fail("query_refused")])).toEqual({ ok: true });
+    expect(acrossOutcome([fail("provider_error"), fail("query_refused")])).toEqual(fail("provider_error"));
+  });
+
+  it("never takes a dated stream whose window held nothing as a stream read", () => {
+    expect(acrossOutcome([empty, fail("provider_error")])).toEqual(fail("provider_error"));
+    expect(acrossOutcome([empty, empty])).toEqual({ ok: true });
+    expect(acrossOutcome([read, fail("busy")])).toEqual({ ok: true });
   });
 });

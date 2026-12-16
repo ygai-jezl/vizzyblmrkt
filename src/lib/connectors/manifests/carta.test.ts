@@ -897,6 +897,17 @@ describe("the whole cap table in one read", () => {
     expect((await load(A, ID)).health).toMatchObject({ failures: 1, lastErrorCode: "query_refused" });
   });
 
+  it("pauses the connection when Carta rate limits one stream, as a single read would, and keeps the streams read before it", async () => {
+    const s = named({ cap_table__list__valuations: () => cartaError("throttled") });
+    await given(s);
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "option_pool"]);
+    expect(r.failed[0]).toMatchObject({ stream: "valuations", code: "rate_limited" });
+    const health = (await load(A, ID)).health;
+    expect(health).toMatchObject({ lastErrorCode: "rate_limited" });
+    expect(health.pausedUntil).not.toBeNull();
+  });
+
   it("keeps the streams read before Carta fails part way, with no strike, and reads the rest again after a fresh token", async () => {
     let down = false;
     const failing = named({ cap_table__list__valuations: (a) => (down ? cartaError("internal_error") : ANSWERS.cap_table__list__valuations!(a)) });

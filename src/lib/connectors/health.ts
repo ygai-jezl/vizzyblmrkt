@@ -95,6 +95,24 @@ export function countsAsFailure(code: ConnectorErrorCode): boolean {
 }
 
 /**
+ * One outcome on a connection's health for a read of several of its streams. A failure about the
+ * connection itself (its sign in or its account) counts even when other streams were read; a rate
+ * limit on any stream pauses the connection until its Retry-After, as a single read's does; a
+ * stream that keeps failing while others read (its question refused, say) is that stream's answer,
+ * never a strike; and every stream failing counts. `read` is false for a dated stream whose window
+ * held nothing, as no answer came for it. A busy stream (YouGrow's own limit) is no outcome. Pure.
+ */
+export function acrossOutcome<F extends { ok: false; code: ConnectorErrorCode | "busy" }>(results: ReadonlyArray<{ ok: true; read: boolean } | F>): { ok: true } | F {
+  const failures = results.filter((r): r is F => !r.ok && r.code !== "busy");
+  const code = (r: F) => r.code as ConnectorErrorCode;
+  const breaking = failures.find((r) => breaksConnection(code(r)));
+  const limited = failures.find((r) => r.code === "rate_limited");
+  const counting = failures.find((r) => countsAsFailure(code(r)));
+  const read = results.some((r) => r.ok && r.read);
+  return breaking ?? limited ?? (read || !failures.length ? { ok: true } : (counting ?? failures[0]!));
+}
+
+/**
  * Health after a failed call, and whether calls are now paused. Null for YouGrow's own refusals,
  * which leave health alone.
  */

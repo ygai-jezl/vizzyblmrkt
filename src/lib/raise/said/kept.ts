@@ -18,7 +18,7 @@ import { isRaiseIntroKeepEnabled } from "./flags";
  *   brings back a sent draft or puts old words over new ones. Saving never makes a draft.
  * - `sent`: each intro recorded with I sent it, oldest first, at most RAISE_INTRO_KEEP.sent, with the
  *   words offered beside the words sent and whether they differ, so a later step can learn from
- *   the changes (raise_write in src/lib/loops/registry.ts). I sent it clears the draft.
+ *   the changes (raise_intro in src/lib/loops/registry.ts). I sent it clears the draft.
  *
  * Personal data about them: in their export (the whole contact) and erased with them. YouGrow never
  * sends any of it. Every write is one transaction on the contact, so a save never loses a send.
@@ -66,7 +66,8 @@ export interface KeepDeps {
 }
 
 const same = (a: string, b: string) => a.trim() === b.trim();
-const newDraftId = () => `ind_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+/** A kept draft's id, minted by the intro writer before it reads what was learned (the holdback hashes it). */
+export const newDraftId = () => `ind_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
 
 /** The words sent differ from the words offered, or none were offered. Pure. */
 export function wasEdited(offered: RaiseIntroDraft["offered"], sent: { subject: string; body: string }): boolean {
@@ -86,13 +87,13 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; made?: Made },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; made?: Made; id?: string },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
   const words = { subject: d.subject.slice(0, RAISE_INTRO_KEEP.subject), body: d.body.slice(0, RAISE_INTRO_KEEP.body) };
   const draft: RaiseIntroDraft = {
-    id: (deps.newId ?? newDraftId)(),
+    id: d.id ?? (deps.newId ?? newDraftId)(),
     rev: 0,
     channel: d.channel,
     ...words,

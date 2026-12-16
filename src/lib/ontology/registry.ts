@@ -1105,7 +1105,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. When their record showed nothing sent before the first one kept (no Last touch, Deck sent, stage past the first or intro kept on the contact, marked on the contact as raiseMessages), the oldest is their first message and the rest are follow-ups, worked out when read; otherwise none is called the first. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
     place: "customers",
     status: "built",
-    madeBy: ["raise_write"],
+    madeBy: ["raise_intro"],
     home: "brand",
     personal: "people",
     stores: [

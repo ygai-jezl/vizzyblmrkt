@@ -7,7 +7,7 @@ import { isoWeekStart } from "@/lib/tenant/loops";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { lastClosedWeek, weekBefore } from "./fold";
 import { kindView, orgsView, roundTwo, showsThings, type KindView, type OrgsView } from "./fleetView";
-import { lookName } from "./learnedWords";
+import { listOf, lookName } from "./learnedWords";
 import { BY_LEARNER, decisionKind, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { voteReasonLabel } from "./reasons";
@@ -384,7 +384,7 @@ function notLearning(today: Date): NotLearningGroup[] {
   const day = today.toISOString().slice(0, 10);
   const above = TOP_ROWS.filter((r) => r !== IMAGE_POOL).map(kindLabel);
   const NOTES: Record<Exclude<DecisionKind, "learns">, string> = {
-    own: `Learn in their own way, such as the brand map's dismissed names.${above.length ? ` ${above.join(" and ")} ${above.length === 1 ? "is" : "are"} above.` : ""}`,
+    own: `Learn in their own way, such as the brand map's dismissed names.${above.length ? ` ${listOf(above)} ${above.length === 1 ? "is" : "are"} above.` : ""}`,
     gap: "Should learn, not yet: each with its reason and a date to look again.",
     none: "Never learn, each with why: a fact, a person's own choice, or a learner itself.",
     fleet: "Counted across brands and improved only by a pull request.",

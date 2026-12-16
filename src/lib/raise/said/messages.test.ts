@@ -52,7 +52,7 @@ const VIZZY = { subject: "Acme and Meadow", body: "Hi Jo, clinics use Acme every
 const generate = (async () => JSON.stringify(VIZZY)) as never;
 const draftIdOf = (r: { body: unknown }) => (r.body as { draftId: string }).draftId;
 type Week = { c?: Record<string, Record<string, { v0: { none: Record<string, number> } }>>; t?: Record<string, unknown> };
-const raiseWriteCounts = () => (sumWeek(db, "ten_a", loopWeekOf(NOW)) as Week).c?.raise_write?.raise_write?.v0.none;
+const raiseWriteCounts = () => (sumWeek(db, "ten_a", loopWeekOf(NOW)) as Week).c?.["intro.email"]?.raise_intro?.v0.none;
 
 describe("I sent it keeps every message", () => {
   it("with no draft on the panel keeps only how it went, moves Stage and Last touch, and leaves no draft behind", async () => {
@@ -122,7 +122,7 @@ describe("a Vizzy intro, stamped and counted for the learning loops", () => {
     expect(drafted.body).toMatchObject({ kept: true, drafted: true });
     const draftId = draftIdOf(drafted);
     const draft = keptOf(await forTenant(w.ctx, db).contacts.getById(jo)).draft!;
-    expect(draft.made).toMatchObject({ kind: "raise_write", scope: "raise_write", v: 0, arm: "none" });
+    expect(draft.made).toMatchObject({ kind: "raise_intro", scope: "intro.email", v: 0, arm: "none" });
     // The panel never gets the stamp.
     expect((await introContext(w.ctx, jo, { db, granted: async () => true }))!.draft).not.toHaveProperty("made");
 
@@ -131,7 +131,7 @@ describe("a Vizzy intro, stamped and counted for the learning loops", () => {
     const sent = await sentRequest(w.ctx, { personId: jo, docId, channel: "email", subject: VIZZY.subject, body: "Hi Jo, a shorter note from me.", privacyLine: null, draftId }, deps());
     expect(sent.body).toMatchObject({ kept: true, intro: { edited: true, drafted: true, body: "Hi Jo, a shorter note from me." } });
     const [m] = (await readMessages(w.ctx, jo, { db })).messages;
-    expect(m).toMatchObject({ offered: VIZZY, drafted: true, edited: true, docId, made: { kind: "raise_write" } });
+    expect(m).toMatchObject({ offered: VIZZY, drafted: true, edited: true, docId, made: { kind: "raise_intro" } });
     expect(keptOf(await forTenant(w.ctx, db).contacts.getById(jo)).draft).toBeNull();
 
     // Kept: a second intro sent as Vizzy drafted it.
@@ -183,7 +183,7 @@ describe("a Vizzy intro, stamped and counted for the learning loops", () => {
     const draftId = draftIdOf(await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps(), generate }));
     expect(keptOf(await forTenant(w.ctx, db).contacts.getById(jo)).draft).not.toHaveProperty("made");
     await sentRequest(w.ctx, { personId: jo, channel: "email", ...VIZZY, privacyLine: null, draftId }, deps(LATER));
-    expect(sumWeek(db, "ten_a", loopWeekOf(NOW))).not.toHaveProperty("c.raise_write");
+    expect(sumWeek(db, "ten_a", loopWeekOf(NOW))).not.toHaveProperty(["c", "intro.email"]);
     expect(db.dump("person_messages")).toHaveLength(1);
   });
 });

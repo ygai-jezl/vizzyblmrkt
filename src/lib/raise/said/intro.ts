@@ -9,6 +9,7 @@ import { aiUsage, countAction } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { keptMade } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
+import { introScopeOf } from "@/lib/loops/introRules";
 import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -21,12 +22,12 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { termsIn } from "@/lib/raise/updates/checks";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
-import { keepOffered } from "./kept";
+import { keepOffered, newDraftId } from "./kept";
 import { PRIVACY_LINE } from "./words";
 
 /**
  * An intro to one investor (RAISE_REASONS_ENABLED, decisions 2 to 4): one model call (prompt
- * raise.intro_draft, counted under raise_write and as a deck draft's credits) writes a subject and a
+ * raise.intro_draft, counted under raise_intro and as a deck draft's credits) writes a subject and a
  * body for email, or a LinkedIn connection note, from facts only: the brand's name, the deck's own
  * numbers as shown, and the investor's first name, firm, Route in and the fund fields Vizzy may read.
  * Code checks the answer: a figure that isn't in those facts, words about terms, dashes or AI tells
@@ -291,12 +292,14 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand) : null;
 
   let words: { subject: string; body: string } | null = null;
-  // What was learned for Vizzy's raise writing (nothing learns it yet, so the prompt is the same).
-  // With RAISE_INTRO_KEEP_ENABLED the draft is kept on the person's record (./kept.ts) with the words
-  // sent beside it later. With RAISE_MESSAGE_HISTORY_ENABLED a draft in Vizzy's words also keeps this
-  // stamp and is counted made, and I sent it counts it kept or edited (./messages.ts); nothing learns
-  // from those counts yet.
-  const learned = await learnedFor(ctx, "raise_write", { promptId: INTRO_PROMPT.id }, { now });
+  // What was learned from how the team changed intros on this channel (src/lib/loops/read.ts), read
+  // once with the draft's own id, minted here, so about 1 draft in 20 is written without it. With
+  // RAISE_INTRO_KEEP_ENABLED the draft is kept on the person's record (./kept.ts) under that id, with
+  // the words sent beside it later. With RAISE_MESSAGE_HISTORY_ENABLED a draft in Vizzy's words also
+  // keeps this stamp and is counted made, and I sent it counts it kept or edited (./messages.ts):
+  // the edits learner (src/lib/loops/learners/edits.ts) learns from those pairs.
+  const draftId = newDraftId();
+  const learned = await learnedFor(ctx, "raise_intro", { scope: introScopeOf(channel), outputId: draftId, promptId: INTRO_PROMPT.id }, { now });
   const prompt = renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
     channel_rule:
@@ -315,7 +318,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },
     timeoutMs: INTRO_TIMEOUT_MS,
     temperature: 0.5,
-    usage: aiUsage(ctx, "raise_write", { db: deps.db, tenant }),
+    usage: aiUsage(ctx, "raise_intro", { db: deps.db, tenant }),
   }).catch(() => null);
   const parsed = answer ? (parseFirstJson(answer) as { subject?: unknown; body?: unknown } | null) : null;
   if (parsed && str(parsed.body)) {
@@ -329,9 +332,9 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const subject = channel === "email" ? out.subject || plainIntro(facts, channel).subject : "";
   // Messages to a person: a draft in Vizzy's words is counted made against its stamp, kept on the draft.
   const stamp = words && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
-  if (stamp) await countMade(ctx, "raise_write", stamp, { db: deps.db, now });
+  if (stamp) await countMade(ctx, "raise_intro", stamp, { db: deps.db, now });
   // Keeping intros: the words offered become the person's draft (never throws).
-  const kept = await keepOffered(ctx, personId, { channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), made: keptMade(stamp) }, { db: deps.db, now: () => now });
+  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), made: keptMade(stamp) }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {

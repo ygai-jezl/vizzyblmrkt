@@ -1154,6 +1154,15 @@ describe("disconnecting", () => {
     expect(s.revoked).toEqual([refreshOf(first), newer]);
   });
 
+  it("reads an empty connection id as a whole brand's purge on both its list and its revoke rule", async () => {
+    const s = server();
+    const { first, second, refreshOf } = await twoOnOneClient(s);
+    const r = await purgeConnections(A, { connectionId: "", apply: true, by: "ops", now: NOW, db, transport: s.transport, log: () => {} });
+    expect(r.removed.map((x) => x.connectionId)).toEqual([first.id, second.id]);
+    expect(r.removed.some((x) => x.keptForOther || x.keptUnchecked)).toBe(false);
+    expect(s.revoked).toEqual([refreshOf(first), refreshOf(second)]);
+  });
+
   it("says how to remove YouGrow there when the server can't revoke", async () => {
     const s = server({ revocation: false });
     await signIn(A, adminA, s);

@@ -325,6 +325,14 @@ async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifes
   return r.ok ? currencyCode(valueAt(resultData(r.result), method.verify.currency)) : null;
 }
 
+/** Days oldest first, a row with no day after every dated one (sort is stable, so those keep the tool's order). */
+function byDayThenNone(a: unknown, b: unknown): number {
+  const da = typeof a === "string" ? a : null;
+  const db = typeof b === "string" ? b : null;
+  if (da === null || db === null) return da === db ? 0 : da === null ? 1 : -1;
+  return da.localeCompare(db);
+}
+
 /** Takes the days of a call, as days or as their first and last moments: whether a stream's numbers are for the days read or as they stand. */
 const takesDays = (block: McpStream) => Object.values(block.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
@@ -381,10 +389,14 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
-  // anything else in the tool's own order (events newest first).
+  // anything else in the tool's own order (events newest first). A stream whose call takes no days
+  // gives its numbers as they stand now, so none is cut to the days asked: each row keeps its own
+  // day, oldest first, and a row with none comes after, in the tool's order.
   const rows: LiveRow[] =
     (query.by === "day" || byMonth) && dayKey
-      ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
+      ? dated
+        ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
+        : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
   return { ok: true, rows, notes, period, more: mapped.more };
 };

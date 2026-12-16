@@ -174,6 +174,48 @@ describe("mcp.live", () => {
     expect(r).toMatchObject({ ok: true, rows: [{ prompt: "best made up tools", cfVisits: 3 }], more: true, notes: [asTheyStandNote("Acme Answers")] });
   });
 
+  it("never cuts numbers as they stand to the days asked: each row keeps its day, oldest first, rows with none after", async () => {
+    // A made-up stream read by day whose call takes no days: rows a year old, and one with no day, are all as they stand now.
+    const standing = parseManifest({
+      ...testMcpManifest,
+      produces: [
+        ...testMcpManifest.produces,
+        {
+          stream: "standing",
+          description: "Made-up totals as they stand, each from the day it was set.",
+          shape: "numbers",
+          keys: ["day", "plan"],
+          measures: ["cfVisits"],
+          joins: { day: "day" },
+          lagDays: 0,
+          personal: false,
+          liveBy: ["day"],
+          mcp: { tool: "standing", rows: "data", keys: { day: "setOn", plan: "name" }, measures: { cfVisits: "total" } },
+        },
+      ],
+    });
+    const tools = {
+      ...TOOLS,
+      standing: () => ({ data: [{ name: "B", total: 2, setOn: "2026-11-01" }, { name: "None", total: 9 }, { name: "A", total: 1, setOn: "2025-06-30" }, { name: "Also none", total: 4, setOn: null }] }),
+    };
+    const server = fakeMcpServer({ tools });
+    const r = await mcpLive({ ...input(), manifest: standing, query: { stream: "standing", period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(server.transport));
+    expect(toolCalls(server.requests)).toEqual([{ name: "standing", args: {} }]);
+    expect(r).toMatchObject({
+      ok: true,
+      rows: [
+        { day: "2025-06-30", plan: "A", cfVisits: 1 },
+        { day: "2026-11-01", plan: "B", cfVisits: 2 },
+        { day: null, plan: "None", cfVisits: 9 },
+        { day: null, plan: "Also none", cfVisits: 4 },
+      ],
+      notes: [asTheyStandNote("Acme Answers")],
+    });
+    // A stream whose call takes the days still gives only the days read.
+    const dated = await mcpLive({ ...input(), query: { stream: "daily", from: "2026-11-19", to: "2026-11-19", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(fakeMcpServer({ tools: { ...TOOLS, history: () => ({ data: [{ date: "2026-11-18", count: 7 }, { date: "2026-11-19", count: 9 }] }) } }).transport));
+    expect(dated).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", cfRequests: 9 }] });
+  });
+
   it("gives no rows, with a note, when they aren't where the manifest says", async () => {
     const moved = fakeMcpServer({ tools: { ...TOOLS, history: () => ({ items: [{ date: "2026-11-20", count: 12 }] }) } });
     const r = await mcpLive({ ...input(), query: { stream: "daily", period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(moved.transport));

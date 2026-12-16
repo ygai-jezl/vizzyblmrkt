@@ -7,8 +7,8 @@ import { googleClient, refreshGoogleToken, type GoogleDeps } from "./google";
 import { healthAfterFailure } from "./health";
 import type { ConnectorErrorCode } from "./messages";
 import { openConnectorSecret, sealConnectorSecret, VaultOpenError } from "./vault";
-import { forgetRegisteredOnTheSpot } from "./oauth/clients";
-import { refreshTokens } from "./oauth/tokens";
+import { forgetRegisteredOnTheSpot, sameGrantKept } from "./oauth/clients";
+import { refreshTokens, revokeAtSource } from "./oauth/tokens";
 
 /**
  * The token keeper for Sign in with Google (Connectors 1b, ADR-0011): a usable access token for a
@@ -83,6 +83,12 @@ export interface Refresher {
   /** The server no longer knows the client: forget it where it is kept, so the next sign in gets another. */
   clientRefused?(deps: KeeperDeps): Promise<void>;
   /**
+   * The connection was disconnected or purged while this refresh was out, so what the server just
+   * sent is never stored: end it there, best effort, or a rotated refresh token stays live at the
+   * vendor with nothing here to revoke it. Google's has none, as before.
+   */
+  dropped?(tokens: { accessToken: string; refreshToken: string | null }, deps: KeeperDeps): Promise<void>;
+  /**
    * The server may rotate refresh tokens (the old one stops working once a new one is given), so a
    * new refresh token must land even when the save fails once: it is tried again, then written alone.
    */
@@ -106,14 +112,26 @@ export const googleRefresher: Refresher = {
  * An MCP server's refresh, at the token endpoint the connection keeps, as the client it signed in
  * as. `proof` is how that client proves itself now (oauth/clients.ts mcpClientProof): a problem
  * there (another client set up here, or its secret missing) stops the refresh before any request.
+ * Tokens a refresh got for a connection disconnected meanwhile are revoked under Disconnect's rule:
+ * not while another connection of this brand signs in there as the same client, nor when that can't
+ * be checked.
  */
-export function mcpRefresher(connectorId: string, grant: McpOAuthGrant, proof: { secret: string | null; problem: ConnectorErrorCode | null }): Refresher {
+export function mcpRefresher(
+  ctx: TenantContext,
+  conn: { id: string; connectorId: string },
+  grant: McpOAuthGrant,
+  proof: { secret: string | null; problem: ConnectorErrorCode | null },
+): Refresher {
   const secret = proof.secret;
   return {
     unconfigured: () => proof.problem ?? (grant.auth !== "none" && !secret ? "oauth_unconfigured" : null),
     ended: "signin_again",
     refresh: (refreshToken, deps) => refreshTokens(grant, secret, refreshToken, deps),
-    clientRefused: (deps) => forgetRegisteredOnTheSpot(connectorId, grant, { controlDb: deps.controlDb }),
+    clientRefused: (deps) => forgetRegisteredOnTheSpot(conn.connectorId, grant, { controlDb: deps.controlDb }),
+    dropped: async (tokens, deps) => {
+      if (await sameGrantKept(forTenant(ctx, deps.db).dataConnections, conn.connectorId, grant, conn.id).catch(() => true)) return;
+      await revokeAtSource(grant, secret, tokens, deps);
+    },
     rotates: true,
     endsWithoutRefresh: true,
   };
@@ -343,8 +361,11 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
     // Not saved (the database failed): the new token still works for this use; the lease runs out.
     if (!saved) return ok(r.tokens.accessToken);
     if (saved.ok) return ok(r.tokens.accessToken);
-    // Disconnected meanwhile: never use or store what the provider sent.
-    if (saved.why === "not_found" || saved.record.status !== "connected") return fail("disconnected");
+    // Disconnected meanwhile: never use or store what the provider sent, and end it there when the refresher can.
+    if (saved.why === "not_found" || saved.record.status !== "connected") {
+      await refresher.dropped?.(r.tokens, deps).catch(() => {});
+      return fail("disconnected");
+    }
     if (accessCt(saved.record) !== startCt) return fromStored(port, saved.record, nowMs);
     // The lease ran out but nobody saved: the new token is good for this use.
     return ok(r.tokens.accessToken);
@@ -393,5 +414,5 @@ export async function freshMcpAccessToken(
   opts: { force?: boolean } = {},
 ): Promise<KeeperResult> {
   if (!conn.oauth) return fail("secret_unopenable");
-  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(conn.connectorId, conn.oauth, proof), opts);
+  return keepFresh(brandKeeperPort(ctx, conn.id, deps), conn, by, deps, mcpRefresher(ctx, conn, conn.oauth, proof), opts);
 }

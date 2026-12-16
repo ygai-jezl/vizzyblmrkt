@@ -472,6 +472,33 @@ describe("signing in again", () => {
     expect(s.revoked).toEqual([midRefresh]);
     expect((await load(A, before.id)).oauth).toMatchObject({ client: "dcr" });
   });
+
+  it("revokes the old refresh token the record holds when the sign in again saves, after a refresh rotated it", async () => {
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const before = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const stale = openConnectorSecret("ten_a", before.id, REFRESH_SLOT, before.secrets[REFRESH_SLOT]!);
+    vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "");
+    const started = await startMcpSignIn(A, adminA, M.id, { connectionId: before.id }, HEADERS, deps(s));
+    if (!started.ok) throw new Error("not started");
+    // A refresh lands after the sign in again read the old record and before it saves.
+    const rotated = "made-up-refresh-rotated";
+    let once = true;
+    const transport: Transport = async (url, init, limits) => {
+      if (once && new URL(url).hostname === "mcp.example.test") {
+        once = false;
+        await changeDataConnection(A, before.id, (cur) => ({ patch: { secrets: { ...cur.secrets, [REFRESH_SLOT]: sealConnectorSecret("ten_a", before.id, REFRESH_SLOT, rotated, NOW) } }, activity: [] }), db);
+      }
+      return s.transport(url, init, limits);
+    };
+    const query = s.approve(started.value.url);
+    const done = await finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` }, { ...deps(s), transport });
+    expect(done).toMatchObject({ ok: true, reconnected: true });
+    expect(once).toBe(false);
+    expect(s.revoked).toEqual([rotated]);
+    expect(s.revoked).not.toContain(stale);
+  });
 });
 
 describe("signing in again on a connection that never picked", () => {
@@ -617,6 +644,44 @@ describe("keeping it fresh", () => {
     expect(after.secrets[ACCESS_SLOT]!.blob.ct).not.toBe(before.secrets[ACCESS_SLOT]!.blob.ct);
   });
 
+  it("revokes what a refresh got when Disconnect landed while it was out, and keeps it while another connection signs in as the same client", async () => {
+    const raced = async (s: ReturnType<typeof server>, id: string) => {
+      const got: string[] = [];
+      const transport: Transport = async (url, init, limits) => {
+        const answer = await s.transport(url, init, limits);
+        if (url === `${OAUTH_ISSUER}/token` && String(init?.body ?? "").includes("grant_type=refresh_token")) {
+          const body = (await answer.clone().json()) as { refresh_token?: string };
+          if (body.refresh_token) got.push(body.refresh_token);
+          // Disconnect lands while the refresh is out.
+          await disconnect(A, adminA, id, deps(s));
+        }
+        return answer;
+      };
+      const r = await check(A, adminA, id, { ...deps(s), transport });
+      return { r, got };
+    };
+    // Alone: Disconnect revokes the old refresh token, and the refresh's new one is revoked too.
+    const s = server({ expiresIn: 120 });
+    await signIn(A, adminA, s);
+    const ours = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const oldRefresh = openConnectorSecret("ten_a", ours.id, REFRESH_SLOT, ours.secrets[REFRESH_SLOT]!);
+    const alone = await raced(s, ours.id);
+    expect(alone.r.ok).toBe(false);
+    expect(alone.got).toHaveLength(1);
+    expect(s.revoked).toEqual([oldRefresh, alone.got[0]]);
+    expect(s.live().refresh).toEqual([]);
+    expect(await load(A, ours.id)).toMatchObject({ status: "disconnected", secrets: {} });
+
+    // With another connection on the same client: neither is revoked.
+    db = new FakeFirestore();
+    ids = ["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_bbbbbbbbbbbbbbbbbbbb"];
+    const t2 = server({ expiresIn: 120 });
+    const { first } = await twoOnOneClient(t2);
+    const kept = await raced(t2, first.id);
+    expect(kept.got).toHaveLength(1);
+    expect(t2.revoked).toEqual([]);
+  });
+
   it("marks the connection Sign in again when the server ended the sign in", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 30, refreshRefused: true });
     await signIn(A, adminA, s);
@@ -751,7 +816,7 @@ describe("keeping it fresh", () => {
       // The claim goes through; the next `failures` writes fail as the database would.
       let calls = 0;
       const port: KeeperPort = { ...real, change: async (plan) => (++calls > 1 && calls <= 1 + failures ? Promise.reject(new Error("made-up outage")) : real.change(plan)) };
-      const r = await keepFresh(port, conn, "usr_admin", deps(s), mcpRefresher(M.id, conn.oauth!, PUBLIC));
+      const r = await keepFresh(port, conn, "usr_admin", deps(s), mcpRefresher(A, conn, conn.oauth!, PUBLIC));
       expect(r.ok).toBe(true);
       const after = await load(A, conn.id);
       const newRefresh = openConnectorSecret("ten_a", conn.id, REFRESH_SLOT, after.secrets[REFRESH_SLOT]!);

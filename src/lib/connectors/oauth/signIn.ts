@@ -293,11 +293,15 @@ export async function finishMcpSignIn(
     const taken = takes
       ? (await conns.find({ where: [["connectorId", "==", m.id], ["account", "==", takes], ["status", "==", "connected"]], limit: 3 }).catch(() => [{ id: "" }])).some((c) => c.id !== id)
       : false;
+    // The old sign in as the save read it, so a refresh that rotated its refresh token meanwhile is
+    // the one revoked.
+    const replaced: { record?: Pick<DataConnection, "oauth" | "secrets"> } = {};
     const r = await changeDataConnection(
       ctx,
       id,
       (cur) => {
         if (cur.status !== "connected") return null;
+        replaced.record = { oauth: cur.oauth, secrets: cur.secrets };
         const first = takes && !taken && !cur.account ? changePropertyPlan(cur, takes, { now, by: uid, leaseId: "", ...(checked.label ? { label: checked.label } : {}) }) : null;
         const picked = first?.kind === "plan" ? first.plan : null;
         return { patch: { ...(picked?.patch ?? {}), ...signedIn }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }, ...(picked?.activity ?? [])] };
@@ -305,7 +309,7 @@ export async function finishMcpSignIn(
       deps.db,
     ).catch(() => null);
     if (!r?.ok) return dropped("check_failed");
-    await endOldGrant(ctx, again, grant, refreshToken, method.auth, deps);
+    if (replaced.record) await endOldGrant(ctx, { id, connectorId: m.id, ...replaced.record }, grant, refreshToken, method.auth, deps);
     return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
   }
   // One connection per account a brand reads: another already reading it keeps it.
@@ -353,9 +357,17 @@ export async function finishMcpSignIn(
  * at its own server, best effort, when it was for another client or another server than the new
  * one. Not when it was the same client at the same server, nor while another connection of this
  * brand still signs in as the old client there: a vendor that ends a whole grant on revoke would
- * end the sign in just made, or that other connection.
+ * end the sign in just made, or that other connection. `old` is the record as the sign in again's
+ * own save read it.
  */
-async function endOldGrant(ctx: TenantContext, old: DataConnection, grant: McpOAuthGrant, newRefresh: string, auth: McpOAuth, deps: McpSignInDeps): Promise<void> {
+async function endOldGrant(
+  ctx: TenantContext,
+  old: Pick<DataConnection, "id" | "connectorId" | "oauth" | "secrets">,
+  grant: McpOAuthGrant,
+  newRefresh: string,
+  auth: McpOAuth,
+  deps: McpSignInDeps,
+): Promise<void> {
   const before = old.oauth;
   const sealed = old.secrets[REFRESH_SLOT];
   if (!before || !sealed || (before.issuer === grant.issuer && before.clientId === grant.clientId)) return;

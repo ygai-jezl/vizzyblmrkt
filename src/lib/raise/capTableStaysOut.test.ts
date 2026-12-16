@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseManifest } from "@/lib/connectors/manifest";
@@ -13,9 +13,10 @@ import { BLOCK_MEANINGS } from "@/lib/raise/docs/types";
  * cap table's figures never reach them: they go to the founder's own Room lines, application answers
  * and Vizzy only. A deck block and an update number are measures (src/lib/metrics/measures.ts),
  * read through the measure reader from the sources the measure registry and the outcomes table name,
- * and Ask the room answers from its pack of stored Room, deck and brand words. This holds all three,
- * and the files of raise code that read connected data of their own are an explicit list. What
- * Vizzy writes from the chat is held by the shared word list (capTableWords.ts).
+ * and Ask the room answers from its pack of stored Room, deck and brand words. This holds all three.
+ * The files that read connected data of their own are an explicit list, over everything raise code
+ * imports, however deep (its import closure within src/, up to the connector modules themselves).
+ * What Vizzy writes from the chat is held by the shared word list (capTableWords.ts).
  */
 
 const ROOT = process.cwd();
@@ -33,17 +34,19 @@ const capMeanings = new Set<string>([
 const PATHS = ["src/lib/raise", "src/lib/canvas", "src/lib/brandMap/store.ts", "src/app/api/admin/raise", "src/app/api/agent/raise", "src/app/api/raise", "src/app/admin/raise", "src/app/room"];
 
 /**
- * Connector modules that read no connected data: words, types, switches and the manifests (data
- * only). Importing anything else under src/lib/connectors (byUse, live, snapshots, service with its
+ * Connector modules that read no connected data: words, types, switches, the manifests and their
+ * list (data only), and the pure helpers that shape an MCP tool's answer (mcp/result). Importing anything else under src/lib/connectors (byUse, live, snapshots, service with its
  * tokens and reads, agentApi, safeFetch, files, people, handlers, mcp, oauth, collect and the rest)
  * is a read of connected data of its own.
  */
-const NO_DATA = /^src\/lib\/connectors\/(?:flags|manifest|messages|helpText|grants|health|paths|keys|period|lag|pickWords|registry|catalog|manifests\/[\w-]+)$/;
+const NO_DATA = /^src\/lib\/connectors\/(?:flags|manifest|messages|helpText|grants|health|paths|keys|period|lag|pickWords|registry|catalog|manifests(?:\/[\w-]+)?|mcp\/result)$/;
 
 /**
- * Every file above that reads connected data of its own, with the connector modules it imports and
- * why. None reads a cap table: Papermark's views for the room, Drive's files for the room, and Google
- * Slides for a deck saved to Drive. A new one fails here until it is listed, so a cap table read
+ * Every file raise code reaches that reads connected data of its own, with the connector modules it
+ * imports and why. None reads a cap table: Papermark's views for the room, Drive's files for the
+ * room, Google Slides for a deck saved to Drive, the measure reader (only what the measure registry
+ * and the outcomes table name, held above), and the search, review and planning reads of Search
+ * Console signals and shared parts. A new one fails here until it is listed, so a cap table read
  * (D2's) is added on purpose, with its reason.
  */
 const READS_ALLOWED: Record<string, string[]> = {
@@ -56,6 +59,26 @@ const READS_ALLOWED: Record<string, string[]> = {
   // A deck saved to the brand's own Google Drive as Slides.
   "src/lib/raise/docs/adminApi.ts": ["src/lib/connectors/service"],
   "src/lib/raise/docs/slides/save.ts": ["src/lib/connectors/safeFetch", "src/lib/connectors/service"],
+  // Every deck block and update number: only the uses and meanings MEASURES and OUTCOMES name, and
+  // neither names the cap table (the tests above); a shared part only when it is live.
+  "src/lib/metrics/measureReader.ts": ["src/lib/connectors/byUse", "src/lib/connectors/outcomes", "src/lib/connectors/sources"],
+  // Search over the brand's knowledge: whether a shared part may be read, never a provider's rows.
+  "src/lib/search/query.ts": ["src/lib/connectors/sources"],
+  // Review's suggestions from Search Console signals, and which shared parts are live.
+  "src/lib/review/summary.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/sources"],
+  // The brand pack's Search Console planning lines.
+  "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
+};
+
+/**
+ * Files in that closure that name the cap table's use, Carta or a cap meaning on purpose, and why.
+ * Every other file fails the text check.
+ */
+const NAMES_ALLOWED: Record<string, string> = {
+  // The dictionary of every number's meaning, the cap table's among them.
+  "src/lib/metrics/meanings.ts": "defines the cap meanings",
+  // The ontology's map of every type and the measures each connector makes, for docs/ONTOLOGY.md.
+  "src/lib/ontology/registry.ts": "lists Carta's measures among every connector's",
 };
 
 function sourcesUnder(path: string): string[] {
@@ -69,12 +92,16 @@ function sourcesUnder(path: string): string[] {
   return out;
 }
 
-/** Each module a file imports for its values (never `import type`), by its path from the repo without an extension: @/ and relative paths alike. */
+/**
+ * Each module a file imports for its values (never `import type`), by its path from the repo without
+ * an extension: @/ and relative paths alike, re-exports, `import()` and `import x = require()`.
+ */
 function valueImports(file: string, text: string): string[] {
   const out = new Set<string>();
   const specs = [
     ...[...text.matchAll(/^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm)].map((m) => m[1]!),
     ...[...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!),
+    ...[...text.matchAll(/\bimport\s+\w+\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!),
   ];
   for (const spec of specs) {
     const path = spec.startsWith("@/") ? `src/${spec.slice(2)}` : spec.startsWith(".") ? join(dirname(file), spec) : null;
@@ -83,13 +110,43 @@ function valueImports(file: string, text: string): string[] {
   return [...out];
 }
 
-/** The connector modules a file imports that read connected data. */
-function connectedReads(file: string): string[] {
-  const text = readFileSync(join(ROOT, file), "utf8");
-  return valueImports(file, text)
-    .filter((m) => m.startsWith("src/lib/connectors/") && !m.startsWith("src/lib/connectors/testing/") && !NO_DATA.test(m))
-    .sort();
+const readsData = (m: string) => m.startsWith("src/lib/connectors/") && !m.startsWith("src/lib/connectors/testing/") && !NO_DATA.test(m);
+
+/** A module's file: path.ts, path.tsx or its index, or null (a JSON file, a style, a package). */
+function fileOf(mod: string, has: (file: string) => boolean): string | null {
+  return [`${mod}.ts`, `${mod}.tsx`, `${mod}/index.ts`, `${mod}/index.tsx`].find(has) ?? null;
 }
+
+/**
+ * Everything some files import, however deep, within src/: each file reached, and for each the
+ * connector modules it imports that read connected data. A connector module is the edge: the closure
+ * never goes into src/lib/connectors, as the reader check stands there.
+ */
+function closureOf(start: readonly string[], read: (file: string) => string | null): { files: string[]; reads: Record<string, string[]> } {
+  const seen = new Set(start);
+  const queue = [...start];
+  const reads: Record<string, string[]> = {};
+  while (queue.length) {
+    const file = queue.shift()!;
+    const text = read(file);
+    if (text === null) continue;
+    for (const mod of valueImports(file, text)) {
+      if (mod.startsWith("src/lib/connectors/")) {
+        if (readsData(mod)) reads[file] = [...new Set([...(reads[file] ?? []), mod])].sort();
+        continue;
+      }
+      if (!mod.startsWith("src/")) continue;
+      const next = fileOf(mod, (f) => read(f) !== null);
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return { files: [...seen], reads };
+}
+
+const readRepo = (file: string): string | null => (existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8") : null);
 
 describe("a cap table's figures stay out of decks, investor updates and Ask the room", () => {
   it("knows Carta's numbers", () => {
@@ -120,34 +177,45 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     }
   });
 
-  it("is read by none of that code: the files that read connected data of their own are exactly the ones listed", () => {
-    const files = PATHS.flatMap(sourcesUnder);
-    expect(files.length).toBeGreaterThan(150);
-    const reading: Record<string, string[]> = {};
-    for (const file of files) {
-      const reads = connectedReads(file);
-      if (reads.length) reading[file] = reads;
-    }
-    expect(reading).toEqual(READS_ALLOWED);
-    // And none of them, nor any other, names the cap table's use, Carta or a cap meaning.
+  it("is read by none of that code, however deep: the files that read connected data of their own are exactly the ones listed", () => {
+    const start = PATHS.flatMap(sourcesUnder);
+    expect(start.length).toBeGreaterThan(150);
+    const { files, reads } = closureOf(start, readRepo);
+    expect(files.length).toBeGreaterThan(start.length);
+    expect(reads).toEqual(READS_ALLOWED);
+    // And none of them, nor any other file they reach, names the cap table's use, Carta or a cap meaning.
     const meaningWord = new RegExp(`\\b(?:${[...capMeanings].join("|")})\\b`);
-    for (const file of files) {
-      const text = readFileSync(join(ROOT, file), "utf8");
-      expect(text.includes(CAP_USE), file).toBe(false);
-      expect(/\bcarta\b/i.test(text), file).toBe(false);
-      expect(meaningWord.test(text), file).toBe(false);
-    }
+    const naming = files.filter((file) => {
+      const text = readRepo(file)!;
+      return text.includes(CAP_USE) || /\bcarta\b/i.test(text) || meaningWord.test(text);
+    });
+    expect(naming.sort()).toEqual(Object.keys(NAMES_ALLOWED).sort());
+  });
+
+  it("follows imports through files outside raise code, the way a cap table read would hide", () => {
+    const repo: Record<string, string> = {
+      "src/lib/raise/updates/numbers.ts": `import { equityTotals } from "@/lib/equity/read";\nexport const n = equityTotals;`,
+      "src/lib/equity/read.ts": `import x = require("./deeper");\nexport const equityTotals = () => import("@/lib/equity/reader");`,
+      "src/lib/equity/deeper.ts": `export * from "../equity/words";`,
+      "src/lib/equity/words.ts": `export const WORD = "shares";`,
+      "src/lib/equity/reader/index.ts": `import { readByUse } from "@/lib/connectors/byUse";\nexport const read = () => readByUse(ctx, "${CAP_USE}");`,
+    };
+    const { files, reads } = closureOf(["src/lib/raise/updates/numbers.ts"], (f) => repo[f] ?? null);
+    expect(files.sort()).toEqual(Object.keys(repo).sort());
+    expect(reads).toEqual({ "src/lib/equity/reader/index.ts": ["src/lib/connectors/byUse"] });
+    expect(files.filter((f) => repo[f]!.includes(CAP_USE))).toEqual(["src/lib/equity/reader/index.ts"]);
   });
 
   it("catches every way of importing a reader: by @/, relative, re-exported or loaded later, never a type alone", () => {
     const at = "src/lib/raise/docs/made-up.ts";
-    const imports = (text: string) => valueImports(at, text).filter((m) => m.startsWith("src/lib/connectors/") && !NO_DATA.test(m));
+    const imports = (text: string) => valueImports(at, text).filter(readsData);
     expect(imports(`import { readByUse } from "@/lib/connectors/byUse";`)).toEqual(["src/lib/connectors/byUse"]);
     expect(imports(`import { readLive } from "../../connectors/live";`)).toEqual(["src/lib/connectors/live"]);
     expect(imports(`import {\n  readSnapshot,\n} from "@/lib/connectors/snapshots";`)).toEqual(["src/lib/connectors/snapshots"]);
     expect(imports(`export { connectionToken } from "@/lib/connectors/service";`)).toEqual(["src/lib/connectors/service"]);
     expect(imports(`const { agentLiveRead } = await import("@/lib/connectors/agentApi");`)).toEqual(["src/lib/connectors/agentApi"]);
     expect(imports(`import { mcpLive } from "@/lib/connectors/mcp/hooks.ts";`)).toEqual(["src/lib/connectors/mcp/hooks"]);
+    expect(imports(`import live = require("@/lib/connectors/live");`)).toEqual(["src/lib/connectors/live"]);
     expect(imports(`import type { ServiceDeps } from "@/lib/connectors/service";`)).toEqual([]);
     expect(imports(`import { isConnectorsEnabled } from "@/lib/connectors/flags";`)).toEqual([]);
   });

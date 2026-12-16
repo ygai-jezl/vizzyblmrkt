@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import types
 
 from root_agent_pkg.context import business_profile as bpc
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
 from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, deck_in_view
-from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_OPS_INSTRUCTION
+from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_INSTRUCTION, RAISE_OPS_INSTRUCTION
+
+# The instruction with nothing switched on: the base, then the cap table block, always.
+BASE = RAISE_OPS_INSTRUCTION + "\n\n" + RAISE_CAP_TABLE_INSTRUCTION
 
 
 def _ctx(state):
@@ -19,12 +23,25 @@ def _flat(text: str) -> str:
 
 
 def test_base_instruction_for_english():
-    assert build_raise_ops_instruction(_ctx({})) == RAISE_OPS_INSTRUCTION
+    assert build_raise_ops_instruction(_ctx({})) == BASE
+
+
+def test_cap_table_rule_reaches_every_raise_write_on_every_turn():
+    # Every raise write tool is on Raise Ops, so the rule is in its own instruction, whatever is on.
+    states = [{}, {"raiseReasons": "1", "raiseShortlist": "1", "raiseRoomQuestions": "1", "raiseRoom": "1", "raiseApplications": "1", "raiseDocId": "rd_abcdefghijkl"}]
+    for state in states:
+        assert RAISE_CAP_TABLE_INSTRUCTION in build_raise_ops_instruction(_ctx(state))
+    text = _flat(RAISE_CAP_TABLE_INSTRUCTION)
+    for place in ("a deck (never with `typed_number`)", "an investor update", "an faq answer or question", "a draft answer to an investor", "even when the operator says it", "money raised is fine", "refuses a match", "[add: ...] gap"):
+        assert place in text, place
+    # No digits (the test set's allow list) and no dashes as punctuation (house style).
+    assert re.search(r"\d", RAISE_CAP_TABLE_INSTRUCTION) is None
+    assert "\N{EM DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and "\N{EN DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and " - " not in RAISE_CAP_TABLE_INSTRUCTION
 
 
 def test_another_language_comes_first():
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
-    assert out != RAISE_OPS_INSTRUCTION and out.endswith(RAISE_OPS_INSTRUCTION)
+    assert out != BASE and out.endswith(BASE)
 
 
 def test_names_the_deck_in_view_only_while_there_is_one():
@@ -33,7 +50,7 @@ def test_names_the_deck_in_view_only_while_there_is_one():
     assert '"This deck" and "this slide" mean that one: read it with get_raise_doc first.' in out
     # "" once they leave the deck, and nothing the envelope shouldn't carry.
     for value in ("", "rd_x}", None, 12):
-        assert build_raise_ops_instruction(_ctx({"raiseDocId": value})) == RAISE_OPS_INSTRUCTION
+        assert build_raise_ops_instruction(_ctx({"raiseDocId": value})) == BASE
     assert deck_in_view(None) == ""
 
 
@@ -102,14 +119,14 @@ def test_a_saved_draft_is_linked_by_its_card_never_by_a_path_in_the_words():
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
     bpc.cache_clear()
     state = {"tenantId": "ten_A", "userId": "usr_1", "profileRev": "3"}
-    assert build_raise_ops_instruction(_ctx(state)) == RAISE_OPS_INSTRUCTION
+    assert build_raise_ops_instruction(_ctx(state)) == BASE
     bpc.cache_put("ten_A", "usr_1", "3", "## About this business\n<yg_business_profile>\nWhat you run: A shop or products\n</yg_business_profile>")
     try:
         out = build_raise_ops_instruction(_ctx({**state, "raiseDocId": "rd_abcdefghij12"}))
         assert out.startswith(RAISE_OPS_INSTRUCTION)
         assert out.index("deck rd_abcdefghij12") < out.index("<yg_business_profile>")
         assert out.endswith("</yg_business_profile>")
-        assert build_raise_ops_instruction(_ctx({**state, "userId": "usr_2"})) == RAISE_OPS_INSTRUCTION
+        assert build_raise_ops_instruction(_ctx({**state, "userId": "usr_2"})) == BASE
     finally:
         bpc.cache_clear()
 
@@ -129,7 +146,7 @@ def test_decks_stay_in_english_and_history_comes_from_versions():
     assert "a deck's `title`, a number's `name` and `source_note`, and a change `note`, in English." in text
     # The brand's language still sets the replies, ahead of the base instruction.
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
-    assert out.endswith(RAISE_OPS_INSTRUCTION)
+    assert out.endswith(BASE)
 
 
 def test_what_we_can_show_before_a_draft():

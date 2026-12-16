@@ -182,16 +182,16 @@ describe("the help pages", () => {
     const { aiTellsIn, dashesIn } = await import("@/lib/content/writingRules");
     const { default: InvestorIntrosHelp } = await import("@/components/help/pages/investor-intros");
     const { default: WhatYouGrowLearnedHelp } = await import("@/components/help/pages/what-yougrow-learned");
-    const on = html(createElement(InvestorIntrosHelp, { introKeep: true, messageHistory: true, introLearning: true }));
+    const on = html(InvestorIntrosHelp({ introKeep: true, messageHistory: true, introLearning: true }));
     expect(on).toContain('id="learned-intros"');
     expect(on).toContain(W.INTRO_CARD_TITLE);
     expect(on).toContain(W.INTRO_RULES_REFUSED);
     expect(on).toContain('href="/admin/raise#learned-intros"');
     expect(on).not.toContain("doesn't learn from your changes yet");
-    const off = html(createElement(InvestorIntrosHelp, { introKeep: true, messageHistory: true, introLearning: false }));
+    const off = html(InvestorIntrosHelp({ introKeep: true, messageHistory: true, introLearning: false }));
     expect(off).not.toContain('id="learned-intros"');
     expect(off).toContain("doesn't learn from your changes yet");
-    const learned = html(createElement(WhatYouGrowLearnedHelp, { imageVersions: true, introLearning: true }));
+    const learned = html(WhatYouGrowLearnedHelp({ imageVersions: true, introLearning: true }));
     expect(learned).toContain('href="/help/investor-intros#learned-intros"');
     for (const page of [on, learned]) {
       const text = page.replace(/<[^>]+>/g, " ");

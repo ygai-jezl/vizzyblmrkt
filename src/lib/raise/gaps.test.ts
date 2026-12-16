@@ -20,5 +20,7 @@ describe("gaps a draft leaves", () => {
     expect(withoutGaps("Revenue is [Add: ARR for 2025]. We sell to clinics.")).toBe("Revenue is . We sell to clinics.");
     expect(withoutGaps("(Add: how many of your 40 clinics pay) today")).toBe(" today");
     expect(withoutGaps("［Add：40 clinics］")).toBe("");
+    // One never closed comes out only to the end of its line: the lines after it are still read.
+    expect(withoutGaps("Thanks for asking [Add context\nOur post money valuation is $20M.")).toBe("Thanks for asking \nOur post money valuation is $20M.");
   });
 });

@@ -11,14 +11,15 @@
 const OPEN = "[\\[\\uff3b(\\uff08]";
 const CLOSE = "[\\]\\uff3d)\\uff09]";
 const GAP = new RegExp(`${OPEN}\\s*add\\b`, "giu");
-const SPAN = new RegExp(`${OPEN}\\s*add\\b[^\\]\\uff3d)\\uff09]*${CLOSE}?`, "giu");
+// A gap with no close is taken out only to the end of its line: "[Add context" never hides the lines after it.
+const SPAN = new RegExp(`${OPEN}\\s*add\\b[^\\]\\uff3d)\\uff09\\n]*${CLOSE}?`, "giu");
 
 /** How many gaps a draft or an answer still has. */
 export function gapsIn(text: string): number {
   return (text.match(GAP) ?? []).length;
 }
 
-/** The text with each gap taken out whole, for a check that reads claims. */
+/** The text with each gap taken out whole (an unclosed one to the end of its line), for a check that reads claims. */
 export function withoutGaps(text: string): string {
   return text.replace(SPAN, "");
 }

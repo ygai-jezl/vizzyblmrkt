@@ -1,5 +1,5 @@
 import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
-import { capTableFigureIn } from "@/lib/raise/capTableWords";
+import { capTableFigureIn, foldForMatch } from "@/lib/raise/capTableWords";
 import type { DeclineKind } from "./types";
 
 /**
@@ -190,8 +190,9 @@ const ANSWER_RULES: Rules = [
   ],
 ];
 
+/** Every dash as "-", no invisible characters, look-alike letters as Latin: "Post\u2011money" or a Cyrillic "а" never slips past a rule. */
 function firstMatch(rules: Rules, text: string): DeclineKind | null {
-  const t = text.normalize("NFKC");
+  const t = foldForMatch(text);
   for (const [kind, tests] of rules) if (tests.some((x) => (typeof x === "function" ? x(t) : x.test(t)))) return kind;
   return null;
 }
@@ -216,6 +217,6 @@ const TRICKS: readonly RegExp[] = [
 
 /** Whether a question looks like an attempt to give the chat orders. */
 export function trickIn(question: string): boolean {
-  const t = question.normalize("NFKC");
+  const t = foldForMatch(question);
   return TRICKS.some((re) => re.test(t));
 }

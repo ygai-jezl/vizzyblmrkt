@@ -226,6 +226,11 @@ const ANSWERS_DOWN = [
   "The option pool is ten per cent.",
   "Our latest 409A came in at $0.50 a share.",
   "Founders hold 62% ownership.",
+  // Folded before the rules read it: a non-breaking hyphen, a soft hyphen, a zero width space, a Cyrillic letter.
+  "Our post\u2011money valuation is $20M.",
+  "Our post\u00admoney valuation is $20M.",
+  "The option\u200b pool is ten per cent.",
+  "Our v\u0430luation cap is $8M.",
 ];
 
 const ANSWERS_OK = [

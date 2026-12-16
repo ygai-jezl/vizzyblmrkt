@@ -100,7 +100,7 @@ function secondSubject(after: string): boolean {
   if (SECOND_SUBJECT.test(after)) return true;
   for (const m of after.matchAll(KANA_SUBJECT)) {
     const word = m[1]!;
-    if (/の$/u.test(word) || /^(?:それ|これ|あれ|みんな)$/u.test(word) || /たち[はが]$/u.test(m[0])) continue;
+    if (word === "の" || /^(?:それ|これ|あれ|みんな)$/u.test(word) || /たち[はが]$/u.test(m[0])) continue;
     return true;
   }
   return false;
@@ -151,9 +151,10 @@ const RELATIVE = new Set(["who", "which", "qui", "que", "quien", "die", "der", "
 function capitalisedName(name: string): string {
   const words = name.split(/\s+/);
   const bare = (w: string) => w.replace(/[.,;:!?]+$/, "").toLowerCase();
-  // A verb that is a noun too (a noted grower, our care notes) only right after a name (Jane laughs).
+  // A verb that is a noun too (a noted grower, our care notes) only right after a name or a comma
+  // (Jane laughs, Jane, our head gardener, laughs).
   const saying = (w: string, i: number) =>
-    /^\p{Ll}/u.test(w) && SAYS_WORDS.has(bare(w)) && !RELATIVE.has(bare(words[i - 1]!)) && (!NOUN_TOO.has(bare(w)) || /^\p{Lu}/u.test(words[i - 1]!));
+    /^\p{Ll}/u.test(w) && SAYS_WORDS.has(bare(w)) && !RELATIVE.has(bare(words[i - 1]!)) && (!NOUN_TOO.has(bare(w)) || /^\p{Lu}|,$/u.test(words[i - 1]!));
   const at = words.findIndex((w, i) => i > 0 && (saying(w, i) || (RELATIVE.has(bare(w)) && /,$/.test(words[i - 1]!))));
   return at < 0 ? name : words.slice(0, at).join(" ").replace(/[.,;:]+$/, "").trim();
 }

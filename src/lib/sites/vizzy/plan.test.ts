@@ -100,7 +100,7 @@ describe("findQuotes", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
     expect(findQuotes(k, 6)).toEqual([]);
-    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ", "、田中が育てた苗について佐藤が語る。", "――田中さんが紹介したゆみが話す", "――田中さんかゆみさん", "――田中さんやゆみさん", "――田中さんが紹介したゆみが笑顔で話す", "、田中さんが紹介してくれた、ゆみが嬉しそうに語る。"].map((who, i) => passage(`T${i + 1}`, quote + who));
+    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ", "、田中が育てた苗について佐藤が語る。", "――田中さんが紹介したゆみが話す", "――田中さんかゆみさん", "――田中さんやゆみさん", "――田中さんが紹介したゆみが笑顔で話す", "、田中さんが紹介してくれた、ゆみが嬉しそうに語る。", "――田中さんが紹介した、あやのが笑顔で話す"].map((who, i) => passage(`T${i + 1}`, quote + who));
     expect(findQuotes(titled, 12)).toEqual([]);
   });
 
@@ -135,8 +135,8 @@ describe("findQuotes", () => {
     expect(clause).toEqual(["Jane", "Sam", "Marie"]);
     const described = [" Jane, our head gardener, explains.", " Priya, a mum of two, says.", " Ella's mum says.", " Tom's dad told us.", " Marie, cliente depuis toujours, raconte.", " Jane Notes, Leeds"].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school,"${who}`)])[0]?.name);
     expect(described).toEqual(["Jane, our head gardener", "Priya, a mum of two", "Ella's mum", "Tom's dad", "Marie, cliente depuis toujours", "Jane Notes, Leeds"]);
-    const nouns = [" Jane Smith, a noted rose grower", " Dr Okafor, a noted soil scientist", " Jane, author of our care notes", " Tom, from our shared allotment", " Jane laughs."].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school,"${who}`)])[0]?.name);
-    expect(nouns).toEqual(["Jane Smith, a noted rose grower", "Dr Okafor, a noted soil scientist", "Jane, author of our care notes", "Tom, from our shared allotment", "Jane"]);
+    const nouns = [" Jane Smith, a noted rose grower", " Dr Okafor, a noted soil scientist", " Jane, author of our care notes", " Tom, from our shared allotment", " Jane laughs.", " Jane, our head gardener, laughs.", " Dr Okafor, our soil scientist, notes."].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school,"${who}`)])[0]?.name);
+    expect(nouns).toEqual(["Jane Smith, a noted rose grower", "Dr Okafor, a noted soil scientist", "Jane, author of our care notes", "Tom, from our shared allotment", "Jane", "Jane, our head gardener", "Dr Okafor, our soil scientist"]);
   });
 
   it("stops a Japanese name written with a space before the sentence after it", () => {

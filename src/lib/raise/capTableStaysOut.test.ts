@@ -16,7 +16,8 @@ import { BLOCK_MEANINGS } from "@/lib/raise/docs/types";
  * and Ask the room answers from its pack of stored Room, deck and brand words. This holds all three.
  * The files that read connected data of their own are an explicit list, over everything raise code
  * imports, however deep (its import closure within src/, up to the connector modules themselves).
- * What Vizzy writes from the chat is held by the shared word list (capTableWords.ts).
+ * The one raise reader of a cap table is the match (capTableMatch.ts), which gives back where a
+ * figure matched and never the figure, so what Vizzy writes from the chat can be checked against it.
  */
 
 const ROOT = process.cwd();
@@ -68,6 +69,8 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/review/summary.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/sources"],
   // The brand pack's Search Console planning lines.
   "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
+  // The one raise reader of a cap table: it returns issues only, never figures.
+  "src/lib/raise/capTableMatch.ts": ["src/lib/connectors/byUse"],
 };
 
 /**
@@ -79,6 +82,8 @@ const NAMES_ALLOWED: Record<string, string> = {
   "src/lib/metrics/meanings.ts": "defines the cap meanings",
   // The ontology's map of every type and the measures each connector makes, for docs/ONTOLOGY.md.
   "src/lib/ontology/registry.ts": "lists Carta's measures among every connector's",
+  // The one raise reader of a cap table: the use it reads and the figures it matches.
+  "src/lib/raise/capTableMatch.ts": "reads the cap table to match, and gives back no figure",
 };
 
 function sourcesUnder(path: string): string[] {
@@ -190,6 +195,23 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
       return text.includes(CAP_USE) || /\bcarta\b/i.test(text) || meaningWord.test(text);
     });
     expect(naming.sort()).toEqual(Object.keys(NAMES_ALLOWED).sort());
+  });
+
+  it("gives a cap figure to no deck, update, FAQ or room code: the match is its one reader, and it hands back places and kinds only", async () => {
+    const match = await import("./capTableMatch");
+    // Nothing that reads or returns a figure is exported.
+    expect(Object.keys(match).sort()).toEqual(["CAP_TABLE_USE", "capTableIssueLines", "capTableIssues", "capTableWords"]);
+    const read = async () => ({
+      reads: [{ connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream: "round_values", from: "live" as const, period: null, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 19_850_000 } }], more: false, notes: [], meanings: {} }],
+      failed: [],
+    });
+    const issues = await match.capTableIssues({ tenantId: "ten_cap", region: "us", role: "admin", userId: "usr_cap" } as Parameters<typeof match.capTableIssues>[0], { places: [{ where: "answer", text: "Valued at $19.85M" }] }, { read });
+    expect(issues.map((i) => Object.keys(i).sort())).toEqual([["meaning", "where", "words"]]);
+    expect(JSON.stringify(issues)).not.toMatch(/19|85/);
+    // And every file that reaches a cap table reader is the match itself.
+    const { reads } = closureOf(PATHS.flatMap(sourcesUnder), readRepo);
+    const capReaders = Object.keys(reads).filter((f) => readRepo(f)!.includes(CAP_USE) || readRepo(f)!.includes("CAP_TABLE_USE"));
+    expect(capReaders).toEqual(["src/lib/raise/capTableMatch.ts"]);
   });
 
   it("follows imports through files outside raise code, the way a cap table read would hide", () => {

@@ -11,7 +11,7 @@ import { can, feedsPlanning, grantsCode, normaliseGrants, type ConnectorActor } 
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { stopPlanningFrom } from "./signals/reconcile";
 import { dropAiAnswersPicks } from "./signals/aiAnswersPicks";
-import { COLLECT_FAILED_DAYS, countsAsFailure, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
+import { breaksConnection, COLLECT_FAILED_DAYS, countsAsFailure, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure, LiveQuery } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, readLiveMany, type LiveAnswer } from "./live";
@@ -1167,8 +1167,13 @@ export async function readLiveManyFor(
   const results = whole.results.map((r) => forMethod(u.conn, r));
   const failures = results.filter((r): r is HookFailure => !r.ok && r.code !== "busy");
   if (!failures.length && results.every((r) => !r.ok)) return providerRefusal("busy");
+  // One outcome for the read. A stream that keeps failing while others are read (its question
+  // refused, say) is that stream's answer, never a strike: one bad stream must not pause the
+  // connection for every reader. Only a failure about the connection itself (its sign in or its
+  // account), or every stream failing, counts.
+  const breaking = failures.find((r) => breaksConnection(r.code));
   const counting = failures.find((r) => countsAsFailure(r.code));
-  const chosen: { ok: true } | HookFailure = counting ?? (results.some((r) => r.ok) ? { ok: true } : failures[0]!);
+  const chosen: { ok: true } | HookFailure = breaking ?? (results.some((r) => r.ok) ? { ok: true } : (counting ?? failures[0]!));
   const outcome = chosen.ok ? chosen : { ...chosen, code: await partFailure(u.conn, chosen.code, byOf(actor), deps) };
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, record), deps.db);
   const out: Array<ServiceResult<LiveAnswer>> = [];

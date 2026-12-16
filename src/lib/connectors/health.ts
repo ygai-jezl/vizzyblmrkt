@@ -62,6 +62,11 @@ export function healthyAt(now: Date): ConnectionHealth {
   return { state: "ok", lastOkAt: at, lastCheckedAt: at, lastErrorCode: null, failures: 0, pausedUntil: null };
 }
 
+/** True for a code that says the connection itself needs attention (a sign in, a key or the account), not one call. */
+export function breaksConnection(code: ConnectorErrorCode): boolean {
+  return BROKEN.has(code);
+}
+
 /** True while no call may go out: an admin paused it, or a pause after failures hasn't ended. */
 export function isCallPaused(conn: Pick<DataConnection, "pausedAt" | "health">, now: Date): boolean {
   if (conn.pausedAt) return true;

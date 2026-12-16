@@ -825,6 +825,80 @@ describe("the whole cap table in one read", () => {
     expect((await load(A, ID)).health.pausedUntil).not.toBeNull();
   });
 
+  it("never strikes the connection for one stream that keeps failing while the others are read, and strikes once when every stream fails", async () => {
+    let refuseAll = false;
+    const s = named({
+      cap_table__list__equity_plans: () => cartaError("invalid_argument"),
+      ...(Object.fromEntries(ALLOWED.filter((n) => n !== "cap_table__list__equity_plans").map((name) => [name, (a: Args) => (refuseAll ? cartaError("invalid_argument") : ANSWERS[name]!(a))])) as Record<string, (a: Args) => unknown>),
+    });
+    await given(s);
+    for (let i = 0; i < 6; i++) {
+      const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+      expect(r.failed).toEqual([{ connectionId: ID, code: "query_refused", stream: "option_pool" }]);
+      expect(r.reads).toHaveLength(6);
+    }
+    // Six reads with the pool refused each time: the connection is well, and Vizzy's own reads go on.
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0, pausedUntil: null });
+    expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
+    refuseAll = true;
+    const all = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(all.reads).toEqual([]);
+    expect((await load(A, ID)).health).toMatchObject({ failures: 1, lastErrorCode: "query_refused" });
+  });
+
+  it("keeps the streams read before Carta fails part way, with no strike, and reads the rest again after a fresh token", async () => {
+    let down = false;
+    const failing = named({ cap_table__list__valuations: (a) => (down ? cartaError("internal_error") : ANSWERS.cap_table__list__valuations!(a)) });
+    await given(failing);
+    down = true;
+    const before = failing.mcpRequests.length;
+    const partial = await readByUse(A, "equity.cap_table", ask, { ...deps(failing), job: "raise_deck" });
+    // Valuations fails, which stops the calls after it; the three read first are kept.
+    expect(partial.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "option_pool"]);
+    expect(partial.failed.map((x) => [x.stream, x.code])).toEqual([["valuations", "provider_error"], ["rounds", "provider_error"], ["round_values", "provider_error"], ["convertibles", "provider_error"]]);
+    expect(failing.mcpRequests.slice(before).filter((x) => x.method === "tools/call")).toHaveLength(5);
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+
+    // The sign in's token turned down part way: refreshed once, and every stream read again in a new session.
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    ids = [ID];
+    let dropped = false;
+    const holder: { s?: ReturnType<typeof server> } = {};
+    const s = named({
+      cap_table__list__equity_plans: (a) => {
+        if (!dropped && holder.s) {
+          dropped = true;
+          holder.s.dropAccess();
+        }
+        return ANSWERS.cap_table__list__equity_plans!(a);
+      },
+    });
+    await given(s);
+    holder.s = s;
+    const from = s.mcpRequests.length;
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(r.failed).toEqual([]);
+    expect(r.reads).toHaveLength(7);
+    expect(s.mcpRequests.slice(from).filter((x) => x.method === "initialize")).toHaveLength(2);
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+  });
+
+  it("stops at a company Carta no longer finds: the later streams aren't asked, and the connection needs attention", async () => {
+    let gone = false;
+    const s = named({ cap_table__list__share_classes: (a) => (gone ? cartaError("not_found", false, "company") : ANSWERS.cap_table__list__share_classes!(a)) });
+    await given(s);
+    gone = true;
+    const before = s.mcpRequests.length;
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals"]);
+    expect(new Set(r.failed.map((x) => x.code))).toEqual(new Set(["account_refused"]));
+    expect(r.failed).toHaveLength(6);
+    // cap_totals, then share_classes: nothing after it.
+    expect(s.mcpRequests.slice(before).filter((x) => x.method === "tools/call")).toHaveLength(2);
+    expect((await load(A, ID)).health).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
+  });
+
   it("reads only the streams a feature asks for, and one stream alone without across", async () => {
     const s = named();
     await given(s);

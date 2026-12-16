@@ -83,12 +83,10 @@ const NUMBERS = /\p{Nd}+(?:(?:[.,٫٬，．]|[ \u00A0\u202F](?=\p{Nd}{3}(?!\p{Nd
 const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()（）./\-‐‑‒–—―－ー]{5,}\p{Nd}/gu;
 // Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2026-04-01, 2024-2026.
 const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|\p{Nd}{4}[./-]\p{Nd}{1,2}[./-]\p{Nd}{1,2}|\p{Nd}{4}\s?[./\-–]\s?\p{Nd}{4})$/u;
-// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«, ‘…’,
-// ‚…‘, '…', 「…」 and 『…』. One character counts too ("A", “+”). A single mark inside a word is an
-// apostrophe, not a closing mark (‘I’m so happy,’ and ‚Das gibt’s‘ are each one quote), and a
-// single mark is no opening mark after a letter or before a shortening ('26, '90s, 'til, 'em).
+// Words in double quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«,
+// 「…」 and 『…』. One character counts too ("A", “+”). Single marks are read by singleQuoted.
 const QUOTED_SPANS =
-  /“(\S(?:[^“”\n]*?\S)?)”|„(\S(?:[^„“”\n]*?\S)?)[“”]|"(\S(?:[^"\n]*?\S)?)"|«\s?(\S(?:[^«»\n]*?\S)?)\s?»|»(\S(?:[^«»\n]*?\S)?)«|(?<![\p{L}\p{Nd}])‘(?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))(\S(?:(?:[^‘’\n]|’(?=\p{L}))*?\S)?)’(?!\p{L})|‚(\S(?:(?:[^‚‘’\n]|’(?=\p{L}))*?\S)?)[‘’](?!\p{L})|(?<![\p{L}\p{Nd}])'(?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))(\S(?:(?:[^'\n]|'(?=\p{L}))*?\S)?)'(?!\p{L})|「([^「」\n]+)」|『([^『』\n]+)』/giu;
+  /“(\S(?:[^“”\n]*?\S)?)”|„(\S(?:[^„“”\n]*?\S)?)[“”]|"(\S(?:[^"\n]*?\S)?)"|«\s?(\S(?:[^«»\n]*?\S)?)\s?»|»(\S(?:[^«»\n]*?\S)?)«|「([^「」\n]+)」|『([^『』\n]+)』/gu;
 // Words in Japanese or Chinese script, counted by character as they have no spaces.
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 // A quotation long enough to say something: three words, or six characters in Japanese.
@@ -108,10 +106,56 @@ function ends(s: string): string {
   while (b > a && PUNCT_OR_SPACE.test(c[b - 1]!)) b--;
   return c.slice(a, b).join("");
 }
-// An opening quotation mark left open: the words after it are someone speaking too. A straight mark
-// right after a digit is an inch mark (12" pots); a single mark after a letter or before a
-// shortening is an apostrophe (growers' picks, Spring ‘26).
-const OPENERS = /[“„«‚「『]|(?<![\p{L}\p{Nd}])['‘](?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))|(?<!\p{Nd})"/giu;
+// An opening double quotation mark left open: the words after it are someone speaking too. A
+// straight mark right after a digit is an inch mark (12" pots).
+const OPENERS = /[“„«「『]|(?<!\p{Nd})"/gu;
+
+// Single marks: what each opening mark closes with.
+const SINGLE_CLOSE: Readonly<Record<string, string>> = { "‘": "’", "'": "'", "‚": "‘’" };
+const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Nd}]/u;
+const LATIN = /\p{Script=Latin}/u;
+// Words people shorten with a leading apostrophe ('26, '90s, 'til, 'em, a whole 'nother, German 'ne).
+const SHORTENING = /^(?:\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n|ne|nen|nem|ner|s|nother|burbs|ol|nuff|cept)(?![\p{L}\p{Nd}]))/iu;
+const SPEECH_PUNCT = /[,.!?…;:]/u;
+// How far a single mark is read for its closing mark.
+const SINGLE_LOOK = 1000;
+
+/**
+ * Words in single quotation marks (‘…’, '…', ‚…‘), and the words after one left open. A single mark
+ * is often an apostrophe, so: a mark inside a Latin word (I’m, gibt’s) or after one (growers' picks)
+ * never opens or closes, and nor does a plural possessive before a lower case word (our growers’
+ * tips). A mark before a shortening ('26, 'til) opens only when a closing mark after or before
+ * punctuation follows (‘24 hours later, it grew,’ says Jane); otherwise it is an apostrophe.
+ */
+function singleQuoted(text: string): string[] {
+  const c = [...text];
+  const out: string[] = [];
+  for (let i = 0; i < c.length; i++) {
+    const closers = SINGLE_CLOSE[c[i]!];
+    if (!closers || (i > 0 && LATIN_OR_DIGIT.test(c[i - 1]!))) continue;
+    const shortening = SHORTENING.test(c.slice(i + 1, i + 8).join(""));
+    let close = -1;
+    let strong = false;
+    for (let j = i + 1; j < c.length && j <= i + SINGLE_LOOK && c[j] !== "\n"; j++) {
+      if (!closers.includes(c[j]!)) continue;
+      const before = c[j - 1] ?? "";
+      const after = c[j + 1] ?? "";
+      if (LATIN.test(before) && LATIN.test(after)) continue;
+      if (/s/i.test(before) && /\s/.test(after) && /\p{Ll}/u.test(c[j + 2] ?? "")) continue;
+      close = j;
+      strong = SPEECH_PUNCT.test(before) || after === "" || after === "\n" || SPEECH_PUNCT.test(after);
+      break;
+    }
+    if (shortening && !(close > 0 && strong)) continue;
+    if (close < 0) {
+      out.push(c.slice(i + 1, i + 1 + QUOTE_LOOK).join(""));
+      continue;
+    }
+    out.push(c.slice(i + 1, close).join(""));
+    i = close;
+  }
+  return out;
+}
 // How much of a field is read whole for a quote the limit cut off: far past any field's limit, so
 // nothing past it is ever saved.
 const UNCUT = 4000;
@@ -151,6 +195,7 @@ export function quotesSomeone(whole: string, sources = ""): boolean {
     return long && !known.includes(inner);
   };
   for (const m of text.matchAll(QUOTED_SPANS)) if (unsourced(m.slice(1).find((g) => g !== undefined) ?? "")) return true;
+  for (const words of singleQuoted(text)) if (unsourced(words)) return true;
   // A mark the model opened and never closed, or one cut off at the field's limit.
   const rest = text.replace(QUOTED_SPANS, " ");
   for (const m of rest.matchAll(OPENERS)) if (unsourced(rest.slice(m.index! + 1, m.index! + 1 + QUOTE_LOOK))) return true;
@@ -210,31 +255,39 @@ const normNumber = (n: string) =>
 // A space between digits in a number: 1 000 is one thousand, or two numbers (6 330ml).
 const DIGIT_SPACE = /[ \u00A0\u202F](?=\p{Nd})/u;
 
-/**
- * A number as written, and its two numbers too when a space can't be grouping thousands: the first
- * has four digits or more (2024 120), or the last ends in a percent or has a unit written on it
- * (10 100%, 6 330ml, 4 500g), and none after the first starts with a zero (5 000 is one number).
- */
-function readings(raw: string, next: string): { joined: string; parts: string[] } {
+// A unit written after a number, on it or after one space: 330ml, 330 ml, 500g, 10%.
+const UNIT_AFTER = /^(?:\p{L}|[ \u00A0\u202F](?:ml|cl|l|g|kg|mg|oz|lb|cm|mm|m|km)(?![\p{L}\p{Nd}]))/iu;
+
+interface NumberReading {
+  joined: string;
+  parts: string[];
+  /** The space can't be grouping thousands: four digits or more before it (2024 120). */
+  sure: boolean;
+  /** Two numbers is the likely reading: sure, or a unit on the last (6 330ml, 4 500 g, 10 100%). */
+  likely: boolean;
+}
+
+/** A number as written, and the two numbers a space between digits may join; none after the first starts with a zero (5 000 is one number). */
+function readings(raw: string, after: string): NumberReading {
   const joined = normNumber(raw);
-  const parts = raw.split(DIGIT_SPACE);
-  if (parts.length < 2) return { joined, parts: [] };
-  const split = parts.map(normNumber);
-  const two = split.slice(1).every((p) => !/^0\d/.test(p)) && (/^\p{Nd}{4,}$/u.test(parts[0]!) || /%$/.test(joined) || /^\p{L}/u.test(next));
-  return { joined, parts: two ? split : [] };
+  const pieces = raw.split(DIGIT_SPACE);
+  const parts = pieces.map(normNumber);
+  if (pieces.length < 2 || parts.slice(1).some((p) => /^0\d/.test(p))) return { joined, parts: [], sure: false, likely: false };
+  const sure = /^\p{Nd}{4,}$/u.test(pieces[0]!);
+  return { joined, parts, sure, likely: sure || /%$/.test(joined) || UNIT_AFTER.test(after) };
 }
 
-/** Each number in a text, as written, with the character after it. */
-function numberReadings(text: string): Array<{ joined: string; parts: string[] }> {
-  return [...text.matchAll(NUMBERS)].map((m) => readings(m[0], text[m.index! + m[0].length] ?? ""));
+/** Each number in a text, as written, with what follows it. */
+function numberReadings(text: string): NumberReading[] {
+  return [...text.matchAll(NUMBERS)].map((m) => readings(m[0], text.slice(m.index! + m[0].length, m.index! + m[0].length + 4)));
 }
 
-/** Every number the sources have, as two numbers too where a space can't be grouping thousands. */
+/** Every number the sources have, as two numbers too where that is the likely reading (6 330ml). */
 export function knownNumbers(text: string): Set<string> {
   const out = new Set<string>();
   for (const r of numberReadings(text)) {
     out.add(r.joined);
-    for (const p of r.parts) out.add(p);
+    if (r.likely) for (const p of r.parts) out.add(p);
   }
   return out;
 }
@@ -249,10 +302,14 @@ export function sourceText(s: PageSources): string {
   return [s.idea.name, s.idea.product, s.idea.hypothesis, s.idea.joinWords, s.brand.name, s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
 }
 
-/** Numbers in a field that the sources don't have, as one number or, where a space can't be grouping thousands, as two. */
+/**
+ * Numbers in a field that the sources don't have. A number the page writes with a space is read as
+ * one (12 250g is 12250, even when the sources have 12 and 250), unless the space can't be grouping
+ * thousands (2024 120).
+ */
 export function unsourcedNumbers(text: string, known: ReadonlySet<string>): string[] {
   return numberReadings(text)
-    .filter((r) => !known.has(r.joined) && !(r.parts.length > 0 && r.parts.every((p) => known.has(p))))
+    .filter((r) => !known.has(r.joined) && !(r.sure && r.parts.every((p) => known.has(p))))
     .map((r) => r.joined);
 }
 

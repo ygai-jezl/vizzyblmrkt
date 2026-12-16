@@ -100,8 +100,25 @@ describe("findQuotes", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
     expect(findQuotes(k, 6)).toEqual([]);
-    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤"].map((who, i) => passage(`T${i + 1}`, quote + who));
+    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ"].map((who, i) => passage(`T${i + 1}`, quote + who));
     expect(findQuotes(titled, 6)).toEqual([]);
+  });
+
+  it("keeps a given name in hiragana before its honorific", () => {
+    const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
+    const names = ["――佐藤 ゆみさん", "――佐藤 あやさん（会社員）", "――佐藤ゆみさんは話す"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
+    expect(names).toEqual(["佐藤 ゆみさん", "佐藤 あやさん", "佐藤ゆみさん"]);
+  });
+
+  it("leaves the verb after a name out of it, and keeps the small words inside one", () => {
+    const names = [
+      '"This box is the best thing I have bought all year," Jane said.',
+      '"The care cards made my calathea finally stop dying," Dr Okafor explains.',
+      "“The care cards made my calathea finally stop dying,” Anna sagt.",
+      '"Las tarjetas de cuidado son lo mejor de la caja," Sra. de la Cruz, Sevilla',
+      '"Die Pflegekarten sind das Beste an der ganzen Box," Lena van Dijk',
+    ].map((text) => findQuotes([passage("K1", text)])[0]?.name);
+    expect(names).toEqual(["Jane", "Dr Okafor", "Anna", "Sra. de la Cruz, Sevilla", "Lena van Dijk"]);
   });
 
   it("stops a Japanese name written with a space before the sentence after it", () => {

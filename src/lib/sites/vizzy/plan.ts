@@ -80,13 +80,18 @@ const SENTENCE_END = /(?<=\p{Ll}{2}|\p{Lo}{2})(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|
 const HONORIFICS = ["さん", "さま", "くん", "ちゃん"] as const;
 const ANY_HONORIFIC = /さん|様|さま|氏|くん|ちゃん/u;
 const HIRAGANA = /\p{Script=Hiragana}/u;
+// A given name written in hiragana before its honorific (佐藤 ゆみさん, あやさん): short, and not starting
+// with a particle, which would join another person (田中さんやゆみさん, 田中さんのゆみさん).
+const KANA_NAME = /^[^のはがとにをでもへや][^のはがとにを]{0,3}$/u;
+// A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う).
+const SAYS_END = /[語話言述教返笑]\p{Script=Hiragana}*$/u;
 
 /**
  * A Japanese name as written: kanji, katakana, spaces and marks with their honorifics (鈴木さん・大阪,
- * 佐藤 花子さん). It may end before は or が and a sentence that ends in a verb (佐藤さんは語る), but not
- * when another person is named after (田中さんが紹介してくれた佐藤さん, 田中が紹介した佐藤店長), and not
- * before の or any other word (佐藤さんのお母様 is someone else): such a quote is never offered, as its
- * name can't be told for sure.
+ * 佐藤 花子さん, 佐藤 ゆみさん). It may end before は or が and a verb of saying (佐藤さんは語る), but not
+ * when anything else follows, as another person may be named there (田中さんが紹介してくれた佐藤ゆみ,
+ * 田中が紹介した佐藤店長), and not before の or any other word (佐藤さんのお母様 is someone else): such a
+ * quote is never offered, as its name can't be told for sure.
  */
 function japaneseName(name: string): string {
   const chars = [...name];
@@ -97,17 +102,37 @@ function japaneseName(name: string): string {
       out += chars[i++];
       continue;
     }
-    const rest = chars.slice(i).join("");
-    const honorific = out ? HONORIFICS.find((h) => rest.startsWith(h)) : undefined;
-    if (!honorific) break;
-    out += honorific;
-    i += [...honorific].length;
+    if (!out.trim()) break;
+    const run = chars.slice(i).join("");
+    const at = Math.min(...HONORIFICS.map((h) => run.indexOf(h)).filter((n) => n >= 0));
+    const honorific = HONORIFICS.find((h) => run.startsWith(h, at));
+    // An honorific right after the name, or after a short given name in hiragana.
+    if (!honorific || (at > 0 && !KANA_NAME.test(run.slice(0, at)))) break;
+    const took = run.slice(0, at) + honorific;
+    out += took;
+    i += [...took].length;
   }
   const rest = chars.slice(i).join("");
-  if (!out || !rest) return out.trim();
-  // What follows は or が: no other honorific, and ending in hiragana (a verb), not a noun that could name someone.
+  if (!out.trim() || !rest) return out.trim();
   const after = rest.slice(1).replace(/[\s\p{P}]+$/u, "");
-  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && HIRAGANA.test(after.slice(-1)) ? out.trim() : "";
+  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && SAYS_END.test(after) ? out.trim() : "";
+}
+// Lower case words kept inside a name before a capital (Sra. de la Cruz, Ludwig van Beethoven).
+const NAME_PARTICLES = new Set("de del della di da du des la le van von der den ter al el bin ibn y e dos das".split(" "));
+
+/** A name in a script with capitals, cut before the first lower case word that isn't part of it (Jane said, Dr Okafor explains). */
+function capitalisedName(name: string): string {
+  const words = name.split(/\s+/);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    let next = i;
+    while (next < words.length && NAME_PARTICLES.has(words[next]!.toLowerCase())) next++;
+    const particle = next > i && /^\p{Lu}/u.test(words[next] ?? "");
+    if (/^\p{Ll}/u.test(w) && !particle) break;
+    out.push(w);
+  }
+  return out.join(" ").replace(/[.,;:]+$/, "").trim();
 }
 // An Arabic speech verb before the name (تقول ليلى): the name is what follows it.
 const ARABIC_SAYS = /^(?:تقول|يقول|قالت|قال|تضيف|يضيف|أضافت|أضاف)\s+/u;
@@ -130,6 +155,9 @@ function nameAfter(rest: string): string {
   const m = AFTER.exec(rest);
   if (!m) return "";
   let name = (m[1] ?? m[2] ?? "").split(SENTENCE_END)[0]!.trim().replace(/[.,;:،、]+$/, "").trim().replace(ARABIC_SAYS, "");
+  // Contact details after the name keep the quote off the page, even where the cut would leave them out.
+  if (holdsContact(name)) return "";
+  if (m[1] !== undefined) name = capitalisedName(name);
   if (HIRAGANA.test(name)) name = japaneseName(name);
   if (JAPANESE.test(name) && !/\s/.test(name) && [...name].length > JAPANESE_NAME_MAX) return "";
   if (name.split(/\s+/).length > 6) return "";

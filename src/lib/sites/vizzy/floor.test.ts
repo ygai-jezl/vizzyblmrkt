@@ -116,8 +116,24 @@ describe("the small rules", () => {
       "‘It’s the best soil I’ve ever used,’ says Jane.",
       "‚Das gibt’s nur hier‘, sagt Anna.",
       "Jane says 'this soil is the best I have ever used",
+      "‘Our growers’ tips saved every tomato plant I had,’ says Jane.",
+      "'My kids' favourite part is the care card every month,' says Jane.",
     ]) {
       expect(quotesSomeone(quote, "soil"), quote).toBe(true);
+    }
+  });
+
+  it("checks a quote in single marks that starts with a number or a shortening, or follows Japanese", () => {
+    for (const quote of [
+      "'10/10, the best seed box I have ever bought,' says Jane.",
+      "‘10/10, the best seed box I have ever bought,’ says Jane.",
+      "‘24 hours after sowing, every seed had come up,’ says Jane.",
+      "‘Round here we only use this soil now,’ says Jane.",
+      "‘Round here we only use this soil now’, says Jane.",
+      "'Til I found this soil, nothing grew on my balcony,' says Jane.",
+      "お客様は‘毎月届くのが本当に楽しみです’と話します。",
+    ]) {
+      expect(quotesSomeone(quote, "Get 10% off your first box. Each box holds 10 seed packets."), quote).toBe(true);
     }
   });
 
@@ -128,6 +144,11 @@ describe("the small rules", () => {
       "Back for Spring '26: our members' favourite seed box.",
       "Back for Spring ‘26: our members’ favourite seed box.",
       "Back to the '90s with our members' favourite seed box.",
+      "Take your balcony to a whole 'nother level with fresh herbs every month.",
+      "Hol dir 'ne Box voller Kräuter für deinen Balkon.",
+      "Gardening in the 'burbs is easier than you think with our monthly box.",
+      "Good 'ol tomatoes, grown the way your grandparents did it.",
+      "Our rock 'n' roll cactus range ships in March.",
     ]) {
       expect(quotesSomeone(ok), ok).toBe(false);
     }
@@ -155,7 +176,8 @@ describe("the small rules", () => {
     const known = knownNumbers("Packs of 6 330ml cans. 4 500g bags. In 2024 120 people joined.");
     expect(unsourcedNumbers("6 cans of 330ml, 4 bags of 500g, 120 people in 2024", known)).toEqual([]);
     expect(unsourcedNumbers("packs of 6 330ml", known)).toEqual([]);
-    expect(unsourcedNumbers("Top 10 100% natural", knownNumbers("Top 10, and 100% natural"))).toEqual([]);
+    // On the page a space before three digits groups thousands unless it can't (2024 120).
+    expect(unsourcedNumbers("Top 10 100% natural", knownNumbers("Top 10, and 100% natural"))).toEqual(["10100%"]);
     expect(unsourcedNumbers("7 330ml cans", known)).toEqual(["7330"]);
   });
 
@@ -168,6 +190,13 @@ describe("the small rules", () => {
     expect(unsourcedNumbers("Déjà 12 250 jardiniers inscrits.", known)).toEqual(["12250"]);
     expect(unsourcedNumbers("Déjà 250 jardiniers inscrits.", knownNumbers("Déjà 12 250 jardiniers inscrits."))).toEqual(["250"]);
     expect(unsourcedNumbers("3 000g de terreau", knownNumbers("Sac de 5 000g, en 3 jours."))).toEqual(["3000"]);
+  });
+
+  it("reads a number the page writes with a space as one, unless it can't be", () => {
+    expect(unsourcedNumbers("Déjà 12 250g de graines vendues", knownNumbers("Sachet de 250 g pour 12 mois."))).toEqual(["12250"]);
+    expect(unsourcedNumbers("12 500k abonnés", knownNumbers("500 graines, 12 mois"))).toEqual(["12500"]);
+    expect(unsourcedNumbers("6 cans of 330 ml, and 4 bags of 500 g.", knownNumbers("Packs of 6 330 ml cans. 4 500 g bags."))).toEqual([]);
+    expect(unsourcedNumbers("In 2024 120 people joined", knownNumbers("120 people joined in 2024"))).toEqual([]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {

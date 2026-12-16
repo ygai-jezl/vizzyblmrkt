@@ -216,6 +216,7 @@ export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
+const PAGES_BY = "2027-06-16";
 
 /**
  * A meaning named after one provider (ga4, cf, linkedin, google). A loop's slow outcome and a Work
@@ -300,6 +301,10 @@ export const LOOPS = {
   waitlist_voice: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
   room_chat: none(
     "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer, Answer it included, and Right or Wrong is kept for the team and changes nothing by itself.",
+  ),
+  site_write: gap(
+    "Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.",
+    PAGES_BY,
   ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----

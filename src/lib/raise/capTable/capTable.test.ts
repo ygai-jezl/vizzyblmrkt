@@ -12,7 +12,8 @@ import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { asksAboutMoney } from "./asks";
 import { CAP_TABLE_LIMIT, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, type CapTable } from "./read";
-import { CAP_TABLE_WORDS, capDay, capMoney, capTableFigureLines, capTableLines } from "./words";
+import { starterItem } from "@/lib/raise/room/types";
+import { CAP_TABLE_ITEMS, CAP_TABLE_WORDS, capDay, capMoney, capTableFigureLines, capTableLines } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
 // The tool is never called: a fake read by use answers as the connector does. Every company, round
@@ -199,6 +200,10 @@ describe("the cap table's words", () => {
       option_pool: "From Ledgerly: 1,000,000 reserved, 420,000 left.",
       earlier_rounds: "From Ledgerly: Pre series A SAFE, $500,000 raised, closed 3 Mar 2026. 2 SAFEs, $750,000 in SAFEs and notes.",
     });
+  });
+
+  it("names only starter items the data room has", () => {
+    for (const k of Object.keys(CAP_TABLE_ITEMS)) expect(starterItem(`s_${k}`), k).toBeDefined();
   });
 
   it("says what to do with no cap table, and when it was read a moment ago, under the Cap table item only", () => {

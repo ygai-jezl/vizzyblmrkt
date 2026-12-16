@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { RoomView, afterAnswer, pickLabel } = await import("./RoomView");
+const { RoomView, afterAnswer, pickLabel, capLinesByItem } = await import("./RoomView");
 
 // The Room tab with Pick from Drive: what an admin and a member see under an item with a picked
 // file, and the Pick from Drive buttons. Made-up brand, people and files.
@@ -149,5 +149,16 @@ describe("an answer to a change on the Room tab", () => {
     // A refusal with no room keeps what the tab shows.
     expect(afterAnswer({ ok: false, error: "room_unreadable" }, null)).toEqual({ room: null, error: { text: ROOM_MESSAGES.room_unreadable, itemId: null } });
     expect(afterAnswer({ ok: true, room }, "s_cap_table")).toEqual({ room, error: null });
+  });
+});
+
+describe("the cap table's lines on the Room tab", () => {
+  it("sit under the starter item each names, and the tab draws none before the tool answers", () => {
+    expect(capLinesByItem({ cap_table: "From Ledgerly: 10,000,000 fully diluted.", option_pool: "From Ledgerly: 1,000,000 reserved." })).toEqual({
+      s_cap_table: "From Ledgerly: 10,000,000 fully diluted.",
+      s_option_pool: "From Ledgerly: 1,000,000 reserved.",
+    });
+    const html = renderToStaticMarkup(createElement(RoomView, { initial: roomView(null), granted: true, isAdmin: true, capTable: true }));
+    expect(html).not.toContain("From Ledgerly");
   });
 });

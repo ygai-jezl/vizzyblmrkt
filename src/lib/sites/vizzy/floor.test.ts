@@ -3,7 +3,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
 import { blockOf } from "../blocks/schema";
-import { applyFloor, foundWordForWord, holdsContact, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, type ModelPage, type Rewrite } from "./floor";
+import { applyFloor, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -92,6 +92,17 @@ describe("the small rules", () => {
     // A mark opened and never closed is someone speaking too; an inch mark isn't.
     expect(quotesSomeone("One plant a month. “Honestly the best thing I have bought")).toBe(true);
     expect(quotesSomeone('Pots from 12" across, all hand thrown')).toBe(false);
+    // One character in quotes is a label, and an apostrophe inside a word is not a quotation mark.
+    for (const ok of ['Rated "A" by every customer we have', "Tap “+” to add a plant to your box", 'Press "1" to hear about the box first', "Our rock ‘n’ roll cactus range is here now", "Our students' rooms get the brightest plants"]) {
+      expect(quotesSomeone(ok), ok).toBe(false);
+    }
+    // Straight single marks and German low marks are quotation marks too.
+    expect(quotesSomeone("One rare plant a month. 'Honestly the best thing I have bought all year,' says Jane.")).toBe(true);
+    expect(quotesSomeone("Die Box. ‚Ich liebe diese Box, jeden Monat neu‘")).toBe(true);
+    // A huge run of punctuation inside a quote is read quickly.
+    const started = Date.now();
+    quotesSomeone(`Plants monthly “a${"!".repeat(40_000)}a”`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it("reads numbers as written, without thousands commas", () => {
@@ -101,6 +112,16 @@ describe("the small rules", () => {
     expect(numbersIn("خصم ٢٠٪ و ١٢٬٣٤٥ و ٣٫٥ and 20％")).toEqual(["20%", "12345", "3.5", "20%"]);
     // French, German and full width styles read as the same value.
     expect(numbersIn("20 % und 20\u202F% und 1.000 und 1 000 und 3,5 und １，０００人 und ３．５kg")).toEqual(["20%", "20%", "1000", "1000", "3.5", "1000", "3.5"]);
+    // Arabic ٫ and full width ． are always the decimal point.
+    expect(numbersIn("٣٫٥٠٠ und ３．５００")).toEqual(["3.500", "3.500"]);
+  });
+
+  it("reads a space between numbers both ways, so two numbers stay two", () => {
+    const known = knownNumbers("Packs of 6 330ml cans. 4 500g bags. In 2024 120 people joined.");
+    expect(unsourcedNumbers("6 cans of 330ml, 4 bags of 500g, 120 people in 2024", known)).toEqual([]);
+    expect(unsourcedNumbers("packs of 6 330ml", known)).toEqual([]);
+    expect(unsourcedNumbers("Top 10 100% natural", knownNumbers("Top 10, and 100% natural"))).toEqual([]);
+    expect(unsourcedNumbers("7 330ml cans", known)).toEqual(["7330"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {

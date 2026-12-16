@@ -83,24 +83,34 @@ const NUMBERS = /\p{Nd}+(?:(?:[.,٫٬，．]|[ \u00A0\u202F](?=\p{Nd}{3}(?!\p{Nd
 const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()（）./\-‐‑‒–—―－ー]{5,}\p{Nd}/gu;
 // Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2026-04-01, 2024-2026.
 const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|\p{Nd}{4}[./-]\p{Nd}{1,2}[./-]\p{Nd}{1,2}|\p{Nd}{4}\s?[./\-–]\s?\p{Nd}{4})$/u;
-// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«, ‘…’, 「…」 and 『…』.
-const QUOTED_SPANS = /“(\S[^“”\n]*?\S)”|„(\S[^„“”\n]*?\S)[“”]|"(\S[^"\n]*?\S)"|«\s?(\S[^«»\n]*?\S)\s?»|»(\S[^«»\n]*?\S)«|‘(\S[^‘’\n]*?\S)’|「([^「」\n]+)」|『([^『』\n]+)』/gu;
+// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«, ‘…’,
+// ‚…‘, '…' (not an apostrophe inside a word), 「…」 and 『…』. One character counts too ("A", “+”).
+const QUOTED_SPANS =
+  /“(\S(?:[^“”\n]*?\S)?)”|„(\S(?:[^„“”\n]*?\S)?)[“”]|"(\S(?:[^"\n]*?\S)?)"|«\s?(\S(?:[^«»\n]*?\S)?)\s?»|»(\S(?:[^«»\n]*?\S)?)«|‘(\S(?:[^‘’\n]*?\S)?)’|‚(\S(?:[^‚‘’\n]*?\S)?)[‘’]|(?<![\p{L}\p{Nd}])'(\S(?:[^'\n]*?\S)?)'(?!\p{L})|「([^「」\n]+)」|『([^『』\n]+)』/gu;
 // Words in Japanese or Chinese script, counted by character as they have no spaces.
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 // A quotation long enough to say something: three words, or six characters in Japanese.
 const QUOTE_WORDS = 3;
 const QUOTE_CHARS = 6;
 const NONE: ReadonlySet<string> = new Set();
-// A limit no field reaches, to read a field whole.
-const UNCUT = 100_000;
 // Words as said, to find them in the sources: one space, lower case, one kind of apostrophe.
 const said = (s: string) => s.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
-// Punctuation and spaces around quoted words (¡…!, 「…！」), left out when they are looked for.
-const ends = (s: string) => s.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
+const QUOTE_LOOK = 280;
+const PUNCT_OR_SPACE = /[\s\p{P}]/u;
+/** Punctuation and spaces around quoted words (¡…!, 「…！」), left out when they are looked for; at most QUOTE_LOOK characters read. */
+function ends(s: string): string {
+  const c = [...s.slice(0, QUOTE_LOOK * 2)];
+  let a = 0;
+  let b = c.length;
+  while (a < b && PUNCT_OR_SPACE.test(c[a]!)) a++;
+  while (b > a && PUNCT_OR_SPACE.test(c[b - 1]!)) b--;
+  return c.slice(a, b).join("");
+}
 // An opening quotation mark left open: the words after it are someone speaking too. A straight mark
 // right after a digit is an inch mark (12" pots).
-const OPENERS = /[“„«‘「『]|(?<!\p{Nd})"/gu;
-const QUOTE_LOOK = 280;
+const OPENERS = /[“„«‘‚「『]|(?<!\p{Nd})"/gu;
+// How much of a field is read whole for a quote the limit cut off: far past any field's limit.
+const UNCUT = 4000;
 
 /** The bare web addresses a text holds, as written in lower case. */
 export function bareDomainsIn(text: string): string[] {
@@ -130,7 +140,7 @@ export function holdsContact(text: string): boolean {
 export function quotesSomeone(text: string, sources = ""): boolean {
   const known = said(sources);
   const unsourced = (words: string) => {
-    const inner = ends(said(words));
+    const inner = said(ends(words));
     const long = CJK.test(inner) ? [...inner].length >= QUOTE_CHARS : inner.split(" ").length >= QUOTE_WORDS;
     return long && !known.includes(inner);
   };
@@ -186,9 +196,30 @@ const normNumber = (n: string) =>
     .replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : asciiDigit(d)))
     .replace(/[ \u00A0\u202F]/g, "")
     .replace(/[٪％]/g, "%")
-    .replace(/[.,٫٬，．](?=\d{3}(?!\d))/g, "")
-    .replace(/[,٫٬，．]/g, ".")
+    .replace(/٬/g, "")
+    .replace(/[.,，](?=\d{3}(?!\d))/g, "")
+    .replace(/[,٫，．]/g, ".")
     .replace(/\.$/, "");
+
+// A space between digits in a number: 1 000 is one thousand, or two numbers (6 330ml).
+const DIGIT_SPACE = /[ \u00A0\u202F](?=\p{Nd})/u;
+
+/** A number as written, read both ways when a space could join two: 6 330 is 6330, and 6 and 330. */
+function readings(raw: string): { joined: string; parts: string[] } {
+  const parts = raw.split(DIGIT_SPACE);
+  return { joined: normNumber(raw), parts: parts.length > 1 ? parts.map(normNumber) : [] };
+}
+
+/** Every number the sources have, read both ways where a space could join two. */
+export function knownNumbers(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.match(NUMBERS) ?? []) {
+    const r = readings(raw);
+    out.add(r.joined);
+    for (const p of r.parts) out.add(p);
+  }
+  return out;
+}
 
 /** The numbers a text holds, as written without thousands commas. */
 export function numbersIn(text: string): string[] {
@@ -200,9 +231,12 @@ export function sourceText(s: PageSources): string {
   return [s.idea.name, s.idea.product, s.idea.hypothesis, s.idea.joinWords, s.brand.name, s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
 }
 
-/** Numbers in a field that the sources don't have. */
+/** Numbers in a field that the sources don't have, read either way where a space could join two. */
 export function unsourcedNumbers(text: string, known: ReadonlySet<string>): string[] {
-  return numbersIn(text).filter((n) => !known.has(n));
+  return (text.match(NUMBERS) ?? [])
+    .map(readings)
+    .filter((r) => !known.has(r.joined) && !(r.parts.length > 0 && r.parts.every((p) => known.has(p))))
+    .map((r) => r.joined);
 }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -239,7 +273,7 @@ function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["proble
  * the sources don't have or an AI tell, and a field still failing after it falls back.
  */
 export async function floorFields(fields: FloorField[], sources: PageSources, rewrite: Rewrite | null): Promise<{ texts: Record<string, string>; rewritten: string[]; fellBack: string[] }> {
-  const known = new Set(numbersIn(sourceText(sources)));
+  const known = knownNumbers(sourceText(sources));
   const own = ownDomains(sources);
   const everything = sourceText(sources);
   const texts: Record<string, string> = {};
@@ -268,7 +302,8 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   for (const ask of asks) {
     const f = fields.find((x) => x.key === ask.key)!;
     const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max, own) : null;
-    if (next && !quotesSomeone(next, everything) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+    const nextWhole = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, UNCUT, own) : "";
+    if (next && !quotesSomeone(next, everything) && !quotesSomeone(nextWhole, everything) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
       texts[f.key] = next;
       rewritten.push(f.key);
     } else {

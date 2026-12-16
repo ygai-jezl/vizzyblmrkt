@@ -66,7 +66,7 @@ const QUOTE_MIN = 20;
 // page language uses: “curly”, "straight", „German“, «French» and 「Japanese」.
 // Straight marks need words right inside them, so the words between two quoted words ("Starter" box
 // ... "Collector") are never taken for a quote.
-const QUOTED = /“([^“”\n]{20,280})”|"(\S[^"\n]{18,278}\S)"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/g;
+const QUOTED = /“([^“”\n]{20,280})”|"([\p{L}\p{Nd}][^"\n]{18,278}[^\s,(])"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/gu;
 // A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60
 // characters on the line. In a script without capitals (Arabic, Japanese) the name needs a comma, a
 // dash or a bracket before it, so the sentence running on after a quote isn't taken for one.
@@ -76,8 +76,36 @@ const NAME_WINDOW = 200;
 // The end of a sentence after a word: a full stop, ! or ? (؟ in Arabic) after two lower case or
 // uncased letters, but not after a title (Dr. Okafor, Mrs. Smith, Sra. García), or a Japanese 。.
 const SENTENCE_END = /(?<=\p{Ll}{2}|\p{Lo}{2})(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Sra|Srta|St|Mme|Mlle|Hr|Fr))[.!?؟](?:\s|$)|。/u;
-// A Japanese name ends at its honorific, or before は or が: what follows is the sentence (佐藤さんは語る).
-const JAPANESE_NAME_END = /^(.+?(?:さん|様|さま|氏|くん|ちゃん))(?=\p{Script=Hiragana})|^(\P{Script=Hiragana}+?)(?=[はが])/u;
+// Honorifics written in hiragana after a Japanese name (様 and 氏 are kanji, so part of the name already).
+const HONORIFICS = ["さん", "さま", "くん", "ちゃん"] as const;
+const ANY_HONORIFIC = /さん|様|さま|氏|くん|ちゃん/u;
+const HIRAGANA = /\p{Script=Hiragana}/u;
+
+/**
+ * A Japanese name as written: kanji, katakana and marks with their honorifics (鈴木さん・大阪). It may
+ * end before は or が and the sentence that follows (佐藤さんは語る), but not when another person is
+ * named after (田中さんが紹介してくれた佐藤さん), and not before の or any other word (佐藤さんのお母様
+ * is someone else): such a quote is never offered, as its name can't be told for sure.
+ */
+function japaneseName(name: string): string {
+  const chars = [...name];
+  let i = 0;
+  let out = "";
+  while (i < chars.length) {
+    if (!HIRAGANA.test(chars[i]!)) {
+      out += chars[i++];
+      continue;
+    }
+    const rest = chars.slice(i).join("");
+    const honorific = out ? HONORIFICS.find((h) => rest.startsWith(h)) : undefined;
+    if (!honorific) break;
+    out += honorific;
+    i += [...honorific].length;
+  }
+  const rest = chars.slice(i).join("");
+  if (!out || !rest) return out;
+  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(rest.slice(1)) ? out : "";
+}
 // An Arabic speech verb before the name (تقول ليلى): the name is what follows it.
 const ARABIC_SAYS = /^(?:تقول|يقول|قالت|قال|تضيف|يضيف|أضافت|أضاف)\s+/u;
 // Japanese written without spaces: a name is short, and never starts with hiragana, which starts a
@@ -99,10 +127,11 @@ function nameAfter(rest: string): string {
   const m = AFTER.exec(rest);
   if (!m) return "";
   let name = (m[1] ?? m[2] ?? "").split(SENTENCE_END)[0]!.trim().replace(/[.,;:،、]+$/, "").trim().replace(ARABIC_SAYS, "");
-  const japanese = JAPANESE_NAME_END.exec(name);
-  if (japanese) name = japanese[1] ?? japanese[2] ?? name;
+  if (JAPANESE.test(name) && !/\s/.test(name)) {
+    name = japaneseName(name);
+    if ([...name].length > JAPANESE_NAME_MAX) return "";
+  }
   if (name.split(/\s+/).length > 6) return "";
-  if (JAPANESE.test(name) && !/\s/.test(name) && (/^\p{Script=Hiragana}/u.test(name) || [...name].length > JAPANESE_NAME_MAX)) return "";
   if (name.length > BLOCK_LIMITS.quoteName) name = "";
   return name;
 }

@@ -96,6 +96,16 @@ describe("findQuotes", () => {
     expect(findQuotes(k).map((x) => x.name)).toEqual(["佐藤さん", "山田様", "ليلى"]);
   });
 
+  it("offers no Japanese quote whose name might be someone else", () => {
+    const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
+    const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
+    expect(findQuotes(k, 6)).toEqual([]);
+  });
+
+  it("never takes words between quoted words that start with punctuation for a quote", () => {
+    expect(findQuotes([passage("K1", 'Our "Starter", for beginners, and ("Collector") boxes ship monthly.')])).toEqual([]);
+  });
+
   it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {
     const k = [
       passage("K1", '"This box was seamless from start to finish, honestly." Jo'),

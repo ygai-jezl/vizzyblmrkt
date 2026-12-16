@@ -19,6 +19,7 @@ import { checkRetroHome, type RetroHome } from "./home";
 import { learningSignals, type LearningRead } from "./learning";
 import { candidates, entryLines, pickWeek, retroCardOf, RETRO_MAX_ROUNDS, roundForAction, type PickResult, type RetroCard } from "./pick";
 import { registryWeek } from "./registry";
+import { switchesWeek } from "./switches";
 import { checkEpisodesBefore, checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
 import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
@@ -576,6 +577,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     ...learning.signals,
     ...(repo && repoPath ? repoSignals({ repo, last: last?.repo ?? null, path: repoPath }) : []),
     ...registry.signals,
+    ...switchesWeek(utcDay(now)),
   ].map((s) => (workFailed ? { ...s, fires: false } : s));
 
   // --- Rests and follow ups need cells read again by id ---------------------------------------------

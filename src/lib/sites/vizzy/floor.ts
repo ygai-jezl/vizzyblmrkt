@@ -122,9 +122,15 @@ const SINGLE_LOOK = 1000;
 
 // A verb of saying after a name, in the page languages written with capitals (Jane said, Anna sagt).
 export const SAYS_WORDS: ReadonlySet<string> = new Set(
-  "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared sagt sagte erklärt erklärte erzählt erzählte meint meinte dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
+  "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared laughs laughed admits admitted jokes joked agrees agreed sagt sagte erklärt erklärte erzählt erzählte meint meinte lacht dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
 );
-const sayingWord = (s: string) => SAYS_WORDS.has((s.match(/^\S+/)?.[0] ?? "").replace(/[.,;:!?]+$/, "").toLowerCase());
+// Verbs of saying that are nouns too (our growers' notes, members' shared plots): never read as one after a plural.
+const NOUN_TOO = new Set(["notes", "noted", "shares", "shared"]);
+/** Whether words start with a verb of saying and then a name or the end of the sentence (seeds’ says Jane.). */
+const sayingThenName = (s: string) => {
+  const m = /^(\p{Ll}+)(?:\s+\p{Lu}|[.!?,]|\s*$)/u.exec(s);
+  return !!m && SAYS_WORDS.has(m[1]!) && !NOUN_TOO.has(m[1]!);
+};
 
 /**
  * Words in single quotation marks (‘…’, '…', ‚…‘), and the words after one left open, one at a time.
@@ -168,7 +174,7 @@ function* singleQuoted(text: string): Generator<string> {
     }
     if (close < 0 && first >= 0) {
       const next = c.slice(last + 2, last + 24).join("");
-      if (sayingWord(next)) close = last;
+      if (sayingThenName(next)) close = last;
       else if (!shortening) close = /^\p{Lu}/u.test(next) ? last : first;
     }
     if (shortening && close < 0) continue;

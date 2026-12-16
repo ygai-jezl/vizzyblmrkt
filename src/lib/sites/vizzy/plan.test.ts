@@ -100,8 +100,8 @@ describe("findQuotes", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
     expect(findQuotes(k, 6)).toEqual([]);
-    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ", "、田中が育てた苗について佐藤が語る。", "――田中さんが紹介したゆみが話す", "――田中さんかゆみさん", "――田中さんやゆみさん"].map((who, i) => passage(`T${i + 1}`, quote + who));
-    expect(findQuotes(titled, 10)).toEqual([]);
+    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ", "、田中が育てた苗について佐藤が語る。", "――田中さんが紹介したゆみが話す", "――田中さんかゆみさん", "――田中さんやゆみさん", "――田中さんが紹介したゆみが笑顔で話す", "、田中さんが紹介してくれた、ゆみが嬉しそうに語る。"].map((who, i) => passage(`T${i + 1}`, quote + who));
+    expect(findQuotes(titled, 12)).toEqual([]);
   });
 
   it("keeps a given name in hiragana before its honorific", () => {
@@ -131,6 +131,8 @@ describe("findQuotes", () => {
     expect(names).toEqual(["Jane", "Dr Okafor", "Anna", "Sra. de la Cruz, Sevilla", "Lena van Dijk"]);
     const clause = [" Jane, who shares her plot with her kids", " Sam, who writes about plants in Leeds", " Marie, qui raconte son balcon"].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school."${who}`)])[0]?.name);
     expect(clause).toEqual(["Jane", "Sam", "Marie"]);
+    const described = [" Jane, our head gardener, explains.", " Priya, a mum of two, says.", " Ella's mum says.", " Tom's dad told us.", " Marie, cliente depuis toujours, raconte.", " Jane Notes, Leeds"].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school,"${who}`)])[0]?.name);
+    expect(described).toEqual(["Jane, our head gardener", "Priya, a mum of two", "Ella's mum", "Tom's dad", "Marie, cliente depuis toujours", "Jane Notes, Leeds"]);
   });
 
   it("stops a Japanese name written with a space before the sentence after it", () => {

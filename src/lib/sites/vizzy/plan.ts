@@ -87,8 +87,9 @@ const KANA_NAME = /^[^のはがとにをでもへやか][^のはがとにを]{0,
 const ENDS_HONORIFIC = /(?:さん|さま|くん|ちゃん|様|氏)\s*$/u;
 // A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う, 説明する, 明かす, 答える, 続ける).
 const SAYS_END = /[語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
-// A second は or が naming someone: after a word in kanji or katakana, or right before the verb.
-const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[はが][語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
+// A second は or が naming someone: after a word in kanji or katakana (娘が), after a short word in
+// hiragana that follows a verb or a comma (紹介したゆみが, くれた、ゆみが), or right before the verb.
+const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[たる、]\p{Script=Hiragana}{1,4}[はが]|[はが][語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
 
 /**
  * A Japanese name as written: kanji, katakana, spaces and marks with their honorifics (鈴木さん・大阪,
@@ -129,13 +130,14 @@ function japaneseName(name: string): string {
 const RELATIVE = new Set(["who", "which", "qui", "que", "quien", "die", "der", "das"]);
 
 /**
- * A name in a script with capitals, cut before a verb of saying right after it (Jane said, Dr Okafor
- * explains), or before a clause about the person (Jane, who grows herbs).
+ * A name in a script with capitals, cut before a verb of saying after it (Jane said, Jane, our head
+ * gardener, explains), or before a clause about the person (Jane, who grows herbs).
  */
 function capitalisedName(name: string): string {
   const words = name.split(/\s+/);
   const bare = (w: string) => w.replace(/[.,;:!?]+$/, "").toLowerCase();
-  const at = words.findIndex((w, i) => i > 0 && ((SAYS_WORDS.has(bare(w)) && /^\p{Lu}/u.test(words[i - 1]!)) || (RELATIVE.has(bare(w)) && /,$/.test(words[i - 1]!))));
+  const saying = (w: string, i: number) => /^\p{Ll}/u.test(w) && SAYS_WORDS.has(bare(w)) && !RELATIVE.has(bare(words[i - 1]!));
+  const at = words.findIndex((w, i) => i > 0 && (saying(w, i) || (RELATIVE.has(bare(w)) && /,$/.test(words[i - 1]!))));
   return at < 0 ? name : words.slice(0, at).join(" ").replace(/[.,;:]+$/, "").trim();
 }
 // An Arabic speech verb before the name (تقول ليلى): the name is what follows it.

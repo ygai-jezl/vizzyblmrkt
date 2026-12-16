@@ -4,23 +4,28 @@ import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { freshCollect } from "@/lib/types/dataConnection";
 import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
+import { cartaManifest } from "@/lib/connectors/manifests/carta";
+import { roleRefusedMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { healthyAt } from "@/lib/connectors/health";
 import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { PLANNING } from "@/lib/connectors/testing/signals";
-import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
 import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { asksAboutMoney } from "./asks";
-import { CAP_TABLE_LIMIT, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, type CapTable } from "./read";
+import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
-import { CAP_TABLE_ITEMS, CAP_TABLE_WORDS, capDay, capMoney, capTableFigureLines, capTableLines } from "./words";
+import { CAP_TABLE_ITEMS, CAP_TABLE_WORDS, capDay, capMoney, capRoundWords, capTableFigureLines, capTableLines } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
-// The tool is never called: a fake read by use answers as the connector does. Every company, round
-// and number is made up, and so is the tool's name (Ledgerly).
+// The tool is never called: a fake read by use answers as the connector does, with the cap table
+// connector's own lists under a made-up name (Ledgerly). Every company, round and number is made up.
 
 const CONN = "dcn_cccccccccccccccccccc";
-const readOf = (stream: string, rows: UseRead["rows"], over: Partial<UseRead> = {}): UseRead => ({
+/** The cap table connector's own lists under a made-up name, so a list that failed names its part. */
+const ledgerly: ConnectorManifest = { ...parseManifest(cartaManifest), id: "ledgerly", name: "Ledgerly" };
+const manifestOf = (id: string) => (id === "ledgerly" ? ledgerly : null);
+const readOf = (stream: string, measures: readonly MeaningKey[], rows: UseRead["rows"], over: Partial<UseRead> = {}): UseRead => ({
   connectionId: CONN,
   connectorId: "ledgerly",
   connector: "Ledgerly",
@@ -30,53 +35,54 @@ const readOf = (stream: string, rows: UseRead["rows"], over: Partial<UseRead> = 
   rows,
   more: false,
   notes: [],
-  meanings: {},
+  meanings: Object.fromEntries(measures.map((k) => [k, MEANINGS[k]])),
   ...over,
 });
-const one = (r: UseRead): UseResult => ({ reads: [r], failed: [] });
 
-/** Each part's answer, by the first meaning it asks for. */
-const ANSWERS: Record<string, UseResult> = {
-  capFullyDiluted: one(readOf("totals", [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }])),
-  capAuthorizedShares: one(
-    readOf("classes", [
-      { keys: { day: "2021-03-01", shareClass: "Common" }, m: { capAuthorizedShares: 12_000_000 } },
-      { keys: { day: "2023-05-01", shareClass: "Seed Preferred" }, m: { capAuthorizedShares: 2_000_000 } },
-      { keys: { day: null, shareClass: "Series A Preferred" }, m: { capAuthorizedShares: 3_000_000 } },
-      { keys: { day: null, shareClass: "Founders" }, m: { capAuthorizedShares: 5_000_000 } },
-    ]),
-  ),
-  capPoolReserved: one(
-    readOf("pool", [
-      { keys: { day: "2031-01-01", plan: "2021 Plan" }, m: { capPoolReserved: 800_000, capPoolAvailable: 300_000 } },
-      { keys: { day: null, plan: "2024 Plan" }, m: { capPoolReserved: 200_000, capPoolAvailable: 120_000 } },
-    ]),
-  ),
-  capCashRaised: one(
-    readOf("rounds", [
-      { keys: { day: "2023-05-01", round: "Seed", kind: "priced", currency: "USD" }, m: { capCashRaised: 1_500_000 } },
-      { keys: { day: "2026-03-03", round: "Pre series A SAFE", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
-      { keys: { day: null, round: "Common", kind: "priced", currency: null }, m: { capCashRaised: null } },
-    ]),
-  ),
-  capPostMoney: one(readOf("values", [{ keys: { day: "2023-05-01", round: "Seed", kind: "priced", currency: "USD" }, m: { capPostMoney: 8_000_000 } }])),
-  capConvertiblesInvested: one(readOf("convertibles", [{ keys: { day: "2026-11-25", currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 2, capNotesOutstanding: 100_000 } }])),
+/** Each list's answer, as one read across them gives it, newest round first as the tool lists them. */
+const READS: Record<string, UseRead> = {
+  cap_totals: readOf("cap_totals", ["capFullyDiluted"], [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }]),
+  share_classes: readOf("share_classes", ["capAuthorizedShares"], [
+    { keys: { day: "2021-03-01", shareClass: "Common", stockType: "Common" }, m: { capAuthorizedShares: 12_000_000 } },
+    { keys: { day: "2023-05-01", shareClass: "Seed Preferred", stockType: "Preferred" }, m: { capAuthorizedShares: 2_000_000 } },
+    { keys: { day: null, shareClass: "Series A Preferred", stockType: "Preferred" }, m: { capAuthorizedShares: 3_000_000 } },
+    { keys: { day: null, shareClass: "Founders", stockType: "Common" }, m: { capAuthorizedShares: 5_000_000 } },
+  ]),
+  option_pool: readOf("option_pool", ["capPoolReserved", "capPoolAvailable"], [
+    { keys: { day: "2031-01-01", plan: "2021 Plan" }, m: { capPoolReserved: 800_000, capPoolAvailable: 300_000 } },
+    { keys: { day: null, plan: "2024 Plan" }, m: { capPoolReserved: 200_000, capPoolAvailable: 120_000 } },
+  ]),
+  rounds: readOf("rounds", ["capCashRaised"], [
+    { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
+    { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000 } },
+    { keys: { day: null, kind: "share_class", currency: null }, m: { capCashRaised: null } },
+  ]),
+  round_values: readOf("round_values", ["capPostMoney"], [
+    { keys: { day: "2026-03-03", kind: "note_block", currency: null }, m: { capPostMoney: null } },
+    { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capPostMoney: 8_000_000 } },
+  ]),
+  convertibles: readOf("convertibles", ["capConvertiblesInvested", "capNotesOutstanding", "capSafeCount"], [
+    { keys: { day: "2026-11-25", currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 2, capNotesOutstanding: 100_000 } },
+  ]),
 };
+const all = (): UseResult => ({ reads: Object.values(READS), failed: [] });
+/** Every list but one, which failed with this code. */
+const without = (stream: string, code: string): UseResult => ({ reads: Object.values(READS).filter((r) => r.stream !== stream), failed: [{ connectionId: CONN, code, stream }] });
 
 let db: FakeFirestore;
 let asks: Array<{ ctx: TenantContext; use: string; ask: UseAsk }>;
-let answers: Record<string, UseResult>;
+let answer: UseResult;
 const read = vi.fn(async (ctx: TenantContext, use: string, ask: UseAsk, _deps?: unknown) => {
   asks.push({ ctx, use, ask });
-  return answers[ask.measures[0]!] ?? { reads: [], failed: [] };
+  return answer;
 });
-const deps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, read: read as never, limited: async () => false, ...extra });
+const deps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, read: read as never, limited: async () => false, manifestOf, ...extra });
 
 beforeEach(() => {
   db = new FakeFirestore();
   __resetRateLimitState();
   asks = [];
-  answers = { ...ANSWERS };
+  answer = all();
   read.mockClear();
   vi.stubEnv("RAISE_KIT_ENABLED", "true");
   vi.stubEnv("CONNECTORS_ENABLED", "true");
@@ -95,21 +101,21 @@ describe("reading the cap table", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("asks for every part by meaning, by day, through the cap table use, as one of the brand's jobs", async () => {
+  it("asks once, across the tool's lists, for every number by meaning, by day, through the cap table use", async () => {
     const t = await readCapTable(ACME, deps());
     expect(t.state).toBe("read");
-    expect(asks.map((a) => a.ask.measures)).toEqual(Object.values(CAP_TABLE_PARTS));
-    for (const a of asks) {
-      expect(a.use).toBe(CAP_TABLE_USE);
-      expect(a.ctx).toBe(ACME);
-      expect(a.ask.by).toBe("day");
-      expect(a.ask.shape).toBeUndefined();
-      expect(a.ask.personal).toBeUndefined();
-    }
+    expect(read).toHaveBeenCalledTimes(1);
+    const [a] = asks;
+    expect(a!.use).toBe(CAP_TABLE_USE);
+    expect(a!.ctx).toBe(ACME);
+    expect(a!.ask).toMatchObject({ measures: CAP_TABLE_MEASURES, by: "day", across: true });
+    expect(a!.ask.shape).toBeUndefined();
+    expect(a!.ask.personal).toBeUndefined();
+    expect(CAP_TABLE_MEASURES).toEqual(Object.values(CAP_TABLE_PARTS).flat());
     expect(read.mock.calls[0]![3]).toMatchObject({ job: "raise_cap_table" });
   });
 
-  it("gives the totals, the pool across plans, the latest round with its post money, and the SAFEs and notes", async () => {
+  it("gives the totals, the pool across plans, the latest round by kind and day, and the SAFEs and notes", async () => {
     const t = await readCapTable(ACME, deps());
     if (t.state !== "read") throw new Error(t.state);
     expect(t).toMatchObject({ connector: "Ledgerly", connectionId: CONN, asOf: "2026-11-25", refused: {} });
@@ -117,66 +123,80 @@ describe("reading the cap table", () => {
       fullyDiluted: 10_000_000,
       shareClasses: 4,
       pool: { reserved: 1_000_000, available: 420_000 },
-      latestRound: { name: "Pre series A SAFE", closed: "2026-03-03", cashRaised: 500_000, currency: "USD", postMoney: null, postMoneyCurrency: null },
+      latestRound: { kind: "convertible", closed: "2026-03-03", cashRaised: 500_000, currency: "USD", postMoney: null, postMoneyCurrency: null },
       rounds: 3,
       convertibles: { invested: 750_000, currency: "USD", safes: 2, notesOutstanding: 100_000 },
     });
   });
 
-  it("matches a priced round to its post money by day and name", () => {
-    const seed = ANSWERS.capCashRaised!.reads[0]!.rows.slice(0, 1);
-    const f = capTableFigures({ rounds: readOf("rounds", seed), values: ANSWERS.capPostMoney!.reads[0] });
-    expect(f.latestRound).toEqual({ name: "Seed", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD", postMoney: 8_000_000, postMoneyCurrency: "USD" });
+  it("matches a priced round to its post money by day and kind, never by a name", () => {
+    const seed = READS.rounds!.rows.slice(1, 2);
+    const f = capTableFigures({ rounds: { ...READS.rounds!, rows: seed }, values: READS.round_values });
+    expect(f.latestRound).toEqual({ kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD", postMoney: 8_000_000, postMoneyCurrency: "USD" });
   });
 
   it("says there is no cap table when no connection gives one", async () => {
-    answers = {};
+    answer = { reads: [], failed: [] };
     expect(await readCapTable(ACME, deps())).toEqual({ state: "none" });
   });
 
   it("says busy and reads nothing over our own limit, counting each read once for the brand", async () => {
     expect(await readCapTable(ACME, deps({ limited: async () => true }))).toEqual({ state: "busy" });
     expect(read).not.toHaveBeenCalled();
-    const limitedDeps = { db, now: () => NOW, read: read as never };
+    const limitedDeps = { db, now: () => NOW, read: read as never, manifestOf };
     for (let i = 0; i < CAP_TABLE_LIMIT.burstLimit; i++) expect((await readCapTable(ACME, limitedDeps)).state).toBe("read");
     expect((await readCapTable(ACME, limitedDeps)).state).toBe("busy");
     // Another brand has its own count.
     expect((await readCapTable(FERNHILL, limitedDeps)).state).toBe("read");
   });
 
-  it("names the tool whose role refused one part, and still shows the rest", async () => {
-    answers.capPoolReserved = { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] };
+  it("stays under the tool's own limits: a whole read is about 11 requests, so our limit's reads fit its minute and its hour", () => {
+    const per = ledgerly.api.limits;
+    const REQUESTS_A_READ = 11;
+    expect(CAP_TABLE_LIMIT.burstLimit * REQUESTS_A_READ).toBeLessThanOrEqual(Math.min(per.connection.perMinute, per.brand.perMinute) * 0.6);
+    expect(CAP_TABLE_LIMIT.hourlyLimit * REQUESTS_A_READ).toBeLessThanOrEqual(Math.min(per.connection.perHour, per.brand.perHour) * 0.6);
+  });
+
+  it("says busy, never failed, when the tool turns the read away as busy", async () => {
+    for (const code of ["busy", "rate_limited"]) {
+      answer = { reads: [], failed: [{ connectionId: CONN, code }] };
+      expect(await readCapTable(ACME, deps())).toEqual({ state: "busy" });
+    }
+  });
+
+  it("names the tool whose role refused one list, and still shows the rest", async () => {
+    await seedConnection(ACME, CONN, "ledgerly");
+    answer = without("option_pool", "role_refused");
     const t = await readCapTable(ACME, deps());
     if (t.state !== "read") throw new Error(t.state);
     expect(t.refused).toEqual({ pool: "role_refused" });
     const lines = capTableLines(t);
-    expect(lines.option_pool).toBe("Your Ledgerly role can't see this. A Ledgerly admin can give you more access.");
+    expect(lines.option_pool).toBe(roleRefusedMessage("Ledgerly"));
     expect(lines.cap_table).toContain("10,000,000 fully diluted");
   });
 
   it("stops at a sign in that ended, in the tool's words, and names the tool when nothing was read", async () => {
-    answers.capAuthorizedShares = { reads: [], failed: [{ connectionId: CONN, code: "signin_again" }] };
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "signin_again" });
-    const ledgerly: ConnectorManifest = { ...parseManifest(testMcpManifest), id: "ledgerly", name: "Ledgerly", uses: ["vizzy.read", "equity.cap_table"] };
     await seedConnection(ACME, CONN, "ledgerly");
-    answers = Object.fromEntries(Object.keys(ANSWERS).map((k) => [k, { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] }]));
-    const t = await readCapTable(ACME, deps({ manifestOf: (id: string) => (id === "ledgerly" ? ledgerly : null) }));
+    answer = without("share_classes", "signin_again");
+    expect(await readCapTable(ACME, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "signin_again" });
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] };
+    const t = await readCapTable(ACME, deps());
     expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "role_refused" });
-    expect(capTableLines(t)).toEqual({ cap_table: "Your Ledgerly role can't see this. A Ledgerly admin can give you more access." });
-    expect(capTableLines({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toEqual({ cap_table: "Ledgerly needs you to sign in again." });
+    expect(capTableLines(t)).toEqual({ cap_table: roleRefusedMessage("Ledgerly") });
+    expect(capTableLines({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toEqual({ cap_table: signInAgainMessage("Ledgerly") });
   });
 
   it("puts a provider's failure codes in the Raise kit's words", () => {
     expect(capTableWhy("role_refused")).toBe("role_refused");
     for (const code of ["signin_again", "token_refused", "disconnected"]) expect(capTableWhy(code)).toBe("signin_again");
-    for (const code of ["network", "timeout", "busy", "bad_response"]) expect(capTableWhy(code)).toBe("failed");
+    for (const code of ["busy", "rate_limited"]) expect(capTableWhy(code)).toBe("busy");
+    for (const code of ["network", "timeout", "bad_response"]) expect(capTableWhy(code)).toBe("failed");
   });
 
   it("never reads another brand's connection", async () => {
-    const ledgerly: ConnectorManifest = { ...parseManifest(testMcpManifest), id: "ledgerly", name: "Ledgerly", uses: ["vizzy.read", "equity.cap_table"] };
     await seedConnection(FERNHILL, CONN, "ledgerly");
     const { readByUse } = await import("@/lib/connectors/byUse");
-    const t = await readCapTable(ACME, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf: (id: string) => (id === "ledgerly" ? ledgerly : null) });
+    const t = await readCapTable(ACME, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf });
     expect(t).toEqual({ state: "none" });
   });
 
@@ -194,12 +214,14 @@ describe("the cap table's words", () => {
     t = await readCapTable(ACME, deps());
   });
 
-  it("gives one line under each of the three items, from the tool by name", () => {
+  it("gives one line under each of the three items, from the tool by name, each round by its kind and day", () => {
     expect(capTableLines(t)).toEqual({
       cap_table: "From Ledgerly: 10,000,000 fully diluted, 4 share classes. Add Ledgerly's export as the file.",
       option_pool: "From Ledgerly: 1,000,000 reserved, 420,000 left.",
-      earlier_rounds: "From Ledgerly: Pre series A SAFE, $500,000 raised, closed 3 Mar 2026. 2 SAFEs, $750,000 in SAFEs and notes.",
+      earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised. 2 SAFEs, $750,000 in SAFEs and notes.",
     });
+    expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
+    expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");
   });
 
   it("names only starter items the data room has", () => {
@@ -215,7 +237,7 @@ describe("the cap table's words", () => {
   it("offers figures labelled with the tool and the day, in the company's currency", () => {
     const lines = capTableFigureLines(t);
     expect(lines).toContain("Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)");
-    expect(lines).toContain("Cash raised in Pre series A SAFE: $500,000, closed 3 Mar 2026 (from Ledgerly, as of 25 Nov)");
+    expect(lines).toContain("Cash raised in the SAFEs or notes of 3 Mar 2026: $500,000 (from Ledgerly, as of 25 Nov)");
     expect(lines).toContain("Notes outstanding: $100,000 (from Ledgerly, as of 25 Nov)");
     expect(capTableFigureLines({ state: "none" })).toEqual([]);
   });

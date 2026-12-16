@@ -1,7 +1,7 @@
 import { roleRefusedMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { formatMoney, formatNumber } from "@/lib/raise/docs/text";
 import { CURRENCIES, type Currency } from "@/lib/raise/docs/types";
-import type { CapTable, CapTablePart, CapTableWhy } from "./read";
+import type { CapRound, CapTable, CapTablePart, CapTableWhy } from "./read";
 
 /**
  * What the cap table says in the Raise kit, in the team's words. The tool's name comes from the
@@ -47,12 +47,29 @@ export const CAP_TABLE_WORDS = {
   asOf: (tool: string, day: string) => `from ${tool || "your cap table tool"}, as of ${capAsOf(day)}`,
 } as const;
 
-/** What a refusal says: the tool's role, a sign in to do again, or anything else. */
+/** What a refusal says: the tool's role, a sign in to do again, the tool busy, or anything else. */
 export function capWhyWords(why: CapTableWhy, tool: string): string {
   if (why === "role_refused") return roleRefusedMessage(tool || "cap table tool");
   if (why === "signin_again") return signInAgainMessage(tool || "Your cap table tool");
+  if (why === "busy") return CAP_TABLE_WORDS.busy;
   return CAP_TABLE_WORDS.failed(tool);
 }
+
+const KIND_WORDS = { priced: "Priced round", convertible: "SAFEs or notes" } as const;
+
+/** A round by its kind and the day it closed, never a name: "Priced round, 3 Mar 2026". */
+export function capRoundWords(r: Pick<CapRound, "kind" | "closed">): string {
+  const day = capDay(r.closed);
+  const kind = r.kind ? KIND_WORDS[r.kind] : "Latest round";
+  return day ? `${kind}, ${day}` : kind;
+}
+
+/** The same round inside a sentence: "the priced round of 3 Mar 2026". */
+const roundIn = (r: Pick<CapRound, "kind" | "closed">) => {
+  const day = capDay(r.closed);
+  const kind = r.kind ? KIND_WORDS[r.kind].replace(/^Priced/, "priced") : "latest round";
+  return `the ${kind}${day ? ` of ${day}` : ""}`;
+};
 
 /** The data room's starter items that show the cap table, each with the parts its line reads. */
 export const CAP_TABLE_ITEMS = {
@@ -87,16 +104,10 @@ export function capTableLines(t: CapTable): CapTableLines {
   out.option_pool = poolParts.length ? `${from}: ${poolParts.join(", ")}.` : (refusal("option_pool") ?? undefined);
 
   const r = f.latestRound;
-  const roundWords = r
-    ? [
-        r.name ?? "The latest round",
-        r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised` : null,
-        r.postMoney !== null ? `${capMoney(r.postMoney, r.postMoneyCurrency)} post money` : null,
-        r.closed ? `closed ${capDay(r.closed)}` : null,
-      ]
-        .filter(Boolean)
-        .join(", ")
-    : null;
+  const roundFigures = r
+    ? [r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised` : null, r.postMoney !== null ? `${capMoney(r.postMoney, r.postMoneyCurrency)} post money` : null].filter(Boolean)
+    : [];
+  const roundWords = r ? [capRoundWords(r), ...roundFigures].join(", ") : null;
   const c = f.convertibles;
   const convWords = c
     ? [c.safes !== null ? plural(c.safes, "SAFE", "SAFEs") : null, c.invested !== null ? `${capMoney(c.invested, c.currency)} in SAFEs and notes` : null].filter(Boolean).join(", ")
@@ -124,9 +135,8 @@ export function capTableFigureLines(t: CapTable): string[] {
   if (f.pool?.available != null) out.push(`Option pool left: ${count(f.pool.available)}`);
   const r = f.latestRound;
   if (r) {
-    const name = r.name ?? "the latest round";
-    if (r.cashRaised !== null) out.push(`Cash raised in ${name}: ${capMoney(r.cashRaised, r.currency)}${r.closed ? `, closed ${capDay(r.closed)}` : ""}`);
-    if (r.postMoney !== null) out.push(`Post money valuation after ${name}: ${capMoney(r.postMoney, r.postMoneyCurrency)}`);
+    if (r.cashRaised !== null) out.push(`Cash raised in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
+    if (r.postMoney !== null) out.push(`Post money valuation after ${roundIn(r)}: ${capMoney(r.postMoney, r.postMoneyCurrency)}`);
   }
   if (f.rounds) out.push(`Rounds and blocks on the cap table: ${count(f.rounds)}`);
   const c = f.convertibles;

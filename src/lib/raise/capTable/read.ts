@@ -9,28 +9,36 @@ import { isRaiseCapTableEnabled } from "./flags";
 
 /**
  * The brand's cap table totals for the Raise kit (RAISE_CAP_TABLE_ENABLED), read live through the
- * equity.cap_table use (readByUse, ADR-0019) when the Room tab or an application opens, and never
- * kept: nothing here writes to the room, an item, an application or anywhere else. The Raise kit
- * never names the tool: every number is asked for by meaning, and the tool's name comes from the
- * connection (the connector's own name), for "From Carta" lines.
+ * equity.cap_table use (readByUse, ADR-0019) when the Room tab or an application asks, and never
+ * kept by this read: nothing here writes to the room, an item, an application or anywhere else. The
+ * Raise kit never names the tool: every number is asked for by meaning, and the tool's name comes
+ * from the connection (the connector's own name), for "From Carta" lines.
  *
- * - One read is six reads by use at once, one for each part (CAP_TABLE_PARTS), from the brand's
- *   connections that give the cap table and feed planning (members and Vizzy may both read them).
- *   With several, the first that answered is used, the same one for every part.
+ * - One read is one read by use across the tool's lists (UseAsk.across): one session with the tool
+ *   and one outcome on the connection's health, from the brand's connections that give the cap
+ *   table and feed planning (members and Vizzy may both read them). With several, the first that
+ *   answered is used.
  * - Our own limit (CAP_TABLE_LIMIT) stops a brand opening the tab over and over from reading its
- *   tool each time: a read over it says busy and reads nothing.
- * - A part the tool's role refused says so on its own (the tool's roles can hide one list but not
- *   another); a sign in that ended stops the whole read, since nothing else can be read until a
+ *   tool each time: a read over it says busy and reads nothing. So does the tool's own: a read it
+ *   turns away as busy says busy too, never that it failed.
+ * - A list the tool's role refused says so on its own part (the tool's roles can hide one list but
+ *   not another); a sign in that ended stops the whole read, since nothing else can be read until a
  *   person signs in again.
- * - Rows are read by the keys the stream joins on (day) and its own key names (round, currency).
+ * - Rows are read by the keys the stream joins on (day) and its own key names (kind, currency,
+ *   plan). A round is its kind and the day it closed, never a name.
  */
 
 export const CAP_TABLE_USE = "equity.cap_table" as const;
 
-/** Our own limit on a brand's cap table reads: each one is six calls to its tool. */
+/**
+ * Our own limit on a brand's cap table reads. A whole read is one session with the tool, about 11
+ * requests (opening it, a call for each list and its next page, closing it), and the cap table tool
+ * allows 120 a minute and 1,800 an hour for a connection: 6 reads a minute and 60 an hour stay well
+ * under both, with room left for Vizzy's own reads in the chat.
+ */
 export const CAP_TABLE_LIMIT: RateLimitConfig = { prefix: "raise_cap_table", burstLimit: 6, hourlyLimit: 60 };
 
-/** The parts read, each by the meanings it needs: every part is one read by use. */
+/** The parts read, each by the first meaning its list gives: every part is one of the tool's lists. */
 export const CAP_TABLE_PARTS = {
   totals: ["capFullyDiluted"],
   classes: ["capAuthorizedShares"],
@@ -42,12 +50,18 @@ export const CAP_TABLE_PARTS = {
 export type CapTablePart = keyof typeof CAP_TABLE_PARTS;
 const PARTS = Object.keys(CAP_TABLE_PARTS) as CapTablePart[];
 
-/** The most rows asked of each part: share classes, plans and rounds are each a short list. */
+/** Every number one read asks for, by meaning, across the tool's lists. */
+export const CAP_TABLE_MEASURES: readonly MeaningKey[] = PARTS.flatMap((p) => CAP_TABLE_PARTS[p]);
+
+/** The most rows asked of each list: share classes, plans and rounds are each a short list. */
 const ROWS = 100;
 
-/** The latest round the tool lists: its name, the day it closed, the cash it raised and its post money valuation, each in its own currency. */
+/** A round's kind, as the tool gives it: a priced round, or a block of SAFEs or notes. */
+export type CapRoundKind = "priced" | "convertible" | null;
+
+/** The latest round the tool lists: its kind, the day it closed, the cash it raised and its post money valuation, each in its own currency. */
 export interface CapRound {
-  name: string | null;
+  kind: CapRoundKind;
   closed: string | null;
   cashRaised: number | null;
   currency: string | null;
@@ -67,8 +81,8 @@ export interface CapTableFigures {
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
 }
 
-/** Why a read, or one part of it, gave nothing: the tool's role can't see it, the sign in ended, or anything else. */
-export type CapTableWhy = "role_refused" | "signin_again" | "failed";
+/** Why a read, or one part of it, gave nothing: the tool's role can't see it, the sign in ended, the tool is busy, or anything else. */
+export type CapTableWhy = "role_refused" | "signin_again" | "busy" | "failed";
 
 export type CapTable =
   | { state: "off" }
@@ -101,10 +115,12 @@ export interface CapTableDeps {
 }
 
 const SIGN_IN_CODES: ReadonlySet<string> = new Set(["signin_again", "token_refused", "signin_refused", "disconnected", "secret_unopenable"]);
+const BUSY_CODES: ReadonlySet<string> = new Set(["busy", "rate_limited"]);
 
 /** A failure's code in the Raise kit's words. Pure. */
 export function capTableWhy(code: string): CapTableWhy {
   if (code === "role_refused") return "role_refused";
+  if (BUSY_CODES.has(code)) return "busy";
   return SIGN_IN_CODES.has(code) ? "signin_again" : "failed";
 }
 
@@ -117,19 +133,27 @@ const sumOf = (vals: Array<number | null>): number | null => {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayOf = (v: string | null | undefined): string | null => (typeof v === "string" && DAY.test(v.slice(0, 10)) ? v.slice(0, 10) : null);
 
+/** The tool's kind of round in the Raise kit's words: share_class is a priced round, note_block a block of SAFEs or notes. */
+export function capRoundKind(kind: string | null | undefined): CapRoundKind {
+  if (kind === "share_class") return "priced";
+  if (kind === "note_block") return "convertible";
+  return null;
+}
+
+/** Rows by the day they closed, oldest first; rows with no day are left out. */
+const byDay = (rows: UseRead["rows"]) => rows.filter((r) => dayOf(r.keys.day)).sort((a, b) => dayOf(a.keys.day)!.localeCompare(dayOf(b.keys.day)!));
+
 /** The figures from each part's read of one connection. Pure. */
 export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>): CapTableFigures {
   const totals = reads.totals?.rows ?? [];
   const fullyDiluted = num([...totals].reverse().find((r) => num(r.m.capFullyDiluted) !== null)?.m.capFullyDiluted);
   const pool = reads.pool ? { reserved: sumOf(reads.pool.rows.map((r) => num(r.m.capPoolReserved))), available: sumOf(reads.pool.rows.map((r) => num(r.m.capPoolAvailable))) } : null;
-  // Rounds come oldest first, rows with no day after: the latest is the last with a day.
   const rounds = reads.rounds?.rows ?? [];
-  const dated = rounds.filter((r) => dayOf(r.keys.day));
-  const last = dated[dated.length - 1] ?? null;
-  const value = last ? (reads.values?.rows ?? []).find((v) => dayOf(v.keys.day) === dayOf(last.keys.day) && (v.keys.round ?? null) === (last.keys.round ?? null)) : undefined;
+  const last = byDay(rounds).at(-1) ?? null;
+  const value = last ? (reads.values?.rows ?? []).find((v) => dayOf(v.keys.day) === dayOf(last.keys.day) && (v.keys.kind ?? null) === (last.keys.kind ?? null)) : undefined;
   const latestRound: CapRound | null = last
     ? {
-        name: text(last.keys.round),
+        kind: capRoundKind(last.keys.kind),
         closed: dayOf(last.keys.day),
         cashRaised: num(last.m.capCashRaised),
         currency: text(last.keys.currency),
@@ -150,11 +174,27 @@ export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>): 
   };
 }
 
-/** The names of the brand's connections that give the cap table, by id: only to say which tool refused, never read otherwise. */
-async function namesOf(ctx: TenantContext, deps: CapTableDeps): Promise<Map<string, string>> {
+/** The part one of the tool's lists gives, by the meanings it reads. */
+const partOf = (meanings: readonly string[]): CapTablePart | null => PARTS.find((p) => CAP_TABLE_PARTS[p].some((k) => meanings.includes(k))) ?? null;
+
+interface CapConnection {
+  id: string;
+  name: string;
+  /** The meanings each of its lists reads, by the list's name: to say which part a list that failed was. */
+  lists: Map<string, readonly string[]>;
+}
+
+/** The brand's connections that give the cap table, by id: only to say which tool and which part refused, never read otherwise. */
+async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<Map<string, CapConnection>> {
   const manifestOf = deps.manifestOf ?? getConnector;
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 50, select: ["tenantId", "connectorId", "account", "grants"] });
-  return new Map(rows.filter((c) => givesUse(c, CAP_TABLE_USE, manifestOf)).map((c) => [c.id, manifestOf(c.connectorId)?.name ?? ""] as const));
+  const out = new Map<string, CapConnection>();
+  for (const c of rows) {
+    const m = manifestOf(c.connectorId);
+    if (!m || !givesUse(c, CAP_TABLE_USE, () => m)) continue;
+    out.set(c.id, { id: c.id, name: m.name, lists: new Map(m.produces.map((p) => [p.stream, p.measures] as const)) });
+  }
+  return out;
 }
 
 /** The brand's cap table now, for the Room tab or an application. Never kept. */
@@ -164,39 +204,39 @@ export async function readCapTable(ctx: TenantContext, deps: CapTableDeps = {}):
   if (await limited(ctx).catch(() => true)) return { state: "busy" };
   const read = deps.read ?? readByUse;
   const useDeps: UseDeps = { ...deps.connectors, db: deps.db, job: "raise_cap_table", ...(deps.manifestOf ? { manifestOf: deps.manifestOf } : {}), ...(deps.now ? { now: deps.now() } : {}) };
-  const results = await Promise.all(
-    PARTS.map((part) =>
-      read(ctx, CAP_TABLE_USE, { measures: CAP_TABLE_PARTS[part], by: "day", period: "last_90_days", limit: ROWS }, useDeps).catch((): UseResult => ({ reads: [], failed: [] })),
-    ),
+  const r = await read(ctx, CAP_TABLE_USE, { measures: CAP_TABLE_MEASURES, by: "day", period: "last_7_days", limit: ROWS, across: true }, useDeps).catch(
+    (): UseResult => ({ reads: [], failed: [] }),
   );
-  const byPart = new Map(PARTS.map((p, i) => [p, results[i]!] as const));
-  // The connection used: the first that answered any part, in the parts' order.
-  const answered = results.flatMap((r) => r.reads.map((x) => x.connectionId))[0];
+  // The connection used: the first that answered any list.
+  const answered = r.reads[0]?.connectionId;
   if (!answered) {
-    const failures = results.flatMap((r) => r.failed);
-    if (!failures.length) return { state: "none" };
-    const names = await namesOf(ctx, deps).catch(() => new Map<string, string>());
-    const whys = failures.map((f) => capTableWhy(f.code));
+    if (!r.failed.length) return { state: "none" };
+    const whys = r.failed.map((f) => capTableWhy(f.code));
+    if (whys.every((w) => w === "busy")) return { state: "busy" };
+    const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());
     const why: CapTableWhy = whys.includes("signin_again") ? "signin_again" : whys.every((w) => w === "role_refused") ? "role_refused" : "failed";
-    return { state: "unread", connector: names.get(failures[0]!.connectionId) ?? "", why };
+    return { state: "unread", connector: conns.get(r.failed[0]!.connectionId)?.name ?? "", why };
   }
   const reads: Partial<Record<CapTablePart, UseRead>> = {};
   const refused: Partial<Record<CapTablePart, CapTableWhy>> = {};
   let connector = "";
-  for (const part of PARTS) {
-    const r = byPart.get(part)!;
-    const got = r.reads.find((x) => x.connectionId === answered);
-    if (got) {
-      reads[part] = got;
-      connector ||= got.connector;
-      continue;
+  for (const got of r.reads) {
+    if (got.connectionId !== answered) continue;
+    connector ||= got.connector;
+    const part = partOf(Object.keys(got.meanings));
+    if (part && !reads[part]) reads[part] = got;
+  }
+  const failed = r.failed.filter((f) => f.connectionId === answered);
+  if (failed.length) {
+    const lists = (await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).get(answered)?.lists ?? new Map<string, readonly string[]>();
+    for (const f of failed) {
+      const part = f.stream ? partOf(lists.get(f.stream) ?? []) : null;
+      if (part && !reads[part]) refused[part] = capTableWhy(f.code);
     }
-    const failed = r.failed.find((f) => f.connectionId === answered);
-    if (failed) refused[part] = capTableWhy(failed.code);
   }
   // A sign in that ended mid read: nothing more can be read until a person signs in again.
   if (Object.values(refused).includes("signin_again")) return { state: "unread", connector, why: "signin_again" };
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
-  const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((r) => dayOf(r.keys.day)).find(Boolean);
+  const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
   return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads), refused };
 }

@@ -62,7 +62,9 @@ auth: {
   `hooks.accounts: "mcp.accounts"`. The brand picks one, and `noun` is what the screens call it
   (`account` when left out). Every stream's `mcp.fill` then fills `account`, a stream can't
   have `detail`, and `verify` can't name a `currency`: those calls can't name the account picked.
-  `verify` can't name an `account` either: the account comes from the accounts tool.
+  `verify` can't name an `account` either: the account comes from the accounts tool. When the tool
+  lists other kinds of account too, and marks the ones the connector reads by a prefix on the id,
+  `idPrefix` keeps only those, each without the prefix, as the vendor's tools take them.
 - `remove`: one sentence on where the brand removes YouGrow at the vendor, shown on Disconnect.
 - A connector that signs in to its MCP server lists that method alone: never beside `oauth_pkce`
   (Sign in with Google), since the start route chooses the sign in by connector.

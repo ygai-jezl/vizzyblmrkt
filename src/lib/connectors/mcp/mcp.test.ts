@@ -4,7 +4,8 @@ import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, mcpMethod, parseManifest } from "../manifest";
 import { fakeMcpServer, MCP_TEST_URL as URL_, testMcpManifest, toolCalls } from "../testing/mcpServer";
 import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, toolRefusal } from "./client";
-import { mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
+import { mcpAccounts, mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
+import { testMcpOAuthManifest } from "../testing/oauthServer";
 import { callArgs, dayOf, instantOf, jsonIn, keyText, ownPage, streamRows, valueAt } from "./result";
 
 /**
@@ -139,6 +140,52 @@ describe("mcp.verify", () => {
   it("reads structured content, and JSON a server wrapped in words", async () => {
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, structured: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, wrap: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
+  });
+});
+
+describe("an accounts tool that lists other kinds of account too (idPrefix)", () => {
+  // A made-up sign in whose accounts tool lists companies and funds, the companies' ids marked "company:".
+  const method = testMcpOAuthManifest.connect[0]!;
+  const prefixed = parseManifest({
+    ...testMcpOAuthManifest,
+    connect: [{ ...method, auth: { ...method.auth, accounts: { ...method.auth.accounts, idPrefix: "company:" } } }],
+  });
+  const listed = {
+    companies: [
+      { id: "company:101", name: "One Ltd" },
+      { id: "fund:7", name: "A Fund" },
+      { id: "company:202", name: "Two Ltd" },
+      { id: "company:", name: "No id" },
+      { id: "other company:9", name: "Not at the start" },
+      { id: 303, name: "A number" },
+    ],
+  };
+  const tools = { ...TOOLS, list_companies: () => listed };
+  const at = (account: string) => ({ ...input(account), manifest: prefixed });
+
+  it("lists only ids with the prefix, each without it, kept as text", async () => {
+    expect(await mcpAccounts(at(""), depsOf(fakeMcpServer({ tools }).transport))).toEqual({
+      ok: true,
+      accounts: [
+        { id: "101", label: "One Ltd", detail: null },
+        { id: "202", label: "Two Ltd", detail: null },
+      ],
+      more: false,
+    });
+  });
+
+  it("checks a saved pick against the ids without the prefix, and takes the only one by itself", async () => {
+    expect(await mcpVerify(at("202"), depsOf(fakeMcpServer({ tools }).transport))).toEqual({ ok: true, account: "202", label: "Two Ltd" });
+    expect(await mcpVerify(at("company:202"), depsOf(fakeMcpServer({ tools }).transport))).toMatchObject({ ok: false, code: "account_refused" });
+    expect(await mcpVerify(at("7"), depsOf(fakeMcpServer({ tools }).transport))).toMatchObject({ ok: false, code: "account_refused" });
+    const one = { ...TOOLS, list_companies: () => ({ companies: [{ id: "fund:7", name: "A Fund" }, { id: "company:101", name: "One Ltd" }] }) };
+    expect(await mcpVerify(at(""), depsOf(fakeMcpServer({ tools: one }).transport))).toEqual({ ok: true, account: "101", label: "One Ltd" });
+  });
+
+  it("is refused when it isn't a short prefix", () => {
+    for (const idPrefix of ["", "has space", "x".repeat(41)]) {
+      expect(() => parseManifest({ ...testMcpOAuthManifest, connect: [{ ...method, auth: { ...method.auth, accounts: { ...method.auth.accounts, idPrefix } } }] }), idPrefix).toThrow();
+    }
   });
 });
 

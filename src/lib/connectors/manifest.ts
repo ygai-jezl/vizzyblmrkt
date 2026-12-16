@@ -384,7 +384,9 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  *   else a client metadata document, else registration on the spot.
  * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
  *   lists them, where its rows are, each one's id and name, and what the vendor calls one (`noun`,
- *   lower case, such as company; account when left out), for the screens' words. With one, it is picked by itself;
+ *   lower case, such as company; account when left out), for the screens' words. `idPrefix`, when
+ *   the tool lists other kinds of account too and marks the ones a connector reads by a prefix on
+ *   the id: only ids with it are listed, each without it, as the vendor's tools take them. With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
  *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
  *   connector has no detail calls (they send only the row's key).
@@ -398,7 +400,15 @@ const McpOAuthSchema = z
     issuer: HttpsUrl,
     client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
     accounts: z
-      .object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional(), noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional() })
+      .object({
+        tool: ToolName,
+        args: McpArgs.optional(),
+        rows: JsonPath,
+        id: JsonPath,
+        idPrefix: z.string().regex(/^[A-Za-z0-9_.:-]{1,40}$/, "a short prefix such as account_id:").optional(),
+        label: JsonPath.optional(),
+        noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional(),
+      })
       .strict()
       .optional(),
     remove: Copy(200),

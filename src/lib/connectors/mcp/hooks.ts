@@ -87,7 +87,8 @@ const MAX_ACCOUNTS = 200;
 /**
  * Every account a sign in can read, from its accounts tool: each by its exact id (one line) and its
  * name, and which ids the tool gave as numbers, so calls fill those as numbers. The whole list, so
- * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS.
+ * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS. With the
+ * manifest's idPrefix, only ids that start with it are accounts, each kept without it.
  */
 async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string> } | HookFailure> {
   const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
@@ -99,7 +100,9 @@ async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accou
   const numbers = new Set<string>();
   for (const row of rows) {
     const raw = valueAt(row, spec.id);
-    const id = keyText(raw);
+    const listed = keyText(raw);
+    if (spec.idPrefix && !listed?.startsWith(spec.idPrefix)) continue;
+    const id = spec.idPrefix ? listed!.slice(spec.idPrefix.length).trim() : listed;
     if (!id || id.length > 200 || seen.has(id)) continue;
     seen.add(id);
     if (typeof raw === "number" && Number.isSafeInteger(raw)) numbers.add(id);

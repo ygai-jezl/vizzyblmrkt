@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, LayoutTemplate, Workflow } from "lucide-react";
 import { LookSample } from "@/components/admin/brand-kit/LookCard";
@@ -44,7 +44,7 @@ export function CanvasCard({ card }: { card: CanvasCardData }) {
                 </span>
               ) : null}
             </div>
-            <div className="text-xs text-neutral-400">{card.note ?? "Draft — nothing sends until you publish."}</div>
+            <div className="text-xs text-neutral-400">{card.note ?? "Draft: nothing sends until you publish."}</div>
           </div>
         </div>
         <OpenLink card={card} />
@@ -88,12 +88,19 @@ function tokensOf(key: string, p: CardLookPreview): PageTokens {
 function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoice }) {
   const shell = useShell();
   const [picked, setPicked] = useState(choice.looks[0]!.key);
-  const [asked, setAsked] = useState(false);
+  // Pressed, then Vizzy's turn running: the card waits. When the turn ends it opens again, so a
+  // refusal (too many asks, a write that failed) never leaves it stuck on Asked Vizzy.
+  const [phase, setPhase] = useState<"idle" | "sent" | "running">("idle");
   const busy = shell?.chat.isLoading ?? false;
+  useEffect(() => {
+    if (phase === "sent" && busy) setPhase("running");
+    if (phase === "running" && !busy) setPhase("idle");
+  }, [phase, busy]);
+  const asked = phase !== "idle";
   const write = () => {
     const words = choiceAsk(choice, picked);
     if (!shell || !words) return;
-    setAsked(true);
+    setPhase("sent");
     shell.ask(words);
   };
   return (

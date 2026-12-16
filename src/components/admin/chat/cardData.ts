@@ -24,7 +24,7 @@ export interface CanvasCardData {
   url: string;
   stats: CardStat[];
   warnings: number;
-  /** The line under the stats; the card says "Draft — nothing sends until you publish." without it. */
+  /** The line under the stats; the card says "Draft: nothing sends until you publish." without it. */
   note?: string;
   /** The link's label; "Open canvas" without it. */
   cta?: string;
@@ -220,13 +220,11 @@ export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boo
 }
 
 /**
- * What an open page editor does when Vizzy saves: nothing for another idea's page or a plan (which
- * saves nothing), take Vizzy's draft when nothing waits to save, or say so when the person has
- * changes on their way, so their words are never replaced.
+ * Whether an open page editor reads its page again when Vizzy answers: for this idea's page and
+ * not a plan, which saves nothing. The editor then decides from the page itself (SitePageView).
  */
-export function editorHears(card: Pick<CanvasCardData, "kind" | "id" | "choice">, campaignId: string, allSaved: boolean): "ignore" | "adopt" | "tell" {
-  if (card.kind !== "site_page" || card.id !== campaignId || card.choice) return "ignore";
-  return allSaved ? "adopt" : "tell";
+export function editorHears(card: Pick<CanvasCardData, "kind" | "id" | "choice">, campaignId: string): boolean {
+  return card.kind === "site_page" && card.id === campaignId && !card.choice;
 }
 
 /** Who hears about the cards one chat saves; `add` returns the unsubscribe. */

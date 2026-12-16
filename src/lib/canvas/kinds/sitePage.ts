@@ -159,7 +159,7 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
   const req = parsed.data;
   const campaignId = req.scope?.campaignId ?? req.campaignId;
   if (!campaignId) return refused(400, "invalid_input", ["scope.campaignId: the idea whose page this is"]);
-  // A draft is written in a look the person picked from the plan, never one Vizzy chose alone.
+  // A draft is written in a look someone named: the one picked on the plan, or asked for in the chat.
   if (req.mode === "write" && !req.look) return refused(400, "invalid_input", ["look: one of the plan's looks"]);
   if (req.mode === "change" && !req.block && !req.look) return refused(400, "invalid_input", ["block or look: what to change"]);
   if (req.mode === "change" && req.block && !req.ask) return refused(400, "invalid_input", ["ask: what should change in the block"]);

@@ -96,17 +96,24 @@ export function SitePageView({
   const draft = history.present;
   const conflict = autosave.state.status === "conflict";
 
-  // Vizzy saved this idea's page from the chat (VIZZY_SITES_ENABLED): its draft is shown when
-  // nothing waits to save; with changes on their way, a line says so and the person's words stay.
+  // Vizzy answered about this idea's page in the chat (VIZZY_SITES_ENABLED). The editor reads the
+  // page again and does nothing when the draft is the one it has (the same look, the same words).
+  // It shows Vizzy's draft only when nothing waits to save and no publish or restore is open or on
+  // its way; otherwise a line says so, the person's words stay, and Publish still refuses a draft
+  // they haven't seen.
   const subscribe = useShell()?.onCanvasSaved ?? null;
   const saveStateRef = useRef(autosave.state);
   saveStateRef.current = autosave.state;
+  const holdRef = useRef(false);
+  holdRef.current = dialog !== null || busy;
   const adoptRef = useRef<() => Promise<void>>(async () => undefined);
   adoptRef.current = async () => {
+    const base = saveStateRef.current.updatedAt;
     const res = await fetch(api, { cache: "no-store" }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { page?: View | null } | null;
     if (!res?.ok || !out?.page) return;
-    if (!isAllSaved(saveStateRef.current)) {
+    if (out.page.updatedAt === saveStateRef.current.updatedAt) return;
+    if (holdRef.current || !isAllSaved(saveStateRef.current) || saveStateRef.current.updatedAt !== base) {
       setNotice(EDITOR_WORDS.waiting);
       return;
     }
@@ -118,9 +125,7 @@ export function SitePageView({
   useEffect(() => {
     if (!subscribe) return;
     return subscribe((card) => {
-      const what = editorHears(card, initial.campaignId, isAllSaved(saveStateRef.current));
-      if (what === "tell") setNotice(EDITOR_WORDS.waiting);
-      if (what === "adopt") void adoptRef.current();
+      if (editorHears(card, initial.campaignId)) void adoptRef.current();
     });
   }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost

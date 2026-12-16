@@ -137,8 +137,10 @@ export function contextEnvelope(
      */
     raiseApplications?: string | null;
     /**
-     * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" so a chat
-     * that had it loses it. Campaign Ops plans, writes and changes pages only on "1".
+     * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" without the
+     * grant so a chat that had it loses it. Nothing while the switch is off, as "" would tell Vizzy the
+     * plan leaves pages out: a chat that had "1" keeps the tools, and the route answers unavailable.
+     * Campaign Ops plans, writes and changes pages only on "1".
      */
     sitePages?: string | null;
     /**

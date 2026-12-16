@@ -198,10 +198,9 @@ describe("an open page editor and Vizzy's saves", () => {
   });
 
   it("takes Vizzy's draft only for its own idea, never a plan, and only with nothing waiting to save", () => {
-    expect(editorHears({ kind: "site_page", id: "box" }, "box", true)).toBe("adopt");
-    expect(editorHears({ kind: "site_page", id: "box" }, "box", false)).toBe("tell");
-    expect(editorHears({ kind: "site_page", id: "other" }, "box", true)).toBe("ignore");
-    expect(editorHears({ kind: "journey", id: "box" }, "box", true)).toBe("ignore");
-    expect(editorHears({ kind: "site_page", id: "box", choice: { idea: "Box", looks: [], replaces: false } }, "box", true)).toBe("ignore");
+    expect(editorHears({ kind: "site_page", id: "box" }, "box")).toBe(true);
+    expect(editorHears({ kind: "site_page", id: "other" }, "box")).toBe(false);
+    expect(editorHears({ kind: "journey", id: "box" }, "box")).toBe(false);
+    expect(editorHears({ kind: "site_page", id: "box", choice: { idea: "Box", looks: [], replaces: false } }, "box")).toBe(false);
   });
 });

@@ -69,9 +69,26 @@ describe("changeIdeaPage", () => {
   it("puts quotes in from knowledge by id, keeps ones already on the page, and drops unknown ids", async () => {
     const db = await world();
     await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "add the calathea quote" }, deps(db, gen({ proof: ["Q1", "Q9"] })));
-    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "Tester calls, March" }]);
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
     await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "keep it" }, deps(db, gen({ proof: ["C1"] })));
     expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "proof").quotes).toHaveLength(1);
+  });
+
+  it("keeps a field the model left empty, and the person's line breaks when the words are the same", async () => {
+    const db = await world();
+    const before = (await getSitePage(A, "box", { db }))!;
+    const typed = { ...before.draft, blocks: before.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, lede: "Care notes with every plant.\nPots go back free." } : b)) };
+    await saveSitePageDraft(A, "box", typed, { db, tenant, nowMs: NOW - 2000, expectUpdatedAt: before.updatedAt });
+    const hero = blockOf(typed, "hero");
+    // The same words on one line, and nothing else: nothing to save, nothing to charge.
+    counts.countMade.mockClear();
+    const same = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "tidy it" }, deps(db, gen({ eyebrow: hero.eyebrow, heading: hero.heading, lede: "Care notes with every plant. Pots go back free.", button: hero.button })));
+    expect(same).toMatchObject({ ok: true, value: { changed: false } });
+    expect(counts.countMade).not.toHaveBeenCalled();
+    // A new heading with every other field left empty: only the heading changes.
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "a shorter heading" }, deps(db, gen({ eyebrow: "", heading: "Rare plants, monthly", lede: "", button: "" })));
+    expect(r).toMatchObject({ ok: true, value: { changed: true } });
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero")).toMatchObject({ heading: "Rare plants, monthly", lede: "Care notes with every plant.\nPots go back free.", button: hero.button, eyebrow: hero.eyebrow });
   });
 
   it("changes the look with no model call, and says when nothing changed", async () => {

@@ -314,6 +314,37 @@ describe("signing in", () => {
     expect(denied.done).toMatchObject({ ok: false, reason: "provider_denied" });
   });
 
+  it("sends the vendor only an opaque nonce as the state, and keeps the signed state in the attempt's cookie", async () => {
+    const s = server();
+    const one = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    const two = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
+    if (!one.ok || !two.ok) throw new Error("not started");
+    const nonce = new URL(one.value.url).searchParams.get("state") ?? "";
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(one.value.url).not.toContain(A.tenantId);
+    expect(one.value.url).not.toContain(adminA.uid);
+    const [cookieNonce, verifier, ...signed] = one.value.cookie.value.split(".");
+    expect(cookieNonce).toBe(nonce);
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(signed.join(".")).not.toBe("");
+    expect(one.value.url).not.toContain(signed.join("."));
+
+    const query = s.approve(one.value.url);
+    const back = (value: string) => finishMcpSignIn(A, adminA, { connectorId: M.id, query, cookieHeader: `${one.value.cookie.name}=${value}` }, deps(s));
+    // Another attempt's signed state, or a changed one, in this attempt's cookie.
+    const [, , ...otherSigned] = two.value.cookie.value.split(".");
+    expect(await back(`${nonce}.${verifier}.${otherSigned.join(".")}`)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await back(`${nonce}.${verifier}.${signed.join(".")}x`)).toMatchObject({ ok: false, reason: "bad_state" });
+    expect(await back(`${nonce}.${verifier}`)).toMatchObject({ ok: false, reason: "bad_state" });
+    // A state that isn't a nonce is refused before any cookie is read.
+    const signedQuery = new URLSearchParams(query);
+    signedQuery.set("state", signed.join("."));
+    expect(await finishMcpSignIn(A, adminA, { connectorId: M.id, query: signedQuery, cookieHeader: `${one.value.cookie.name}=${one.value.cookie.value}` }, deps(s)))
+      .toMatchObject({ ok: false, reason: "bad_state", cookieName: null });
+    // The real cookie still finishes the sign in.
+    expect(await back(one.value.cookie.value)).toMatchObject({ ok: true });
+  });
+
   it("is refused while its switch is off, and isn't offered", async () => {
     vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
     expect(await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(server()))).toMatchObject({ ok: false, status: 400, error: "method_not_supported" });

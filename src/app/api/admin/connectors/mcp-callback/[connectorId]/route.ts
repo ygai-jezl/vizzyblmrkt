@@ -15,9 +15,10 @@ export const dynamic = "force-dynamic";
  * Where a vendor's authorization server sends the browser back after a sign in to one connector's
  * MCP server (ADR-0046). Each connector has its own address, which its client lists as its only
  * redirect address, so a code meant for one connector's sign in never lands in another's. The
- * redirect is cross-site, so there is no origin check here: the signed state (which must name this
- * address's connector), this attempt's cookie (path scoped to this address), the single use server
- * record, the admin match, the issuer and PKCE do that job (src/lib/connectors/oauth/signIn.ts).
+ * redirect is cross-site, so there is no origin check here: the state the vendor hands back is only
+ * the attempt's random nonce, and this attempt's cookie (path scoped to this address) holds the
+ * signed state, which must name this address's connector. The cookie, the single use server record,
+ * the admin match, the issuer and PKCE do that job (src/lib/connectors/oauth/signIn.ts).
  * Admins only. Every answer is a redirect into the app by path (never built from the request's
  * host), with no code or token in it, and clears this attempt's cookie when the state names it.
  */

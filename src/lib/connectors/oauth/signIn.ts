@@ -57,6 +57,9 @@ export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
 /** A scope name safe for a log line: letters, digits and _ . : / - only, up to 100 characters. */
 const SCOPE_NAME = /^[A-Za-z0-9_.:/-]{1,100}$/;
 
+/** An attempt's nonce, as the start makes it: 32 random bytes in base64url. */
+const NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
+
 /** A URL's path, or "" when it isn't one. */
 function pathOf(url: string): string {
   try {
@@ -138,13 +141,15 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   const nonce = randomBytes(32).toString("base64url");
   const { verifier, challenge } = generatePkce();
   await createConnectionState(ctx, { id: stateIdOf(nonce), connectorId: m.id, uid: actor.uid, connectionId, oauth: grant, createdAt: now.toISOString() }, deps.db);
-  const state = signConnectorState({ t: ctx.tenantId, c: m.id, n: nonce, u: actor.uid, ts: now.getTime() });
+  // The vendor sees only the nonce, an opaque random value: the signed state with the brand and the
+  // admin goes in this attempt's own cookie, which is sent only to this connector's callback.
+  const signed = signConnectorState({ t: ctx.tenantId, c: m.id, n: nonce, u: actor.uid, ts: now.getTime() });
   const url = new URL(found.value.server.authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", grant.clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   if (method.auth.scopes.length) url.searchParams.set("scope", method.auth.scopes.join(" "));
-  url.searchParams.set("state", state);
+  url.searchParams.set("state", nonce);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("resource", grant.resource);
@@ -153,7 +158,7 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     status: 200,
     value: {
       url: url.toString(),
-      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}`, path: callbackPath, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
+      cookie: { name: stateCookieName(nonce), value: `${nonce}.${verifier}.${signed}`, path: callbackPath, maxAge: COOKIE_MAX_AGE_SEC, secure: origin.startsWith("https:"), httpOnly: true, sameSite: "lax" },
     },
   };
 }
@@ -163,9 +168,11 @@ export type FinishedMcpSignIn =
   | { ok: false; reason: SignInReason; connectorId: string | null; cookieName: string | null };
 
 /**
- * Finish a sign in where the vendor sent the browser back to `connectorId`'s callback. Checks, in
- * order: the signed state, that it names this callback's connector, its brand, its admin, its age,
- * the browser's cookie, the server's own answer, the connector, then claims the server record once,
+ * Finish a sign in where the vendor sent the browser back to `connectorId`'s callback. The state on
+ * the way back is the attempt's nonce only; this browser's cookie for it holds the nonce, the PKCE
+ * verifier and the signed state. Checks, in order: the nonce, the cookie, the signed state in it
+ * (the same nonce, this callback's connector, its brand, its admin, its age), the switch, the
+ * server's own answer, the connector, then claims the server record once,
  * then the issuer named in the callback (or its absence); only then swaps the code,
  * checks the scopes and the refresh token, runs the verify tool and saves. Never throws for a
  * refusal; each comes back as a reason.
@@ -177,9 +184,16 @@ export async function finishMcpSignIn(
   deps: McpSignInDeps = {},
 ): Promise<FinishedMcpSignIn> {
   const now = deps.now ?? new Date();
-  const state = readState(input.query.get("state"));
-  if (!state) return { ok: false, reason: "bad_state", connectorId: null, cookieName: null };
-  const cookieName = stateCookieName(state.n);
+  const nonce = input.query.get("state") ?? "";
+  if (!NONCE_RE.test(nonce)) return { ok: false, reason: "bad_state", connectorId: null, cookieName: null };
+  const cookieName = stateCookieName(nonce);
+  // The cookie: nonce, verifier (each 43 base64url characters, no dots) and the signed state.
+  const cookie = cookieValue(input.cookieHeader, cookieName) ?? "";
+  const [cookieNonce = "", verifier = "", ...rest] = cookie.split(".");
+  const here = knownConnector(input.connectorId) ? input.connectorId : null;
+  if (!verifier || !sameText(cookieNonce, nonce)) return { ok: false, reason: "wrong_browser", connectorId: here, cookieName };
+  const state = readState(rest.join("."));
+  if (!state || !sameText(state.n, nonce)) return { ok: false, reason: "bad_state", connectorId: null, cookieName };
   const connectorId = knownConnector(state.c) ? state.c : null;
   const fail = (reason: SignInReason): FinishedMcpSignIn => ({ ok: false, reason, connectorId, cookieName });
 
@@ -191,12 +205,6 @@ export async function finishMcpSignIn(
   if (!uid || !can(actor, "connect")) return fail("forbidden");
   if (!sameText(state.u, uid)) return fail("wrong_admin");
   if (now.getTime() - state.ts > STATE_VALID_MS || state.ts - now.getTime() > FUTURE_SKEW_MS) return fail("state_expired");
-
-  const cookie = cookieValue(input.cookieHeader, cookieName) ?? "";
-  const dot = cookie.indexOf(".");
-  const cookieNonce = dot > 0 ? cookie.slice(0, dot) : "";
-  const verifier = dot > 0 ? cookie.slice(dot + 1) : "";
-  if (!verifier || !sameText(cookieNonce, state.n)) return fail("wrong_browser");
 
   const stateId = stateIdOf(state.n);
   if (!isMcpOAuthEnabled()) return fail("connector_off");

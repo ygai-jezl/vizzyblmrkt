@@ -46,7 +46,10 @@ vendor by hand.
    ("YouGrow for Acme"), in the document and in registration, so a vendor's consent screen says
    which connector a sign in is for.
 4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
-   state, the browser cookie, the single use state record and PKCE. The state record also keeps
+   state, the browser cookie, the single use state record and PKCE, with one change: the vendor is
+   sent only the attempt's random nonce as `state`, and the signed state (which carries the brand
+   and the admin) rides in this attempt's own cookie, sent only to its connector's callback, so no
+   brand id or admin id reaches a vendor. Google's flow is unchanged. The state record also keeps
    what discovery found and the redirect address it used, so the code is swapped only at the token
    endpoint the sign in started with, with that same redirect address. Against a mix-up (a hostile
    server for one connector sending the person on to an honest vendor's server, hoping that

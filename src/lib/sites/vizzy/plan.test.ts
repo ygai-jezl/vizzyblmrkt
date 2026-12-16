@@ -112,8 +112,8 @@ describe("findQuotes", () => {
     expect(says).toEqual(["佐藤さん", "佐藤さん", "佐藤さん"]);
     const hiraganaWords = ["、佐藤さんは笑いながら話す。", "、佐藤さんははにかみながら語った。", "、佐藤さんは、はじめての苗に驚いたと話す。", "、佐藤さんは、娘が喜んでいると話す。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
     expect(hiraganaWords).toEqual(["佐藤さん", "佐藤さん", "佐藤さん", undefined]);
-    const ordinary = ["、佐藤さんは、苗を育てるのが楽しいと話す。", "、佐藤さんは、それが一番の楽しみだと話す。", "、佐藤さんは、みんなが喜んでくれると話す。", "、佐藤さんは、子どもたちが喜んでいると話す。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
-    expect(ordinary).toEqual(["佐藤さん", "佐藤さん", "佐藤さん", "佐藤さん"]);
+    const ordinary = ["、佐藤さんは、苗を育てるのが楽しいと話す。", "、佐藤さんは、それが一番の楽しみだと話す。", "、佐藤さんは、みんなが喜んでくれると話す。", "、佐藤さんは、子どもたちが喜んでいると話す。", "、佐藤さんは、自分で作ったものは格別だと語る。", "、佐藤さんは、苗が届いたときは驚いたと話す。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
+    expect(ordinary).toEqual(["佐藤さん", "佐藤さん", "佐藤さん", "佐藤さん", "佐藤さん", undefined]);
   });
 
   it("keeps who said it as written when no verb of saying follows", () => {

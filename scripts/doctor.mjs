@@ -28,7 +28,7 @@ import {
   rest,
   secretNames,
 } from "./selfhost/cloud.mjs";
-import { entryMap, parseEntries } from "./selfhost/envfile.mjs";
+import { apphostingDoc, entryMap } from "./selfhost/envfile.mjs";
 import { switchOnIn } from "../src/lib/switches/expand.mjs";
 import { checkBudget, STEP_OUTPUT_LIMIT } from "./config/apphosting-budget.mjs";
 import { mergeApphosting } from "./config/apphosting-merge.mjs";
@@ -249,17 +249,6 @@ const CLOUD_CHECKS = [
   },
 ];
 
-/** A settings file's text as the parsed document the App Hosting merge takes (env entries only). */
-function settingsDoc(text) {
-  return {
-    env: parseEntries(text).map((e) => ({
-      variable: e.name,
-      ...(e.secret !== undefined ? { secret: e.secret } : { value: e.value ?? "" }),
-      ...(e.availability.length ? { availability: e.availability } : {}),
-    })),
-  };
-}
-
 /**
  * The settings the next build gets (apphosting.yaml with this file merged over it) stay within the
  * size App Hosting can hand to a rollout, with room to spare: past 51,200 bytes it deploys with no
@@ -267,9 +256,9 @@ function settingsDoc(text) {
  */
 function settingsSizeCheck(envText) {
   const basePath = join(REPO_ROOT, "apphosting.yaml");
-  const base = existsSync(basePath) ? settingsDoc(readFileSync(basePath, "utf8")) : { env: [] };
+  const base = existsSync(basePath) ? apphostingDoc(readFileSync(basePath, "utf8")) : { env: [] };
   const known = listedSwitches(REPO_ROOT).map((s) => s.name);
-  const r = checkBudget(mergeApphosting(base, settingsDoc(envText)), known, { envName: cloudEnv });
+  const r = checkBudget(mergeApphosting(base, apphostingDoc(envText)), known, { envName: cloudEnv });
   const size = `about ${r.bytes.toLocaleString("en-GB")} bytes, ${Math.round((r.bytes / STEP_OUTPUT_LIMIT) * 100)}% of the ${STEP_OUTPUT_LIMIT.toLocaleString("en-GB")} App Hosting can hand to a rollout`;
   if (!r.problems.length) return pass("settings-size", `Settings for the next build: ${size}`);
   return problem("settings-size", "fail", `apphosting.${cloudEnv}.yaml (${size}): ${r.problems.join(" ")}`, `npm run switches:pack -- apphosting.${cloudEnv}.yaml, then npm run check:settings -- --env ${cloudEnv}`);

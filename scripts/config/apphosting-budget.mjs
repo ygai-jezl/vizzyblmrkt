@@ -59,7 +59,6 @@ export function yamlScalar(s, indent = 4) {
     !s.includes(": ") &&
     !s.endsWith(":") &&
     !s.includes(" #") &&
-    // eslint-disable-next-line no-control-regex
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
   if (plainAllowed || (/^[-?:]/.test(s) && s.length > 1 && !/^[-?:]\s/.test(s) && !s.includes(": ") && !s.includes(" #") && !/^\s|\s$/.test(s))) return s;
   return `'${s.replace(/'/g, "''")}'`;

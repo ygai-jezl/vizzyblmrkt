@@ -28,17 +28,20 @@ export const valueEntry = (name, value, availability = RUNTIME) => ({ name, valu
 /** A secret entry (the secret's name in Secret Manager, never its value). */
 export const secretEntry = (name, secret, availability = RUNTIME) => ({ name, secret, availability });
 
+/** A YAML scalar's value: quoted or plain, with a trailing comment dropped. */
 function unquote(raw) {
   const s = raw.trim();
-  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+  const double = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(s);
+  if (double) {
     try {
-      return JSON.parse(s);
+      return JSON.parse(`"${double[1]}"`);
     } catch {
-      return s.slice(1, -1);
+      return double[1];
     }
   }
-  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) return s.slice(1, -1).replace(/''/g, "'");
-  return s.replace(/\s+#.*$/, "");
+  const single = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(s);
+  if (single) return single[1].replace(/''/g, "'");
+  return s.replace(/(^|\s+)#.*$/, "");
 }
 
 /**
@@ -103,7 +106,7 @@ export function parseEntries(text) {
       }
       endBlock();
     }
-    const start = line.match(/^(\s*)-\s+variable:\s*(\S+)\s*$/);
+    const start = line.match(/^(\s*)-\s+variable:\s*(\S+)\s*(?:#.*)?$/);
     if (start) {
       close(i);
       current = { name: unquote(start[2]), availability: [], start: i, end: i + 1 };
@@ -125,7 +128,7 @@ export function parseEntries(text) {
       if (kv[2] === "secret") current.secret = unquote(kv[3]);
       continue;
     }
-    const item = line.match(/^\s+-\s+([A-Z]+)\s*$/);
+    const item = line.match(/^\s+-\s+([A-Z]+)\s*(?:#.*)?$/);
     if (item && inAvailability) {
       current.availability.push(item[1]);
       continue;
@@ -134,6 +137,37 @@ export function parseEntries(text) {
   }
   close(lines.length);
   return out;
+}
+
+/**
+ * A settings file's text as the parsed document App Hosting merges (`{ runConfig, env }`, as
+ * scripts/config/apphosting-merge.mjs takes it): runConfig's plain values and every env entry.
+ * Node built-ins only, for checks that run before npm install (the doctor, a deployment's sync).
+ * @param {string} text
+ * @returns {{ runConfig: Record<string, unknown>, env: Array<Record<string, unknown>> }}
+ */
+export function apphostingDoc(text) {
+  /** @type {Record<string, unknown>} */
+  const runConfig = {};
+  let inRunConfig = false;
+  for (const line of String(text).split("\n")) {
+    if (/^runConfig:\s*(#.*)?$/.test(line)) {
+      inRunConfig = true;
+      continue;
+    }
+    if (/^\S/.test(line)) inRunConfig = false;
+    const kv = inRunConfig ? /^ {2}([A-Za-z]+):\s*(.*)$/.exec(line) : null;
+    if (!kv) continue;
+    const raw = unquote(kv[2]);
+    if (raw === "") continue;
+    runConfig[kv[1]] = /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw === "true" ? true : raw === "false" ? false : raw === "null" ? null : raw;
+  }
+  const env = parseEntries(text).map((e) => ({
+    variable: e.name,
+    ...(e.secret !== undefined ? { secret: e.secret } : { value: e.value ?? "" }),
+    ...(e.availability.length ? { availability: e.availability } : {}),
+  }));
+  return { runConfig, env };
 }
 
 /** The entries as a Map by name (the last one wins, as in App Hosting). */

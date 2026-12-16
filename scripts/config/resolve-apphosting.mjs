@@ -7,7 +7,6 @@
 //   node scripts/config/resolve-apphosting.mjs --env prod --compare main
 //   node scripts/config/resolve-apphosting.mjs --env prod --overlay ../deploy/apphosting.prod.yaml \
 //     --compare-files 956de68:apphosting.yaml 956de68:apphosting.prod.yaml --classify
-//   node scripts/config/resolve-apphosting.mjs --env prod --budget     (npm run check:settings -- --env prod)
 //
 // Options:
 //   --env <name>       required. The overlay is apphosting.<name>.yaml (none if it doesn't exist).
@@ -24,9 +23,6 @@
 //   --expand           show SWITCHES_ON as the switches it turns on (ADR-0047), each a "true"
 //                      entry, on both sides of a compare. So a file whose switches moved into
 //                      SWITCHES_ON compares equal to the one before.
-//   --budget           check the size App Hosting can hand to a rollout: the published config
-//                      under 80% of 51,200 bytes, SWITCHES_ON under 32 KB and naming only
-//                      switches, and no switch both listed and held off. Exits 1 on a problem.
 //
 // Any file can be a path or <git ref>:<path in the repository>, e.g. 956de68:apphosting.yaml.
 // A compare exits 1 when anything (anything real, with --classify) differs, 0 when nothing
@@ -37,7 +33,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { checkBudget, STEP_OUTPUT_LIMIT } from "./apphosting-budget.mjs";
 import { classifyChanges, diffResolved, expandResolved, formatDiff, formatResolved, mergeApphosting, toJson } from "./apphosting-merge.mjs";
 import { codeFeatureSwitches, listedSwitches } from "./feature-switches.mjs";
 
@@ -48,14 +43,14 @@ function usage(message) {
   if (message) process.stderr.write(`${message}\n\n`);
   process.stderr.write(
     "Usage: node scripts/config/resolve-apphosting.mjs --env <name> [--base apphosting.yaml] [--overlay apphosting.<name>.yaml|none]\n" +
-      "         [--json] [--expand] [--compare <git ref> | --compare-files <base> <overlay|none>] [--classify] | [--budget]\n" +
+      "         [--json] [--expand] [--compare <git ref> | --compare-files <base> <overlay|none>] [--classify]\n" +
       "Any file can be a path or <git ref>:<path>.\n",
   );
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const opts = { env: null, base: null, overlay: null, json: false, compare: null, compareFiles: null, classify: false, expand: false, budget: false };
+  const opts = { env: null, base: null, overlay: null, json: false, compare: null, compareFiles: null, classify: false, expand: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -70,7 +65,6 @@ function parseArgs(argv) {
     else if (arg === "--compare-files") opts.compareFiles = { base: next(), overlay: next() };
     else if (arg === "--classify") opts.classify = true;
     else if (arg === "--expand") opts.expand = true;
-    else if (arg === "--budget") opts.budget = true;
     else if (arg === "--json") opts.json = true;
     else if (arg === "--help" || arg === "-h") usage();
     else usage(`Unknown option: ${arg}`);
@@ -79,7 +73,6 @@ function parseArgs(argv) {
   if (!/^[A-Za-z0-9_-]+$/.test(opts.env)) usage(`--env ${opts.env} is not a valid environment name.`);
   if (opts.compare && opts.compareFiles) usage("Use --compare or --compare-files, not both.");
   if (opts.classify && !opts.compare && !opts.compareFiles) usage("--classify needs --compare or --compare-files.");
-  if (opts.budget && (opts.compare || opts.compareFiles || opts.expand)) usage("--budget checks one side as App Hosting publishes it: leave out --compare and --expand.");
   return opts;
 }
 
@@ -166,26 +159,6 @@ function switchNames() {
   return listedSwitches(repoRoot).map((s) => s.name);
 }
 
-/** --budget: one side as App Hosting publishes it, against the limits. Exits 1 on a problem. */
-function budget(opts, side) {
-  const result = checkBudget(side.resolved, switchNames(), { envName: side.overlayFile ? opts.env : null });
-  if (opts.json) {
-    process.stdout.write(`${JSON.stringify({ environment: opts.env, files: describe(side), ...result }, null, 2)}\n`);
-    process.exit(result.problems.length ? 1 : 0);
-  }
-  const n = (x) => x.toLocaleString("en-GB");
-  const lines = [
-    `--env ${opts.env}: ${describe(side)}`,
-    `Published config: about ${n(result.bytes)} bytes in ${result.entries} entries, ${Math.round((result.bytes / STEP_OUTPUT_LIMIT) * 100)}% of the ${n(STEP_OUTPUT_LIMIT)} App Hosting can hand to a rollout (budget ${n(result.budget)}).`,
-    `SWITCHES_ON: ${result.listNames} switches, ${n(result.listBytes)} bytes.`,
-    ...result.notes.map((x) => `Note: ${x}`),
-    ...result.problems.map((x) => `Problem: ${x}`),
-    result.problems.length ? `${result.problems.length} problem(s).` : "Within budget.",
-  ];
-  process.stdout.write(`${lines.join("\n")}\n`);
-  process.exit(result.problems.length ? 1 : 0);
-}
-
 /** A short name for one side of a compare, for the report. */
 function describe(side) {
   const name = (f) => (f && isAbsolute(f) && f.startsWith(`${repoRoot}/`) ? relative(repoRoot, f) : f);
@@ -195,7 +168,6 @@ function describe(side) {
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const now = resolveWith(readSpec, { base: opts.base, overlay: opts.overlay }, opts.env, "now", opts.expand);
-  if (opts.budget) return budget(opts, now);
 
   if (!opts.compare && !opts.compareFiles) {
     if (opts.json) {

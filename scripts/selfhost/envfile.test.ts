@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { addMissing, coreSections, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, switchesEntry, switchNames, switchOn, turnOnSwitches, valueEntry } from "./envfile.mjs";
+import { addMissing, apphostingDoc, coreSections, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, switchesEntry, switchNames, switchOn, turnOnSwitches, valueEntry } from "./envfile.mjs";
 import { parseSwitchList } from "../../src/lib/switches/expand.mjs";
 import { KEPT_OFF, RUNTIME_ROLES, switchesForAddon } from "./spec.mjs";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -45,6 +45,49 @@ describe("env file entries", () => {
     expect(names.indexOf("A_ENABLED")).toBe(2);
     expect(entryMap(r.text).get("A_ENABLED")?.value).toBe("false");
     expect(setEntries(r.text, [valueEntry("A_ENABLED", "false")]).changed).toEqual([]);
+  });
+});
+
+describe("a deployment's own settings file, read without a YAML library", () => {
+  it("takes a comment after a variable, a value or an availability, as YAML does", () => {
+    const env = entryMap(`env:
+  - variable: A_KEY        # transactional
+    secret: a-key
+    availability:
+      - RUNTIME   # why
+  - variable: B
+    value: "x # not a comment"   # a comment
+  - variable: C
+    value: plain # comment
+  - variable: D
+    value: 'it''s' # comment
+`);
+    expect(env.get("A_KEY")).toMatchObject({ secret: "a-key", availability: ["RUNTIME"] });
+    expect(env.get("B")?.value).toBe("x # not a comment");
+    expect(env.get("C")?.value).toBe("plain");
+    expect(env.get("D")?.value).toBe("it's");
+  });
+
+  it("gives the document App Hosting merges: runConfig's values and every entry", () => {
+    const doc = apphostingDoc(`runConfig:
+  # A warm instance.
+  minInstances: 1
+  memoryMiB: 1024 # since November
+  vpcAccess:
+    egress: ALL_TRAFFIC
+env:
+  - variable: A
+    value: "1"
+  - variable: S
+    secret: s-name
+    availability:
+      - BUILD
+`);
+    expect(doc.runConfig).toEqual({ minInstances: 1, memoryMiB: 1024 });
+    expect(doc.env).toEqual([
+      { variable: "A", value: "1" },
+      { variable: "S", secret: "s-name", availability: ["BUILD"] },
+    ]);
   });
 });
 

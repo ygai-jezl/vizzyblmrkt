@@ -31,6 +31,8 @@ type State = Record<string, unknown> & {
 /** What the test server keeps for the REST APIs, beside the fake CLIs' own state. */
 type FakeCloudState = State & {
   backends?: { id: string; environment: string }[];
+  traffic?: { build: string; percent: number }[];
+  buildConfigs?: Record<string, { env?: unknown[] }>;
   firebase?: boolean;
   googleSignIn?: boolean;
   authorizedDomains?: string[];
@@ -150,7 +152,7 @@ const mutatingCalls = (list: { tool: string; args: string[] }[]) =>
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "selfhost-test-"));
   const repo = join(dir, "repo");
-  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "src/lib/switches", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
+  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "scripts/config", "src/lib/switches", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
     cpSync(join(REPO, path), join(repo, path), { recursive: true });
   }
   mkdirSync(join(dir, "bin"));
@@ -190,6 +192,13 @@ beforeEach(async () => {
         return send(200, members.length ? { bindings: [{ role: "roles/secretmanager.secretAccessor", members }] } : {});
       }
       if (req.method === "GET" && url === `/v1beta1/projects/${PROJECT}`) return state.firebase ? send(200, { projectId: PROJECT }) : send(404, { error: { message: "not found" } });
+      // App Hosting: which build serves traffic, and that build's settings (the doctor reads them).
+      if (req.method === "GET" && url.endsWith("/traffic")) return state.traffic ? send(200, { current: { splits: state.traffic } }) : send(404, { error: { message: "not found" } });
+      const buildAt = /\/builds\/([^/?]+)$/.exec(url);
+      if (req.method === "GET" && buildAt) {
+        const config = state.buildConfigs?.[buildAt[1]!];
+        return config ? send(200, { name: url, state: "READY", config }) : send(404, { error: { message: "build not found" } });
+      }
       if (url.endsWith("/defaultSupportedIdpConfigs/google.com")) return state.googleSignIn ? send(200, { enabled: true }) : send(404, { error: { message: "CONFIGURATION_NOT_FOUND" } });
       if (req.method === "GET" && url.endsWith("/config")) {
         return send(200, { ...(state.identityConfig ?? {}), authorizedDomains: state.authorizedDomains ?? ["localhost", `${PROJECT}.firebaseapp.com`] });
@@ -1173,6 +1182,36 @@ describe("npm run doctor -- --cloud", { timeout: SLOW }, () => {
   const writeEnv = (entries: string) => writeFileSync(join(dir, "repo", "apphosting.live.yaml"), `env:\n${entries}`);
   const SWITCH_ON = '  - variable: PASSWORD_SIGNIN_ENABLED\n    value: "true"\n    availability:\n      - RUNTIME\n';
   const MANDRILL = "  - variable: MANDRILL_API_KEY\n    secret: mandrill-api-key\n    availability:\n      - RUNTIME\n";
+
+  it("fails when the build serving traffic has no settings, and passes one that has them (ADR-0047)", async () => {
+    const at = `projects/123456789012/locations/us-central1/backends/${PROJECT}/builds`;
+    writeState({
+      backends: [{ id: PROJECT, region: "us-central1", environment: "live" }],
+      traffic: [{ build: `${at}/build-2`, percent: 100 }],
+      buildConfigs: { "build-2": {}, "build-1": { env: [{ variable: "GOOGLE_CLOUD_PROJECT", value: PROJECT }] } },
+    });
+    writeEnv(MANDRILL);
+    const empty = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(empty.out).toContain("fail  Build build-2 serves 100% of traffic with no settings at all: App Hosting stored an empty config, as it does when the config passes 51,200 bytes (ADR-0047).");
+    expect(empty.out).toContain("fix: roll back to the last build with settings (Firebase console, App Hosting, Rollouts), then bring the settings under budget: npm run check:settings -- --env live");
+    expect(empty.out).toMatch(/ok +Settings for the next build: about [\d,]+ bytes, \d+% of the 51,200 App Hosting can hand to a rollout/);
+    expect(empty.code).toBe(1);
+    expect(mutatingCalls(calls())).toEqual([]);
+
+    writeState({ ...(readState() as FakeCloudState), traffic: [{ build: `${at}/build-1`, percent: 100 }] });
+    const fine = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(fine.out).toContain("ok    Build build-1 serves 100% of traffic with 1 settings");
+  });
+
+  it("fails a settings file past the size budget, and says how to pack it", async () => {
+    writeState({ backends: [{ id: PROJECT, region: "us-central1", environment: "live" }] });
+    const many = Array.from({ length: 400 }, (_, i) => `  - variable: SETTING_${i}_ENABLED\n    value: "true"\n    availability:\n      - RUNTIME\n`).join("");
+    writeEnv(MANDRILL + many);
+    const r = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(r.out).toMatch(/fail +apphosting\.live\.yaml \(about [\d,]+ bytes, \d+% of the 51,200 App Hosting can hand to a rollout\): The published config would be about/);
+    expect(r.out).toContain("fix: npm run switches:pack -- apphosting.live.yaml, then npm run check:settings -- --env live");
+    expect(r.code).toBe(1);
+  });
 
   it("with password sign-in on, fails without an email provider or a ready Identity Platform", async () => {
     writeState({ backends: [{ id: PROJECT, region: "us-central1", environment: "live" }] });

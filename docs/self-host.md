@@ -771,9 +771,9 @@ sign-in codes, their counts and the links sent in place of a code; it is safe to
 image style learns from your team's thumbs up and down as versions in the brand's own database, with
 Undo, Pause and Forget on Brand › Image style (ADR-0028; the how-to is `/help/what-yougrow-learned`).
 It learns about once a day per brand on the lifecycle tick, so it needs the tick's Cloud Scheduler
-job too. A new copy has it on,
-and its core steps deploy the index file and set the time to live. On a copy set up before it, do
-these two first, because a later `--apply envfile` adds the switch as `"true"`:
+job too. A new copy has it on, and its core steps deploy the index file and set the time to live. On
+a copy set up before it, do these two first, because a later `--apply envfile` adds the switch as
+`"true"`:
 
 1. Deploy the index file, as for collected numbers above, never with `--force`:
    `firebase deploy --only firestore:indexes --non-interactive --project <id>`. It adds the image

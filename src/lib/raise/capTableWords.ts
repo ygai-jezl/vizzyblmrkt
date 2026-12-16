@@ -87,7 +87,7 @@ export function foldForMatch(text: string): string {
   return text
     .normalize("NFKC")
     .replace(/\p{Cf}/gu, "")
-    .replace(/[\p{Pd}−]/gu, "-")
+    .replace(/[\p{Pd}\u2212]/gu, "-")
     .replace(LOOKALIKE, (c) => LOOKALIKES[c] ?? c);
 }
 

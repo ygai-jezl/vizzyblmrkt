@@ -93,15 +93,15 @@ describe("the cap table words", () => {
 
   it("folds dashes, invisible characters and look-alike letters before it reads", () => {
     const hidden: Array<[string, string]> = [
-      ["Post‑money is $20M.", "post money"],
-      ["We have 10,000,000 fully–diluted shares.", "fully diluted"],
-      ["Our post­money is $20M.", "post money"],
-      ["Our option​ pool is 10%.", "option pool"],
-      ["Our vаluation cap is $8M.", "valuation"],
-      ["Founder ownerѕhip is 62%.", "ownership"],
+      ["Post\u2011money is $20M.", "post money"],
+      ["We have 10,000,000 fully\u2013diluted shares.", "fully diluted"],
+      ["Our post\u00admoney is $20M.", "post money"],
+      ["Our option\u200b pool is 10%.", "option pool"],
+      ["Our v\u0430luation cap is $8M.", "valuation"],
+      ["Founder owner\u0455hip is 62%.", "ownership"],
     ];
     for (const [text, word] of hidden) expect(capTableFigureIn(text), JSON.stringify(text)).toBe(word);
-    expect(foldForMatch("a−b—c­d")).toBe("a-b-cd");
+    expect(foldForMatch("a\u2212b\u2014c\u00add")).toBe("a-b-cd");
   });
 
   it("never reads a closed gap, and reads a heading with its list and a short question with its answer", () => {

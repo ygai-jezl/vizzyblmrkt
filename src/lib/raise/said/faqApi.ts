@@ -9,6 +9,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { FAQ_LIMITS as L, FAQ_QUESTION_ID, addFaqQuestions, answerFaqQuestion, readFaq, removeFaqQuestion, type FaqQuestion } from "./faq";
 import { isVizzyRaiseReasonsEnabled } from "./flags";
 import { madeUpFigures } from "./intro";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
 /**
@@ -39,6 +40,8 @@ export interface FaqDeps {
   now?: () => Date;
   /** The Raise kit grant (tests pass their own). */
   granted?: (ctx: TenantContext) => Promise<boolean>;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const NOT_INCLUDED: ApiResult = { status: 403, body: { error: "not_included" } };
@@ -114,6 +117,10 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (!body.success) return { status: 400, body: { error: "invalid_input", issues: body.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const now = deps.now?.();
   if (body.data.op === "add") {
+    // A question Vizzy adds never carries one of the brand's own cap table figures the FAQ didn't have (capTableMatch.ts).
+    const had = await readFaq(ctx, deps.db).catch(() => []);
+    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, text: q })), before: had.map((q) => ({ where: q.id, text: q.q })) }, { db: deps.db, ...deps.capTable });
+    if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
   }
@@ -122,6 +129,9 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (!question) return { status: 404, body: { error: "question_not_found" } };
   const problem = await answerProblem(ctx, answer, question.q, deps);
   if (problem) return { status: 400, body: { error: problem } };
+  // Nor one of the brand's own cap table figures, unless the question or the answer before had it (capTableMatch.ts).
+  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "question", text: question.q }, { where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
+  if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
   const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
   return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };

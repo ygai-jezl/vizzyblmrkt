@@ -19,6 +19,8 @@ import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { deckPlaces } from "./capPlaces";
 import { isLookKey, lookChoices, lookKeyOf, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
@@ -508,6 +510,8 @@ export interface ReviseDeps extends StoreDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
   /** Where the raise_tool_wanted line goes (tests pass their own). */
   log?: WantedLog;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 export interface Revised {
@@ -849,6 +853,11 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     changed = r.changed;
     warnings.push(...r.warnings);
   }
+
+  // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
+  // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
+  const cap = await capTableIssues(ctx, { places: deckPlaces(slides), before: deckPlaces(read) }, { db: deps.db, ...deps.capTable });
+  if (cap.length) return fail(422, "invalid_ops", { issues: capTableIssueLines(cap) });
 
   const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =

@@ -4,7 +4,8 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
 import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
-import { draftUpdate, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
+import { draftUpdate, updatePlaces, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
 import { listAllUpdates, readUpdate, saveUpdate, type UpdateStoreDeps } from "@/lib/raise/updates/store";
@@ -36,6 +37,8 @@ export interface RaiseUpdateDeps extends UpdateStoreDeps {
   draft?: Omit<UpdateDraftDeps, keyof UpdateStoreDeps>;
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
@@ -95,6 +98,9 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   // Vizzy never writes a figure into an update's words: numbers are blocks with their source and date.
   const figures = figuresIn(text).filter((l) => !figuresIn(u).includes(l));
   if (figures.length) return refused(422, "figures", figures.slice(0, 3));
+  // Nor one of the brand's own cap table figures, even in words ("twenty million"), unless it was there before (capTableMatch.ts).
+  const cap = await capTableIssues(ctx, { places: updatePlaces(text), before: updatePlaces(u) }, { db: deps.db, ...deps.capTable });
+  if (cap.length) return refused(422, "figures", capTableIssueLines(cap).slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");

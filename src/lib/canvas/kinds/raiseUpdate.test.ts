@@ -5,6 +5,7 @@ import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
 import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/updates/store";
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
+import { POST_MONEY_WORDS, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
 // changes only, never a send; terms refused; another brand's update simply not found.
@@ -74,6 +75,20 @@ describe("the raise_update canvas", () => {
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, intro: "We grew to 41 customers." }), deps())).toMatchObject({ status: 422, error: "figures", issues: ["We grew to 41 customers."] });
     await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["9 teams use it."], hard: [], help: [] }, by: "usr_admin" }, { db });
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps())).toMatchObject({ ok: true, saved: "rewritten" });
+  });
+
+  it("refuses one of the brand's own cap table figures, even in words, unless it was there before", async () => {
+    const u = await draft();
+    const capped = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: ["Revenue passed twenty million."] }), deps({ capTable: capTable() }));
+    expect(capped).toMatchObject({ status: 422, error: "figures", issues: [`wins.1: ${POST_MONEY_WORDS}`] });
+    await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["Revenue passed twenty million."], hard: [], help: [] }, by: "usr_admin" }, { db });
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps({ capTable: capTable() }))).toMatchObject({ ok: true, saved: "rewritten" });
+    // A draft the chat asks for leaves the line out, as it leaves out a line with a figure of its own.
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", "Revenue passed twenty million."], hard: [], help: [] }));
+    const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: capTable() } }));
+    expect(drafted.ok).toBe(true);
+    if (!drafted.ok) return;
+    expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
   });
 
   it("never finds another brand's update", async () => {

@@ -5,6 +5,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { answerProblemFrom } from "@/lib/raise/said/faqApi";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { gapsIn } from "./answerForm";
 import { readFaq, sameQuestion, type FaqQuestion } from "@/lib/raise/said/faq";
 import { readFieldList } from "@/lib/audience/fieldList";
@@ -46,6 +47,8 @@ export interface QuestionsApiDeps extends ChatAccessDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
   rateLimited?: (subject: string) => Promise<boolean>;
   forget?: (tenantId: string) => void;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -349,6 +352,9 @@ export async function roomQuestionsAgentChange(ctx: TenantContext, raw: unknown,
   const faqAnswers = (await readFaq(ctx, deps.db).catch(() => [])).filter(approvedAnswer).map((f) => f.answer!);
   const problem = await answerProblemFrom(ctx, body.data.answer, faqAnswers, { db: deps.db });
   if (problem) return { status: 400, body: { error: problem } };
+  // Nor one of the brand's own cap table figures, unless the investor's question or the draft before had it (capTableMatch.ts).
+  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: body.data.answer }], before: [{ where: "question", text: row.question }, { where: "draft", text: row.draft?.text ?? "" }] }, { db: deps.db, job: "raise_room", ...deps.capTable });
+  if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
   const r = await draftRoomAnswer(ctx, row.id, body.data.answer, { db: deps.db, ...(deps.now ? { now: deps.now } : {}), made: deps.made ?? null });
   if (!r.ok) return refused(r.error);
   forget(ctx, deps);

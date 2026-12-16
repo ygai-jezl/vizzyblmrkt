@@ -19,6 +19,8 @@ import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type Metri
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { deckPlaces } from "./capPlaces";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import {
@@ -79,6 +81,8 @@ export interface DraftDeps extends StoreDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
   /** Milliseconds, for the fix pass's time budget (tests pass their own). */
   clock?: () => number;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 export interface Drafted {
@@ -795,6 +799,12 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   const title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);
   const warnings = answer?.warnings ?? [];
   const slides = answer?.slides ?? (await outlineDeck(c, title, warnings));
+  // A draft the chat asked for is read as it would be saved: one of the brand's own cap table
+  // figures on it is refused, whatever the brief or the model said (capTableMatch.ts).
+  if (input.by === "vizzy") {
+    const cap = await capTableIssues(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
+    if (cap.length) return { ok: false, status: 422, error: "invalid_input", issues: capTableIssueLines(cap) };
+  }
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the
   // chat asked for the deck. Nothing learns for decks yet, so reading after the call changes no
   // prompt. The deck keeps no stamp: its `made` names the prompt that wrote it.

@@ -11,6 +11,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { figuresIn, termsIn } from "./checks";
+import { capTableIssues, type CapMatchDeps, type CapPlace } from "@/lib/raise/capTableMatch";
 import { brandOf } from "./send";
 import { changeWords, draftNumbers, withWas } from "./numbers";
 import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
@@ -33,6 +34,32 @@ export interface UpdateDraftDeps extends UpdateStoreDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
   metrics?: MetricDeps;
   generate?: typeof generateJsonWithSchema;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
+}
+
+/** An update's words as places for the cap table match: the title, the intro and each line. */
+export function updatePlaces(u: Pick<UpdateText, "title" | "intro" | "wins" | "hard" | "help">): CapPlace[] {
+  return [{ where: "title", text: u.title }, { where: "intro", text: u.intro }, ...UPDATE_SECTIONS.flatMap((k) => u[k].map((l, i) => ({ where: `${k}.${i + 1}`, text: l })))];
+}
+
+/**
+ * The words with each line that holds one of the brand's own cap table figures taken out, as a line
+ * with a figure of its own is (capTableMatch.ts), or null when nothing is left.
+ */
+async function withoutCapFigures(ctx: TenantContext, words: { text: UpdateText; dropped: number }, fallbackTitle: string, deps: UpdateDraftDeps): Promise<{ text: UpdateText; dropped: number } | null> {
+  const hit = new Set((await capTableIssues(ctx, { places: updatePlaces(words.text) }, { db: deps.db, ...deps.capTable })).map((i) => i.where));
+  if (!hit.size) return words;
+  const t = words.text;
+  const text: UpdateText = {
+    title: hit.has("title") ? fallbackTitle : t.title,
+    intro: hit.has("intro") ? "" : t.intro,
+    wins: t.wins.filter((_, i) => !hit.has(`wins.${i + 1}`)),
+    hard: t.hard.filter((_, i) => !hit.has(`hard.${i + 1}`)),
+    help: t.help.filter((_, i) => !hit.has(`help.${i + 1}`)),
+  };
+  if (!text.intro && !UPDATE_SECTIONS.some((k) => text[k].length)) return null;
+  return { text, dropped: words.dropped + hit.size };
 }
 
 export interface UpdateDraftInput {
@@ -133,6 +160,8 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
       usage: aiUsage(ctx, "raise_write", { db: deps.db, tenant }),
     }).catch(() => null);
     words = raw ? wordsFromAnswer(parseFirstJson(raw), fallbackTitle) : null;
+    // Words the chat asked for never carry one of the brand's own cap table figures.
+    if (words && input.by === "vizzy") words = await withoutCapFigures(ctx, words, fallbackTitle, deps);
   }
 
   const text: UpdateText = words?.text ?? { title: fallbackTitle, intro: "", wins: [], hard: [], help: [] };

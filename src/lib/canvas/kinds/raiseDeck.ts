@@ -10,6 +10,7 @@ import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { onlyRefresh, parseOps, reviseDeck, type ReviseDeps } from "@/lib/raise/docs/revise";
 import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
+import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { defaultLookOf } from "@/lib/raise/docs/looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { getTenantById } from "@/lib/tenant";
@@ -54,6 +55,8 @@ export interface RaiseDeckDeps extends StoreDeps {
   revise?: Omit<ReviseDeps, keyof StoreDeps>;
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The cap table match's read for a copy's title (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
@@ -135,6 +138,10 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
     const tenant = await getTenantById(ctx.tenantId).catch(() => null);
     const sourceId = req.scope!.docId!;
+    // The copy's title takes the fund's name: one of the brand's own cap table figures in it is refused (capTableMatch.ts).
+    const source = await readRaiseDoc(ctx, sourceId, deps);
+    const cap = await capTableIssues(ctx, { places: [{ where: "fund", text: req.fund! }], before: source ? [{ where: "title", text: source.title }] : [] }, { db: deps.db, ...deps.capTable });
+    if (cap.length) return refused(422, "invalid_input", capTableIssueLines(cap));
     const r = await copyRaiseDoc(ctx, sourceId, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
     if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);
     // Agent record (AGENT_RECORD_DECKS_ENABLED): the deck copied was kept, and the copy is Vizzy's draft.

@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
+import { POST_MONEY_WORDS, capTable } from "@/lib/raise/testing/capTable";
 import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
 import { SAID_MESSAGES } from "./words";
@@ -78,6 +79,9 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet \u2014 close." }, { db, granted: yes })).body).toMatchObject({ error: "dashes" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We unlock scheduling for clinics." }, { db, granted: yes })).body).toMatchObject({ error: "ai_tells" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet: 188 clinics used it in the last 14 days." }, { db, granted: yes })).status).toBe(200);
+    // One of the brand's own cap table figures, even in words, never goes in Vizzy's answer or question.
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We were valued at twenty million." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`answer: ${POST_MONEY_WORDS}`] });
+    expect((await faqAgentChange(ACME, { op: "add", questions: ["Is the post money twenty million?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`questions.1: ${POST_MONEY_WORDS}`] });
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
   });

@@ -5,6 +5,7 @@ import { ACME, ACME_MEMBER, NOW, preSeedSlides } from "@/lib/raise/docs/testing/
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 import type { TenantContext } from "@/lib/tenant/types";
 import { authorRaiseDeck, type RaiseDeckDeps } from "./raiseDeck";
+import { POST_MONEY_WORDS, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy's deck for one fund and a deck's look (RAISE_REASONS_ENABLED with VIZZY_RAISE_ENABLED).
 const store = vi.hoisted(() => ({ db: null as unknown }));
@@ -36,6 +37,9 @@ describe("raise_deck copy and look", () => {
     const copy = (await readRaiseDoc(ACME, out.id, { db }))!;
     expect(copy).toMatchObject({ title: "Acme seed deck for Meadow Seed Fund", look: "clean", fund: { name: "Meadow Seed Fund" }, copyOf: { docId: doc.id, n: 1 } });
     expect((await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } }, ACME_MEMBER)).ok).toBe(false);
+    // A fund's name holding one of the brand's own cap table figures is refused.
+    const capped = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "copy", fund: "Fund at $20M post", scope: { docId: doc.id } }, brief: "", made: { unstamped: "loops_off" } }, { ...deps(), capTable: capTable() });
+    expect(capped).toMatchObject({ ok: false, status: 422, error: "invalid_input", issues: [`fund: ${POST_MONEY_WORDS}`] });
     expect(await author({ mode: "copy", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 400 });
     vi.stubEnv("RAISE_REASONS_ENABLED", "false");
     expect(await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 503 });

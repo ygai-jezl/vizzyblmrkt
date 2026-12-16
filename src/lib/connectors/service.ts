@@ -20,7 +20,7 @@ import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -1122,6 +1122,19 @@ export async function readLiveFor(
 
 // --- Picking what a signed in connection reads -------------------------------------------------
 
+/**
+ * An MCP sign in's accounts are everything the signer's login in the tool can see, so only the
+ * person who signed in lists or picks them, as only the signer opens a files connection's Picker:
+ * a co-admin or Vizzy never browses another person's companies. Null when this actor may go on, or
+ * the connection isn't one this rule covers (Google's own sign in keeps its rule, ADR-0046).
+ */
+function signerOnly(conn: DataConnection | null, actor: ConnectorActor): ServiceResult<never> | null {
+  if (!conn || conn.method !== "mcp_oauth" || !can(actor, "see", conn.grants) || !can(actor, "check", conn.grants)) return null;
+  if (actor.kind === "human" && !!actor.uid && conn.ownerUid === actor.uid) return null;
+  const m = knownConnector(conn.connectorId);
+  return refuse(403, "not_signer", signerPicksMessage(m?.name ?? conn.connectorId, (m && mcpAccountNoun(m)) ?? "account"));
+}
+
 export interface AccountsList {
   accounts: ConnectorAccount[];
   /** The provider listed more than the picker shows. */
@@ -1138,6 +1151,8 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
   // A part's list is its organisation's: a brand admin never sees what else the sign in can read.
   const part = await load(ctx, id, deps);
   if (part?.source && can(actor, "see", part.grants)) return managedByOrganisation();
+  const notSigner = signerOnly(part, actor);
+  if (notSigner) return notSigner;
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
   const hook = u.manifest.hooks.accounts ? ACCOUNT_HOOKS[u.manifest.hooks.accounts] : undefined;
@@ -1170,6 +1185,8 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   // A part changes only through its organisation (the part change in src/lib/tenant).
   if (conn.source) return managedByOrganisation();
   if (conn.method === "token_fields") return refuse(400, "method_not_supported");
+  const notSigner = signerOnly(conn, actor);
+  if (notSigner) return notSigner;
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
   // An MCP sign in picks only when its connector lists several accounts; one that names its own has nothing to pick.

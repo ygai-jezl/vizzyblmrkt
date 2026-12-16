@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import type { ConnectorActor } from "../grants";
 import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
-import { roleRefusedMessage, signInAgainMessage } from "../messages";
+import { roleRefusedMessage, signerPicksMessage, signInAgainMessage } from "../messages";
 import { asTheyStandNote, noCurrencyNote } from "../mcp/hooks";
 import { connectorHelp } from "../helpText";
 import { fakeOAuthServer } from "../testing/oauthServer";
@@ -239,6 +239,8 @@ const B: TenantContext = { tenantId: "ten_b", region: "us", source: "idtoken", u
 const adminA: ConnectorActor = { kind: "human", uid: "usr_admin", role: "admin" };
 const adminB: ConnectorActor = { kind: "human", uid: "usr_other", role: "admin" };
 const vizzy: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "admin" };
+/** Another admin of brand A, who didn't sign in to Carta. */
+const coAdminA: ConnectorActor = { kind: "human", uid: "usr_coadmin", role: "admin" };
 const NOW = new Date("2026-12-16T10:00:00.000Z");
 const ORIGIN = "https://app.example.test";
 const HEADERS = new Headers({ origin: ORIGIN, host: "app.example.test" });
@@ -365,8 +367,8 @@ const load = async (ctx: TenantContext, id: string) => (await forTenant(ctx, db)
 /** What read_tool was sent, call by call. */
 const readCalls = (s: ReturnType<typeof server>) => s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "read_tool").map((r) => r.params.arguments as Args);
 
-async function signIn(ctx: TenantContext, actor: ConnectorActor, s: ReturnType<typeof server>) {
-  const started = await startMcpSignIn(ctx, actor, "carta", {}, HEADERS, deps(s));
+async function signIn(ctx: TenantContext, actor: ConnectorActor, s: ReturnType<typeof server>, body: { connectionId?: string } = {}) {
+  const started = await startMcpSignIn(ctx, actor, "carta", body, HEADERS, deps(s));
   if (!started.ok) throw new Error(`not started: ${started.error}`);
   const query = s.approve(started.value.url);
   return finishMcpSignIn(ctx, actor, { connectorId: "carta", query, cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` }, deps(s));
@@ -424,6 +426,37 @@ describe("connecting Carta", () => {
     // A check asks Carta which companies the login sees, and keeps the pick while it is one of them.
     expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
     expect(s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "list_accounts").map((r) => r.params.arguments)).toContainEqual({ detail: "full" });
+  });
+
+  it("lets only the person who signed in list or pick the companies their Carta login sees", async () => {
+    const s = server();
+    expect(await signIn(A, adminA, s)).toMatchObject({ ok: true, connectionId: ID });
+    const notSigner = { ok: false, status: 403, error: "not_signer", message: "Only the person who signed in to Carta can choose the company." };
+    expect(signerPicksMessage("Carta", "company")).toBe(notSigner.message);
+    const listsBefore = s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "list_accounts").length;
+    // A co-admin is refused before Carta is asked anything.
+    expect(await listAccounts(A, coAdminA, ID, deps(s))).toEqual(notSigner);
+    expect(await pickAccount(A, coAdminA, ID, { account: "202" }, deps(s))).toEqual(notSigner);
+    // So is Vizzy, acting for an admin, whether or not it may read the connection.
+    for (const grants of [[], PLANNING]) {
+      await setGrants(A, adminA, ID, { grants }, deps(s));
+      for (const r of [await listAccounts(A, vizzy, ID, deps(s)), await pickAccount(A, vizzy, ID, { account: "202" }, deps(s))]) {
+        expect(r.ok, JSON.stringify(r)).toBe(false);
+        expect([403, 404]).toContain(r.ok ? 200 : r.status);
+      }
+    }
+    expect(s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "list_accounts")).toHaveLength(listsBefore);
+    expect((await load(A, ID)).account).toBe("");
+    // The signer may.
+    expect(await listAccounts(A, adminA, ID, deps(s))).toMatchObject({ ok: true });
+    expect(await pickAccount(A, adminA, ID, { account: "101" }, deps(s))).toMatchObject({ ok: true });
+    // A co-admin who signs in again with their own login is the signer from then on, and the first isn't.
+    expect(await signIn(A, coAdminA, s, { connectionId: ID })).toMatchObject({ ok: true, connectionId: ID, reconnected: true });
+    expect((await load(A, ID)).ownerUid).toBe("usr_coadmin");
+    expect(await listAccounts(A, adminA, ID, deps(s))).toEqual(notSigner);
+    expect(await listAccounts(A, coAdminA, ID, deps(s))).toMatchObject({ ok: true });
+    // Reads go on for everyone allowed to read: the rule covers only choosing the company.
+    expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
   });
 
   it("takes the only company by itself", async () => {

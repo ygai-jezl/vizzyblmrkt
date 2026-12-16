@@ -118,6 +118,14 @@ export function roleRefusedMessage(name: string): string {
 }
 
 /**
+ * Listing or picking what an MCP sign in (ADR-0046) reads, by anyone but the person who signed in:
+ * the list is everything that person's login in the tool can see, which a co-admin or Vizzy may not.
+ */
+export function signerPicksMessage(name: string, noun: string): string {
+  return `Only the person who signed in to ${name} can choose the ${noun}.`;
+}
+
+/**
  * A sign in to a vendor's MCP server (ADR-0046) that the vendor ended, or whose token it turned
  * down after a fresh one: whoever connected it signs in there again, since only they hold that
  * login. Never the words for a pasted token.

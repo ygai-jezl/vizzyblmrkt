@@ -311,7 +311,8 @@ export async function finishMcpSignIn(
         replaced.record = { oauth: cur.oauth, secrets: cur.secrets };
         const first = takes && !taken && !cur.account ? changePropertyPlan(cur, takes, { now, by: uid, leaseId: "", ...(checked.label ? { label: checked.label } : {}) }) : null;
         const picked = first?.kind === "plan" ? first.plan : null;
-        return { patch: { ...(picked?.patch ?? {}), ...signedIn }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }, ...(picked?.activity ?? [])] };
+        // Whoever signs in again is the signer now: only they list and pick what their login sees.
+        return { patch: { ...(picked?.patch ?? {}), ...signedIn, ownerUid: uid }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }, ...(picked?.activity ?? [])] };
       },
       deps.db,
     ).catch(() => null);

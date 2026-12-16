@@ -17,6 +17,7 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
+import { mcpAccountNoun } from "@/lib/connectors/manifest";
 import {
   CONNECTOR_ERRORS,
   keyCheckRefusedMessage,
@@ -27,6 +28,7 @@ import {
   signInAccountGoneMessage,
   signInAccountTakenMessage,
   signInAgainMessage,
+  signerPicksMessage,
   tokenRefusedMessage,
 } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
@@ -416,7 +418,8 @@ function isAppMessage(message: string): boolean {
       keyCheckRefusedMessage(m.name) === message ||
       planRefusedMessage(m.name, m.planNeeded) === message ||
       roleRefusedMessage(m.name) === message ||
-      signInAgainMessage(m.name) === message,
+      signInAgainMessage(m.name) === message ||
+      signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message,
   );
 }
 

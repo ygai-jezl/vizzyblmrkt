@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, roleRefusedMessage, signedInAccountNeededMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -622,6 +622,10 @@ export default function ConnectedDataHelp({
             ? ([
                 [help.messages.signin_again, "Press Reconnect on Connected and sign in to the tool again."],
                 ...mcpSignIns.map((c): [string, string] => [signInAgainMessage(c.name), `Whoever connected it presses Reconnect on Connected and signs in to ${c.name} again with the same login.`]),
+                ...mcpSignIns.map((c): [string, string] => [
+                  signerPicksMessage(c.name, c.mcpSignIn!.noun),
+                  `The list is everything that person's ${c.name} login can see, so only they choose. Ask them, or press Reconnect on Connected and sign in to ${c.name} with your own login: then you choose.`,
+                ]),
                 [help.signInReasons.provider_denied, "Start again and allow access on the tool's screen."],
                 [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],

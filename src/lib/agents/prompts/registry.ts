@@ -2634,9 +2634,9 @@ Return ONLY minified JSON:
   },
   "raise.intro_draft": {
     id: "raise.intro_draft",
-    version: 1,
+    version: 2,
     description:
-      "What investors said (RAISE_REASONS_ENABLED): a short first intro from a founder to one investor, by email (a subject and a body) or as a LinkedIn connection note, from the brand's name, its deck's own numbers, and the investor's first name, firm and fund fields Vizzy may read. When Route in names someone, it asks them for the intro instead. Structured output. The model never writes a figure that isn't in the facts it was given, never writes about terms, and the privacy line is added by code, never by the model; code checks the answer and falls back to a short plain draft (src/lib/raise/said/intro.ts). YouGrow never sends it.",
+      "What investors said (RAISE_REASONS_ENABLED): a short first intro from a founder to one investor, by email (a subject and a body) or as a LinkedIn connection note, from the brand's name, its deck's own numbers, and the investor's first name, firm and fund fields Vizzy may read. When Route in names someone, it asks them for the intro instead. Structured output. The model never writes a figure that isn't in the facts it was given, never writes about terms, and the privacy line is added by code, never by the model; code checks the answer and falls back to a short plain draft (src/lib/raise/said/intro.ts). YouGrow never sends it. Version 2: with intro learning on (RAISE_INTRO_LEARNING_ENABLED), the team's rules for the channel, learned from how they changed earlier drafts, follow the facts in a fenced block (team_style), below the prompt's own rules; empty when nothing was learned or the draft is held back.",
     template: `You are Vizzy, the AI co-founder inside YouGrow. Write a short first intro from the founder of "[[brand_name]]" to one investor, for the founder to send themselves.
 
 How it goes: [[channel_rule]]
@@ -2653,6 +2653,7 @@ What the deck's cover says: [[cover]]
 The deck's numbers, each exactly as shown on a slide:
 [[numbers]]
 </facts>
+[[team_style]]
 
 Rules:
 - Say in one plain sentence what [[brand_name]] does, from the cover.

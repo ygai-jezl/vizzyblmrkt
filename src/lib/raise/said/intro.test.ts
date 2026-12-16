@@ -6,7 +6,10 @@ import { block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import { fitNote, introProblem, introRequest, plainIntro, type IntroFacts } from "./intro";
 import { introContext } from "./introContext";
-import { reasonsOn } from "./testing/env";
+import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { appendPatternVersion } from "@/lib/tenant/patternVersions";
+import { isHeldBack } from "@/lib/loops/read";
+import { introLearningOn, reasonsOn } from "./testing/env";
 
 /** An intro to one investor (decisions 2 to 4): facts only, checked by code, never sent by YouGrow. */
 
@@ -209,5 +212,68 @@ describe("introContext", () => {
     expect(c).toMatchObject({ firstName: "Jo", email: "jo@example.com", profile: null, fromPaste: false, firm: "Meadow Seed Fund", setUp: true, onBoard: true, canMakeDeck: true });
     expect(c.decks).toEqual([expect.objectContaining({ title: "Acme seed deck", version: 1, fund: null })]);
     expect(await introContext({ ...w.ctx, tenantId: "ten_b" }, jo, deps)).toBeNull();
+  });
+});
+
+describe("an intro with what was learned from the team's edits (RAISE_INTRO_LEARNING_ENABLED)", () => {
+  const RULE = "Keep it to two short sentences and ask about a short call.";
+
+  async function emailRules(ctx: Parameters<typeof appendPatternVersion>[0]) {
+    await appendPatternVersion(
+      ctx,
+      { channel: "intro.email", version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: NOW.toISOString(), loop: "intro", setBy: "learned", items: [{ id: "r1", type: "rule", text: RULE, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await runLoopsTransaction(ctx, async (txn) => writeBrandPointersTx(txn, ctx, { scopes: { "intro.email": { v: 1, setBy: "learned", adoptedAt: NOW.toISOString() } } }, db), db);
+  }
+
+  it("puts the channel's rules in the prompt, stamps the kept draft learned, and keeps the draft under the id the holdback read", async () => {
+    introLearningOn();
+    const { w, docId, deps } = await world();
+    await emailRules(w.ctx);
+    const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "research" });
+    const prompts: string[] = [];
+    const generate = async (prompt: string) => {
+      prompts.push(prompt);
+      return JSON.stringify({ subject: "Acme", body: "Hi Jo, 188 clinics use Acme. Could I send you our deck?" });
+    };
+    // One draft written with the rules and one held back (about 1 in 20 is, by the draft's id).
+    const idFor = (held: boolean) => {
+      for (let i = 0; ; i++) {
+        const id = `ind_${String(i).padStart(20, "0")}`;
+        if (isHeldBack("intro.email", id) === held) return id;
+      }
+    };
+    for (const held of [false, true]) {
+      const id = idFor(held);
+      const r = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never, newId: () => id });
+      expect((r.body as { draftId: string }).draftId).toBe(id);
+      const draft = (db.raw("contacts", jo) as { raiseIntro: { draft: { id: string; made: { arm: string } } } }).raiseIntro.draft;
+      expect(draft.id).toBe(id);
+      expect(draft.made).toMatchObject({ scope: "intro.email", v: 1, arm: held ? "holdback" : "learned" });
+      const prompt = prompts[prompts.length - 1]!;
+      if (held) expect(prompt).not.toContain("<team_style>");
+      else {
+        expect(prompt).toContain("<team_style>");
+        expect(prompt).toContain(RULE);
+      }
+    }
+  });
+
+  it("with the switch off, writes the prompt as before, with no team style", async () => {
+    reasonsOn(["RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED", "LOOPS_ENABLED"]);
+    const { w, docId, deps } = await world();
+    await emailRules(w.ctx);
+    const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "research" });
+    let prompt = "";
+    const generate = async (p: string) => {
+      prompt = p;
+      return JSON.stringify({ subject: "Acme", body: "Hi Jo, could I send you our deck?" });
+    };
+    await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
+    expect(prompt).not.toContain("team_style");
+    expect(prompt).not.toContain(RULE);
+    const draft = (db.raw("contacts", jo) as { raiseIntro: { draft: { made: unknown } } }).raiseIntro.draft;
+    expect(draft.made).toMatchObject({ kind: "raise_intro", scope: "intro.email", v: 0, arm: "none" });
   });
 });

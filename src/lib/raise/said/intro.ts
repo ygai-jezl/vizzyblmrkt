@@ -9,7 +9,7 @@ import { aiUsage, countAction } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { keptMade } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
-import { introScopeOf } from "@/lib/loops/introRules";
+import { introPromptBlock, introScopeOf } from "@/lib/loops/introRules";
 import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -35,7 +35,7 @@ import { PRIVACY_LINE } from "./words";
  * admin opens it in Gmail or their mail app, or copies it. LinkedIn only people are never emailed.
  */
 
-export const INTRO_PROMPT = { id: "raise.intro_draft", version: 1 } as const;
+export const INTRO_PROMPT = { id: "raise.intro_draft", version: 2 } as const;
 export const INTRO_LIMIT: RateLimitConfig = { prefix: "raise_intro", burstLimit: 6, hourlyLimit: 60 };
 export const INTRO_TIMEOUT_MS = 30_000;
 const L = { subject: 120, body: 1400, firm: 80, fund: 8, fundLine: 160, numbers: 4 } as const;
@@ -60,6 +60,8 @@ export interface IntroDeps {
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
   /** The fund's fields Vizzy may read (tests pass their own). */
   fund?: (ctx: TenantContext, companyId: string) => Promise<string[]>;
+  /** The kept draft's id (tests pass their own, to pick the holdback's arm). */
+  newId?: () => string;
 }
 
 export interface IntroFacts {
@@ -298,8 +300,8 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // the words sent beside it later. With RAISE_MESSAGE_HISTORY_ENABLED a draft in Vizzy's words also
   // keeps this stamp and is counted made, and I sent it counts it kept or edited (./messages.ts):
   // the edits learner (src/lib/loops/learners/edits.ts) learns from those pairs.
-  const draftId = newDraftId();
-  const learned = await learnedFor(ctx, "raise_intro", { scope: introScopeOf(channel), outputId: draftId, promptId: INTRO_PROMPT.id }, { now });
+  const draftId = (deps.newId ?? newDraftId)();
+  const learned = await learnedFor(ctx, "raise_intro", { scope: introScopeOf(channel), outputId: draftId, promptId: INTRO_PROMPT.id }, { now, db: deps.db });
   const prompt = renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
     channel_rule:
@@ -313,6 +315,8 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     deck_title: facts.deckTitle || "(none)",
     cover: facts.cover || "(none)",
     numbers: facts.numbers.map((l) => `- ${l}`).join("\n") || "(none)",
+    // The team's rules for this channel, when learned and not held back (empty otherwise).
+    team_style: learned.block.intro ? introPromptBlock(learned.block.intro) : "",
   });
   const answer = await (deps.generate ?? generateJsonWithSchema)(prompt, {
     schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },

@@ -9,6 +9,9 @@ import { INTRO_SCOPES, LOOP_RULES, type IntroScope } from "./registry";
 
 export type IntroChannel = "email" | "linkedin";
 
+/** The kind that writes intros (src/lib/raise/said/intro.ts): the line that learns in these scopes. */
+export const INTRO_KIND = "raise_intro";
+
 /** The loop name intro versions carry (`loop` on their learned_pattern_versions rows). */
 export const INTRO_LOOP = "intro";
 

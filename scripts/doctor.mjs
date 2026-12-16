@@ -28,6 +28,7 @@ import {
   secretNames,
 } from "./selfhost/cloud.mjs";
 import { entryMap } from "./selfhost/envfile.mjs";
+import { switchOnIn } from "../src/lib/switches/expand.mjs";
 import {
   BACKEND_ID_RE,
   CORE_SECRETS,
@@ -248,7 +249,7 @@ const CLOUD_CHECKS = [
  */
 async function passwordSigninChecks(envText, backendUri) {
   const env = entryMap(envText);
-  if (env.get("PASSWORD_SIGNIN_ENABLED")?.value !== "true") return [];
+  if (!switchOnIn(env, "PASSWORD_SIGNIN_ENABLED")) return [];
   const out = [];
   if (!env.has("MANDRILL_API_KEY") && !env.has("RESEND_API_KEY")) {
     out.push(
@@ -290,7 +291,7 @@ async function passwordSigninChecks(envText, backendUri) {
  */
 function transcriptBucketChecks(envText) {
   const env = entryMap(envText);
-  const on = env.get("WORK_TRANSCRIPTS_ENABLED")?.value === "true";
+  const on = switchOnIn(env, "WORK_TRANSCRIPTS_ENABLED");
   const named = TRANSCRIPT_BUCKETS.filter((b) => env.get(b.env)?.value);
   if (!on && !named.length) return [];
   if (!named.length) {

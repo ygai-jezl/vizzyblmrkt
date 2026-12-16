@@ -39,12 +39,14 @@ import {
 import {
   BUILD_RUNTIME,
   addMissing,
-  baseSwitches,
   coreSections,
   entryMap,
   renderEnvFile,
   secretEntry,
   setEntries,
+  switchNames,
+  switchOn,
+  turnOnSwitches,
   valueEntry,
 } from "./envfile.mjs";
 import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
@@ -243,6 +245,9 @@ function envValue(ctx, name) {
   const e = entryMap(envText(ctx)).get(name);
   return e ? (e.value ?? e.secret ?? "") : "";
 }
+
+/** Whether the settings file turns a switch on: an entry of its own, else SWITCHES_ON. */
+const switchIsOn = (ctx, name) => switchOn(envText(ctx), name);
 
 /** Print a command, then run it with its output shown. */
 async function runLive(ctx, cmd, args, opts = {}) {
@@ -942,7 +947,6 @@ function nameBuildCommit(ctx) {
 
 /** Values for the env file, from what this run knows. */
 function sectionValues(ctx) {
-  const base = readFileSync(join(ctx.repoRoot, "apphosting.yaml"), "utf8");
   return {
     project: ctx.project,
     appUrl: appUrl(ctx) || undefined,
@@ -952,7 +956,7 @@ function sectionValues(ctx) {
     privacyUrl: ctx.input.privacyUrl || envValue(ctx, "EMAIL_DEFAULT_PRIVACY_URL") || undefined,
     assetBucket: assetBucketName(ctx.project),
     signingKey: signingKeyName(ctx.project),
-    switches: baseSwitches(base),
+    switches: switchNames(readFileSync(join(ctx.repoRoot, "src/lib/switches/switches.json"), "utf8")),
   };
 }
 
@@ -968,11 +972,12 @@ function wantedEntries(ctx) {
 /** Set entries in the env file for an add-on, and say so. */
 function setForAddon(ctx, addon, entries) {
   if (!existsSync(ctx.envFile)) return fail(`No apphosting.${ctx.envName}.yaml yet. Run the core steps first: ${selfhostCommand(ctx, "--apply core")}`);
-  const availability = new Map(baseSwitches(readFileSync(join(ctx.repoRoot, "apphosting.yaml"), "utf8")).map((s) => [s.name, s.availability]));
-  const switches = switchesForAddon(addon).map((name) => valueEntry(name, "true", availability.get(name) ?? BUILD_RUNTIME));
-  const r = setEntries(envText(ctx), [...entries, ...switches], `addon:${addon}, set by npm run selfhost on ${new Date().toISOString().slice(0, 10)}`);
+  const note = `addon:${addon}, set by npm run selfhost on ${new Date().toISOString().slice(0, 10)}`;
+  const settings = setEntries(envText(ctx), entries, note);
+  const r = turnOnSwitches(settings.text, switchesForAddon(addon), note);
+  const changed = [...settings.changed, ...r.changed];
   writeFileSync(ctx.envFile, r.text);
-  ctx.say(`  ok   apphosting.${ctx.envName}.yaml: ${r.changed.length ? r.changed.join(", ") : "already up to date"}`);
+  ctx.say(`  ok   apphosting.${ctx.envName}.yaml: ${changed.length ? changed.join(", ") : "already up to date"}`);
   ctx.say(`  Next: roll out the app so it reads them: ${selfhostCommand(ctx, "--apply rollout")}`);
   return ok();
 }
@@ -1243,7 +1248,7 @@ async function passwordState(ctx) {
     upgrade,
     identityPlatform,
     alerts,
-    switchOn: envValue(ctx, "PASSWORD_SIGNIN_ENABLED") === "true",
+    switchOn: switchIsOn(ctx, "PASSWORD_SIGNIN_ENABLED"),
     emailProvider: hasEmailProvider(ctx),
   };
   ctx.state.password = state;
@@ -1534,9 +1539,9 @@ export const ADDONS = [
       const wanted = searchDatabasesFor(ctx);
       const missing = wanted.filter((s) => !searchDbReady(ctx, s.database));
       if (missing.length) return todo(`missing: ${missing.map((s) => s.database).join(", ")}`);
-      if (envValue(ctx, "SEARCH_INDEX_ENABLED") !== "true") return todo("databases ready; switches off");
+      if (!switchIsOn(ctx, "SEARCH_INDEX_ENABLED")) return todo("databases ready; switches off");
       // An index from before the brand map family (ADR-0025): run this again to turn it on, then the backfill.
-      if (envValue(ctx, "SEARCH_FAMILY_INDEX_ENABLED") !== "true") return todo("index on; SEARCH_FAMILY_INDEX_ENABLED off: run this again, roll it out, then the backfill with --settings and --all-brands");
+      if (!switchIsOn(ctx, "SEARCH_FAMILY_INDEX_ENABLED")) return todo("index on; SEARCH_FAMILY_INDEX_ENABLED off: run this again, roll it out, then the backfill with --settings and --all-brands");
       return done(wanted.map((s) => s.database).join(", "));
     },
     changes: (ctx) => {
@@ -1578,7 +1583,7 @@ export const ADDONS = [
     title: "Analytics from BigQuery (datasets and export extensions)",
     how: "automated; the extensions deploy may ask you to accept their permissions",
     check(ctx) {
-      return envValue(ctx, "ANALYTICS_BQ_ENABLED") === "true" ? done("on") : todo("not set up");
+      return switchIsOn(ctx, "ANALYTICS_BQ_ENABLED") ? done("on") : todo("not set up");
     },
     changes: () => [
       "Grant Cloud Functions build roles, create the waitlist_us/eu/asia datasets (infra/bigquery-analytics/setup.sh)",
@@ -1607,7 +1612,7 @@ export const ADDONS = [
       const wanted = transcriptBucketsFor(ctx);
       const missing = wanted.filter((b) => !gcloudJson(["storage", "buckets", "describe", `gs://${b.name}`, `--project=${ctx.project}`]).ok);
       if (missing.length) return todo(`missing: ${missing.map((b) => b.name).join(", ")}`);
-      if (envValue(ctx, "WORK_TRANSCRIPTS_ENABLED") !== "true") return todo("buckets ready; WORK_TRANSCRIPTS_ENABLED off");
+      if (!switchIsOn(ctx, "WORK_TRANSCRIPTS_ENABLED")) return todo("buckets ready; WORK_TRANSCRIPTS_ENABLED off");
       return done(wanted.map((b) => b.name).join(", "));
     },
     changes: (ctx) => {

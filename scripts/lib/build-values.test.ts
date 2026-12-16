@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { branchName, buildValues, formatBuildCommit, githubRepoOfRemote, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "./build-values.mjs";
 
-const BASE = readFileSync(join(process.cwd(), "apphosting.yaml"), "utf8");
+const LIST_FILE = "src/lib/switches/switches.json";
+const LIST = readFileSync(join(process.cwd(), LIST_FILE), "utf8");
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
@@ -36,7 +37,7 @@ const GIT = {
 
 describe("this build's commit", () => {
   it("comes from .build-commit first, without asking git", () => {
-    const f = folder({ "apphosting.yaml": BASE, ".build-commit": `repo acme/yougrow\ncommit ${A}\nbranch main\n` }, GIT, true);
+    const f = folder({ [LIST_FILE]: LIST, ".build-commit": `repo acme/yougrow\ncommit ${A}\nbranch main\n` }, GIT, true);
     expect(buildValues(f.opts)).toMatchObject({ commit: A, repo: "acme/yougrow", branch: "main", from: "file", gitPresent: true });
     expect(f.gitCalls).toEqual([]);
   });
@@ -47,19 +48,19 @@ describe("this build's commit", () => {
     expect(isSelfhostBuildCommit(`repo acme/yougrow\ncommit ${A}\n# written by the deployment's sync\n`)).toBe(false);
     expect(parseBuildCommit(left)).toEqual({ commit: A, repo: "acme/yougrow", branch: "old" });
     // A local build or npm run local, with .git: git's commit.
-    expect(buildValues(folder({ "apphosting.yaml": BASE, ".build-commit": left }, GIT, true).opts)).toMatchObject({ commit: B, branch: "dev", from: "git" });
+    expect(buildValues(folder({ [LIST_FILE]: LIST, ".build-commit": left }, GIT, true).opts)).toMatchObject({ commit: B, branch: "dev", from: "git" });
     // The upload's own build, without .git: the file's.
-    expect(buildValues(folder({ "apphosting.yaml": BASE, ".build-commit": left }, null, false).opts)).toMatchObject({ commit: A, from: "file", gitPresent: false });
+    expect(buildValues(folder({ [LIST_FILE]: LIST, ".build-commit": left }, null, false).opts)).toMatchObject({ commit: A, from: "file", gitPresent: false });
   });
 
   it("then from git, with the repo from a GitHub origin", () => {
-    const f = folder({ "apphosting.yaml": BASE }, GIT, true);
+    const f = folder({ [LIST_FILE]: LIST }, GIT, true);
     expect(buildValues(f.opts)).toMatchObject({ commit: B, repo: "acme/yougrow", branch: "dev", from: "git", gitPresent: true });
   });
 
   it("then none, and never throws when git or the files are broken", () => {
     expect(buildValues(folder({}, null).opts)).toEqual({ commit: null, repo: null, branch: null, from: "none", switches: [], gitPresent: false });
-    const broken = folder({ "apphosting.yaml": BASE }, GIT).opts;
+    const broken = folder({ [LIST_FILE]: LIST }, GIT).opts;
     expect(
       buildValues({
         ...broken,
@@ -71,14 +72,14 @@ describe("this build's commit", () => {
         },
       }),
     ).toMatchObject({ commit: null, from: "none", gitPresent: false });
-    expect(buildValues(folder({ "apphosting.yaml": BASE }, { "rev-parse HEAD": "not a commit" }).opts)).toMatchObject({ from: "none" });
+    expect(buildValues(folder({ [LIST_FILE]: LIST }, { "rev-parse HEAD": "not a commit" }).opts)).toMatchObject({ from: "none" });
   });
 
   it("drops a commit that isn't 40 hex characters, and then reads git", () => {
     expect(parseBuildCommit(`repo acme/yougrow\ncommit ${A.slice(0, 39)}\n`)).toBeNull();
     expect(parseBuildCommit(`repo acme/yougrow\ncommit ${"g".repeat(40)}\n`)).toBeNull();
     expect(parseBuildCommit("repo acme/yougrow\n")).toBeNull();
-    const f = folder({ "apphosting.yaml": BASE, ".build-commit": "commit abc123\n" }, GIT);
+    const f = folder({ [LIST_FILE]: LIST, ".build-commit": "commit abc123\n" }, GIT);
     expect(buildValues(f.opts)).toMatchObject({ commit: B, from: "git" });
   });
 
@@ -123,8 +124,8 @@ describe("a branch name", () => {
 });
 
 describe("the switches a build names", () => {
-  it("are every non-secret \"false\" entry in apphosting.yaml, with and without _ENABLED, and never a secret", () => {
-    const { switches } = buildValues(folder({ "apphosting.yaml": BASE }, null).opts);
+  it("are every name in the switch list, with and without _ENABLED, and never a secret", () => {
+    const { switches } = buildValues(folder({ [LIST_FILE]: LIST }, null).opts);
     expect(switches).toContain("WORK_DELIVERY_ENABLED");
     expect(switches).toContain("LIFECYCLE_PERSON_BRIEF");
     expect(switches).not.toContain("GEMINI_API_KEY");

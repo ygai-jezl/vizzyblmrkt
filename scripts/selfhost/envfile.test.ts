@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { addMissing, baseSwitches, coreSections, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, valueEntry } from "./envfile.mjs";
+import { addMissing, coreSections, entryMap, formatEntry, parseEntries, renderEnvFile, secretEntry, setEntries, switchesEntry, switchNames, switchOn, turnOnSwitches, valueEntry } from "./envfile.mjs";
+import { parseSwitchList } from "../../src/lib/switches/expand.mjs";
 import { KEPT_OFF, RUNTIME_ROLES, switchesForAddon } from "./spec.mjs";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const base = readFileSync(join(REPO, "apphosting.yaml"), "utf8");
+const list = readFileSync(join(REPO, "src/lib/switches/switches.json"), "utf8");
 
 const sample = renderEnvFile({ project: "my-project", envName: "live" }, [
   { title: "Project", entries: [valueEntry("GOOGLE_CLOUD_PROJECT", "my-project"), secretEntry("API_KEY", "api-key", ["BUILD", "RUNTIME"])] },
@@ -47,10 +48,88 @@ describe("env file entries", () => {
   });
 });
 
-describe("the switches npm run selfhost leaves off", () => {
-  const switches = new Set(baseSwitches(base).map((s) => s.name));
+describe("SWITCHES_ON, every switch that is on in one entry (ADR-0047)", () => {
+  const listed = `env:
+  # Switches that are on.
+  - variable: SWITCHES_ON
+    value: >-
+      A_ENABLED
+      B_ENABLED
 
-  it("are all switches apphosting.yaml lists (a renamed switch would otherwise turn on)", () => {
+      C_ENABLED
+    availability:
+      - BUILD
+      - RUNTIME
+
+  # Held off while it is tested.
+  - variable: B_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  - variable: NOTE
+    value: |
+      line one
+        indented
+      line two
+    availability:
+      - RUNTIME
+  - variable: AFTER
+    value: "x"
+`;
+
+  it("reads block values as YAML does, and keeps the entries after them", () => {
+    const env = entryMap(listed);
+    expect(env.get("SWITCHES_ON")).toMatchObject({ value: "A_ENABLED B_ENABLED\nC_ENABLED", availability: ["BUILD", "RUNTIME"] });
+    expect(env.get("NOTE")?.value).toBe("line one\n  indented\nline two\n");
+    expect(parseEntries(listed).map((e) => e.name)).toEqual(["SWITCHES_ON", "B_ENABLED", "NOTE", "AFTER"]);
+    expect(env.get("AFTER")?.value).toBe("x");
+  });
+
+  it("is written one name a line, so turning one on is a one line change", () => {
+    const text = `env:\n${formatEntry(switchesEntry(["A_ENABLED", "B_ENABLED"]))}\n`;
+    expect(text).toBe("env:\n  - variable: SWITCHES_ON\n    value: >-\n      A_ENABLED\n      B_ENABLED\n    availability:\n      - BUILD\n      - RUNTIME\n");
+    expect(entryMap(text).get("SWITCHES_ON")?.value).toBe("A_ENABLED B_ENABLED");
+  });
+
+  it("turns a switch on unless the switch's own entry says otherwise", () => {
+    expect(switchOn(listed, "A_ENABLED")).toBe(true);
+    expect(switchOn(listed, "C_ENABLED")).toBe(true);
+    expect(switchOn(listed, "B_ENABLED")).toBe(false);
+    expect(switchOn(listed, "D_ENABLED")).toBe(false);
+  });
+
+  it("merges on a re-run: adds the switches it lacks in place, never one with an entry of its own", () => {
+    const r = addMissing(listed, [switchesEntry(["A_ENABLED", "B_ENABLED", "E_ENABLED"])]);
+    expect(r.added).toEqual(["E_ENABLED"]);
+    expect(r.differs).toEqual([]);
+    expect(parseSwitchList(entryMap(r.text).get("SWITCHES_ON")?.value).names).toEqual(["A_ENABLED", "B_ENABLED", "C_ENABLED", "E_ENABLED"]);
+    expect(entryMap(r.text).get("B_ENABLED")?.value).toBe("false");
+    expect(parseEntries(r.text).map((e) => e.name)).toEqual(["SWITCHES_ON", "B_ENABLED", "NOTE", "AFTER"]);
+    expect(addMissing(r.text, [switchesEntry(["E_ENABLED"])]).text).toBe(r.text);
+    // A file without a list gets one, leaving out switches that have an entry of their own.
+    const old = addMissing(sample, [switchesEntry(["A_ENABLED", "C_ENABLED"])]);
+    expect(old.added).toEqual(["C_ENABLED"]);
+    expect(entryMap(old.text).get("SWITCHES_ON")).toMatchObject({ value: "C_ENABLED", availability: ["BUILD", "RUNTIME"] });
+  });
+
+  it("lets an add-on turn its switches on: its own entry in place, else in the list", () => {
+    const r = turnOnSwitches(listed, ["B_ENABLED", "D_ENABLED", "A_ENABLED"], "addon:test");
+    expect(r.changed).toEqual(["B_ENABLED", "D_ENABLED"]);
+    const env = entryMap(r.text);
+    expect(env.get("B_ENABLED")).toMatchObject({ value: "true", availability: ["RUNTIME"] });
+    expect(parseSwitchList(env.get("SWITCHES_ON")?.value).names).toEqual(["A_ENABLED", "B_ENABLED", "C_ENABLED", "D_ENABLED"]);
+    expect(turnOnSwitches(r.text, ["B_ENABLED", "D_ENABLED"]).changed).toEqual([]);
+    // A file without a list gets one at the end.
+    const fresh = turnOnSwitches(sample, ["D_ENABLED"], "addon:test");
+    expect(fresh.text).toContain("# addon:test\n  - variable: SWITCHES_ON\n    value: >-\n      D_ENABLED\n");
+    expect(switchOn(fresh.text, "D_ENABLED")).toBe(true);
+  });
+});
+
+describe("the switches npm run selfhost leaves off", () => {
+  const switches = new Set(switchNames(list));
+
+  it("are all in the switch list (a renamed switch would otherwise turn on)", () => {
     for (const name of Object.keys(KEPT_OFF)) expect(switches.has(name), name).toBe(true);
   });
 
@@ -106,9 +185,11 @@ describe("the switches npm run selfhost leaves off", () => {
     for (const addon of ["x", "linkedin", "vizzy", "knowledge", "github-app", "bigquery", "recaptcha", "search", "password"]) {
       expect(switchesForAddon(addon), addon).not.toContain("RAISE_SLIDES_EXPORT_ENABLED");
     }
-    const written = coreSections({ project: "my-project", switches: baseSwitches(base) }).flatMap((s) => s.entries);
-    expect(written.map((e) => e.name)).not.toContain("RAISE_SLIDES_EXPORT_ENABLED");
-    expect(written.map((e) => e.name)).toContain("RAISE_KIT_ENABLED");
+    const written = coreSections({ project: "my-project", switches: [...switches] }).flatMap((s) => s.entries);
+    const on = parseSwitchList(written.find((e) => e.name === "SWITCHES_ON")?.value).names;
+    expect(on).not.toContain("RAISE_SLIDES_EXPORT_ENABLED");
+    expect(on).toContain("RAISE_KIT_ENABLED");
+    expect(written.map((e) => e.name)).not.toContain("RAISE_KIT_ENABLED");
   });
 
   it("keep the in-app join off on a new copy, and no add-on turns it on", () => {

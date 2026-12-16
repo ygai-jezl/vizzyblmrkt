@@ -8,8 +8,12 @@
 //         - BUILD
 //         - RUNTIME
 //
+// A value can also be a folded or literal block (`value: >-` with the lines under it), which is
+// how SWITCHES_ON lists the feature switches a deployment turns on, one name per line (ADR-0047).
+//
 // Node built-ins only.
 
+import { parseSwitchList, SWITCH_LIST_VARIABLE, switchOnIn } from "../../src/lib/switches/expand.mjs";
 import { CORE_SECRETS, KEPT_OFF, WEB_API_KEY_SECRET } from "./spec.mjs";
 
 export const RUNTIME = ["RUNTIME"];
@@ -49,7 +53,31 @@ export function parseEntries(text) {
   const out = [];
   let current = null;
   let inAvailability = false;
+  /**
+   * A block value being read (`value: >-`, `value: |` and the like): its key's indent, its
+   * content's indent, how it folds and chomps, and its lines. Read as YAML does: `|` keeps the line
+   * breaks, `>` folds them into spaces (a blank line stays a line break), and the trailing line
+   * break is kept once (no marker), dropped (`-`) or kept (`+`).
+   */
+  let block = null;
+  const endBlock = () => {
+    if (block && current) {
+      const parts = block.parts;
+      while (parts.length && parts[parts.length - 1] === "") parts.pop();
+      let body = "";
+      if (block.folded) {
+        parts.forEach((p, j) => {
+          if (j === 0) body = p;
+          else if (p === "") body += "\n";
+          else body += parts[j - 1] === "" ? p : ` ${p}`;
+        });
+      } else body = parts.join("\n");
+      current.value = body && block.chomp !== "-" ? `${body}\n` : body;
+    }
+    block = null;
+  };
   const close = (i) => {
+    endBlock();
     if (current) {
       current.end = i;
       out.push(current);
@@ -57,8 +85,24 @@ export function parseEntries(text) {
     current = null;
     inAvailability = false;
   };
+  const indentOf = (line) => /** @type {RegExpMatchArray} */ (line.match(/^\s*/))[0].length;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (block) {
+      if (/^\s*$/.test(line)) {
+        // A blank line inside a block belongs to it only when the block goes on after it.
+        const next = lines.slice(i + 1).find((l) => !/^\s*$/.test(l));
+        if (next !== undefined && indentOf(next) > block.keyIndent) {
+          block.parts.push("");
+          continue;
+        }
+      } else if (indentOf(line) > block.keyIndent) {
+        if (block.contentIndent === null) block.contentIndent = indentOf(line);
+        block.parts.push(line.slice(Math.min(indentOf(line), block.contentIndent)).trimEnd());
+        continue;
+      }
+      endBlock();
+    }
     const start = line.match(/^(\s*)-\s+variable:\s*(\S+)\s*$/);
     if (start) {
       close(i);
@@ -70,11 +114,15 @@ export function parseEntries(text) {
       close(i);
       continue;
     }
-    const kv = line.match(/^\s+(value|secret|availability):\s*(.*)$/);
+    const kv = line.match(/^(\s+)(value|secret|availability):\s*(.*)$/);
     if (kv) {
-      inAvailability = kv[1] === "availability";
-      if (kv[1] === "value") current.value = unquote(kv[2]);
-      if (kv[1] === "secret") current.secret = unquote(kv[2]);
+      inAvailability = kv[2] === "availability";
+      const blockStart = kv[2] === "value" ? /^([>|])([+-]?)\s*(#.*)?$/.exec(kv[3]) : null;
+      if (blockStart) {
+        current.value = "";
+        block = { keyIndent: kv[1].length, contentIndent: null, folded: blockStart[1] === ">", chomp: blockStart[2], parts: [] };
+      } else if (kv[2] === "value") current.value = unquote(kv[3]);
+      if (kv[2] === "secret") current.secret = unquote(kv[3]);
       continue;
     }
     const item = line.match(/^\s+-\s+([A-Z]+)\s*$/);
@@ -97,10 +145,15 @@ function yamlScalar(value) {
   return JSON.stringify(String(value));
 }
 
-/** One entry as YAML lines (two-space list indent, as in apphosting.yaml). */
+/**
+ * One entry as YAML lines (two-space list indent, as in apphosting.yaml). SWITCHES_ON is written
+ * as a folded block, one switch per line, so turning one on is a one line change.
+ */
 export function formatEntry(entry) {
   const lines = [`  - variable: ${entry.name}`];
+  const switchNames = entry.name === SWITCH_LIST_VARIABLE && entry.secret === undefined ? parseSwitchList(entry.value).names : [];
   if (entry.secret !== undefined) lines.push(`    secret: ${entry.secret}`);
+  else if (switchNames.length) lines.push("    value: >-", ...switchNames.map((n) => `      ${n}`));
   else lines.push(`    value: ${yamlScalar(entry.value ?? "")}`);
   lines.push("    availability:");
   for (const a of entry.availability.length ? entry.availability : RUNTIME) lines.push(`      - ${a}`);
@@ -113,13 +166,29 @@ export function sameEntry(a, b) {
 }
 
 /**
- * The switches apphosting.yaml lists (every entry whose value is "false"), with availability.
- * @param {string} baseText
+ * Every switch name in the switch list (the text of src/lib/switches/switches.json), in its order.
+ * @param {string} listText
+ * @returns {string[]}
  */
-export function baseSwitches(baseText) {
-  return parseEntries(baseText)
-    .filter((e) => e.value === "false" && e.secret === undefined)
-    .map((e) => ({ name: e.name, availability: e.availability.length ? e.availability : BUILD_RUNTIME }));
+export function switchNames(listText) {
+  return JSON.parse(listText).switches.map((/** @type {{ name: string }} */ s) => s.name);
+}
+
+/**
+ * The SWITCHES_ON entry turning these switches on (BUILD and RUNTIME: NEXT_PUBLIC_* switches are
+ * built into the page).
+ * @param {string[]} names
+ * @returns {Entry}
+ */
+export const switchesEntry = (names) => ({ name: SWITCH_LIST_VARIABLE, value: names.join(" "), availability: BUILD_RUNTIME });
+
+/**
+ * Whether an env file turns a switch on: an entry of its own decides, else SWITCHES_ON.
+ * @param {string} text
+ * @param {string} name
+ */
+export function switchOn(text, name) {
+  return switchOnIn(entryMap(text), name);
 }
 
 /**
@@ -127,7 +196,7 @@ export function baseSwitches(baseText) {
  * (undefined) is left out; a later run adds it.
  * @param {{ project: string, appUrl?: string, authDomain?: string, adminEmail?: string,
  *           tenantId?: string, region?: string, privacyUrl?: string, assetBucket?: string,
- *           signingKey?: string, switches: { name: string, availability: string[] }[] }} v
+ *           signingKey?: string, switches: string[] }} v
  */
 export function coreSections(v) {
   const maybe = (cond, entry) => (cond ? [entry] : []);
@@ -166,7 +235,7 @@ export function coreSections(v) {
     },
     {
       title: "Feature switches: on, except the ones listed at the top of this file",
-      entries: v.switches.filter((s) => !(s.name in KEPT_OFF)).map((s) => valueEntry(s.name, "true", s.availability)),
+      entries: maybe(v.switches.some((name) => !(name in KEPT_OFF)), switchesEntry(v.switches.filter((name) => !(name in KEPT_OFF)))),
     },
   ];
 }
@@ -184,9 +253,13 @@ export function header({ project, envName }) {
     "#",
     "# Edit it freely. npm run selfhost only adds entries that are missing and never changes one",
     "# you set; an add-on changes only the entries it is about. Secrets are referenced by name;",
-    "# their values live in Secret Manager. New switches from upstream arrive off (apphosting.yaml).",
+    "# their values live in Secret Manager.",
     "#",
-    "# Left off (turn on with the add-on named, or by hand by setting it to \"true\" here):",
+    "# Feature switches are on when SWITCHES_ON lists them, one per line; a switch with an entry of",
+    "# its own keeps that value. New switches from upstream arrive off; running the core steps of",
+    "# npm run selfhost again adds them to SWITCHES_ON.",
+    "#",
+    "# Left off (turn on with the add-on named, or by hand by adding it to SWITCHES_ON here):",
     ...kept,
     "",
     "env:",
@@ -218,13 +291,29 @@ export function renderEnvFile(meta, sections) {
  */
 export function addMissing(text, wanted, note = "") {
   const have = entryMap(text);
-  const missing = wanted.filter((e) => !have.has(e.name));
-  const differs = wanted.filter((e) => have.has(e.name) && !sameEntry(/** @type {Entry} */ (have.get(e.name)), e)).map((e) => ({ name: e.name, have: /** @type {Entry} */ (have.get(e.name)), want: e }));
-  if (!missing.length) return { text, added: [], differs };
-  let body = String(text);
+  // SWITCHES_ON is a list, so it merges: a switch it lacks is missing unless it has an entry of its
+  // own. A new list leaves out switches that have one.
+  const wantedList = wanted.find((e) => e.name === SWITCH_LIST_VARIABLE);
+  const haveList = have.get(SWITCH_LIST_VARIABLE);
+  const listNames = haveList ? parseSwitchList(haveList.value).names : [];
+  const newNames = wantedList ? parseSwitchList(wantedList.value).names.filter((n) => !listNames.includes(n) && !have.has(n)) : [];
+  let start = String(text);
+  if (haveList && newNames.length) {
+    const availability = haveList.availability.length ? haveList.availability : BUILD_RUNTIME;
+    start = setEntries(start, [{ name: SWITCH_LIST_VARIABLE, value: [...listNames, ...newNames].join(" "), availability }]).text;
+  }
+  const rest = wanted
+    .filter((e) => !(e.name === SWITCH_LIST_VARIABLE && haveList))
+    .map((e) => (e.name === SWITCH_LIST_VARIABLE ? { ...e, value: newNames.join(" ") } : e))
+    .filter((e) => !(e.name === SWITCH_LIST_VARIABLE && !newNames.length));
+  const missing = rest.filter((e) => !have.has(e.name));
+  const differs = rest.filter((e) => have.has(e.name) && !sameEntry(/** @type {Entry} */ (have.get(e.name)), e)).map((e) => ({ name: e.name, have: /** @type {Entry} */ (have.get(e.name)), want: e }));
+  const added = [...(haveList ? newNames : []), ...missing.flatMap((e) => (e.name === SWITCH_LIST_VARIABLE ? newNames : [e.name]))];
+  if (!missing.length) return { text: start, added, differs };
+  let body = start;
   if (!/^env:\s*$/m.test(body)) body = `${body.replace(/\n*$/, "\n")}\nenv:\n`;
   const block = [note ? `\n  # ${note}` : "", ...missing.map(formatEntry)].filter(Boolean).join("\n");
-  return { text: `${body.replace(/\n*$/, "\n")}${block}\n`, added: missing.map((e) => e.name), differs };
+  return { text: `${body.replace(/\n*$/, "\n")}${block}\n`, added, differs };
 }
 
 /**
@@ -254,4 +343,32 @@ export function setEntries(text, entries, note = "") {
   let out = lines.join("\n");
   if (toAppend.length) out = addMissing(out, toAppend, note).text;
   return { text: out, changed };
+}
+
+/**
+ * Turn switches on, for an add-on that owns them: a switch with an entry of its own has that entry
+ * set to "true" in place; any other is added to SWITCHES_ON (written at the end when the file has
+ * no list yet).
+ * @param {string} text
+ * @param {string[]} names
+ * @param {string} [note]
+ * @returns {{ text: string, changed: string[] }}
+ */
+export function turnOnSwitches(text, names, note = "") {
+  const have = entryMap(text);
+  const own = names.filter((n) => have.get(n)?.value !== undefined);
+  const first = setEntries(
+    text,
+    own.map((n) => {
+      const e = /** @type {Entry} */ (have.get(n));
+      return valueEntry(n, "true", e.availability.length ? e.availability : BUILD_RUNTIME);
+    }),
+    note,
+  );
+  const list = entryMap(first.text).get(SWITCH_LIST_VARIABLE);
+  const listed = parseSwitchList(list?.value).names;
+  const extra = names.filter((n) => !own.includes(n) && !listed.includes(n));
+  if (!extra.length) return first;
+  const second = setEntries(first.text, [switchesEntry([...listed, ...extra])], note);
+  return { text: second.text, changed: [...first.changed, ...extra] };
 }

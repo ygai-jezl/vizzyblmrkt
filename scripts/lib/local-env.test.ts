@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { featureSwitchNames, SWITCHES_KEPT_OFF } from "./local-env.mjs";
 
 describe("the switches a local run keeps off", () => {
-  it("are all switches apphosting.yaml lists, each with a reason", () => {
+  it("are all switches in the switch list, each with a reason", () => {
     const listed = new Set(featureSwitchNames());
     for (const [name, why] of Object.entries(SWITCHES_KEPT_OFF)) {
       expect(listed.has(name), name).toBe(true);

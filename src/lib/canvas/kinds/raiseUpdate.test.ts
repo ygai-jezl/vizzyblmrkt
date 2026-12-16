@@ -76,6 +76,15 @@ describe("the raise_update canvas", () => {
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps())).toMatchObject({ ok: true, saved: "rewritten" });
   });
 
+  it("refuses a cap table figure in a win, in digits or in words", async () => {
+    const u = await draft();
+    const digits = "Closed our $1,500,000 seed round, 10,000,000 fully diluted shares";
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: [digits] }), deps())).toMatchObject({ status: 422, error: "figures", issues: [digits] });
+    const words = "We now have ten million fully diluted shares";
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: [words] }), deps())).toMatchObject({ status: 422, error: "figures", issues: [words] });
+    expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: ["We set up an option pool for new hires"] }), deps())).toMatchObject({ ok: true });
+  });
+
   it("never finds another brand's update", async () => {
     const u = await draft();
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, intro: "Taken." }, FERNHILL), deps())).toMatchObject({ status: 404 });

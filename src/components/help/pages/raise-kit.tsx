@@ -345,6 +345,10 @@ export default function RaiseKitHelp({
               In the chat, ask Vizzy &quot;What can I show investors for a seed round?&quot;. Vizzy says what is ready, links to what
               to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
             </li>
+            <li>
+              Vizzy never adds a cap table figure to a deck, such as fully diluted shares, the option pool, a valuation or ownership,
+              even one you say in the chat. Type those on the slide yourself.
+            </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>
         </>

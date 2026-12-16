@@ -3,7 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
-import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
+import { capTableIn, figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
 import { draftUpdate, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
@@ -95,6 +95,9 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   // Vizzy never writes a figure into an update's words: numbers are blocks with their source and date.
   const figures = figuresIn(text).filter((l) => !figuresIn(u).includes(l));
   if (figures.length) return refused(422, "figures", figures.slice(0, 3));
+  // Nor a cap table figure, even one in words, which the figure check doesn't see ("ten million fully diluted shares").
+  const cap = capTableIn(text).filter((l) => !capTableIn(u).includes(l));
+  if (cap.length) return refused(422, "figures", cap.slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");

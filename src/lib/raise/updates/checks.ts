@@ -1,4 +1,5 @@
 import { numbersIn } from "@/lib/raise/docs/checks";
+import { capTableLines } from "@/lib/raise/capTableWords";
 import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
 import { UPDATE_SECTIONS, type RaiseUpdate } from "./types";
 import { CHECK_WORDS } from "./words";
@@ -53,6 +54,14 @@ const SUFFIXED = /(?<![\p{L}\p{N}_])[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:bn|[kKm
 /** The figures in some words: plain ones as decks find them, and suffixed ones. Pure. */
 export function updateNumbersIn(text: string): string[] {
   return [...new Set([...numbersIn(text), ...[...text.matchAll(SUFFIXED)].map((m) => m[0])])];
+}
+
+/**
+ * The lines of the words that name a cap table figure (capTableWords.ts), even one written in words
+ * ("ten million fully diluted shares"), which figuresIn doesn't see. Pure.
+ */
+export function capTableIn(u: Pick<RaiseUpdate, "title" | "intro" | "wins" | "hard" | "help">): string[] {
+  return capTableLines([u.title, ...u.intro.split(/\n+/), ...UPDATE_SECTIONS.flatMap((k) => u[k])]);
 }
 
 /** The lines of the words (not the numbers) that write a figure of their own, which no number block shows. Pure. */

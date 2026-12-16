@@ -88,7 +88,8 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
       </Steps>
       <P>
         Vizzy writes from your lines and the last update sent. It never writes a figure of its own, and never writes about a round,
-        a valuation, shares or terms. A draft by Vizzy counts one Update drafted by Vizzy on your plan.
+        a valuation, shares or terms. It never writes a cap table figure, such as fully diluted shares or the option pool, even in
+        words. A draft by Vizzy counts one Update drafted by Vizzy on your plan.
       </P>
 
       <H2 id="numbers">Numbers</H2>

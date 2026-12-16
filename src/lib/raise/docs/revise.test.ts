@@ -187,6 +187,19 @@ describe("changes made in code", () => {
     expect(r.value.warnings).toEqual(["Slide 2's layout shows numbers only inside its words: rewrite the slide to use the number, or change its layout to Big number."]);
   });
 
+  it("never types a cap table figure onto a deck, whether its name or the person's words name it", async () => {
+    const doc = await deck();
+    for (const op of [
+      { change: "typed_number", slide: 2, name: "Fully diluted shares", value: 10000000, unit: "count", quote: "we have 10,000,000 shares" },
+      { change: "typed_number", slide: 2, name: "Shares", value: 10000000, unit: "count", quote: "10,000,000 fully diluted, from Carta" },
+      { change: "typed_number", slide: 2, name: "Founder ownership", value: 62, unit: "percent", quote: "founders hold 62" },
+    ] as const) {
+      const r = await revise(doc, [op]);
+      expect(r, op.name).toMatchObject({ ok: false, error: "invalid_ops" });
+      expect(JSON.stringify(r), op.name).toContain("a cap table figure, and those never go on a deck from the chat: the person adds it on the slide themselves");
+    }
+  });
+
   it("refreshes the numbers as a new version, and makes none when nothing moved", async () => {
     const doc = await deck();
     const same = await revise(doc, [{ change: "refresh_numbers" }], {}, deps({ metrics: { weekly: async () => weeksOf([360, 360, 360, 360, 360, 360, 360, 360, 360, 360, 360, 350]), launches: async () => null } }));

@@ -9,6 +9,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { FAQ_LIMITS as L, FAQ_QUESTION_ID, addFaqQuestions, answerFaqQuestion, readFaq, removeFaqQuestion, type FaqQuestion } from "./faq";
 import { isVizzyRaiseReasonsEnabled } from "./flags";
 import { madeUpFigures } from "./intro";
+import { capTableFigureIn } from "@/lib/raise/capTableWords";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
 /**
@@ -50,19 +51,24 @@ async function deckFigures(ctx: TenantContext, deps: FaqDeps): Promise<string[]>
   return decks.flatMap((d) => d.current.slides.flatMap((s) => s.blocks.filter((b) => b.value !== null && b.display && !b.none).map((b) => `${b.name}: ${b.display}${b.periodWords ? ` (${b.periodWords})` : ""}`)));
 }
 
-/** Why Vizzy's answer can't be saved, or null: a figure the decks and the question don't show, a dash or an AI tell. */
-export async function answerProblem(ctx: TenantContext, answer: string, question: string, deps: FaqDeps): Promise<string | null> {
-  return answerProblemFrom(ctx, answer, [question], deps);
-}
-
-/** The same, with the figures `allowed` names besides the decks' own. */
-export async function answerProblemFrom(ctx: TenantContext, answer: string, allowed: readonly string[], deps: FaqDeps): Promise<string | null> {
+/**
+ * Why Vizzy's answer can't be saved, as the body sent back to Vizzy, or null: a cap table figure, a
+ * figure the decks and `allowed` (the question, or the FAQ's answers) don't show, a dash or an AI tell.
+ */
+export async function answerRefusal(ctx: TenantContext, answer: string, allowed: readonly string[], deps: FaqDeps): Promise<{ error: string; issues?: string[] } | null> {
   // A gap ("[Add: ARR for 2025]") is the founder's to fill, never a claim: its figures aren't checked.
-  if (madeUpFigures(withoutGaps(answer), [...allowed, ...(await deckFigures(ctx, deps))]).length) return "figures";
-  if (dashesIn(answer).length) return "dashes";
-  if (aiTellsIn(answer).length) return "ai_tells";
+  const claims = withoutGaps(answer);
+  // A cap table figure stays out whoever's figure it is, even one a deck shows: the founder fills it.
+  const cap = capTableFigureIn(claims);
+  if (cap) return { error: "figures", issues: [CAP_TABLE_ANSWER(cap)] };
+  if (madeUpFigures(claims, [...allowed, ...(await deckFigures(ctx, deps))]).length) return { error: "figures" };
+  if (dashesIn(answer).length) return { error: "dashes" };
+  if (aiTellsIn(answer).length) return { error: "ai_tells" };
   return null;
 }
+
+/** What Vizzy is told when its answer names a cap table figure. */
+export const CAP_TABLE_ANSWER = (word: string) => `cap table figures (${word}) never go in an answer from the chat: leave each as an [Add: ...] gap for the founder`;
 
 const limited = (ctx: TenantContext, deps: FaqDeps) => isRateLimited(`tenant:${ctx.tenantId}`, FAQ_LIMIT, { db: deps.db });
 const out = (questions: FaqQuestion[], ctx: Pick<TenantContext, "userId">) =>
@@ -120,8 +126,8 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   const { id, answer } = body.data;
   const question = (await readFaq(ctx, deps.db)).find((q) => q.id === id);
   if (!question) return { status: 404, body: { error: "question_not_found" } };
-  const problem = await answerProblem(ctx, answer, question.q, deps);
-  if (problem) return { status: 400, body: { error: problem } };
+  const refusal = await answerRefusal(ctx, answer, [question.q], deps);
+  if (refusal) return { status: 400, body: refusal };
   const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
   return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };

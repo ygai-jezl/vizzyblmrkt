@@ -681,6 +681,8 @@ export const OP_ISSUES = {
   aboutNotTyped: "that number can't be typed: choose one from the list",
   noneOnlyDebts: "only loan repayments can be none",
   notFilled: "YouGrow can't fill that number here: type it with typed_number, or choose one get_raise_doc lists",
+  /** A cap table figure (capTableWords.ts): never typed from the chat, whoever said it. */
+  capTable: (word: string) => `that number names ${word}, a cap table figure, and those never go on a deck from the chat: the person adds it on the slide themselves`,
   noProduct: (name: string | number) => `no product called "${name}"`,
   /** RAISE_NUMBERS_ENABLED: lenders look at sales, never sign-ups. */
   notForLenders: "a lender pack never shows sign-ups or their growth: use people on your list, or type the sales",

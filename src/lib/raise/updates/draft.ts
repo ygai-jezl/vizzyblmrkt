@@ -10,7 +10,7 @@ import { lastFullMonth } from "@/lib/raise/docs/text";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { figuresIn, termsIn } from "./checks";
+import { capTableIn, figuresIn, termsIn } from "./checks";
 import { brandOf } from "./send";
 import { changeWords, draftNumbers, withWas } from "./numbers";
 import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
@@ -82,7 +82,7 @@ export function wordsFromAnswer(raw: unknown, fallbackTitle: string): { text: Up
     hard: list(p.data.hard),
     help: list(p.data.help),
   };
-  const bad = new Set([...termsIn(text), ...figuresIn(text)]);
+  const bad = new Set([...termsIn(text), ...figuresIn(text), ...capTableIn(text)]);
   const keep = (l: string) => !bad.has(l.trim());
   const dropped = bad.size;
   if (!keep(text.title)) text.title = fallbackTitle;

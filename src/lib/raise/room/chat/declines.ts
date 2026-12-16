@@ -1,4 +1,5 @@
 import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
+import { capTableFigureIn } from "@/lib/raise/capTableWords";
 import type { DeclineKind } from "./types";
 
 /**
@@ -18,7 +19,8 @@ import type { DeclineKind } from "./types";
  * Answers (`answerDeclineOf`), which are the brand's own sentences: deal terms and the brand's own
  * borrowing, each only with the context that makes it one. A valuation, the pre or post money, any
  * SAFE or note that converts, a raise or a round with an amount or investor words, equity or a stake
- * with a per cent or an amount and investor context, a return multiple, IRR, an IPO, the company
+ * with a per cent or an amount and investor context, a cap table word (the shared list in
+ * capTableWords.ts) with a figure, a return multiple, IRR, an IPO, the company
  * being bought, an exit, returns to investors, anything forward looking with money or a financial
  * figure, and the brand's own loan or facility with its terms, or what it is seeking or borrowing
  * with an amount. Ordinary product sentences pass ("Acme raised 200 invoices", "Exit surveys",
@@ -150,6 +152,8 @@ const ANSWER_RULES: Rules = [
       /\bconvertible (notes?|loans?|debt)\b|\bnotes?\b[^.!?]{0,30}\bconvert|\bconver(ts?|sion|ted|ting)\b[^.!?]{0,40}\b(equity|shares|stock)\b/i,
       // A raise or a round only with an amount or investor words.
       both(/\b(rais(e|es|ed|ing)|(?<![-\w])rounds?(?![-\w]))\b/i, MONEY, INVESTOR),
+      // A cap table figure (capTableWords.ts): one of its words with a figure, never "ownership of your data".
+      (t) => capTableFigureIn(t) !== null,
       // Equity, a stake or ownership only with a per cent or an amount, and investor context.
       (t) => /\b(equity|stakes?|ownership|shareholding)\b/i.test(t) && (PERCENT.test(t) || MONEY.test(t)) && (/\b(investors?|our|we|us)\b|\bfor\s?[£$€]|\bstake in\b|\b(in|of) the company\b/i.test(t) || (isRaiseMoreCurrenciesEnabled() && /\bfor\s?(?:₹|(?:nz|[cas])\$)/i.test(t))),
     ],

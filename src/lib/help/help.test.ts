@@ -256,6 +256,9 @@ vi.hoisted(() => {
   // section, its lines and messages, Connected data's Papermark section, and the line on Send the room that links to it.
   process.env.CONNECTOR_PAPERMARK_ENABLED ??= "true";
   process.env.CONNECTOR_MCP_ENABLED ??= "true";
+  // Carta (CONNECTOR_CARTA_ENABLED, with MCP sign ins): Connected data's Carta section and the messages it quotes.
+  process.env.CONNECTOR_CARTA_ENABLED ??= "true";
+  process.env.CONNECTOR_MCP_OAUTH_ENABLED ??= "true";
   process.env.RAISE_ROOM_VIEWS_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";

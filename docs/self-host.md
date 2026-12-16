@@ -285,6 +285,11 @@ so turn it on by hand once you have read this.
 - Papermark (`CONNECTOR_PAPERMARK_ENABLED`, with `CONNECTOR_MCP_ENABLED`) reads a team's share links
   from Papermark's own MCP server. An admin pastes an API token made with the Read Only preset; the
   API comes with Papermark's Business and Data Rooms plans. Nothing is kept: each read is live.
+- Carta (`CONNECTOR_CARTA_ENABLED`, with `CONNECTOR_MCP_ENABLED` and `CONNECTOR_MCP_OAUTH_ENABLED`)
+  reads the cap table totals of one company from Carta's own MCP server. An admin signs in at Carta
+  and picks the company; there is no key to paste, and your copy needs `CONNECTORS_OAUTH_ORIGIN` for
+  Carta to send the sign in back. Carta takes your copy's client metadata document, so nothing is
+  registered at Carta first. It never reads a holder by name. Nothing is kept: each read is live.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is

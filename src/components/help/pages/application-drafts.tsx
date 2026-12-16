@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { RAISE_APPLICATION_LIMITS } from "@/lib/raise/applications/types";
@@ -11,9 +12,15 @@ import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/ra
  * quoted from src/lib/raise/applications/words.ts, so the page says what the screen says. The examples
  * use a made-up café brand. With Vizzy answering applications (`applicationsVizzy`), a section on it.
  * With the cap table in the Raise kit (`raiseCapTable`, isApplicationsCapTableEnabled), how answers
- * about money are offered the connected cap table's figures.
+ * about money are offered the connected cap table's figures; with chats that expire (`vizzyChatDays`,
+ * VIZZY_CHAT_EXPIRY_ENABLED), how long Vizzy's chat keeps the figures it was given.
  */
-export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = isVizzyRaiseApplicationsEnabled(), raiseCapTable = isApplicationsCapTableEnabled() }: HelpBodyProps = {}) {
+export default function ApplicationDraftsHelp({
+  ideaWords,
+  applicationsVizzy = isVizzyRaiseApplicationsEnabled(),
+  raiseCapTable = isApplicationsCapTableEnabled(),
+  vizzyChatDays = vizzyChatExpiryDays(),
+}: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Application drafts</H1>
@@ -117,7 +124,15 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
               Only those questions are offered the figures. In that answer they count as figures it may use; in any other answer the same
               figure is flagged for you to check.
             </li>
-            <li>{applicationsVizzy ? "Vizzy is given them on those questions only, and says the day they are as of." : "Copy what you need into the answer yourself."}</li>
+            {applicationsVizzy ? (
+              <li>
+                Vizzy is given them on those questions only, and says the day they are as of. The figures Vizzy was given stay in that chat
+                with Vizzy, like anything said there
+                {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}.
+              </li>
+            ) : (
+              <li>Copy what you need into the answer yourself.</li>
+            )}
             <li>
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits a few
               seconds for them. If your tool is busy or slow, figures in sentences about money raised or your cap table aren&apos;t flagged,

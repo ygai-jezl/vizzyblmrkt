@@ -158,6 +158,8 @@ export interface MovePersonMessagesResult {
   holds?: boolean;
   /** Messages are still under the old record and the person they are now has no record yet. */
   noTarget?: boolean;
+  /** More messages are still under the old record than one call moves: call again. */
+  more?: boolean;
 }
 
 /**
@@ -183,6 +185,7 @@ export async function movePersonMessages(
   const fromRef = store.collection("contacts").doc(input.from);
   const toRef = store.collection("contacts").doc(input.to);
   const listRef = store.collection(RECORD_FIELD_LISTS).doc(settingsDocId(ctx.tenantId, FIELD_LIST_SUBJECT.person));
+  let full = false;
   for (let round = 0; round < 3; round += 1) {
     const ids = await messageIdsOf(store, ctx, input.from);
     const r = await store.runTransaction(async (txn) => {
@@ -226,7 +229,10 @@ export async function movePersonMessages(
     out.erased += r.erased;
     if (r.skipped) return { ...out, skipped: r.skipped, owesSync: r.owesSync, holds: r.holds };
     if (r.noTarget) return { ...out, noTarget: true };
-    if (ids.length < MESSAGES_MOVED_AT_ONCE) break;
+    full = ids.length >= MESSAGES_MOVED_AT_ONCE && r.moved + r.erased > 0;
+    if (!full) break;
   }
+  // Every round took a full batch: say so if some are still there, so the caller comes back for them.
+  if (full && (await messageIdsOf(store, ctx, input.from)).length) out.more = true;
   return out;
 }

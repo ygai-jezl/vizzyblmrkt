@@ -533,7 +533,12 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // The join moved the messages the team recorded to them (person_messages) with it. Any written
       // as it ran follow now, judged by their record as it was; if the person was erased meanwhile,
       // they go too.
-      await twice(() => movePersonMessages(ctx, { from: liId, to: f.personId, fromRecord: (before as unknown as Record<string, unknown> | null) ?? null, eraseIfNobody: true }, { db: deps.db })).catch((err) =>
+      const sweep = () => movePersonMessages(ctx, { from: liId, to: f.personId, fromRecord: (before as unknown as Record<string, unknown> | null) ?? null, eraseIfNobody: true }, { db: deps.db });
+      // More than one call moves (the join itself moves at most MESSAGES_MOVED_AT_ONCE): go again while some remain.
+      await twice(async () => {
+        let more = true;
+        for (let i = 0; i < 10 && more; i += 1) more = !!(await sweep()).more;
+      }).catch((err) =>
         console.warn(`[paste] messages didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
       await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendEvents, forTenant, proposeAgentAction, recordConsent } from "@/lib/tenant";
+import { MESSAGES_MOVED_AT_ONCE } from "@/lib/tenant/personMessages";
 import { readRecord } from "./consent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -657,6 +658,22 @@ describe("processPersonRepointJob and an investor's message history on a raising
     expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
     expect(db.raw("contacts", FORMER)).toBeUndefined();
   });
+
+  it("waits while more messages are under a record than one try moves, then takes the rest and lets the record go", async () => {
+    const db = new FakeFirestore();
+    productUser(db);
+    db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    db.seed("contacts", FORMER, former(false, { fields: {}, raiseMessages: { since: AT, complete: true } }));
+    const oneTry = MESSAGES_MOVED_AT_ONCE * 3;
+    for (let i = 0; i <= oneTry; i += 1) db.seed("person_messages", `pm_f${String(i).padStart(17, "0")}`, message(FORMER));
+    expect(await run(db)).toBe("again");
+    expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "pending" });
+    expect(db.dump("person_messages").filter((m) => m.personId === FORMER)).toHaveLength(1);
+    await run(db);
+    expect(db.dump("person_messages").filter((m) => m.personId === FORMER)).toEqual([]);
+    expect(db.raw("contacts", FORMER)).toBeUndefined();
+    expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "done" });
+  }, 60_000);
 
   it("takes the list entries of a record with no values that owed its sync along with its messages", async () => {
     const db = new FakeFirestore();

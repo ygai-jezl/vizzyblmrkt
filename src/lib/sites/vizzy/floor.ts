@@ -1,7 +1,7 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/firstDraft";
-import { BLOCK_KINDS, BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, PageDraftSchema, type PageDraft } from "../blocks/schema";
+import { BLOCK_KINDS, BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, PageDraftSchema, type PageDraft, type Quote } from "../blocks/schema";
 import type { QuoteCandidate } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -109,16 +109,18 @@ export function foundWordForWord(quote: string, sources: Pick<PageSources, "know
   return q.length > 0 && sources.knowledge.some((k) => squash(k.text).includes(q));
 }
 
-interface Field {
+/** One field the model wrote, its limit, and what it falls back to (null drops it, as an FAQ answer). */
+export interface FloorField {
   key: string;
   text: string;
   max: number;
-  /** What it falls back to; null drops it (an FAQ answer). */
   fallback: string | null;
+  /** A count line must keep its {count}. */
+  needsCount?: boolean;
 }
 
 /** Cleans a field the model wrote: no addresses, no dashes as punctuation, within its limit. */
-function tidy(text: string, max: number): string {
+export function tidyField(text: string, max: number): string {
   return fit(undash(stripLinks(cleanText(text ?? ""))), max);
 }
 
@@ -129,74 +131,82 @@ function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["proble
 }
 
 /**
+ * The fields held to the floor: each tidied, then one rewrite call for every field with a number
+ * the sources don't have or an AI tell, and a field still failing after it falls back.
+ */
+export async function floorFields(fields: FloorField[], sources: PageSources, rewrite: Rewrite | null): Promise<{ texts: Record<string, string>; rewritten: string[]; fellBack: string[] }> {
+  const known = new Set(numbersIn(sourceText(sources)));
+  const texts: Record<string, string> = {};
+  for (const f of fields) {
+    texts[f.key] = tidyField(f.text, f.max);
+    if (f.needsCount && !texts[f.key]!.includes(COUNT_TOKEN)) texts[f.key] = f.fallback ?? "";
+  }
+  const asks: RewriteAsk[] = [];
+  for (const f of fields) {
+    const problem = texts[f.key] ? problemOf(texts[f.key]!, known) : null;
+    if (problem) asks.push({ key: f.key, text: texts[f.key]!, max: f.max, problem });
+  }
+  const rewritten: string[] = [];
+  const fellBack: string[] = [];
+  const again = asks.length && rewrite ? await rewrite(asks).catch(() => null) : null;
+  for (const ask of asks) {
+    const f = fields.find((x) => x.key === ask.key)!;
+    const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max) : null;
+    if (next && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+      texts[f.key] = next;
+      rewritten.push(f.key);
+    } else {
+      texts[f.key] = f.fallback ?? "";
+      fellBack.push(f.key);
+    }
+  }
+  return { texts, rewritten, fellBack };
+}
+
+/** The quotes picked by id, put in from knowledge, each found word for word; the rest dropped. */
+export function quotesFrom(ids: readonly string[], offered: readonly QuoteCandidate[], sources: Pick<PageSources, "knowledge">): { quotes: Quote[]; dropped: string[] } {
+  const dropped: string[] = [];
+  const quotes: Quote[] = [];
+  for (const id of new Set(ids)) {
+    const c = offered.find((q) => q.id === id);
+    if (!c || !foundWordForWord(c.quote, sources)) dropped.push(id);
+    else if (quotes.length < BLOCK_LIMITS.quotes) quotes.push({ quote: c.quote, name: c.name, from: c.from });
+  }
+  return { quotes, dropped };
+}
+
+/** The questions picked by number, at most the limit and each once. */
+export function pickedQuestions(faq: ModelPage["faq"], offered: readonly string[]): ModelPage["faq"] {
+  return faq.filter((f, i, all) => Number.isInteger(f.q) && f.q >= 1 && f.q <= offered.length && all.findIndex((g) => g.q === f.q) === i).slice(0, BLOCK_LIMITS.questions);
+}
+
+/**
  * The draft from the model's page, held to the floor. At most one rewrite call, for every field
  * with a number the sources don't have or an AI tell; a field still failing after it falls back.
  */
 export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Promise<FloorResult> {
   const { page, sources, fallback } = input;
-  const known = new Set(numbersIn(sourceText(sources)));
   const fbHero = blockOf(fallback, "hero");
   const fbWaitlist = blockOf(fallback, "waitlist");
   const fbCount = blockOf(fallback, "count");
-
-  const fields: Field[] = [
+  const faq = pickedQuestions(page.faq, input.questions);
+  const fields: FloorField[] = [
     { key: "hero.eyebrow", text: page.hero.eyebrow, max: BLOCK_LIMITS.eyebrow, fallback: fbHero.eyebrow },
     { key: "hero.heading", text: page.hero.heading, max: BLOCK_LIMITS.heading, fallback: fbHero.heading },
     { key: "hero.lede", text: page.hero.lede, max: BLOCK_LIMITS.lede, fallback: fbHero.lede },
     { key: "hero.button", text: page.hero.button, max: BLOCK_LIMITS.button, fallback: fbHero.button },
     { key: "waitlist.heading", text: page.waitlist.heading, max: BLOCK_LIMITS.waitlistHeading, fallback: fbWaitlist.heading },
     { key: "waitlist.line", text: page.waitlist.line, max: BLOCK_LIMITS.waitlistLine, fallback: fbWaitlist.line },
-    { key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount.line },
+    { key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount.line, needsCount: true },
+    ...faq.map((f) => ({ key: `faq.${f.q}`, text: f.answer, max: BLOCK_LIMITS.answer, fallback: null })),
   ];
-  const faq = page.faq
-    .filter((f, i, all) => Number.isInteger(f.q) && f.q >= 1 && f.q <= input.questions.length && all.findIndex((g) => g.q === f.q) === i)
-    .slice(0, BLOCK_LIMITS.questions);
-  faq.forEach((f) => fields.push({ key: `faq.${f.q}`, text: f.answer, max: BLOCK_LIMITS.answer, fallback: null }));
+  const { texts, rewritten, fellBack } = await floorFields(fields, sources, rewrite);
+  // The page's one main heading and its button are never left empty.
+  if (!texts["hero.heading"]) texts["hero.heading"] = fbHero.heading;
+  if (!texts["hero.button"]) texts["hero.button"] = fbHero.button;
 
-  for (const f of fields) f.text = tidy(f.text, f.max);
-  // The count line must keep its {count}; without it, Make a page's line.
-  const countField = fields.find((f) => f.key === "count.line")!;
-  if (!countField.text.includes(COUNT_TOKEN)) countField.text = countField.fallback!;
-
-  const rewritten: string[] = [];
-  const fellBack: string[] = [];
-  const asks: RewriteAsk[] = [];
-  for (const f of fields) {
-    const problem = f.text ? problemOf(f.text, known) : null;
-    if (problem) asks.push({ key: f.key, text: f.text, max: f.max, problem });
-  }
-  const again = asks.length && rewrite ? await rewrite(asks).catch(() => null) : null;
-  for (const ask of asks) {
-    const f = fields.find((x) => x.key === ask.key)!;
-    const next = again?.[ask.key] !== undefined ? tidy(again[ask.key]!, f.max) : null;
-    const keeps = next !== null && next !== "" && !problemOf(next, known) && (f.key !== "count.line" || next.includes(COUNT_TOKEN));
-    if (keeps) {
-      f.text = next;
-      rewritten.push(f.key);
-    } else {
-      f.text = f.fallback ?? "";
-      fellBack.push(f.key);
-    }
-  }
-  // The page's one main heading is never left empty.
-  const heading = fields.find((f) => f.key === "hero.heading")!;
-  if (!heading.text) heading.text = heading.fallback!;
-  const button = fields.find((f) => f.key === "hero.button")!;
-  if (!button.text) button.text = button.fallback!;
-
-  const text = (key: string) => fields.find((f) => f.key === key)?.text ?? "";
-  const droppedQuotes: string[] = [];
-  const quotes = [...new Set(page.proof)]
-    .map((id) => {
-      const c = input.quotes.find((q) => q.id === id);
-      if (!c || !foundWordForWord(c.quote, sources)) {
-        droppedQuotes.push(id);
-        return null;
-      }
-      return { quote: c.quote, name: c.name, from: c.from };
-    })
-    .filter((q): q is { quote: string; name: string; from: string } => q !== null)
-    .slice(0, BLOCK_LIMITS.quotes);
+  const text = (key: string) => texts[key] ?? "";
+  const { quotes, dropped } = quotesFrom(page.proof, input.quotes, sources);
   const items = faq.map((f) => ({ question: fit(input.questions[f.q - 1]!, BLOCK_LIMITS.question), answer: text(`faq.${f.q}`) })).filter((i) => i.question && i.answer);
 
   const ids = input.ids && input.ids.length === BLOCK_KINDS.length ? input.ids : fallback.blocks.map((b) => b.id);
@@ -211,5 +221,5 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
       { id: ids[5], kind: "footer", line: fit(sources.brand.name, BLOCK_LIMITS.footerLine), contact: sources.contact },
     ],
   });
-  return { draft, rewritten, fellBack, droppedQuotes };
+  return { draft, rewritten, fellBack, droppedQuotes: dropped };
 }

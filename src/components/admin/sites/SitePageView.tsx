@@ -340,6 +340,7 @@ export function SitePageView({
                 <span>
                   {sitePageLine(SITE_PAGE_WORDS.versionLine, { n: v.number })} · {versionDay(v.publishedAt)}
                   {v.restoredFrom ? ` · ${sitePageLine(SITE_PAGE_WORDS.restoredFrom, { n: v.restoredFrom })}` : ""}
+                  {v.draftedByVizzy ? ` · ${SITE_PAGE_WORDS.draftedByVizzy}` : ""}
                 </span>
                 {v.number === view.liveVersion ? (
                   <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>

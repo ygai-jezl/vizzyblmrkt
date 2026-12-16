@@ -68,5 +68,10 @@ describe("Vizzy's helpers' builds (AI credits)", () => {
     expect(subAgentBuilt(reply("content_ops_agent", "draft_content_plan", "needs_workspace"))).toBe(false);
     expect(subAgentBuilt(reply("vizzy_root", "draft_content_plan", "success"))).toBe(false);
     expect(subAgentBuilt({ author: "content_ops_agent", content: { parts: [{ text: "Thanks." }] } })).toBe(false);
+    // An idea's page: a whole draft is a build; a plan is free, and a block change is its own action.
+    expect(subAgentBuilt(reply("campaign_ops_agent", "write_idea_page", "success"))).toBe(true);
+    expect(subAgentBuilt(reply("campaign_ops_agent", "write_idea_page", "needs_replace"))).toBe(false);
+    expect(subAgentBuilt(reply("campaign_ops_agent", "plan_idea_page", "success"))).toBe(false);
+    expect(subAgentBuilt(reply("campaign_ops_agent", "change_idea_page", "success"))).toBe(false);
   });
 });

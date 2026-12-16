@@ -211,11 +211,22 @@ export function choiceButton(choice: Pick<CardChoice, "replaces">): string {
 
 /**
  * Whether the page in view hears about a card Vizzy saved: every card while a page names what is in
- * view (a journey, a person, a deck), and a data room suggestion (`raise_room`) whatever the page, so
- * the Room tab shows it without a reload (its card link only changes the hash).
+ * view (a journey, a person, a deck), a data room suggestion (`raise_room`) whatever the page, so
+ * the Room tab shows it without a reload (its card link only changes the hash), and an idea's page
+ * (`site_page`), so an open editor shows Vizzy's draft.
  */
 export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boolean): boolean {
-  return inContext || card.kind === "raise_room";
+  return inContext || card.kind === "raise_room" || card.kind === "site_page";
+}
+
+/**
+ * What an open page editor does when Vizzy saves: nothing for another idea's page or a plan (which
+ * saves nothing), take Vizzy's draft when nothing waits to save, or say so when the person has
+ * changes on their way, so their words are never replaced.
+ */
+export function editorHears(card: Pick<CanvasCardData, "kind" | "id" | "choice">, campaignId: string, allSaved: boolean): "ignore" | "adopt" | "tell" {
+  if (card.kind !== "site_page" || card.id !== campaignId || card.choice) return "ignore";
+  return allSaved ? "adopt" : "tell";
 }
 
 /** Who hears about the cards one chat saves; `add` returns the unsubscribe. */

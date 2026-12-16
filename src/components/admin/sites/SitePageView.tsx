@@ -19,6 +19,9 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
+import { editorHears } from "../chat/cardData";
+import { useShell } from "../nav/ShellProvider";
 import { Badge, Banner, Button, Section } from "../connect/ui";
 import { sitePageError } from "./SitePageCard";
 
@@ -92,6 +95,34 @@ export function SitePageView({
   });
   const draft = history.present;
   const conflict = autosave.state.status === "conflict";
+
+  // Vizzy saved this idea's page from the chat (VIZZY_SITES_ENABLED): its draft is shown when
+  // nothing waits to save; with changes on their way, a line says so and the person's words stay.
+  const subscribe = useShell()?.onCanvasSaved ?? null;
+  const saveStateRef = useRef(autosave.state);
+  saveStateRef.current = autosave.state;
+  const adoptRef = useRef<() => Promise<void>>(async () => undefined);
+  adoptRef.current = async () => {
+    const res = await fetch(api, { cache: "no-store" }).catch(() => null);
+    const out = (await res?.json().catch(() => null)) as { page?: View | null } | null;
+    if (!res?.ok || !out?.page) return;
+    if (!isAllSaved(saveStateRef.current)) {
+      setNotice(EDITOR_WORDS.waiting);
+      return;
+    }
+    setView(out.page);
+    setHistory(startHistory(out.page.draft));
+    autosave.reset(out.page.updatedAt, out.page.draft);
+    setNotice(EDITOR_WORDS.adopted);
+  };
+  useEffect(() => {
+    if (!subscribe) return;
+    return subscribe((card) => {
+      const what = editorHears(card, initial.campaignId, isAllSaved(saveStateRef.current));
+      if (what === "tell") setNotice(EDITOR_WORDS.waiting);
+      if (what === "adopt") void adoptRef.current();
+    });
+  }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
   // when the draft comes back from the server.
   const canChange = editing && !conflict && !busy;

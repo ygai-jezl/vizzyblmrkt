@@ -57,7 +57,7 @@ import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizz
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isSitesMcpEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -258,6 +258,7 @@ export default async function AdminLayout({
               roomChat={isRoomChatEnabled()}
               roomQuestions={isRoomQuestionsEnabled()}
               roomVizzy={isRaiseRoomVizzyEnabled()}
+              vizzySites={isVizzySitesEnabled()}
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}

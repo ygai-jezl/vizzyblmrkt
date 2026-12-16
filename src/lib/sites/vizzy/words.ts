@@ -75,3 +75,15 @@ export const SAY_WORDS = {
   lookChanged: (look: string, idea: string) => `${idea}'s page draft is now in the ${look} look. No credits used.`,
   lookSame: (look: string, idea: string) => `${idea}'s page draft is already in the ${look} look.`,
 } as const;
+
+/** The way in on an idea's Page & widget tab, beside Make a page. */
+export const WAY_IN_WORDS = {
+  button: "Ask Vizzy to write it",
+  ask: (idea: string) => `Write a page for ${idea}`,
+} as const;
+
+/** What an open page editor says when Vizzy saves this idea's page. */
+export const EDITOR_WORDS = {
+  adopted: "Vizzy changed this draft.",
+  waiting: "Vizzy changed this draft. Reload to see its change.",
+} as const;

@@ -217,6 +217,7 @@ export function ShellProvider({
   roomChat = false,
   roomQuestions = false,
   roomVizzy = false,
+  vizzySites = false,
   roomDrive = false,
   roomViews = false,
   roomViewsPerson = false,
@@ -315,6 +316,8 @@ export function ShellProvider({
   roomQuestions?: boolean;
   /** Vizzy reads the data room and suggests changes (isRaiseRoomVizzyEnabled(), from the server): the data room's help says so. */
   roomVizzy?: boolean;
+  /** Vizzy writes idea pages (isVizzySitesEnabled(), from the server): an open page editor hears Vizzy's drafts. */
+  vizzySites?: boolean;
   /** Pick from Drive in the data room (isRoomDriveEnabled(), from the server): the data room's and Connected data's help say so. */
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server): the data room's and Send the room's help say so. */
@@ -554,9 +557,9 @@ export function ShellProvider({
       stampInputs,
       loopsRetro,
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
-      onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy ? saved.add : null,
+      onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, pageHearsCard, statLine, type CardChoice } from "./cardData";
+import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, type CardChoice } from "./cardData";
 
 const card = (over: Record<string, unknown> = {}) => ({
   card: {
@@ -188,5 +188,20 @@ describe("a page plan card", () => {
     expect(choiceAsk({ ...choice, replaces: true }, "paper")).toBe("Replace the draft for Rare plant box, in the Paper look");
     expect(choiceButton({ replaces: true })).toBe("Replace the draft");
     expect(choiceAsk(choice, "dark")).toBeNull();
+  });
+});
+
+describe("an open page editor and Vizzy's saves", () => {
+  it("hears an idea's page whatever the page names", () => {
+    expect(pageHearsCard({ kind: "site_page" }, false)).toBe(true);
+    expect(pageHearsCard({ kind: "lifecycle" }, false)).toBe(false);
+  });
+
+  it("takes Vizzy's draft only for its own idea, never a plan, and only with nothing waiting to save", () => {
+    expect(editorHears({ kind: "site_page", id: "box" }, "box", true)).toBe("adopt");
+    expect(editorHears({ kind: "site_page", id: "box" }, "box", false)).toBe("tell");
+    expect(editorHears({ kind: "site_page", id: "other" }, "box", true)).toBe("ignore");
+    expect(editorHears({ kind: "journey", id: "box" }, "box", true)).toBe("ignore");
+    expect(editorHears({ kind: "site_page", id: "box", choice: { idea: "Box", looks: [], replaces: false } }, "box", true)).toBe("ignore");
   });
 });

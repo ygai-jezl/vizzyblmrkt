@@ -122,6 +122,16 @@ describe("contextEnvelope the data room (RAISE_ROOM_VIZZY_ENABLED)", () => {
   });
 });
 
+describe("contextEnvelope idea pages (VIZZY_SITES_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { sitePages: "1" }))).toHaveProperty("sitePages", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { sitePages: "" }))).toHaveProperty("sitePages", "");
+    for (const sitePages of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { sitePages }))).not.toHaveProperty("sitePages");
+    }
+  });
+});
+
 describe("contextEnvelope brand profile rev (ONBOARDING_ENABLED)", () => {
   it("carries the rev as digits, keeps an empty one, and leaves out none or anything else", () => {
     expect(parse(contextEnvelope(ctx, "t1", undefined, { profileRev: "12" }))).toMatchObject({ profileRev: "12" });

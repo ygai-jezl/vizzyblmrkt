@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { generateJsonWithSchema } from "@/lib/agents/gemini";
-import type { ThemeInput } from "@/lib/raise/docs/theme";
+import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf } from "@/lib/sites/blocks/schema";
 import { getSitePage, makeSitePage } from "@/lib/sites/pages/service";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -8,6 +8,7 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Made } from "@/lib/types/loopStamp";
 import type { Tenant } from "@/lib/types/tenant";
+import { asCard } from "@/components/admin/chat/cardData";
 import { getCanvasKind } from "../registry";
 import { authorSitePage, PAGE_CHANGE_LIMIT, PAGE_PLAN_LIMIT, PAGE_WRITE_LIMIT, type SitePageDeps } from "./sitePage";
 
@@ -154,6 +155,21 @@ describe("site_page canvas kind", () => {
     expect(r.card.choice?.looks[0]).toMatchObject({ key: "paper", reason: "Your look" });
     expect(r.card.choice?.looks).toHaveLength(3);
     expect(r.summary).toContain("Nothing is written or charged until then.");
+  });
+
+  it("draws each look dealt in the brand's colours, in a shape the chat card reads back whole", async () => {
+    const r = await call(A, { mode: "plan", scope: { campaignId: "box" } }, {
+      theme: async (c, t) => loadThemeInput(c, { loadTenant: async () => t, logos: async () => [], fonts: async () => [] }),
+      readable: undefined,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const sent = r.card.choice!.looks;
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((l) => l.preview)).toBe(true);
+    const read = asCard({ card: JSON.parse(JSON.stringify(r.card)) })!;
+    expect(read.choice?.looks).toEqual(sent);
+    expect(read.outline).toEqual(r.card.outline);
   });
 
   it("writes a new page as a created draft, and a draft written over as rewritten once Replace is pressed", async () => {

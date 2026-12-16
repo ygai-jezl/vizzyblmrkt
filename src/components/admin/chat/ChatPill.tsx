@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Plus, Mic, ArrowUp } from "lucide-react";
 import { ModelSelector } from "./ModelSelector";
 import { useAutoResizeTextarea } from "./useAutoResizeTextarea";
 import type { ChatMode } from "./chatModes";
+import { onPrefill } from "./prefill";
 
 /**
  * The floating Gemini-style input pill: "+" (left), auto-resizing textarea,
@@ -28,6 +29,19 @@ export function ChatPill({ onSubmit, isLoading, mode, onModeChange }: ChatPillPr
   });
 
   const hasText = prompt.trim().length > 0;
+
+  // A card's words to finish ("Change the plan: "): put in the box, with the cursor after them.
+  useEffect(
+    () =>
+      onPrefill((text) => {
+        setPrompt(text);
+        const box = textareaRef.current;
+        if (!box) return;
+        box.focus();
+        requestAnimationFrame(() => box.setSelectionRange(text.length, text.length));
+      }),
+    [],
+  );
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();

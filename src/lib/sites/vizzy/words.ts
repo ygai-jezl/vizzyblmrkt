@@ -37,6 +37,9 @@ export const CARD_WORDS = {
   cost: "Writes a draft only; you publish. About 20 credits.",
   replaceNote: "This idea's page has a draft that isn't published. Writing replaces it; a live page stays as it is.",
   open: "Open the page",
+  draftNote: "A draft: the live page changes only when you publish.",
+  note: (note: string) => `Your note: ${note}`,
+  asked: "Asked Vizzy",
   checksClear: "0 checks to fix",
   checks: (n: number) => (n === 1 ? "1 check to fix" : `${n} checks to fix`),
 } as const;
@@ -44,6 +47,7 @@ export const CARD_WORDS = {
 /** The words a button on the plan card sends into the chat. */
 export const ASK_WORDS = {
   write: (idea: string, look: string) => `Write the draft for ${idea} in the ${look} look`,
+  replace: (idea: string, look: string) => `Replace the draft for ${idea}, in the ${look} look`,
   changePlan: "Change the plan: ",
 } as const;
 

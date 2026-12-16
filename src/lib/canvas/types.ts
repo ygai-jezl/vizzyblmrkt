@@ -95,9 +95,28 @@ export interface CanvasOutlineRow {
 /** What a page plan's card offers: the idea it is for, its looks, whether writing replaces a draft, and the person's note. */
 export interface CanvasChoice {
   idea: string;
-  looks: Array<{ key: string; label: string; reason: string }>;
+  looks: Array<{ key: string; label: string; reason: string; preview?: CanvasLookPreview }>;
   replaces: boolean;
   note?: string;
+}
+
+/** A look's colours, shapes and fonts in the brand's colours, enough to draw it small (no uploaded fonts or logo). */
+export interface CanvasLookPreview {
+  ground: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  link: string;
+  button: { fill: string; ink: string };
+  band: { ground: string; ink: string; muted: string };
+  border: string;
+  hairline: string;
+  radius: number;
+  buttonRadius: number;
+  headingFont: string;
+  bodyFont: string;
+  headingWeight: number;
+  headlineUpper: boolean;
 }
 
 /** What one canvas save wrote: a new draft, new words on one already counted, or nothing new. */

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { PAGE_LOOK_KEYS, type PageLookKey } from "@/lib/looks/keys";
 import { pageLookOf } from "@/lib/looks/looks";
+import { pageTokens } from "@/lib/looks/tokens";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { countAction } from "@/lib/plans/meter";
-import { loadThemeInput } from "@/lib/raise/docs/theme";
+import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
 import { BLOCK_KINDS, isBlockShown, type Block, type BlockKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import { isVizzySitesEnabled } from "@/lib/sites/flags";
 import { getSitePage } from "@/lib/sites/pages/service";
@@ -17,7 +18,7 @@ import { SITE_EDITOR_WORDS } from "@/lib/sites/words";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
-import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasOutlineRow, CanvasSaved } from "../types";
+import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasLookPreview, CanvasOutlineRow, CanvasSaved } from "../types";
 
 /**
  * The `site_page` canvas kind (VIZZY_SITES_ENABLED): Vizzy plans an idea's page (`plan`, free:
@@ -93,8 +94,16 @@ export function draftOutline(draft: PageDraft): CanvasOutlineRow[] {
   return draft.blocks.map((b) => ({ name: blockName(b.kind), says: blockSays(b).slice(0, 120), shown: isBlockShown(b) }));
 }
 
-/** The plan's card: the six blocks with what each will say, and the looks dealt. */
-export function planCard(plan: PagePlan, note: string): CanvasCard {
+/** A look drawn small in the brand's colours, or nothing when it can't be worked out. */
+export function lookPreview(theme: ThemeInput, key: PageLookKey): CanvasLookPreview | undefined {
+  const t = pageTokens(theme, key);
+  if (!t) return undefined;
+  const { ground, surface, ink, muted, link, button, band, border, hairline, radius, buttonRadius, headingFont, bodyFont, headingWeight, headlineUpper } = t;
+  return { ground, surface, ink, muted, link, button: { ...button }, band: { ...band }, border, hairline, radius, buttonRadius, headingFont, bodyFont, headingWeight, headlineUpper };
+}
+
+/** The plan's card: the six blocks with what each will say, and the looks dealt, each drawn small. */
+export function planCard(plan: PagePlan, note: string, preview: (key: PageLookKey) => CanvasLookPreview | undefined = () => undefined): CanvasCard {
   return {
     kind: "site_page",
     id: plan.campaignId,
@@ -105,7 +114,15 @@ export function planCard(plan: PagePlan, note: string): CanvasCard {
     note: plan.replaces ? CARD_WORDS.replaceNote : CARD_WORDS.cost,
     cta: CARD_WORDS.open,
     outline: plan.blocks.map((b) => ({ name: b.name, says: b.says, shown: b.shown })),
-    choice: { idea: plan.idea, looks: plan.looks.map((l) => ({ key: l.key, label: l.label, reason: l.reason })), replaces: plan.replaces, ...(note ? { note } : {}) },
+    choice: {
+      idea: plan.idea,
+      looks: plan.looks.map((l) => {
+        const drawn = preview(l.key);
+        return { key: l.key, label: l.label, reason: l.reason, ...(drawn ? { preview: drawn } : {}) };
+      }),
+      replaces: plan.replaces,
+      ...(note ? { note } : {}),
+    },
   };
 }
 
@@ -117,9 +134,13 @@ export function pageCard(page: SitePage, title: string, checks: readonly PageChe
     title,
     subtitle: `${lookName(page.draft.look)} look`,
     url: pageViewUrl(page.campaignId),
-    stats: [{ label: "blocks shown", value: page.draft.blocks.filter(isBlockShown).length }],
-    warnings: checks.length,
-    note: checks.length ? CARD_WORDS.checks(checks.length) : CARD_WORDS.checksClear,
+    // The checks are read as words ("1 check to fix"), so the card's generic warning line stays off.
+    stats: [
+      { label: "blocks shown", value: page.draft.blocks.filter(isBlockShown).length },
+      { label: "", value: checks.length ? CARD_WORDS.checks(checks.length) : CARD_WORDS.checksClear },
+    ],
+    warnings: 0,
+    note: CARD_WORDS.draftNote,
     cta: CARD_WORDS.open,
     outline: draftOutline(page.draft),
   };
@@ -158,7 +179,7 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
     const summary = plan.looks.length
       ? [SAY_WORDS.planned(plan.idea, plan.looks.map((l) => l.label), hidden), ...(plan.replaces ? [SAY_WORDS.plannedReplaces] : []), ...(note ? [SAY_WORDS.note(note)] : [])].join(" ")
       : SAY_WORDS.noLooks;
-    return { ok: true, id: campaignId, status: "plan", url: pageViewUrl(campaignId), summary, warnings: [], card: planCard(plan, note), saved: "none" };
+    return { ok: true, id: campaignId, status: "plan", url: pageViewUrl(campaignId), summary, warnings: [], card: planCard(plan, note, (key) => lookPreview(theme, key)), saved: "none" };
   }
 
   if (req.mode === "write") {

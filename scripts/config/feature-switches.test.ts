@@ -3,11 +3,24 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { codeFeatureSwitches, listedSwitches, NOT_FEATURE_SWITCHES, switchReads } from "./feature-switches.mjs";
+import { SWITCH_KINDS, SWITCH_REVIEW_DAYS, type SwitchKind } from "../../src/lib/switches/names";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml") as { load: (text: string) => unknown };
 
 const ROOT = process.cwd();
+
+/** A day as YYYY-MM-DD, in UTC. */
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+
+/** What is wrong with a release switch's review date, seen from today; a past date is fine (the weekly retro lists it). */
+function reviewProblem(review: unknown, today: Date): string | null {
+  if (typeof review !== "string") return "a release switch needs a review date, YYYY-MM-DD";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(review) || dayOf(new Date(`${review}T00:00:00Z`)) !== review) return `${review} is not a real YYYY-MM-DD date`;
+  const latest = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + SWITCH_REVIEW_DAYS));
+  if (review > dayOf(latest)) return `${review} is more than ${SWITCH_REVIEW_DAYS} days after ${dayOf(today)}`;
+  return null;
+}
 
 type Entry = { variable: string; value?: string; secret?: string; availability?: string[] };
 
@@ -94,6 +107,26 @@ describe("the switch list (src/lib/switches/switches.json)", () => {
       seen.push(s.group);
     }
     expect(split, "put these with the rest of their group").toEqual([]);
+  });
+
+  it("gives each switch a kind, and only a release switch a review date, within 90 days of today (ADR-0048)", () => {
+    const today = new Date();
+    const problems = listed.flatMap((s) => {
+      if (!SWITCH_KINDS.includes(s.kind as SwitchKind)) return [`${s.name}: its kind must be one of ${SWITCH_KINDS.join(", ")}`];
+      if (s.kind !== "release") return s.review === undefined ? [] : [`${s.name}: only a release switch has a review date`];
+      const problem = reviewProblem(s.review, today);
+      return problem ? [`${s.name}: ${problem}`] : [];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("reads a review date the same way every time, and never fails on one that has passed", () => {
+    const on = new Date("2026-12-16T12:00:00Z");
+    expect(reviewProblem("2026-01-01", on)).toBeNull();
+    expect(reviewProblem("2027-03-16", on)).toBeNull();
+    expect(reviewProblem("2027-03-17", on)).toMatch(/more than 90 days/);
+    expect(reviewProblem("2027-02-30", on)).toMatch(/not a real/);
+    expect(reviewProblem(undefined, on)).toMatch(/needs a review date/);
   });
 });
 

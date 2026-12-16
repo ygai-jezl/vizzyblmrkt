@@ -1,6 +1,6 @@
 ---
 name: add-a-switch
-description: Add, rename or remove a YouGrow feature switch so new behaviour ships off. Covers the exact "true" read, the line in the switch list (src/lib/switches/switches.json), how a deployment turns it on with SWITCHES_ON, the NEXT_PUBLIC build rule and the test that checks them. Use it whenever a change adds behaviour that should be off by default, or touches an *_ENABLED variable.
+description: Add, rename, remove or retire a YouGrow feature switch so new behaviour ships off. Covers the exact "true" read, the line in the switch list (src/lib/switches/switches.json) with its kind and review date, how a deployment turns it on with SWITCHES_ON, the NEXT_PUBLIC build rule, the test that checks them, and retiring a release switch once its feature is on everywhere. Use it whenever a change adds behaviour that should be off by default, touches an *_ENABLED variable, or a release switch is past its review date.
 ---
 
 # Add a feature switch
@@ -35,11 +35,27 @@ export function isMyFeatureEnabled(): boolean {
 ## 3. List it in the switch list
 
 Add one line to `src/lib/switches/switches.json`, in the group it belongs to (next to the
-switches of the same feature), with today's date and what it turns on:
+switches of the same feature), with today's date, its kind and what it turns on:
 
 ```json
-    {"name": "MY_FEATURE_ENABLED", "group": "Create", "added": "2026-12-16", "what": "What it turns on (needs OTHER_FEATURE_ENABLED)."},
+    {"name": "MY_FEATURE_ENABLED", "group": "Create", "added": "2026-12-16", "kind": "release", "review": "2027-03-16", "what": "What it turns on (needs OTHER_FEATURE_ENABLED)."},
 ```
+
+Pick its kind (ADR-0048):
+
+- `release`: it ships a feature dark and goes once the feature is on wherever it should be. Almost
+  every new switch. It needs a `review` date at most 90 days ahead: when that day passes, the
+  weekly retro lists it, and whoever maintains the code retires it (section 8) or sets a new date.
+- `capability`: it stays, because it stands for something a copy has to set up or pay for outside
+  the code: a vendor app or key, a Google Cloud service, a provider, the copy's own legal texts.
+  A feature that only needs such a thing is still `release`: when it is retired, it checks the
+  capability's switch instead.
+- `ops`: it stays, as a safety, cost, privacy or policy choice about how a copy runs (a kill
+  switch, a delete sweep, personal data only once a privacy notice names it), or something only
+  the hosted service uses.
+
+A `capability` or `ops` switch has no `review`. A `NEXT_PUBLIC_` twin takes its server switch's
+kind. When in doubt, pick `release`: it is the kind that gets looked at again.
 
 That is all a new switch needs: it is off everywhere until a deployment turns it on. Don't add
 it to `apphosting.yaml` or `.env.example` (ADR-0047: one entry per switch is what filled App
@@ -52,8 +68,9 @@ anywhere else that runs only at build: it reads as off there.
 ## 4. Test it both ways
 
 - `npm test` runs `scripts/config/feature-switches.test.ts`. It fails when a switch the code
-  reads is missing from the switch list, when the list names one nothing reads any more, or
-  when a line lacks its group, date or description.
+  reads is missing from the switch list, when the list names one nothing reads any more, when a
+  line lacks its group, date, kind or description, or when a release switch's review date is
+  missing or more than 90 days ahead.
 - In the feature's own tests, cover on and off: `vi.stubEnv("MY_FEATURE_ENABLED", "true")` in
   `beforeEach` and `vi.unstubAllEnvs()` in `afterEach` (see
   `src/app/api/waitlist/[campaignId]/signup/route.test.ts`). Test that off changes nothing.
@@ -95,8 +112,22 @@ Change the read and the switch list line together. Say so in the pull request: d
 the switch in their own `SWITCHES_ON` (or an entry of its own) and need to rename it there, and
 `npm run check:settings` fails on a name that is no longer a switch.
 
-Remove a switch once its feature is on everywhere: the check goes (the feature is always on),
-then its line, then the name in each deployment's `SWITCHES_ON`.
+## 8. Retire a release switch
+
+When a release switch is past its `review` date and its feature is on wherever it should be:
+
+1. Remove the read: the feature is simply on. Where it also needed a `capability` switch, check
+   that one instead. Keep the code the switch guarded; drop the "off" branch and its "off" response.
+2. Remove its line from the switch list, and any `NEXT_PUBLIC_` twin with it.
+3. Fix the tests that stubbed it, and keep a test that the feature works without it.
+4. In the pull request, say that every copy that upgrades now has the feature on, whether its
+   `SWITCHES_ON` named it or not.
+5. Each deployment then drops the name from its own `SWITCHES_ON`. Until it does, the name is
+   harmless (the server ignores names that aren't switches and logs them) and
+   `npm run check:settings` points at it.
+
+If the feature isn't ready to be on everywhere, set a new `review` date (at most 90 days ahead)
+and say why in the pull request. Retire switches in small batches, one group at a time.
 
 ## Don't
 

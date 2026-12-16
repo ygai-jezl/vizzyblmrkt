@@ -130,6 +130,10 @@ def test_replace_counts_only_when_the_operator_asked_this_turn():
     assert sp.person_asked_to_replace("yes, replace it")
     assert not sp.person_asked_to_replace("yes")
     assert not sp.person_asked_to_replace("")
+    # Not a word inside another, not a no, and never the Write button's words, whatever the idea is called.
+    assert not sp.person_asked_to_replace("Write a page for the Boiler Replacement Plan")
+    assert not sp.person_asked_to_replace("don't replace it, write a new one")
+    assert not sp.person_asked_to_replace("Write the draft for Replace My Boiler in the Bold look")
 
 
 def test_write_answers_needs_replace_unless_the_operators_own_message_asked(posted):

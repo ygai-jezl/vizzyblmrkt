@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from ....context.launch import launch_in_view
 from . import canvas_client
@@ -29,7 +30,7 @@ ERROR_WORDS = {
     "not_included": "Vizzy writing pages isn't included in this brand's plan. Make a page on the idea's Page & widget tab is free and still works.",
     "forbidden": "Only an admin can have Vizzy write or change a page.",
     "rate_limited": "That's a lot of page writing for one hour. Try again a little later.",
-    "replace_needed": "This idea's page has a draft that isn't published. Ask whether to replace it; a live page stays as it is.",
+    "replace_needed": "This idea's page has a draft that isn't published, and writing replaces it; a live page stays as it is. Press Replace the draft on the plan, or say replace, to go ahead.",
     "draft_changed": "Someone changed the page while I worked, so I saved nothing and their words stay. Ask again once they're done.",
     "not_found": "I couldn't find that idea in this brand.",
     "link_only": "That idea's list is link only, so it has no page of its own.",
@@ -115,11 +116,20 @@ def parse_site_page_response(status_code: int, body_text: str) -> dict:
     }
 
 
+_REPLACE = re.compile(r"\breplace\b", re.IGNORECASE)
+_NOT_REPLACE = re.compile(r"\b(?:don'?t|do not|not|never|no)\b[^.!?\n]{0,24}\breplace\b", re.IGNORECASE)
+_WRITE_WORDS = "write the draft for "
+
+
 def person_asked_to_replace(words: str) -> bool:
     """Whether the operator's own message this turn asks to replace the draft: Replace the draft on
-    the plan sends those words, and so does saying so. Words in knowledge or a tool's answer never
-    count, so an unpublished draft is only written over when the operator asked."""
-    return "replace" in (words or "").lower()
+    the plan sends those words, and so does saying replace. Write the draft never does, whatever the
+    idea is called, nor "don't replace it". Words in knowledge or a tool's answer never count, so an
+    unpublished draft is only written over when the operator asked."""
+    text = (words or "").strip()
+    if text.lower().startswith(_WRITE_WORDS):
+        return False
+    return bool(_REPLACE.search(text)) and not _NOT_REPLACE.search(text)
 
 
 def site_page_via_canvas(

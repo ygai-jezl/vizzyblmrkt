@@ -105,8 +105,9 @@ FAQ and Footer) in one of six looks: clean, bold, dark, paper, showcase and frie
   look"), call `write_idea_page` with that look and any note they gave on the plan. When the message
   starts "Replace the draft for", pass `replace` true.
 - "Change the plan: ..." means call `plan_idea_page` again with their words as the note.
-- If `write_idea_page` says needs_replace, ask whether to replace the draft that isn't published,
-  and call it again with `replace` true only after a clear yes. A live page stays as it is.
+- If `write_idea_page` says needs_replace, call `plan_idea_page` again so its card shows Replace the
+  draft, and tell them to press it or say replace. Pass `replace` true only when their own message
+  says replace; a plain yes is answered with needs_replace again. A live page stays as it is.
 - To change one block ("make the hero shorter", "On the Hero block of Rare plant box's page: ..."),
   call `change_idea_page` with the block and their words. For a new look ("use the Friendly look"),
   call it with the look alone: a look change is free.

@@ -94,6 +94,11 @@ const realLimit = (subject: string, config: RateLimitConfig) => isRateLimited(su
 const setup = () => ({ db, transport: server.transport, limit: async () => false, log: () => {}, newId: () => ID, now: NOW });
 const deps = () => ({ db, now: () => NOW, connectors: { transport: server.transport, limit: realLimit, log: () => {} } });
 const readRows = () => db.dump(DATA_CONNECTION_ACTIVITY).filter((r) => r.kind === "read");
+/** Every collection the fake holds, by name, to see what a read wrote. */
+function snapshot(): Record<string, unknown> {
+  const cols = (db as unknown as { cols: Map<string, Map<string, unknown>> }).cols;
+  return Object.fromEntries([...cols.entries()].map(([name, docs]) => [name, [...docs.entries()]]));
+}
 
 beforeEach(async () => {
   db = new FakeFirestore();
@@ -132,6 +137,20 @@ describe("the cap table read against the tool", () => {
     expect(server.requests.length).toBeLessThanOrEqual(10);
     // The rest of our minute still fits: our limit's reads stay inside the tool's 120 a minute.
     expect(CAP_TABLE_LIMIT.burstLimit * server.requests.length).toBeLessThan(120);
+  });
+
+  it("keeps no figure: a read writes only the limiters' counts and the connection's health and log", async () => {
+    const before = snapshot();
+    const t = await readCapTable(A, admin, deps());
+    expect(t.state).toBe("read");
+    const after = snapshot();
+    const changed = Object.keys(after).filter((name) => JSON.stringify(after[name]) !== JSON.stringify(before[name]));
+    // The limiters count in memory first, so their shared counts may or may not be written yet.
+    expect(changed).toContain(DATA_CONNECTION_ACTIVITY);
+    for (const name of changed) expect([DATA_CONNECTION_ACTIVITY, DATA_CONNECTIONS, "rate_limits"], name).toContain(name);
+    const written = JSON.stringify(Object.fromEntries(changed.map((name) => [name, after[name]])));
+    for (const f of FIGURES) expect(written, f).not.toContain(f);
+    expect(written).not.toMatch(/share_class|note_block|Northwind/);
   });
 
   it("logs each read on the connection as whoever asked, a person or Vizzy, with no figure", async () => {

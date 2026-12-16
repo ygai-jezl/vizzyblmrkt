@@ -274,12 +274,6 @@ describe("reading the cap table", () => {
     expect(t).toEqual({ state: "none" });
   });
 
-  it("keeps nothing: the brand's data is the same after a read", async () => {
-    await seedConnection(ACME, CONN, "ledgerly");
-    const before = everything();
-    await readCapTable(ACME, admin, deps());
-    expect(everything()).toBe(before);
-  });
 });
 
 describe("the cap table's words", () => {
@@ -336,12 +330,6 @@ describe("the cap table's words", () => {
     for (const line of all) expect(dashesIn(line), line).toEqual([]);
   });
 });
-
-/** Every document the fake holds, to show a read wrote nothing. */
-function everything(): string {
-  const cols = (db as unknown as { cols: Map<string, Map<string, unknown>> }).cols;
-  return JSON.stringify([...cols.entries()].map(([name, docs]) => [name, [...docs.entries()]]));
-}
 
 async function seedConnection(ctx: TenantContext, id: string, connectorId: string, over: Partial<{ account: string; grants: typeof PLANNING }> = {}) {
   const at = "2026-11-01T10:00:00.000Z";

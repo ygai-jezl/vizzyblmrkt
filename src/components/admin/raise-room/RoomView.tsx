@@ -90,6 +90,19 @@ export function capLinesByItem(lines: CapTableItemLines): Record<string, string>
   return Object.fromEntries(Object.entries(lines).filter(([, v]) => !!v).map(([k, v]) => [`s_${k}`, v as string]));
 }
 
+/** The cap table's lines by item, asked for after the tab opens; none when the answer doesn't come or isn't one. */
+export async function loadCapLines(get: typeof fetch = fetch): Promise<Record<string, string>> {
+  try {
+    const res = await get(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
+    if (!res.ok) return {};
+    const data = (await res.json()) as { lines?: CapTableItemLines };
+    return data.lines ? capLinesByItem(data.lines) : {};
+  } catch {
+    // No lines: the room is the same without them.
+    return {};
+  }
+}
+
 /** Each item's waiting suggestion, by item id. */
 export function waitingByItem(suggestions: readonly WaitingRoomChange[] | undefined): Map<string, WaitingRoomChange> {
   const out = new Map<string, WaitingRoomChange>();
@@ -185,16 +198,9 @@ export function RoomView({
   useEffect(() => {
     if (!capTable) return;
     let gone = false;
-    void (async () => {
-      try {
-        const res = await fetch(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
-        if (!res.ok) return;
-        const data = (await res.json()) as { lines?: CapTableItemLines };
-        if (!gone && data.lines) setCapLines(capLinesByItem(data.lines));
-      } catch {
-        // No lines: the room is the same without them.
-      }
-    })();
+    void loadCapLines().then((lines) => {
+      if (!gone) setCapLines(lines);
+    });
     return () => {
       gone = true;
     };

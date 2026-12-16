@@ -43,6 +43,34 @@ function buildEnv(): Record<string, string> {
   }
 }
 
+let switchLinePrinted = false;
+
+/**
+ * Turns on the switches the deployment lists in SWITCHES_ON (ADR-0047, src/lib/switches/expand.mjs)
+ * before Next inlines NEXT_PUBLIC_* values and prerenders pages, which happens after this file
+ * loads. src/instrumentation.ts does the same when the server starts. Skipped under Vitest. When
+ * the list names switches but can't be read, the build stops: a build with every switch quietly
+ * off is the failure this exists to prevent.
+ */
+function expandSwitchList(): void {
+  if (process.env.VITEST || !process.env.SWITCHES_ON?.trim()) return;
+  const load = createRequire(join(process.cwd(), "package.json"));
+  const { expandSwitches } = load("./src/lib/switches/expand.mjs") as typeof import("./src/lib/switches/expand.mjs");
+  const { switches } = load("./src/lib/switches/switches.json") as { switches: { name: string }[] };
+  const result = expandSwitches(process.env, switches.map((s) => s.name));
+  if (!switchLinePrinted && process.env.NODE_ENV === "production") {
+    switchLinePrinted = true;
+    const extra = [
+      result.kept.length ? `${result.kept.length} set by their own entry` : "",
+      result.unknown.length ? `not switches, left off: ${result.unknown.join(", ")}` : "",
+      result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
+    ].filter(Boolean);
+    console.log(`[build] ${result.set.length} switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
+  }
+}
+
+expandSwitchList();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Build values, not settings: see buildEnv. Next inlines them into any bundle that reads them.

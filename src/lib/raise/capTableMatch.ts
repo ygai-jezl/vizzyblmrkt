@@ -148,18 +148,35 @@ const SMALL: Record<string, number> = {
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
 const BIG: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
-const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG)].join("|")})`;
+const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG), "point"].join("|")})`;
 /** Starting with a number, never a bare scale word: "a million shops" is no figure, "one million" is. */
 const WORDS = new RegExp(`\\b(?:${Object.keys(SMALL).join("|")})(?:(?:[\\s-]+(?:and[\\s-]+)?)${WORD})*\\b(?:\\s*(?:per\\s?cent|percent|pc)\\b)?`, "gi");
 
-/** A number in words, with the precision its last scale word shows: "twenty million" to the nearest million, "sixty two percent". */
+/**
+ * A number in words, with the precision its last scale word shows: "twenty million" to the nearest
+ * million, "nineteen point eight five million" to the nearest ten thousand, "sixty two percent".
+ */
 function wordFigure(raw: string): Figure | null {
   const percent = /(?:per\s?cent|percent|pc)$/i.test(raw);
   let total = 0;
   let current = 0;
   let precision = 1;
+  // The digits said after "point", one word each, until a scale word or the end.
+  let decimals: string | null = null;
+  const fraction = () => (decimals ? Number(`0.${decimals}`) : 0);
   for (const w of raw.toLowerCase().replace(/(?:per\s?cent|percent|pc)$/, "").split(/[\s-]+/).filter((x) => x && x !== "and")) {
-    if (w in SMALL) {
+    if (w === "point") {
+      decimals = "";
+    } else if (decimals !== null && w in SMALL && SMALL[w]! < 10) {
+      decimals += String(SMALL[w]);
+    } else if (decimals !== null && w in BIG) {
+      total += (current + fraction()) * BIG[w]!;
+      precision = 10 ** -decimals.length * BIG[w]!;
+      current = 0;
+      decimals = null;
+    } else if (decimals !== null) {
+      break;
+    } else if (w in SMALL) {
       current += SMALL[w]!;
       precision = 1;
     } else if (w === "hundred") {
@@ -170,6 +187,10 @@ function wordFigure(raw: string): Figure | null {
       current = 0;
       precision = BIG[w]!;
     }
+  }
+  if (decimals !== null) {
+    current += fraction();
+    precision = 10 ** -decimals.length;
   }
   const value = total + current;
   return value > 0 ? { value, precision, currency: null, percent } : null;

@@ -38,6 +38,19 @@ describe("matching the brand's own cap table figures", () => {
     expect(await kinds("2e7")).toEqual(["capPostMoney"]);
   });
 
+  it("reads a figure however it is written: suffixes, words, separators and scientific notation", async () => {
+    for (const t of ["$20mn", "$20mln", "USD 19.85m", "$19,850k", "1.985e7 dollars", "nineteen point eight five million", "$0.02bn"]) expect(await kinds(t), t).toEqual(["capPostMoney"]);
+    expect(await kinds("ten million shares")).toEqual(["capFullyDiluted"]);
+    expect(await kinds("one point four six million shares in the pool")).toEqual(["capPoolReserved"]);
+  });
+
+  it("still matches what was read when one stream of the cap table failed, and logs the one that failed", async () => {
+    const log = vi.fn();
+    const partial: UseResult = { reads: CAP.reads.filter((r) => r.stream === "round_values"), failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "rate_limited", stream: "valuations" }] };
+    expect((await capTableIssues(ctx(), { places: [text("$20M")] }, { read: async () => partial, log })).map((i) => i.meaning)).toEqual(["capPostMoney"]);
+    expect(log).toHaveBeenCalledWith(expect.any(String), { host: "mcp.app.carta.com", code: "rate_limited" });
+  });
+
   it("matches money only in its own currency or with none shown, and a count only with none", async () => {
     expect(await kinds("£20M")).toEqual([]);
     expect(await kinds("C$20M")).toEqual([]);

@@ -289,7 +289,8 @@ so turn it on by hand once you have read this.
   reads the cap table totals of one company from Carta's own MCP server. An admin signs in at Carta
   and picks the company; there is no key to paste, and your copy needs `CONNECTORS_OAUTH_ORIGIN` for
   Carta to send the sign in back. Carta takes your copy's client metadata document, so nothing is
-  registered at Carta first. It never reads a holder by name. Nothing is kept: each read is live.
+  registered at Carta first. It never reads a holder by name. Each read is live and nothing is
+  stored, though what Vizzy reads stays in that chat's history for as long as Vizzy chats are kept.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is

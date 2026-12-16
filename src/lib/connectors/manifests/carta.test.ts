@@ -1,0 +1,629 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant";
+import { MEANINGS } from "@/lib/metrics/meanings";
+import type { ConnectorActor } from "../grants";
+import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
+import { roleRefusedMessage, signInAgainMessage } from "../messages";
+import { asTheyStandNote, noCurrencyNote } from "../mcp/hooks";
+import { connectorHelp } from "../helpText";
+import { fakeOAuthServer } from "../testing/oauthServer";
+import type { FakeToolAnswer } from "../testing/mcpServer";
+import { PLANNING } from "../testing/signals";
+import { cartaManifest } from "./carta";
+
+/**
+ * Carta, a data only connector that signs in at Carta (ADR-0046), against C's made-up OAuth server
+ * and a made-up MCP server that answers the way Carta's plugin and docs describe it: read_tool with
+ * a command's name and arguments, list_accounts with corporation_pk: ids, totals as decimal strings
+ * and money as { amount, currency }. Nothing reaches Carta: every company, plan, round and number is
+ * invented.
+ *
+ * The fake signs in on its own hosts, so the engine tests read a copy of Carta's manifest moved onto
+ * them (HOSTED): every stream, command, account rule and error code is Carta's own.
+ */
+
+// Carta's manifest on the made-up hosts, offered only while Carta's own switches would offer it.
+vi.mock("../registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../registry")>();
+  const { parseManifest: parse } = await import("../manifest");
+  const { cartaManifest: carta } = await import("./carta");
+  const { MCP_TEST_URL: url } = await import("../testing/mcpServer");
+  const { OAUTH_ISSUER: issuer } = await import("../testing/oauthServer");
+  const [method] = carta.connect as Array<Record<string, unknown> & { auth: Record<string, unknown> }>;
+  const hosted = parse({
+    ...carta,
+    connect: [{ ...method, url, auth: { ...method!.auth, issuer } }],
+    api: { ...carta.api, hosts: [new URL(url).hostname] },
+    verify: { ...carta.verify, url },
+  });
+  return {
+    ...actual,
+    getConnector: (id: string) => (id === "carta" ? (actual.getConnector(id) ? hosted : null) : actual.getConnector(id)),
+    knownConnector: (id: string) => (id === "carta" ? hosted : actual.knownConnector(id)),
+  };
+});
+
+const { startMcpSignIn, finishMcpSignIn } = await import("../oauth/signIn");
+const { discover } = await import("../oauth/discovery");
+const { check, listAccounts, listForActor, pickAccount, readLiveFor, setGrants } = await import("../service");
+const { agentConnections, agentLiveRead } = await import("../agentApi");
+const { getConnector, readyMethods } = await import("../registry");
+const { forTenant } = await import("@/lib/tenant");
+
+const manifest = parseManifest(cartaManifest);
+
+/** Every command Carta's read_tool may be sent from this connector: cap table totals, never a holder. */
+const ALLOWED = [
+  "cap_table__list__ownership",
+  "cap_table__list__equity_plans",
+  "cap_table__list__share_classes",
+  "cap_table__list__valuations",
+  "cap_table__list__financings",
+  "cap_table__get__convertible_notes",
+] as const;
+
+/**
+ * Why a manifest's Carta calls aren't allowed, or [] when every call is read_tool with a command on
+ * the list, and the accounts and check tools are list_accounts.
+ */
+function refusedCalls(input: ConnectorManifestInput): string[] {
+  const m = parseManifest(input);
+  const out: string[] = [];
+  const method = mcpOAuthOf(m);
+  if (!method) return ["no MCP sign in"];
+  if (method.verify.tool !== "list_accounts") out.push(`check calls ${method.verify.tool}`);
+  if (method.auth.accounts?.tool !== "list_accounts") out.push(`accounts call ${method.auth.accounts?.tool}`);
+  for (const scope of method.auth.scopes) if (!["openid", "read_mcp_companies"].includes(scope)) out.push(`asks for ${scope}`);
+  for (const p of m.produces) {
+    const block = p.mcp!;
+    if (block.tool !== "read_tool") out.push(`${p.stream} calls ${block.tool}`);
+    const command = block.args?.name;
+    if (typeof command !== "string") {
+      out.push(`${p.stream} names no command`);
+      continue;
+    }
+    if (/__mutate__|__compute__|__list__stakeholders|certificate/.test(command)) out.push(`${p.stream} sends ${command}`);
+    else if (!(ALLOWED as readonly string[]).includes(command)) out.push(`${p.stream} sends ${command}, which isn't on the list`);
+    if (p.mcp?.detail) out.push(`${p.stream} makes a detail call`);
+  }
+  return out;
+}
+
+describe("the Carta manifest", () => {
+  it("is in beta until a real Carta account has been tried, and its help says so", () => {
+    expect(manifest.beta).toBe("It was built from Carta's own documentation and plugin, and not yet tried with a real account.");
+    expect(connectorHelp(manifest).beta).toBe(manifest.beta);
+    expect(manifest.category).toBe("fundraising");
+  });
+
+  it("signs in at Carta's own server, pinned to its issuer, asking to read companies only", () => {
+    const method = mcpOAuthOf(manifest)!;
+    expect(method.url).toBe("https://mcp.app.carta.com/mcp");
+    expect(manifest.api.hosts).toEqual(["mcp.app.carta.com"]);
+    expect(manifest.verify.url).toBe(method.url);
+    expect(method.auth.issuer).toBe("https://mcp.app.carta.com/");
+    expect(method.auth.scopes).toEqual(["openid", "read_mcp_companies"]);
+    expect(method.auth.scopes.some((s) => s.startsWith("readwrite"))).toBe(false);
+    // No client registered ahead: Carta takes the copy's client metadata document.
+    expect(method.auth.client).toBeUndefined();
+    expect(method.auth.accounts).toEqual({ tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company" });
+  });
+
+  it("calls only read_tool with a command on the list, and the company is filled into every call", () => {
+    expect(refusedCalls(cartaManifest)).toEqual([]);
+    expect(manifest.produces.map((p) => p.mcp!.args!.name)).toEqual([
+      "cap_table__list__ownership",
+      "cap_table__list__share_classes",
+      "cap_table__list__equity_plans",
+      "cap_table__list__valuations",
+      "cap_table__list__financings",
+      "cap_table__list__financings",
+      "cap_table__get__convertible_notes",
+    ]);
+    for (const p of manifest.produces) {
+      const fill = Object.entries(p.mcp!.fill ?? {});
+      expect(fill, p.stream).toEqual([[p.stream === "share_classes" ? "arguments.company" : "arguments.corporation_id", "account"]]);
+    }
+    // The convertible notes are read as their summary only: the full detail names each investor.
+    expect(manifest.produces.find((p) => p.stream === "convertibles")!.mcp!.args).toEqual({ name: "cap_table__get__convertible_notes", "arguments.detail": "summary" });
+  });
+
+  it("fails on call_tool, a mutate or compute command, stakeholders, certificates, or any command off the list", () => {
+    const withCall = (patch: (m: ConnectorManifestInput & { produces: Array<{ mcp?: { tool: string; args?: Record<string, unknown> } }> }) => void) => {
+      const m = structuredClone(cartaManifest) as ConnectorManifestInput & { produces: Array<{ mcp?: { tool: string; args?: Record<string, unknown> } }> };
+      patch(m);
+      return refusedCalls(m);
+    };
+    expect(withCall((m) => (m.produces[0]!.mcp!.tool = "call_tool"))).toEqual(["cap_totals calls call_tool"]);
+    for (const bad of [
+      "cap_table__mutate__issue_certificates",
+      "cap_table__compute__waterfall",
+      "cap_table__list__stakeholders",
+      "cap_table__list__certificates",
+      "cap_table__get__certificate",
+    ]) {
+      expect(withCall((m) => (m.produces[1]!.mcp!.args!.name = bad)), bad).toEqual([`share_classes sends ${bad}`]);
+    }
+    for (const bad of ["cap_table__list__safes", "cap_table__get__cap_table_by_stakeholder", "cap_table__list__grants", "fa__list__funds"]) {
+      expect(withCall((m) => (m.produces[2]!.mcp!.args!.name = bad)), bad).toEqual([`option_pool sends ${bad}, which isn't on the list`]);
+    }
+    const askWrite = structuredClone(cartaManifest) as ConnectorManifestInput & { connect: Array<{ auth: { scopes: string[] } }>; shares: Array<{ needs?: string[] }> };
+    askWrite.connect[0]!.auth.scopes = ["openid", "read_mcp_companies", "readwrite_mcp_companies"];
+    askWrite.shares[0]!.needs = [...(askWrite.shares[0]!.needs ?? []), "readwrite_mcp_companies"];
+    expect(refusedCalls(askWrite)).toEqual(["asks for readwrite_mcp_companies"]);
+  });
+
+  it("gives every number a meaning, none about a person, and reads Carta's money with its currency", () => {
+    const measures = manifest.produces.flatMap((p) => p.measures);
+    expect([...new Set(measures)]).toEqual([
+      "capFullyDiluted",
+      "capAuthorizedShares",
+      "capPoolReserved",
+      "capPoolAvailable",
+      "capFmvPerShare",
+      "capCashRaised",
+      "capPostMoney",
+      "capConvertiblesInvested",
+      "capNotesOutstanding",
+      "capSafeCount",
+    ]);
+    for (const k of measures) expect(MEANINGS[k as keyof typeof MEANINGS], k).toBeDefined();
+    expect(manifest.produces.filter((p) => p.personal)).toEqual([]);
+    expect(manifest.produces.every((p) => p.shape === "numbers" && p.mcp!.numbersAsText && !p.collect)).toBe(true);
+    // Carta writes amounts in whole units, as decimal strings: never divided as cents.
+    expect(manifest.produces.some((p) => p.mcp!.minorUnits)).toBe(false);
+    expect(manifest.uses).toEqual(["vizzy.read", "equity.cap_table"]);
+  });
+
+  it("names no holder: no key reads a stakeholder, an investor, a holder or an email", () => {
+    const paths = manifest.produces.flatMap((p) => [...Object.values(p.mcp!.keys), ...Object.values(p.mcp!.measures)]);
+    for (const path of paths) expect(path, path).not.toMatch(/stakeholder|investor|holder|email|person|owner/i);
+    // Ownership is read for its summary only, never its rows.
+    const totals = manifest.produces.find((p) => p.stream === "cap_totals")!;
+    expect([totals.mcp!.oneRow, totals.mcp!.rows]).toEqual([true, "$"]);
+  });
+
+  it("says what it shares in the plan's words, and maps Carta's error codes", () => {
+    expect(manifest.shares.map((s) => [s.what, s.detail ?? null, s.direction])).toEqual([
+      ["Your company's cap table totals", "fully diluted shares, share classes, the option pool, 409A values, rounds, SAFEs and notes", "read"],
+      ["The companies your Carta login can see, so you can pick the one this brand reads", null, "read"],
+      ["Never reads named shareholders or their holdings. Never issues equity, approves anything or sends email.", null, "never"],
+    ]);
+    expect(mcpMethod(manifest)!.toolErrors).toEqual({
+      code: ["error.code", "code"],
+      role: ["role_required"],
+      token: ["scope_required"],
+      rate: ["throttled"],
+      missing: ["not_found"],
+      server: ["internal_error"],
+    });
+  });
+
+  it("finds Carta's sign in from its own published metadata, pinned issuer and all", async () => {
+    // Carta's resource and authorization server metadata, as mcp.app.carta.com published them on 16 Dec 2026.
+    const PRM = { resource: "https://mcp.app.carta.com/mcp", authorization_servers: ["https://mcp.app.carta.com/"], bearer_methods_supported: ["header"], scopes_supported: ["openid", "read_mcp_companies", "readwrite_mcp_companies"] };
+    const AS = {
+      issuer: "https://mcp.app.carta.com/",
+      authorization_endpoint: "https://mcp.app.carta.com/authorize",
+      token_endpoint: "https://mcp.app.carta.com/token",
+      registration_endpoint: "https://mcp.app.carta.com/register",
+      revocation_endpoint: "https://mcp.app.carta.com/revoke",
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      code_challenge_methods_supported: ["S256"],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    };
+    const asked: string[] = [];
+    const transport = async (url: string) => {
+      asked.push(url);
+      const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+      if (url === "https://mcp.app.carta.com/mcp") return json({ error: "invalid_token" }, 401, { "www-authenticate": 'Bearer resource_metadata="https://mcp.app.carta.com/.well-known/oauth-protected-resource/mcp"' });
+      if (url === "https://mcp.app.carta.com/.well-known/oauth-protected-resource/mcp") return json(PRM);
+      if (url === "https://mcp.app.carta.com/.well-known/oauth-authorization-server") return json(AS);
+      return json({ error: "not_found" }, 404);
+    };
+    const method = mcpOAuthOf(manifest)!;
+    const r = await discover(method.url, { transport }, { issuer: method.auth.issuer });
+    expect(r).toMatchObject({ ok: true, value: { resource: "https://mcp.app.carta.com/mcp", server: { issuer: "https://mcp.app.carta.com/", revocationEndpoint: "https://mcp.app.carta.com/revoke" } } });
+    // Another issuer than the pin is refused.
+    expect(await discover(method.url, { transport }, { issuer: "https://other.example.test/" })).toEqual({ ok: false, why: "wrong_issuer" });
+  });
+});
+
+// --- Through the engine, on the made-up OAuth and MCP servers ------------------------------------
+
+const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const B: TenantContext = { tenantId: "ten_b", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
+const adminA: ConnectorActor = { kind: "human", uid: "usr_admin", role: "admin" };
+const adminB: ConnectorActor = { kind: "human", uid: "usr_other", role: "admin" };
+const vizzy: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "admin" };
+const NOW = new Date("2026-12-16T10:00:00.000Z");
+const ORIGIN = "https://app.example.test";
+const HEADERS = new Headers({ origin: ORIGIN, host: "app.example.test" });
+const ID = "dcn_cccccccccccccccccccc";
+const ID_B = "dcn_dddddddddddddddddddd";
+type Args = Record<string, unknown>;
+
+/** The accounts a made-up Carta login sees: two companies (one typed fund, as Carta types a holding company), a fund and a firm. */
+const ACCOUNTS = [
+  { id: "corporation_pk:101", name: "Acme Robotics Ltd", type: "company" },
+  { id: "corporation_pk:202", name: "Acme Holdings Inc", type: "fund" },
+  { id: "fund_pk:7", name: "Made-up Fund I", type: "fund" },
+  { id: "organization_pk:3", name: "Made-up Ventures", type: "firm" },
+];
+
+/** A Carta error, as its tools send one back. */
+const cartaError = (code: string, flat = false): FakeToolAnswer => {
+  const error = { code, field: "corporation_id", message: "Made-up words from Carta, never kept.", fix: "Ask a company admin for a role." };
+  return { isError: true, text: JSON.stringify(flat ? error : { error }) };
+};
+
+const meta = { company: { id: 101, name: "Acme Robotics Ltd" }, as_of: "2026-12-15" };
+
+/** read_tool's answers, by command, for the made-up company 101. */
+const ANSWERS: Record<string, (a: Args) => unknown> = {
+  cap_table__list__ownership: () => ({
+    meta,
+    summary: { total_outstanding: "8000000", total_fully_diluted: "10000000.000000" },
+    // Rows by class and plan: never read, and never a holder's name.
+    results: [{ name: "Common", outstanding: "8000000", holder_name: "Ada Example" }],
+    next: "made-up-next",
+  }),
+  cap_table__list__share_classes: (a) =>
+    a.after === "page-2"
+      ? { meta, results: [{ id: 3, name: "Series A Preferred", stock_type: "Preferred", authorized_quantity: "3000000", board_approval_date: null }], next: null }
+      : {
+          meta,
+          results: [
+            { id: 2, name: "Series Seed Preferred", stock_type: "Preferred", authorized_quantity: "2500000", board_approval_date: "2025-03-03" },
+            { id: 1, name: "Common", stock_type: "Common", authorized_quantity: "12000000", board_approval_date: "2024-01-10" },
+          ],
+          next: "page-2",
+        },
+  cap_table__list__equity_plans: () => ({
+    meta,
+    results: [
+      { equity_plan_id: 12, name: "UK EMI sub plan", reserved_quantity: "200000", available_quantity: null, is_expired: false, expiration_date: null, parent_plan_id: 11 },
+      { equity_plan_id: 11, name: "2024 Stock Plan", reserved_quantity: "1000000", available_quantity: "420000", is_expired: false, expiration_date: "2034-01-10", parent_plan_id: null },
+    ],
+    next: null,
+  }),
+  cap_table__list__valuations: () => ({
+    meta,
+    results: [
+      { price: { amount: "0.500000000000", currency: "USD" }, source: "409a", price_type: "fmv", effective_date: "2026-06-01", expiration_date: "2027-06-01", status: "active", share_class_name: "Common" },
+      { price: { amount: "0.420000000000", currency: "GBP" }, source: "emi", price_type: "umv", effective_date: "2026-02-01", status: "active", share_class_name: "Common" },
+      { price: { amount: "0.300000000000", currency: null }, source: "409a", price_type: "asc718", effective_date: "2025-09-01", status: "expired", share_class_name: "Common" },
+      { price: { amount: "0.210000000000", currency: "USD" }, source: "409a", price_type: "fmv", effective_date: "2024-11-15", expiration_date: "2025-11-15", status: "expired", share_class_name: "Common" },
+    ],
+    has_next: false,
+    next: null,
+  }),
+  cap_table__list__financings: () => ({
+    meta,
+    results: [
+      {
+        kind: "share_class",
+        id: 2,
+        name: "Series Seed Preferred",
+        closing_date: "2025-03-03",
+        original_issue_price: { amount: "1.000000", currency: "USD" },
+        shares_issued: "2000000",
+        cash_raised: [
+          { amount: "2000000.00", currency: "USD" },
+          { amount: "150000.00", currency: "EUR" },
+        ],
+        post_money: { amount: "12000000.00", currency: "USD" },
+        fully_diluted: "10000000",
+      },
+      { kind: "note_block", id: 9, name: "Pre seed SAFE", closing_date: "2024-03-03", original_issue_price: null, shares_issued: null, cash_raised: [{ amount: "500000.00", currency: "USD" }], post_money: null, fully_diluted: null },
+      { kind: "share_class", id: 1, name: "Common", closing_date: "2023-01-01", original_issue_price: null, shares_issued: "8000000", cash_raised: [], post_money: null, fully_diluted: "8000000" },
+    ],
+    summary: { total_cash_raised: [{ amount: "2500000.00", currency: "USD" }] },
+    has_next: false,
+    next: null,
+  }),
+  cap_table__get__convertible_notes: () => ({
+    meta,
+    summary: {
+      currency: "USD",
+      total_dollar_amount: "500000.00",
+      min_price_cap: "6000000",
+      max_price_cap: "6000000",
+      maturity: { nearest_date: null, total_outstanding_debt: "0" },
+      by_type: { SAFE: 2 },
+      by_status: { outstanding: 2 },
+    },
+  }),
+};
+
+/** A made-up Carta: list_accounts, read_tool for the commands above, and the write tool it lists but YouGrow never calls. */
+function cartaTools(over: Record<string, (a: Args) => unknown> = {}, accounts = ACCOUNTS) {
+  const answers = { ...ANSWERS, ...over };
+  return {
+    list_accounts: (a: Args) => ({ accounts: accounts.map((x) => (a.detail === "full" ? x : { ...x, name: "" })) }),
+    read_tool: (a: Args) => {
+      const answer = answers[String(a.name)];
+      return answer ? answer((a.arguments ?? {}) as Args) : cartaError("not_found");
+    },
+    call_tool: () => {
+      throw new Error("YouGrow never calls call_tool");
+    },
+    search_tools: () => ({ tools: [] }),
+  };
+}
+
+let db: FakeFirestore;
+let control: FakeFirestore;
+let ids: string[];
+const server = (over: Record<string, (a: Args) => unknown> = {}, accounts = ACCOUNTS, opts: Partial<Parameters<typeof fakeOAuthServer>[0]> = {}) =>
+  fakeOAuthServer({ mcp: { tools: cartaTools(over, accounts) }, registration: "ok", ...opts });
+const deps = (s: ReturnType<typeof server>) => ({ db, controlDb: control, transport: s.transport, limit: async () => false, log: () => {}, now: NOW, sleep: async () => {}, newId: () => ids.shift()! });
+const load = async (ctx: TenantContext, id: string) => (await forTenant(ctx, db).dataConnections.getById(id))!;
+/** What read_tool was sent, call by call. */
+const readCalls = (s: ReturnType<typeof server>) => s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "read_tool").map((r) => r.params.arguments as Args);
+
+async function signIn(ctx: TenantContext, actor: ConnectorActor, s: ReturnType<typeof server>) {
+  const started = await startMcpSignIn(ctx, actor, "carta", {}, HEADERS, deps(s));
+  if (!started.ok) throw new Error(`not started: ${started.error}`);
+  const query = s.approve(started.value.url);
+  return finishMcpSignIn(ctx, actor, { connectorId: "carta", query, cookieHeader: `${started.value.cookie.name}=${started.value.cookie.value}` }, deps(s));
+}
+/** A brand signed in to Carta with company 101 picked. */
+async function connected(s: ReturnType<typeof server>, ctx = A, actor = adminA, id = ID) {
+  expect(await signIn(ctx, actor, s)).toMatchObject({ ok: true, connectionId: id });
+  expect(await pickAccount(ctx, actor, id, { account: "101" }, deps(s))).toMatchObject({ ok: true });
+}
+const read = (s: ReturnType<typeof server>, stream: string, ctx = A, actor = adminA, id = ID) => readLiveFor(ctx, actor, id, { stream, by: "day", period: "last_7_days" }, deps(s));
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  control = new FakeFirestore();
+  ids = [ID, ID_B];
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_MCP_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_CARTA_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "carta-test-vault-root-0123456789abcdef");
+  vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", ORIGIN);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("connecting Carta", () => {
+  it("is offered only with the core, MCP, MCP sign in and its own switch, each exactly true", () => {
+    expect(readyMethods(getConnector("carta")!)).toEqual(["mcp"]);
+    vi.stubEnv("CONNECTOR_CARTA_ENABLED", "TRUE");
+    expect(getConnector("carta")).toBeNull();
+    vi.stubEnv("CONNECTOR_CARTA_ENABLED", "true");
+    // Without MCP sign ins it has no way to connect, so it isn't offered.
+    vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "false");
+    expect(getConnector("carta")).toBeNull();
+    vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_OAUTH_ORIGIN", "");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(getConnector("carta")).toBeNull();
+  });
+
+  it("lists only the login's companies, without corporation_pk:, for the brand to pick, then fills the pick into every call", async () => {
+    const s = server();
+    expect(await signIn(A, adminA, s)).toMatchObject({ ok: true, connectionId: ID });
+    // Two companies: nothing is picked by itself.
+    expect((await load(A, ID)).account).toBe("");
+    const listed = await listAccounts(A, adminA, ID, deps(s));
+    // A fund or a firm has no cap table; a company Carta types fund (a holding company) still does.
+    expect(listed).toMatchObject({ ok: true, value: { accounts: [{ id: "101", label: "Acme Robotics Ltd" }, { id: "202", label: "Acme Holdings Inc" }], current: "" } });
+    for (const account of ["7", "fund_pk:7", "corporation_pk:101", "3"]) expect(await pickAccount(A, adminA, ID, { account }, deps(s)), account).toMatchObject({ ok: false, error: "account_refused" });
+    expect(await pickAccount(A, adminA, ID, { account: "101" }, deps(s))).toMatchObject({ ok: true });
+    expect(await load(A, ID)).toMatchObject({ account: "101", label: "Acme Robotics Ltd" });
+    // As text, as Carta's own pages send it.
+    expect((await load(A, ID)).oauth?.accountIsNumber).toBeUndefined();
+    await read(s, "cap_totals");
+    expect(readCalls(s).at(-1)).toEqual({ name: "cap_table__list__ownership", arguments: { size: 1, corporation_id: "101" } });
+    // A check asks Carta which companies the login sees, and keeps the pick while it is one of them.
+    expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    expect(s.mcpRequests.filter((r) => r.method === "tools/call" && r.params.name === "list_accounts").map((r) => r.params.arguments)).toContainEqual({ detail: "full" });
+  });
+
+  it("takes the only company by itself", async () => {
+    const s = server({}, [ACCOUNTS[0]!, ACCOUNTS[2]!]);
+    await signIn(A, adminA, s);
+    expect(await load(A, ID)).toMatchObject({ account: "101", label: "Acme Robotics Ltd" });
+  });
+
+  it("never calls Carta's tool that changes data, or any command off the list", async () => {
+    const s = server();
+    await connected(s);
+    for (const p of manifest.produces) await read(s, p.stream);
+    const tools = s.mcpRequests.filter((r) => r.method === "tools/call").map((r) => r.params.name);
+    expect([...new Set(tools)].sort()).toEqual(["list_accounts", "read_tool"]);
+    for (const call of readCalls(s)) expect(ALLOWED as readonly string[]).toContain(call.name);
+  });
+});
+
+describe("Carta's streams, read live", () => {
+  it("reads the company's fully diluted shares from the ownership summary, never a holder", async () => {
+    const s = server();
+    await connected(s);
+    const r = await read(s, "cap_totals");
+    expect(r).toMatchObject({ ok: true, value: { rows: [{ asOf: "2026-12-15", capFullyDiluted: 10_000_000 }], notes: [asTheyStandNote("Carta")] } });
+    expect(JSON.stringify(r)).not.toContain("Ada Example");
+    // One call: the summary covers every page, so the cursor isn't followed.
+    expect(readCalls(s).filter((c) => c.name === "cap_table__list__ownership")).toHaveLength(1);
+  });
+
+  it("lists each share class across pages, by company, oldest approval first and undated last", async () => {
+    const s = server();
+    await connected(s);
+    const r = await read(s, "share_classes");
+    expect(r.ok && r.value.rows).toEqual([
+      { approved: "2024-01-10", shareClass: "Common", stockType: "Common", capAuthorizedShares: 12_000_000 },
+      { approved: "2025-03-03", shareClass: "Series Seed Preferred", stockType: "Preferred", capAuthorizedShares: 2_500_000 },
+      { approved: null, shareClass: "Series A Preferred", stockType: "Preferred", capAuthorizedShares: 3_000_000 },
+    ]);
+    expect(readCalls(s).filter((c) => c.name === "cap_table__list__share_classes").map((c) => c.arguments)).toEqual([{ company: "101" }, { company: "101", after: "page-2" }]);
+  });
+
+  it("reads each equity plan's pool reserved and available, a plan Carta gives none for left without", async () => {
+    const s = server();
+    await connected(s);
+    const r = await read(s, "option_pool");
+    expect(r.ok && r.value.rows).toEqual([
+      { expires: "2034-01-10", plan: "2024 Stock Plan", parentPlan: null, capPoolReserved: 1_000_000, capPoolAvailable: 420_000 },
+      { expires: null, plan: "UK EMI sub plan", parentPlan: "11", capPoolReserved: 200_000, capPoolAvailable: null },
+    ]);
+    expect(readCalls(s).at(-1)).toEqual({ name: "cap_table__list__equity_plans", arguments: { size: 100, corporation_id: "101" } });
+  });
+
+  it("keeps every valuation, years old or not, oldest first, each price in the currency Carta names and none without one", async () => {
+    const s = server();
+    await connected(s);
+    const r = await read(s, "valuations");
+    expect(r.ok && r.value.rows).toEqual([
+      { effective: "2024-11-15", currency: "USD", source: "409a", priceType: "fmv", status: "expired", shareClass: "Common", capFmvPerShare: 0.21 },
+      { effective: "2025-09-01", currency: null, source: "409a", priceType: "asc718", status: "expired", shareClass: "Common", capFmvPerShare: null },
+      { effective: "2026-02-01", currency: "GBP", source: "emi", priceType: "umv", status: "active", shareClass: "Common", capFmvPerShare: 0.42 },
+      { effective: "2026-06-01", currency: "USD", source: "409a", priceType: "fmv", status: "active", shareClass: "Common", capFmvPerShare: 0.5 },
+    ]);
+    // A price with no currency has no figure, and the note says so in Carta's word for what was picked.
+    expect(r.ok && r.value.notes).toEqual([asTheyStandNote("Carta"), noCurrencyNote("Carta", { noun: "company" })]);
+    expect(r.ok && r.value.meanings.capFmvPerShare?.unit).toBe("money");
+  });
+
+  it("reads each round's cash raised in its first currency, and post money in its own, naming no investor", async () => {
+    const s = server();
+    await connected(s);
+    const cash = await read(s, "rounds");
+    expect(cash.ok && cash.value.rows).toEqual([
+      { closed: "2023-01-01", round: "Common", kind: "share_class", currency: null, capCashRaised: null },
+      { closed: "2024-03-03", round: "Pre seed SAFE", kind: "note_block", currency: "USD", capCashRaised: 500_000 },
+      { closed: "2025-03-03", round: "Series Seed Preferred", kind: "share_class", currency: "USD", capCashRaised: 2_000_000 },
+    ]);
+    const values = await read(s, "round_values");
+    expect(values.ok && values.value.rows).toEqual([
+      { closed: "2023-01-01", round: "Common", kind: "share_class", currency: null, capPostMoney: null },
+      { closed: "2024-03-03", round: "Pre seed SAFE", kind: "note_block", currency: null, capPostMoney: null },
+      { closed: "2025-03-03", round: "Series Seed Preferred", kind: "share_class", currency: "USD", capPostMoney: 12_000_000 },
+    ]);
+    // The second currency a round raised in isn't added to the first.
+    expect(JSON.stringify(cash)).not.toContain("150000");
+  });
+
+  it("reads the SAFE and note totals from the summary, and no figure for money whose currency Carta doesn't name", async () => {
+    const s = server();
+    await connected(s);
+    expect(await read(s, "convertibles")).toMatchObject({
+      ok: true,
+      value: { rows: [{ asOf: "2026-12-15", currency: "USD", capConvertiblesInvested: 500_000, capNotesOutstanding: 0, capSafeCount: 2 }] },
+    });
+    expect(readCalls(s).at(-1)).toEqual({ name: "cap_table__get__convertible_notes", arguments: { detail: "summary", corporation_id: "101" } });
+    const noCurrency = server({ cap_table__get__convertible_notes: () => ({ meta, summary: { total_dollar_amount: "500000.00", maturity: { total_outstanding_debt: "100000" }, by_type: { SAFE: 2 } } }) });
+    ids = [ID];
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    await connected(noCurrency);
+    const r = await read(noCurrency, "convertibles");
+    expect(r.ok && r.value.rows).toEqual([{ asOf: "2026-12-15", currency: null, capConvertiblesInvested: null, capNotesOutstanding: null, capSafeCount: 2 }]);
+    expect(r.ok && r.value.notes).toContain(noCurrencyNote("Carta", { noun: "company" }));
+  });
+
+  it("gives Vizzy every stream as numbers by day, once an admin lets it read", async () => {
+    vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
+    const s = server();
+    await connected(s);
+    await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s));
+    const list = await agentConnections(A, vizzy, deps(s));
+    const conn = (list.body as { connections: Array<{ id: string; streams: Array<{ stream: string }> }> }).connections.find((c) => c.id === ID)!;
+    expect(conn.streams.map((x) => x.stream)).toEqual(manifest.produces.map((p) => p.stream));
+    expect(await agentLiveRead(A, vizzy, { connectionId: ID, stream: "option_pool", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({
+      status: 200,
+      body: { rows: [{ plan: "2024 Stock Plan", capPoolAvailable: 420_000 }, { plan: "UK EMI sub plan" }] },
+    });
+  });
+});
+
+describe("when Carta refuses", () => {
+  it("says the role can't see a read in Carta's words, whichever way Carta writes the code, and leaves the connection well", async () => {
+    for (const flat of [false, true]) {
+      db = new FakeFirestore();
+      control = new FakeFirestore();
+      ids = [ID];
+      const s = server({ cap_table__list__equity_plans: () => cartaError("role_required", flat) });
+      await connected(s);
+      const r = await read(s, "option_pool");
+      expect(r, String(flat)).toEqual({ ok: false, status: 409, error: "role_refused", message: "Your Carta role can't see this. A Carta admin can give you more access." });
+      expect(roleRefusedMessage("Carta")).toBe("Your Carta role can't see this. A Carta admin can give you more access.");
+      expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+      // Other reads go on.
+      expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
+    }
+  });
+
+  it("says Carta needs you to sign in again when the sign in ran out and can't be refreshed, on the read and on Connected", async () => {
+    const s = server({}, ACCOUNTS, { refreshRefused: true });
+    await connected(s);
+    s.dropAccess();
+    expect(await read(s, "cap_totals")).toMatchObject({ ok: false, error: "signin_again", message: "Carta needs you to sign in again." });
+    expect((await load(A, ID)).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again" });
+    const listed = await listForActor(A, adminA, deps(s));
+    const shown = listed.ok ? (listed.value as unknown as { connections: Array<{ id: string; health: { message: string | null } }> }).connections.find((c) => c.id === ID) : null;
+    expect(shown?.health.message).toBe(signInAgainMessage("Carta"));
+  });
+
+  it("says the same to Vizzy, never the words for a pasted token", async () => {
+    vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
+    const s = server({}, ACCOUNTS, { refreshRefused: true });
+    await connected(s);
+    await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s));
+    s.dropAccess();
+    await read(s, "cap_totals");
+    const list = await agentConnections(A, vizzy, deps(s));
+    const conn = (list.body as { connections: Array<{ id: string; problem: string | null }> }).connections.find((c) => c.id === ID)!;
+    expect(conn.problem).toBe("Carta needs you to sign in again.");
+  });
+
+  it("asks to sign in again when Carta wants a scope the sign in doesn't hold, after one fresh token", async () => {
+    const s = server({ cap_table__list__valuations: () => cartaError("scope_required") });
+    await connected(s);
+    const r = await read(s, "valuations");
+    expect(r).toMatchObject({ ok: false, error: "token_refused", message: "Carta needs you to sign in again." });
+    // Asked twice: once, then again with a fresh token.
+    expect(readCalls(s).filter((c) => c.name === "cap_table__list__valuations")).toHaveLength(2);
+  });
+
+  it("refuses a command Carta turns down, in plain words, keeping none of Carta's own", async () => {
+    const s = server({ cap_table__list__financings: () => cartaError("invalid_argument") });
+    await connected(s);
+    const r = await read(s, "rounds");
+    expect(r).toMatchObject({ ok: false, status: 502, error: "query_refused" });
+    expect(JSON.stringify(r)).not.toContain("Made-up words from Carta");
+    // A company Carta no longer finds leaves the connection well, as an item that isn't there.
+    const gone = server({ cap_table__list__ownership: () => cartaError("not_found") });
+    ids = [ID];
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    await connected(gone);
+    expect(await read(gone, "cap_totals")).toMatchObject({ ok: false, status: 404, error: "item_not_found" });
+    expect((await load(A, ID)).health.state).toBe("ok");
+  });
+});
+
+describe("another brand", () => {
+  it("is left alone: it can't read, list or pick on this brand's connection, and its own reads name only its own company", async () => {
+    const s = server();
+    await connected(s);
+    expect(await read(s, "cap_totals", B, adminB, ID)).toMatchObject({ ok: false, status: 404 });
+    expect(await listAccounts(B, adminB, ID, deps(s))).toMatchObject({ ok: false, status: 404 });
+    expect(await pickAccount(B, adminB, ID, { account: "202" }, deps(s))).toMatchObject({ ok: false, status: 404 });
+    expect((await load(A, ID)).account).toBe("101");
+    // Brand B signs in for itself and picks the other company: each brand's calls name its own.
+    expect(await signIn(B, adminB, s)).toMatchObject({ ok: true, connectionId: ID_B });
+    expect(await pickAccount(B, adminB, ID_B, { account: "202" }, deps(s))).toMatchObject({ ok: true });
+    const before = readCalls(s).length;
+    await read(s, "cap_totals", B, adminB, ID_B);
+    await read(s, "cap_totals");
+    expect(readCalls(s).slice(before).map((c) => (c.arguments as Args).corporation_id)).toEqual(["202", "101"]);
+  });
+});

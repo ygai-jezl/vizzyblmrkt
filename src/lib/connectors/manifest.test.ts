@@ -79,8 +79,9 @@ describe("connector manifests", () => {
       const stream = collectedStream(parsed);
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
+      // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
       // Google Drive and Slides gives files, so it has nothing to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || givesFiles(parsed)) {
+      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;

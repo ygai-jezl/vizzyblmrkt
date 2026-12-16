@@ -17,7 +17,18 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import {
+  CONNECTOR_ERRORS,
+  keyCheckRefusedMessage,
+  otherAccountKeyMessage,
+  planRefusedMessage,
+  roleRefusedMessage,
+  signedInAccountNeededMessage,
+  signInAccountGoneMessage,
+  signInAccountTakenMessage,
+  signInAgainMessage,
+  tokenRefusedMessage,
+} from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
@@ -396,8 +407,16 @@ function isAppMessage(message: string): boolean {
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
-  return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
+  // A sign in to a tool's own MCP server says its account in the tool's word; the help page quotes the general word.
+  if ([signInAccountTakenMessage("account"), signInAccountGoneMessage("account"), signedInAccountNeededMessage("account")].includes(message)) return true;
+  return allConnectors().some(
+    (m) =>
+      [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) ||
+      otherAccountKeyMessage(m.name) === message ||
+      keyCheckRefusedMessage(m.name) === message ||
+      planRefusedMessage(m.name, m.planNeeded) === message ||
+      roleRefusedMessage(m.name) === message ||
+      signInAgainMessage(m.name) === message,
   );
 }
 
@@ -1179,10 +1198,11 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
-  it("says what the Beta tag means, and that the Papermark connector is in beta under its summary, and no other is", () => {
+  it("says what the Beta tag means, and that the Papermark and Carta connectors are in beta under their summaries, and no other is", () => {
     const text = md(true);
     expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
-    expect(text.split("connector is in beta.").length).toBe(2);
+    expect(text).toContain("The Carta connector is in beta. It was built from Carta's own documentation and plugin, and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(text.split("connector is in beta.").length).toBe(3);
     // Under the Status table, after the connector sections it points up to.
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("The Papermark connector is in beta."));
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));

@@ -1,0 +1,283 @@
+import type { ConnectorManifestInput } from "../manifest";
+
+/**
+ * Carta, read from Carta's own remote MCP server by signing in at Carta (ADR-0046): the cap table
+ * totals of one company a brand picks, as they stand now (equity.cap_table). Data only: this file is
+ * the whole connector, and the one MCP engine (src/lib/connectors/mcp) runs it.
+ *
+ * From Carta's own docs (docs.carta.com, the Claude MCP setup, cap table and investor tools pages),
+ * its server's OAuth metadata, and its own Claude plugin (github.com/carta/plugins,
+ * plugins/carta-cap-table at a51a1dd), read on 16 Dec 2026. Nothing here has met a real account
+ * yet, so the connector is in beta until the first brand that connects one confirms it:
+ * - The server is https://mcp.app.carta.com/mcp. Its resource metadata names one authorization
+ *   server, https://mcp.app.carta.com/ (with the slash), which takes PKCE S256, public clients and
+ *   client metadata documents, and has a revocation endpoint. YouGrow asks for openid and
+ *   read_mcp_companies only, never a readwrite_ scope.
+ * - Every read goes through Carta's read_tool, which runs only commands Carta marks read only, as
+ *   read_tool({ name, arguments }), with a fixed command from the short list below. YouGrow never
+ *   calls call_tool (Carta's tool that changes data) and never a mutate, compute, stakeholder or
+ *   certificate command: carta.test.ts fails on any of them.
+ * - The company: list_accounts with detail full lists every account the login can see, ids such as
+ *   corporation_pk:123 for a company with a cap table (funds and firms have other prefixes). The
+ *   prefix comes off (idPrefix), and the bare id goes into every call as text, as Carta's own pages
+ *   send it: corporation_id for most commands, company for share classes.
+ * - Totals come as decimal strings (numbersAsText). Money comes as { amount, currency } in major
+ *   units, so each row names its currency; a row with none has no figure, never a guess.
+ * - Errors name a code (role_required, scope_required, not_found, throttled, internal_error). Where
+ *   it sits in the error isn't settled, so error.code is tried, then code.
+ * - Paths not settled by the source, for the first real connection to confirm: the error's code,
+ *   the share class rows' fields, equity plans taking size, and the convertible notes summary's
+ *   paths and currency. Each is listed in the pull request that added this file.
+ */
+const SERVER = "https://mcp.app.carta.com/mcp";
+
+/** The company picked, as most of Carta's cap table commands take it. */
+const COMPANY = { "arguments.corporation_id": "account" } as const;
+/** Carta's lists: a `next` cursor sent back as `after`. */
+const pages = (maxPages: number) => ({ arg: "arguments.after", next: "next", maxPages });
+/** What a stream's days are, for people and agents. */
+const AS_THEY_STAND = "Carta gives these as they stand now, so rows aren't cut to the days asked: each keeps its own date.";
+
+// Typed rather than `satisfies`: its streams' keys differ, which a literal type can't hold in one list.
+export const cartaManifest: ConnectorManifestInput = {
+  schema: 1,
+  id: "carta",
+  name: "Carta",
+  // Carta's own app, where people see these figures (its production host, plugins/carta-investors/references/app-host.md).
+  home: "https://app.carta.com/",
+  summary: "Your company's cap table totals from Carta, such as fully diluted shares, the option pool and each round, read live when you ask.",
+  // Nothing here has met a real Carta account yet: the first brand that connects one confirms the
+  // paths noted above.
+  beta: "It was built from Carta's own documentation and plugin, and not yet tried with a real account.",
+  category: "fundraising",
+  publisher: "yougrow",
+  switch: "CONNECTOR_CARTA_ENABLED",
+  connect: [
+    {
+      method: "mcp",
+      url: SERVER,
+      auth: {
+        kind: "oauth",
+        scopes: ["openid", "read_mcp_companies"],
+        issuer: "https://mcp.app.carta.com/",
+        // "summary" gives blank names, so the picker asks for "full"; only companies have a corporation_pk: id.
+        accounts: { tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company" },
+        remove: "Disconnect asks Carta to end YouGrow's sign in. If Carta still shows YouGrow, ask Carta support to remove its access.",
+      },
+      // Proves the sign in can call Carta at all; the company is checked against list_accounts after.
+      verify: { tool: "list_accounts", args: { detail: "summary" } },
+      toolErrors: {
+        code: ["error.code", "code"],
+        // The login reads the company, but its role there can't see this read (an option pool, say): the connection stays well.
+        role: ["role_required"],
+        token: ["scope_required"],
+        rate: ["throttled"],
+        missing: ["not_found"],
+        server: ["internal_error"],
+      },
+      permissions: ["Read your companies"],
+      steps: ["Press Sign in, sign in to Carta with a login that can see your company's cap table, and allow YouGrow on Carta's screen.", "Back here, pick the company this brand reads."],
+    },
+  ],
+  api: {
+    hosts: ["mcp.app.carta.com"],
+    // Every request counts: a read is 3 requests (initialize, initialized, the call), one more for
+    // each further page, plus a close when a session is named.
+    limits: {
+      connection: { perMinute: 30, perHour: 600 },
+      brand: { perMinute: 30, perHour: 600 },
+    },
+    // Carta warns that large companies' reads can be slow.
+    timeoutMs: 20_000,
+    maxBytes: 512 * 1024,
+  },
+  verify: { method: "POST", url: SERVER, hook: "mcp.verify" },
+  shares: [
+    {
+      what: "Your company's cap table totals",
+      detail: "fully diluted shares, share classes, the option pool, 409A values, rounds, SAFEs and notes",
+      direction: "read",
+      where: "Read live when you ask. Nothing is kept.",
+      needs: ["openid", "read_mcp_companies", "Read your companies"],
+    },
+    {
+      what: "The companies your Carta login can see, so you can pick the one this brand reads",
+      direction: "read",
+      where: "Listed while you pick. Only the company you pick is kept, by its Carta id and name.",
+      needs: ["read_mcp_companies"],
+    },
+    {
+      what: "Never reads named shareholders or their holdings. Never issues equity, approves anything or sends email.",
+      direction: "never",
+      where: "YouGrow calls only Carta's read tool, with a fixed list of cap table totals, and never the tool that changes data.",
+    },
+  ],
+  produces: [
+    {
+      stream: "cap_totals",
+      description: "The company's fully diluted shares, across the whole cap table, as Carta counts them now.",
+      shape: "numbers",
+      keys: ["asOf"],
+      measures: ["capFullyDiluted"],
+      joins: { asOf: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        // One row of the list is enough: its summary covers every page.
+        args: { name: "cap_table__list__ownership", "arguments.size": 1 },
+        fill: COMPANY,
+        oneRow: true,
+        rows: "$",
+        numbersAsText: true,
+        keys: { asOf: "meta.as_of" },
+        measures: { capFullyDiluted: "summary.total_fully_diluted" },
+      },
+    },
+    {
+      stream: "share_classes",
+      description: "Each share class, such as Common or Series A Preferred, with its stock type and the shares it may issue.",
+      shape: "numbers",
+      keys: ["approved", "shareClass", "stockType"],
+      measures: ["capAuthorizedShares"],
+      joins: { approved: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        args: { name: "cap_table__list__share_classes" },
+        // Carta's share class commands take the company as company, not corporation_id.
+        fill: { "arguments.company": "account" },
+        cursor: pages(2),
+        rows: "results",
+        numbersAsText: true,
+        keys: { approved: "board_approval_date", shareClass: "name", stockType: "stock_type" },
+        measures: { capAuthorizedShares: "authorized_quantity" },
+      },
+    },
+    {
+      stream: "option_pool",
+      description: "Each equity plan's shares reserved and still available to award, with the day the plan expires.",
+      shape: "numbers",
+      keys: ["expires", "plan", "parentPlan"],
+      measures: ["capPoolReserved", "capPoolAvailable"],
+      joins: { expires: "day" },
+      lagDays: 0,
+      days: "Carta gives these as they stand now, so rows aren't cut to the days asked. Each plan is dated by the day it expires, or has no date.",
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        args: { name: "cap_table__list__equity_plans", "arguments.size": 100 },
+        fill: COMPANY,
+        cursor: pages(2),
+        rows: "results",
+        numbersAsText: true,
+        keys: { expires: "expiration_date", plan: "name", parentPlan: "parent_plan_id" },
+        measures: { capPoolReserved: "reserved_quantity", capPoolAvailable: "available_quantity" },
+      },
+    },
+    {
+      stream: "valuations",
+      description: "Each valuation's price per share, such as a 409A, with the day it took effect, its kind and whether it is still in force.",
+      shape: "numbers",
+      keys: ["effective", "currency", "source", "priceType", "status", "shareClass"],
+      measures: ["capFmvPerShare"],
+      joins: { effective: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        args: { name: "cap_table__list__valuations", "arguments.size": 100 },
+        fill: COMPANY,
+        cursor: pages(2),
+        rows: "results",
+        numbersAsText: true,
+        currency: "currency",
+        keys: { effective: "effective_date", currency: "price.currency", source: "source", priceType: "price_type", status: "status", shareClass: "share_class_name" },
+        measures: { capFmvPerShare: "price.amount" },
+      },
+    },
+    {
+      stream: "rounds",
+      description: "Each round, or block of SAFEs or notes, with the day it closed and the cash it raised. No investor is named.",
+      shape: "numbers",
+      keys: ["closed", "round", "kind", "currency"],
+      measures: ["capCashRaised"],
+      joins: { closed: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        args: { name: "cap_table__list__financings", "arguments.size": 100 },
+        fill: COMPANY,
+        cursor: pages(5),
+        rows: "results",
+        numbersAsText: true,
+        currency: "currency",
+        // Cash raised is a list, one amount for each currency: the first is read.
+        keys: { closed: "closing_date", round: "name", kind: "kind", currency: "cash_raised.0.currency" },
+        measures: { capCashRaised: "cash_raised.0.amount" },
+      },
+    },
+    {
+      stream: "round_values",
+      description: "Each priced round's post money valuation, with the day it closed. No investor is named.",
+      shape: "numbers",
+      keys: ["closed", "round", "kind", "currency"],
+      measures: ["capPostMoney"],
+      joins: { closed: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        args: { name: "cap_table__list__financings", "arguments.size": 100 },
+        fill: COMPANY,
+        cursor: pages(5),
+        rows: "results",
+        numbersAsText: true,
+        // Post money names its own currency, which can differ from the cash raised's.
+        currency: "currency",
+        keys: { closed: "closing_date", round: "name", kind: "kind", currency: "post_money.currency" },
+        measures: { capPostMoney: "post_money.amount" },
+      },
+    },
+    {
+      stream: "convertibles",
+      description: "The company's SAFEs and convertible notes in total: how much was invested, how much note debt is still owed, and how many SAFEs.",
+      shape: "numbers",
+      keys: ["asOf", "currency"],
+      measures: ["capConvertiblesInvested", "capNotesOutstanding", "capSafeCount"],
+      joins: { asOf: "day" },
+      lagDays: 0,
+      days: AS_THEY_STAND,
+      personal: false,
+      liveBy: ["day"],
+      mcp: {
+        tool: "read_tool",
+        // The summary only: the full detail names each instrument's investor.
+        args: { name: "cap_table__get__convertible_notes", "arguments.detail": "summary" },
+        fill: COMPANY,
+        oneRow: true,
+        rows: "$",
+        numbersAsText: true,
+        currency: "currency",
+        keys: { asOf: "meta.as_of", currency: "summary.currency" },
+        measures: { capConvertiblesInvested: "summary.total_dollar_amount", capNotesOutstanding: "summary.maturity.total_outstanding_debt", capSafeCount: "summary.by_type.SAFE" },
+      },
+    },
+  ],
+  uses: ["vizzy.read", "equity.cap_table"],
+  hooks: { live: "mcp.live", accounts: "mcp.accounts" },
+  disconnect: "Disconnecting deletes the sign in YouGrow keeps and asks Carta to end it. Nothing read from Carta was kept.",
+};

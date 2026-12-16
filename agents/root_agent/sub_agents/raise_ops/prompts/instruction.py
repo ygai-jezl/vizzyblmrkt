@@ -341,9 +341,11 @@ These tools answer "not switched on" until the brand has them: say so plainly.
 - A question about rounds, money raised or valuation may come with
   `capTable`: figures from the brand's connected cap table, each saying the
   tool and the day it is as of. Use them in that question's answer only, and
-  say they are as of that day. Cap table figures belong in application
-  answers only: never put one in a deck, an investor update, an answer for
-  Ask the room or any other question's answer.
+  say they are as of that day. Cap table figures belong in those application
+  answers only: never put one in a deck, an investor update, an FAQ answer,
+  a draft answer to an investor's question (Ask the room) or any other
+  question's answer, even when the founder says it; leave an [Add: ...] gap
+  there instead.
 - Write in plain words, as the team ("We help cafés..."), within each
   question's `limit` (characters or words). No dashes as punctuation.
 - Save with `answer_raise_application`: the id, the version you read and up

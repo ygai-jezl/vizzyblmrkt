@@ -76,8 +76,10 @@ def test_cap_table_figures_stay_in_the_answers_that_are_offered_them():
     text = RAISE_APPLICATIONS_INSTRUCTION
     assert "`capTable`" in text
     assert "that question's answer only" in text
-    for kept_out in ("deck", "investor update", "Ask the room"):
-        assert kept_out in text.split("Cap table figures belong in application")[1], kept_out
+    rule = text.split("Cap table figures belong in those application")[1]
+    # The same places the chat's own rule keeps them out of (prompts/system_instruction.py).
+    for kept_out in ("deck", "investor update", "FAQ answer", "investor's question", "even when the founder says it", "[Add: ...]"):
+        assert kept_out in rule, kept_out
 
 
 def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):

@@ -248,6 +248,8 @@ describe("an intro with what was learned from the team's edits (RAISE_INTRO_LEAR
       const id = idFor(held);
       const r = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never, newId: () => id });
       expect((r.body as { draftId: string }).draftId).toBe(id);
+      // The panel's line: followed the rules, or held back.
+      expect((r.body as { learned: unknown }).learned).toEqual({ scope: "intro.email", arm: held ? "holdback" : "learned", rules: held ? 0 : 1 });
       const draft = (db.raw("contacts", jo) as { raiseIntro: { draft: { id: string; made: { arm: string } } } }).raiseIntro.draft;
       expect(draft.id).toBe(id);
       expect(draft.made).toMatchObject({ scope: "intro.email", v: 1, arm: held ? "holdback" : "learned" });
@@ -270,7 +272,8 @@ describe("an intro with what was learned from the team's edits (RAISE_INTRO_LEAR
       prompt = p;
       return JSON.stringify({ subject: "Acme", body: "Hi Jo, could I send you our deck?" });
     };
-    await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
+    const r = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
+    expect(r.body).not.toHaveProperty("learned");
     expect(prompt).not.toContain("team_style");
     expect(prompt).not.toContain(RULE);
     const draft = (db.raw("contacts", jo) as { raiseIntro: { draft: { made: unknown } } }).raiseIntro.draft;

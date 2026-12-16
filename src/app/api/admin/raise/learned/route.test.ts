@@ -16,8 +16,10 @@ const actions = vi.hoisted(() => ({
   goBackIntroRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
 }));
 vi.mock("@/lib/loops/introActions", () => actions);
+const views = vi.hoisted(() => ({ introLearnedView: vi.fn(async () => ({ role: "member", paused: false, channels: [] })) }));
+vi.mock("@/lib/loops/introView", () => views);
 
-const { POST } = await import("./route");
+const { GET, POST } = await import("./route");
 
 const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_maya", role: "admin" };
 const member = { ...admin, userId: "usr_sam", role: "member" };
@@ -31,6 +33,23 @@ beforeEach(() => {
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("GET /api/admin/raise/learned", () => {
+  const get = () => GET(new Request("http://localhost/api/admin/raise/learned"));
+
+  it("gives any signed in member the card, and doesn't exist with intro learning off", async () => {
+    session.getAdminContext.mockResolvedValue(member);
+    const r = await get();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ role: "member", paused: false, channels: [] });
+    expect(views.introLearnedView).toHaveBeenCalledWith(member);
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await get()).status).toBe(401);
+    vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await get()).status).toBe(404);
+  });
+});
 
 describe("POST /api/admin/raise/learned", () => {
   it("doesn't exist with What investors said or intro learning off, and changes nothing", async () => {

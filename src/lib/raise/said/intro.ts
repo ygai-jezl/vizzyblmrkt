@@ -21,7 +21,7 @@ import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { termsIn } from "@/lib/raise/updates/checks";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
+import { isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keepOffered, newDraftId } from "./kept";
 import { PRIVACY_LINE } from "./words";
 
@@ -352,6 +352,8 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       drafted: Boolean(words),
       // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
       ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
+      // Intro learning: whether this draft in Vizzy's words followed the channel's rules, for the panel's line.
+      ...(words && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.intro?.rules.length ?? 0 } } : {}),
     },
   };
 }

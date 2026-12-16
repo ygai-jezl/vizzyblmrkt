@@ -10,6 +10,7 @@ import {
   type IntroActionError,
   type IntroActionResult,
 } from "@/lib/loops/introActions";
+import { introLearnedView } from "@/lib/loops/introView";
 import { INTRO_FORGOTTEN_REFUSED, INTRO_WORDS_REMOVED } from "@/lib/loops/introWords";
 import { INTRO_SCOPES } from "@/lib/loops/registry";
 import { saidAdmin } from "@/lib/raise/said/admin";
@@ -21,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * What Vizzy learned from your intros (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2).
+ * - GET, for any member: the card on the Raise kit (introLearnedView).
  * - POST, admins only: Undo, Edit the rules, Forget, Pause and Resume, Keep these rules and Go back.
  *   What investors said's gate (switch, origin, sign in, admin), then intro learning on, then a
  *   strict body. Off, the route doesn't exist (404).
@@ -68,6 +70,13 @@ function answer(r: IntroActionResult, tenantId: string): NextResponse {
   }
   const message = r.message ?? MESSAGES[r.error];
   return json(STATUS[r.error], { error: r.error, ...(message ? { message } : {}) });
+}
+
+export async function GET(req: Request) {
+  const gate = await saidAdmin(req, { mutate: false });
+  if (!gate.ok) return gate.response;
+  if (!isIntroLearningOn()) return json(404, { error: "not_found" });
+  return json(200, await introLearnedView(gate.ctx));
 }
 
 export async function POST(req: Request) {

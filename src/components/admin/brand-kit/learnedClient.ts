@@ -34,9 +34,9 @@ export function learnedAction<T = Record<string, unknown>>(body: Record<string, 
   return call<T>(api, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** Read the card, or one image's vote view. */
-export function learnedRead<T>(query = ""): Promise<Answer<T>> {
-  return call<T>(`${LEARNED_API}${query}`, { method: "GET", headers: {} });
+/** Read the card, or one image's vote view; or, with INTRO_LEARNED_API, the intro card. */
+export function learnedRead<T>(query = "", api: typeof LEARNED_API | typeof INTRO_LEARNED_API = LEARNED_API): Promise<Answer<T>> {
+  return call<T>(`${api}${query}`, { method: "GET", headers: {} });
 }
 
 /** Vote on an image: up, down or clear. */

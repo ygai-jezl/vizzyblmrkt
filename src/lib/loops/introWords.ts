@@ -15,6 +15,8 @@ export const INTRO_CARD_FOOT =
 export const INTRO_MEMBER_LINE = "Your edits teach it. Only admins can undo, edit or forget what it learned.";
 export const INTRO_PAUSED = "Intro learning is paused: the rules in use stay in use, and nothing new is learned until you resume.";
 export const INTRO_FORGOTTEN = "Forgotten. The intros that taught these rules won't be used again.";
+export const INTRO_SAVED = "Saved. Vizzy follows these rules from the next intro, and learns nothing new on this channel while they are set by your team.";
+export const INTRO_EXAMPLE_HELP = "Examples, one per line, at most 2. Write [name] where a name goes.";
 export const INTRO_KEEP = "Keep these rules";
 export const INTRO_GO_BACK_UNDONE = "Undone. The newer rules are back in use.";
 export const INTRO_OPEN_LEARNED = "Open what Vizzy learned";
@@ -25,11 +27,27 @@ export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, 
 export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most, and 2 examples.";
 export const INTRO_RULE_HELP = "One rule per line, at most 6. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.";
 
-/** A channel with nothing learned yet: how many changed intros it has, and how many it needs. */
-export function introPendingLine(have: number, need: number): string {
-  const left = Math.max(0, need - have);
-  if (left === 0) return "Vizzy learns from the intros you changed on its next run.";
-  return `After ${need} changed intros on ${need} different days, Vizzy learns from them. ${have} so far.`;
+/** A channel with nothing learned yet: how many changed intros it has, and the floor it needs (LOOP_RULES.editsFloor). */
+export function introPendingLine(have: number, floor: { pairs: number; days: number }, due = false): string {
+  if (due) return "Vizzy learns from the intros you changed on its next run.";
+  return `After ${floor.pairs} changed intros on ${floor.days} different days, Vizzy learns from them. ${have} so far.`;
+}
+
+/** One older version in History. */
+export function introHistoryLine(input: { v: number; at: string; createdBy: string; setBy: string; rules: number; removed: boolean }): string {
+  const day = shortDate(input.at);
+  const what =
+    input.createdBy === "forget"
+      ? `forgotten ${day}`
+      : input.createdBy === "undo"
+        ? `Undo ${day}`
+        : input.createdBy === "revert"
+          ? `Go back ${day}`
+          : input.setBy === "person"
+            ? `set by your team ${day}`
+            : `learned ${day}`;
+  const held = input.removed ? "words forgotten" : input.createdBy === "forget" || input.rules === 0 ? "no rules" : `${input.rules} ${input.rules === 1 ? "rule" : "rules"}`;
+  return `Version ${input.v}, ${what}: ${held}`;
 }
 
 /** The version line: "Version 2, learned 12 Jan from 6 intros you changed". */
@@ -64,6 +82,11 @@ export function introGoBackDetail(read: LookRead, from: number, to: number): str
   const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} drafts with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
   const ask = to > 0 ? `Go back to version ${to}?` : "Go back to writing intros without learned rules?";
   return [counts, ask].filter(Boolean).join(" ");
+}
+
+/** Forget's confirm. */
+export function introForgetAsk(scope: IntroScope): string {
+  return `Forget what Vizzy learned for ${introChannelName(scope)} intros? It stops using these rules, and never learns from the intros that taught them again.`;
 }
 
 /** Go back's done line: the version that came back, or none. */

@@ -20,7 +20,7 @@ import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -1704,8 +1704,9 @@ export const mcpRevokedMessage = (name: string) => `Disconnected, and YouGrow's 
  * endpoint when it lists one (the refresh token, which ends the grant), with the tokens this
  * connection kept, opened with its own brand and connection bound in, whether or not
  * CONNECTOR_MCP_OAUTH_ENABLED is on now. Not while another connection of this brand signs in there
- * as the same client: the words say the access was kept for it. Otherwise, or when revoking didn't
- * go through, the words say how to remove YouGrow's access there (the manifest's `remove`).
+ * as the same client, nor when that can't be checked: the words say why, and how to remove YouGrow's
+ * access there (the manifest's `remove`). Otherwise, when revoking didn't go through, the words are
+ * the same steps.
  */
 async function endMcpSignIn(
   ctx: TenantContext,
@@ -1726,9 +1727,14 @@ async function endMcpSignIn(
     }
   };
   const name = known?.name ?? connection.connectorId;
-  // Never while another connection of this brand signs in as the same client there (a check that fails counts as one).
-  if (signedIn.grant.revocationEndpoint && (await sameGrantKept(forTenant(ctx, deps.db).dataConnections, connection.connectorId, signedIn.grant, id).catch(() => true))) {
-    return { connection, revoked: false, addressDeleted: null, message: mcpKeptMessage(name) };
+  // Never while another connection of this brand signs in as the same client there, nor when that can't be checked.
+  if (signedIn.grant.revocationEndpoint) {
+    const kept = await sameGrantKept(forTenant(ctx, deps.db).dataConnections, connection.connectorId, signedIn.grant, id).then(
+      (other) => (other ? ("other" as const) : null),
+      () => "unchecked" as const,
+    );
+    const remove = mcpRemoveSteps(connection.connectorId);
+    if (kept) return { connection, revoked: false, addressDeleted: null, message: kept === "other" ? mcpKeptMessage(name, remove) : mcpKeptUncheckedMessage(name, remove) };
   }
   // Whatever the switch says: revoking only calls the endpoint the sign in kept, through oauthRequest,
   // so access never stays at the vendor because the feature was turned off after connecting.
@@ -1740,8 +1746,13 @@ async function endMcpSignIn(
 
 /** Disconnect's words for an MCP server's sign in that wasn't revoked there: how to remove YouGrow at the vendor. */
 function mcpRemoveMessage(connectorId: string): string {
+  return `Disconnected. ${mcpRemoveSteps(connectorId)}`.trim();
+}
+
+/** How to remove YouGrow at an MCP server's vendor: the manifest's `remove`. */
+function mcpRemoveSteps(connectorId: string): string {
   const known = knownConnector(connectorId);
-  return `Disconnected. ${(known && mcpOAuthOf(known)?.auth.remove) ?? known?.disconnect ?? ""}`.trim();
+  return (known && mcpOAuthOf(known)?.auth.remove) ?? known?.disconnect ?? "";
 }
 
 /**

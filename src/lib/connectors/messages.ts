@@ -77,11 +77,17 @@ export const KEPT_AT_GOOGLE_MESSAGE =
 
 /**
  * What Disconnect on a sign in to an MCP server says when YouGrow didn't end its access at the
- * vendor, because another connection of this brand still signs in there as the same client, and a
- * vendor that ends a whole grant would stop that one too (ADR-0046). The last of them ends it.
+ * vendor, because another connection to the same connector in this brand signs in there as the same
+ * client, and ending this grant could end that one too (ADR-0046). It promises nothing about a
+ * later Disconnect: two people may have used different logins at the vendor, and this grant then
+ * stays until it is removed there. `remove` is the manifest's steps for removing YouGrow there.
  */
-export const mcpKeptMessage = (name: string) =>
-  `Disconnected. YouGrow didn't end its access at ${name}, because another ${name} connection in this brand still signs in the same way and would stop too. Its saved sign in is deleted here. Disconnecting the last one ends the access at ${name}.`;
+export const mcpKeptMessage = (name: string, remove: string) =>
+  `Disconnected. Another ${name} connection in this brand signs in the same way, so YouGrow didn't end the access at ${name}: that could end the other connection too. YouGrow no longer holds this sign in. ${remove}`.trim();
+
+/** The same, when YouGrow couldn't check for another connection that signs in the same way, so it didn't end the access in case. */
+export const mcpKeptUncheckedMessage = (name: string, remove: string) =>
+  `Disconnected. YouGrow couldn't check whether another ${name} connection in this brand signs in the same way, so it didn't end the access at ${name}, in case that ended the other connection too. YouGrow no longer holds this sign in. ${remove}`.trim();
 
 export function isConnectorErrorCode(code: unknown): code is ConnectorErrorCode {
   return typeof code === "string" && Object.prototype.hasOwnProperty.call(CONNECTOR_ERRORS, code);

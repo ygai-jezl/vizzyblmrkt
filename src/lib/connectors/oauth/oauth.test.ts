@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "../grants";
 import { parseManifest, type ConnectorManifestInput } from "../manifest";
-import { CONNECTOR_ERRORS, MCP_SIGN_IN_BUSY, mcpKeptMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, SIGNIN_REASONS } from "../messages";
+import { CONNECTOR_ERRORS, MCP_SIGN_IN_BUSY, mcpKeptMessage, mcpKeptUncheckedMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, SIGNIN_REASONS } from "../messages";
 import { fakeOAuthServer, OAUTH_ISSUER, OTHER_ISSUER, OTHER_MCP_URL, otherMcpOAuthManifest, PRM_URL, soloMcpOAuthManifest, testMcpOAuthManifest, type FakeOAuthOptions } from "../testing/oauthServer";
 import type { Transport } from "../safeFetch";
 import { ACCESS_SLOT, brandKeeperPort, freshMcpAccessToken, keepFresh, mcpRefresher, REFRESH_SLOT, type KeeperPort } from "../tokenKeeper";
@@ -855,6 +856,12 @@ describe("the token endpoint's refusals", () => {
   });
 });
 
+/** The made-up connector's steps for removing YouGrow at the vendor. */
+const REMOVE = "In Acme, open Settings, then Apps, and remove YouGrow.";
+
+/** The database, with every query on brand A's data connections turned down, as a read that failed. */
+const connectionQueriesFail = () => failingFirestore(db, { collections: ["data_connections"], tenants: ["ten_a"] });
+
 /** Two connections of brand A to the made-up connector, one per company, signed in as the same client. */
 async function twoOnOneClient(s: ReturnType<typeof server>) {
   await signIn(A, adminA, s);
@@ -873,14 +880,30 @@ describe("disconnecting", () => {
   it("keeps the access at the vendor while another connection of the brand signs in as the same client, and ends it with the last", async () => {
     const s = server();
     const { first, second, refreshOf } = await twoOnOneClient(s);
-    // Disconnect on the first (Cancel on the picker is the same call): kept, in plain words.
-    expect(await disconnect(A, adminA, first.id, deps(s))).toMatchObject({ ok: true, value: { revoked: false, message: mcpKeptMessage("Acme Sign In") } });
+    // Disconnect on the first (Cancel on the picker is the same call): kept, in plain words, with how to remove it there.
+    const kept = await disconnect(A, adminA, first.id, deps(s));
+    expect(kept).toMatchObject({ ok: true, value: { revoked: false, message: mcpKeptMessage("Acme Sign In", REMOVE) } });
+    expect(kept.ok && kept.value.message).toBe(
+      "Disconnected. Another Acme Sign In connection in this brand signs in the same way, so YouGrow didn't end the access at Acme Sign In: that could end the other connection too. YouGrow no longer holds this sign in. In Acme, open Settings, then Apps, and remove YouGrow.",
+    );
     expect(s.revoked).toEqual([]);
     expect(await load(A, first.id)).toMatchObject({ status: "disconnected", secrets: {} });
     expect(await check(A, adminA, second.id, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
     const last = await load(A, second.id);
     expect(await disconnect(A, adminA, second.id, deps(s))).toMatchObject({ ok: true, value: { revoked: true, message: mcpRevokedMessage("Acme Sign In") } });
     expect(s.revoked).toEqual([refreshOf(last)]);
+  });
+
+  it("doesn't end the access when it can't check for another connection that signs in the same way, and says so", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const ours = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const r = await disconnect(A, adminA, ours.id, { ...deps(s), db: connectionQueriesFail() });
+    expect(r).toMatchObject({ ok: true, value: { revoked: false, message: mcpKeptUncheckedMessage("Acme Sign In", REMOVE) } });
+    expect(r.ok && r.value.message).toContain("couldn't check whether another Acme Sign In connection");
+    expect(r.ok && r.value.message).toContain(REMOVE);
+    expect(s.revoked).toEqual([]);
+    expect(await load(A, ours.id)).toMatchObject({ status: "disconnected", secrets: {} });
   });
 
   it("revokes the refresh token at the source, and leaves another brand's connection alone", async () => {
@@ -934,6 +957,17 @@ describe("disconnecting", () => {
     expect(last.removed).toMatchObject([{ connectionId: second.id, revoked: true, atVendor: true }]);
     expect(s.revoked).toEqual([refreshOf(second)]);
     expect(purgeLines(last).join("\n")).toContain("sign in revoked at the vendor");
+  });
+
+  it("keeps the access, with its own report line, when a purge of one connection can't check for another", async () => {
+    const s = server();
+    await signIn(A, adminA, s);
+    const ours = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const r = await purgeConnections(A, { connectionId: ours.id, apply: true, by: "ops", now: NOW, db: connectionQueriesFail(), transport: s.transport, log: () => {} });
+    expect(r.removed).toMatchObject([{ connectionId: ours.id, revoked: false, atVendor: true, keptUnchecked: true }]);
+    expect(r.removed[0]).not.toHaveProperty("keptForOther");
+    expect(s.revoked).toEqual([]);
+    expect(purgeLines(r).join("\n")).toContain("sign in NOT revoked at the vendor (the check for another connection of this brand signing in there as the same client failed)");
   });
 
   it("revokes every one in a whole brand's purge, each with the refresh token it holds when it is stopped", async () => {

@@ -89,11 +89,15 @@ vendor by hand.
    token, the first check, the account taken, the save) are revoked too, and so is an old sign in's
    refresh token after a sign in again for another client or server. None of these revokes while
    this brand keeps another connection to the same connector signed in as the same client at the
-   same server (`sameGrantKept`, which counts a failed check as one): a vendor that ends a whole
-   grant on revoke would end that one too. Disconnect then says the access was kept for the other
-   connection and that disconnecting the last one ends it, and a purge of that one connection says
-   it wasn't revoked. A purge of the whole brand, where every connection goes, revokes each one,
-   with the tokens its record holds when it is stopped.
+   same server (`sameGrantKept`), nor when that check fails: a vendor that ends a whole grant on
+   revoke could end that one too. Every connection of one connector signs in as the same client, so
+   this skips the revoke even when two people used different logins at the vendor; that grant then
+   stays until it is removed there. Disconnect says the access wasn't ended and why (another
+   connection, or a check that failed), and gives the manifest's `remove` steps; it promises
+   nothing about a later Disconnect. A purge of that one connection says the same in its report. A
+   purge of the whole brand, where every connection goes, revokes each one, with the tokens its
+   record holds when it is stopped. A vendor may end a person's sign in in every brand when one
+   brand disconnects, if they used the same login at the vendor there.
 
 **Consequences.** One more connection method and one control database collection. Whether revoking
 one brand's grant also ends another brand's sign in to the same vendor account is the vendor's

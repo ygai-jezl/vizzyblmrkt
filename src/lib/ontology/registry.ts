@@ -314,7 +314,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.",
     place: "idea",
     status: "built",
-    madeBy: ["page_first_draft", "page_checks", "site_write"],
+    madeBy: ["page_first_draft", "page_checks", "site_write", "page_draft_floor"],
     home: "brand",
     personal: "none",
     stores: [regional("site_pages", "one document per idea, with the idea's id: the draft's blocks and its own look, saved by the editor as the brand works and refused when it changed since, the checks it last ran, and the live version's number; read by id")],

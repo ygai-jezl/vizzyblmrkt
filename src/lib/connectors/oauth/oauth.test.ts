@@ -257,6 +257,19 @@ describe("signing in", () => {
     expect(lines.join(" ")).not.toMatch(/made-up-(access|refresh)/);
   });
 
+  it("lets a company past the picker's first 200 be picked and checked", async () => {
+    const many = Array.from({ length: 205 }, (_, i) => ({ id: `Cmp_${i + 1}`, name: `Company ${i + 1}` }));
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(many) }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    const listed = await listAccounts(A, adminA, id, deps(s));
+    expect(listed).toMatchObject({ ok: true, value: { more: true } });
+    expect(listed.ok && listed.value.accounts).toHaveLength(200);
+    expect(await pickAccount(A, adminA, id, { account: "Cmp_204" }, deps(s))).toMatchObject({ ok: true });
+    expect(await load(A, id)).toMatchObject({ account: "Cmp_204", label: "Company 204" });
+    expect(await check(A, adminA, id, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+  });
+
   it("takes the only company by itself", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS([{ id: "Cmp_1", name: "One Ltd" }]) }, registration: "ok" });
     await signIn(A, adminA, s);

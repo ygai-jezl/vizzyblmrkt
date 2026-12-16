@@ -81,25 +81,28 @@ const accountOf = (v: unknown) => keyText(v)?.toLowerCase().slice(0, 200) ?? nul
 const MAX_ACCOUNTS = 200;
 
 /**
- * The accounts a sign in can read, from its accounts tool: each by its exact id (one line) and its
- * name, and which ids the tool gave as numbers, so calls fill those as numbers.
+ * Every account a sign in can read, from its accounts tool: each by its exact id (one line) and its
+ * name, and which ids the tool gave as numbers, so calls fill those as numbers. The whole list, so
+ * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS.
  */
-async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; more: boolean; numbers: ReadonlySet<string> } | HookFailure> {
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string> } | HookFailure> {
   const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
   if (!r.ok) return r;
   const rows = valueAt(resultData(r.result), spec.rows);
   if (!Array.isArray(rows)) return failed("bad_response");
   const accounts: ConnectorAccount[] = [];
+  const seen = new Set<string>();
   const numbers = new Set<string>();
   for (const row of rows) {
     const raw = valueAt(row, spec.id);
     const id = keyText(raw);
-    if (!id || id.length > 200 || accounts.some((a) => a.id === id)) continue;
+    if (!id || id.length > 200 || seen.has(id)) continue;
+    seen.add(id);
     if (typeof raw === "number" && Number.isSafeInteger(raw)) numbers.add(id);
     const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
     accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
   }
-  return { ok: true, accounts: accounts.slice(0, MAX_ACCOUNTS), more: accounts.length > MAX_ACCOUNTS, numbers };
+  return { ok: true, accounts, numbers };
 }
 
 export const mcpAccounts: AccountsHook = async (input, deps) => {
@@ -109,7 +112,7 @@ export const mcpAccounts: AccountsHook = async (input, deps) => {
   if (!spec || !target) return failed("query_refused");
   return withMcpSession(target, deps, async (session) => {
     const r = await accountsIn(session, spec);
-    return r.ok ? { ok: true as const, accounts: r.accounts, more: r.more } : r;
+    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.accounts.length > MAX_ACCOUNTS } : r;
   });
 };
 

@@ -20,7 +20,17 @@ describe("register (server start)", () => {
     expect(process.env[a]).toBe("true");
     expect(process.env[b], "an explicit entry wins").toBe("false");
     expect(process.env.NOT_A_SWITCH_ENABLED).toBeUndefined();
-    expect(log).toHaveBeenCalledWith("[switches] 1 turned on from SWITCHES_ON; 1 set by their own entry; not switches, left off: NOT_A_SWITCH_ENABLED");
+    expect(log).toHaveBeenCalledWith(`[switches] 1 on from SWITCHES_ON; held off by their own entry: ${b}; not switches, left off: NOT_A_SWITCH_ENABLED`);
+  });
+
+  it("counts a listed switch already on, as next.config.ts leaves NEXT_PUBLIC ones when next start loads it", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv(a, "");
+    vi.stubEnv(b, "true");
+    vi.stubEnv("SWITCHES_ON", `${a} ${b}`);
+    await register();
+    expect(log).toHaveBeenCalledWith("[switches] 2 on from SWITCHES_ON");
   });
 
   it("does nothing outside Node.js", async () => {

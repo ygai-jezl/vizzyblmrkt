@@ -57,18 +57,22 @@ function expandSwitchList(): void {
   const load = createRequire(join(process.cwd(), "package.json"));
   const { expandSwitches, isBuiltInSwitch } = load("./src/lib/switches/expand.mjs") as typeof import("./src/lib/switches/expand.mjs");
   const { switches } = load("./src/lib/switches/switches.json") as { switches: { name: string }[] };
+  const names = new Set(switches.map((s) => s.name));
   // Only the switches built into the page; the server turns the rest on when it starts
   // (src/instrumentation.ts), as their RUNTIME-only entries did.
-  const result = expandSwitches(process.env, switches.map((s) => s.name).filter(isBuiltInSwitch));
-  if (!switchLinePrinted && process.env.NODE_ENV === "production") {
-    switchLinePrinted = true;
-    const extra = [
-      result.kept.length ? `${result.kept.length} set by their own entry` : "",
-      result.unknown.length ? `not switches, left off: ${result.unknown.join(", ")}` : "",
-      result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
-    ].filter(Boolean);
-    console.log(`[build] ${result.set.length} NEXT_PUBLIC switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
-  }
+  const result = expandSwitches(process.env, [...names].filter(isBuiltInSwitch));
+  const atStart = result.unknown.filter((n) => names.has(n)).length;
+  const unknown = result.unknown.filter((n) => !names.has(n));
+  // Build workers load this file again with the values already set: say it once, where it happens.
+  if (switchLinePrinted || process.env.NODE_ENV !== "production" || !(result.set.length || unknown.length || result.invalid.length)) return;
+  switchLinePrinted = true;
+  const extra = [
+    atStart ? `${atStart} more when the server starts` : "",
+    result.kept.length ? `${result.kept.length} set by their own entry` : "",
+    unknown.length ? `not switches, left off: ${unknown.join(", ")}` : "",
+    result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
+  ].filter(Boolean);
+  console.log(`[build] ${result.set.length} NEXT_PUBLIC switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
 }
 
 expandSwitchList();

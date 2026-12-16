@@ -57,7 +57,7 @@ done
 
 fail=0
 echo "--- switches: SWITCHES_ON turned into switches when the server started ---"
-grep -F "[switches] 4 turned on from SWITCHES_ON" "$SERVER_LOG" && echo "switches turned on ✓" || { echo "BUG: the server did not turn on the switches SWITCHES_ON lists"; fail=1; }
+grep -F "[switches] 4 on from SWITCHES_ON" "$SERVER_LOG" && echo "switches turned on ✓" || { echo "BUG: the server did not turn on the switches SWITCHES_ON lists"; fail=1; }
 echo "--- seed ---"
 curl -s -X POST "$BASE/api/dev/seed"; echo
 

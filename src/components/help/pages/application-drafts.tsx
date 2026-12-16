@@ -2,6 +2,7 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
+import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { RAISE_APPLICATION_LIMITS } from "@/lib/raise/applications/types";
 import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/raise/applications/words";
 
@@ -9,8 +10,10 @@ import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/ra
  * /help/application-drafts, shown only while RAISE_APPLICATIONS_ENABLED is on. The tab's words are
  * quoted from src/lib/raise/applications/words.ts, so the page says what the screen says. The examples
  * use a made-up café brand. With Vizzy answering applications (`applicationsVizzy`), a section on it.
+ * With the cap table in the Raise kit (`raiseCapTable`, isApplicationsCapTableEnabled), how answers
+ * about money are offered the connected cap table's figures.
  */
-export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = isVizzyRaiseApplicationsEnabled() }: HelpBodyProps = {}) {
+export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = isVizzyRaiseApplicationsEnabled(), raiseCapTable = isApplicationsCapTableEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Application drafts</H1>
@@ -97,6 +100,32 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
             </li>
             <li>Each of its answers is marked {APPLICATION_WORDS.byVizzy} until you change it. Vizzy never replaces an answer you wrote unless you ask it to.</li>
             <li>Vizzy says what to check in its answers, and the page shows the same warnings.</li>
+          </UL>
+        </>
+      ) : null}
+
+      {raiseCapTable ? (
+        <>
+          <H2 id="cap-table">Figures from your cap table</H2>
+          <P>
+            With your cap table tool connected, such as Carta, a question about rounds, money raised or valuation shows &quot;
+            {APPLICATION_WORDS.capTable(3)}&quot; under it. Open it to see each figure with where it comes from and the day, for example
+            &quot;Fully diluted shares: 10,000,000 (from Carta, as of 16 Dec)&quot;.
+          </P>
+          <UL>
+            <li>
+              Only those questions are offered the figures. In that answer they count as figures it may use; in any other answer the same
+              figure is flagged for you to check.
+            </li>
+            <li>{applicationsVizzy ? "Vizzy is given them on those questions only, and says the day they are as of." : "Copy what you need into the answer yourself."}</li>
+            <li>
+              YouGrow reads them from your cap table tool when the application opens and when you save, and keeps none of them. Decks,
+              investor updates and Ask the room never show cap table figures.
+            </li>
+            <li>
+              The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}
+              <Open href="/help/data-room#cap-table">Data room</Open> has the messages you might see.
+            </li>
           </UL>
         </>
       ) : null}

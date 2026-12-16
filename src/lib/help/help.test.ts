@@ -33,6 +33,7 @@ import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, 
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { mcpAccountNoun } from "@/lib/connectors/manifest";
+import { capWhyWords } from "@/lib/raise/capTable/words";
 import {
   CONNECTOR_ERRORS,
   keyCheckRefusedMessage,
@@ -295,6 +296,8 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_VIEWS_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
+  // The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED, with Carta): the data room's and application drafts' sections and the messages they quote.
+  process.env.RAISE_CAP_TABLE_ENABLED ??= "true";
   // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED, with Google Drive and Slides): the
   // knowledge page's Drive section, its link to Connected data's Drive section and the messages it quotes.
   process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
@@ -427,6 +430,8 @@ function isAppMessage(message: string): boolean {
   if (message === PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor")) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
+  // The cap table's lines in the Raise kit, built with a made-up tool name as the app builds them from the connection's.
+  if ((["role_refused", "signin_again", "failed"] as const).some((why) => capWhyWords(why, "Carta") === message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.

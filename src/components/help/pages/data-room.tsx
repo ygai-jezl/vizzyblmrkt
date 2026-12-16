@@ -4,6 +4,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
+import { CAP_TABLE_WORDS, capWhyWords } from "@/lib/raise/capTable/words";
+import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
@@ -14,7 +17,9 @@ import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROO
  * the room keeps and checks about it, and its lines and messages. With RAISE_ROOM_VIEWS_ENABLED
  * (`roomViews`, isRoomViewsEnabled), who opened an item's Papermark link and what is kept about them;
  * with data room links and names from connected tools too (`roomViewsPerson`), that an admin sees
- * on the page of a person on the Investors board the items they opened.
+ * on the page of a person on the Investors board the items they opened. With RAISE_CAP_TABLE_ENABLED
+ * (`raiseCapTable`, isRoomCapTableEnabled), the connected cap table's lines under three items, for the
+ * team only.
  */
 export default function DataRoomHelp({
   ideaWords,
@@ -23,6 +28,7 @@ export default function DataRoomHelp({
   roomDrive = isRoomDriveEnabled(),
   roomViews = isRoomViewsEnabled(),
   roomViewsPerson = isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled(),
+  raiseCapTable = isRoomCapTableEnabled(),
 }: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
   const VW = ROOM_VIEWS_WORDS;
@@ -103,6 +109,12 @@ export default function DataRoomHelp({
             from connected tools, which of your own people opened it. Each is kept by their place in People, never their name or
             email, and the Room tab shows the name People has. <Open href="#papermark-views">Who opened a Papermark link</Open> has the
             rest.
+          </li>
+        ) : null}
+        {raiseCapTable ? (
+          <li>
+            Nothing from your cap table: its lines are read from your cap table tool each time the Room tab opens.{" "}
+            <Open href="#cap-table">Your cap table under three items</Open> has the rest.
           </li>
         ) : null}
         <li>Your team sees the room. Only admins change it.</li>
@@ -252,6 +264,47 @@ export default function DataRoomHelp({
         </>
       ) : null}
 
+      {raiseCapTable ? (
+        <>
+          <H2 id="cap-table">Your cap table under three items</H2>
+          <P>
+            With your cap table tool connected, such as Carta, the Room tab shows one line from it under{" "}
+            <strong>{starterItem("s_cap_table")?.name}</strong>, <strong>{starterItem("s_option_pool")?.name}</strong> and{" "}
+            <strong>{starterItem("s_earlier_rounds")?.name}</strong>, for example &quot;From Carta: 10,000,000 fully diluted, 4 share classes. Add
+            Carta&apos;s export as the file.&quot; Only your team sees these lines.
+          </P>
+          <UL>
+            <li>
+              YouGrow reads it from a cap table connection on Settings › Connections › Connected that has both{" "}
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens.
+              Nothing from it is kept.
+            </li>
+            <li>
+              Totals only: fully diluted shares, share classes, the option pool, the latest round, and SAFEs and notes. Never who holds
+              what.
+            </li>
+            <li>
+              Investors never see these lines: not on their room page, in Ask the room or in what Vizzy says about the room. Decks and
+              investor updates never show cap table figures either.
+            </li>
+            <li>Marking an item Ready still needs your own link to the file, such as the export from your cap table tool.</li>
+            <li>
+              Application answers about rounds, money raised or valuation are offered the same figures:{" "}
+              <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
+            </li>
+          </UL>
+          <Messages
+            rows={[
+              [CAP_TABLE_WORDS.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [CAP_TABLE_WORDS.busy, "YouGrow reads your cap table tool at most a few times a minute for your brand. Open the Room tab again in a minute."],
+              [capWhyWords("role_refused", "Carta"), "Your role in Carta can't see that part. A Carta admin can give you a role that can, then open the Room tab again."],
+              [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Sign in again on the connection's row on Connected."],
+              [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Nothing was kept, so open the Room tab again later."],
+            ]}
+          />
+        </>
+      ) : null}
+
       {roomVizzy ? (
         <>
           <H2 id="ask-vizzy">Ask Vizzy about your room</H2>
@@ -301,6 +354,7 @@ export default function DataRoomHelp({
         {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
         {roomDrive ? <li>A file you pick from Drive shows its name and &quot;{D.checked("just now")}&quot; under its item.</li> : null}
         {roomViews ? <li>An item with a Papermark link shows how often it was opened and &quot;{VW.checked("just now")}&quot; under it.</li> : null}
+        {raiseCapTable ? <li>With your cap table connected, the Cap table item shows a line that starts &quot;From&quot; and your tool&apos;s name.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

@@ -87,6 +87,8 @@ export interface HelpBodyProps {
   roomViews?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
+  /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */
+  raiseCapTable?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */

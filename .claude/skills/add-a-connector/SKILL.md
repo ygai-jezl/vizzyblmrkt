@@ -58,8 +58,8 @@ auth: {
   `apphosting.<env>.yaml`, never in this repo.
 - `accounts`: when one sign in can read several accounts, the tool that lists them, with
   `hooks.accounts: "mcp.accounts"`. The brand picks one, and `noun` is what the screens call it
-  (`account` when left out). Every stream's `mcp.fill` then fills `account`, and a stream can't
-  have `detail`, whose call can't name one.
+  (`account` when left out). Every stream's `mcp.fill` then fills `account`, a stream can't
+  have `detail`, and `verify` can't name a `currency`: those calls can't name the account picked.
 - `remove`: one sentence on where the brand removes YouGrow at the vendor, shown on Disconnect.
 - Each connector has its own callback, `/api/admin/connectors/mcp-callback/<id>`, and its own
   client metadata document, `/api/connectors/oauth/client/<id>`, which lists only that callback.

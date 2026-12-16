@@ -844,6 +844,8 @@ export const ConnectorManifestSchema = z
         const accounts = mcp.auth.accounts;
         if (accounts ? m.hooks.accounts !== MCP_HOOKS.accounts : m.hooks.accounts) ctx.addIssue({ code: "custom", message: `an MCP sign in that picks an account lists them with ${MCP_HOOKS.accounts}, and only then` });
         if (accounts && mcp.verify.account) ctx.addIssue({ code: "custom", message: "an MCP sign in that picks an account reads it from its accounts tool, not verify.account" });
+        // The verify call names no account, so its currency would be the vendor's default account's, not the one picked.
+        if (accounts && mcp.verify.currency) ctx.addIssue({ code: "custom", message: "an MCP sign in that picks an account can't take its currency from verify.currency, which reads the default account" });
         // The account picked goes into every call: a call without it would read the vendor's default account instead.
         if (accounts) {
           for (const p of m.produces) {

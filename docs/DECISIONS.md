@@ -64,8 +64,8 @@ vendor by hand.
 5. A sign in that can read several accounts takes the only one listed, or waits on the picker; the
    account is pinned to the connection and filled into every call as `account`, as a number when
    the accounts tool listed it as one. The manifest makes sure of it: every stream's call must fill
-   `account`, and such a connector has no detail calls, which send only the row's key and would
-   read the vendor's default account. The screens call an account by the manifest's
+   `account`, and such a connector has no detail calls and no `verify.currency`, which name no
+   account and would read the vendor's default one. The screens call an account by the manifest's
    `accounts.noun` (a company, say), never Google's site or property, and offer the picker only to
    a connector that lists accounts.
 6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own

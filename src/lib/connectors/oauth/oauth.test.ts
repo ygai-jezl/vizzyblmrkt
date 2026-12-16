@@ -882,6 +882,16 @@ describe("the manifest", () => {
     expect(() => parseManifest({ ...withClient({ idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", issuer: OAUTH_ISSUER }) })).not.toThrow();
   });
 
+  it("refuses verify.currency on a sign in that picks an account, since that call reads the default account", () => {
+    const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const method = testMcpOAuthManifest.connect[0];
+    expect(() => parseManifest({ ...input, connect: [{ ...method, verify: { ...method.verify, currency: "currency" } }] } as unknown as ConnectorManifestInput)).toThrow(/verify\.currency/);
+    // A sign in that names its own account may take it.
+    const solo = soloMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const soloMethod = soloMcpOAuthManifest.connect[0];
+    expect(() => parseManifest({ ...solo, connect: [{ ...soloMethod, verify: { ...soloMethod.verify, currency: "currency" } }] } as unknown as ConnectorManifestInput)).not.toThrow();
+  });
+
   it("refuses a stream whose call doesn't fill the account picked, and a detail call, on a sign in that picks one", () => {
     const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
     const withoutFill = input.produces.map((p) => (p.stream === "now" && p.mcp ? { ...p, mcp: { ...p.mcp, fill: {} } } : p));

@@ -107,6 +107,8 @@ export type CapTable =
   | { state: "busy" }
   /** No connection gives the cap table and feeds planning. */
   | { state: "none" }
+  /** A cap table tool is signed in, but the company it reads isn't chosen yet. `noun` is the tool's word for it. */
+  | { state: "unpicked"; connector: string; noun: string }
   | {
       state: "read";
       connector: string;
@@ -216,21 +218,28 @@ const partOf = (meanings: readonly string[]): CapTablePart | null => PARTS.find(
 interface CapConnection {
   id: string;
   name: string;
+  /** It gives the cap table: what it reads is chosen, and members and Vizzy may both read it. */
+  gives: boolean;
+  /** What it reads (the company) is chosen. */
+  picked: boolean;
   /** The tool's word for what its sign in picks: company. */
   noun: string;
   /** The meanings each of its lists reads, by the list's name: to say which part a list that failed was. */
   lists: Map<string, readonly string[]>;
 }
 
-/** The brand's connections that give the cap table, by id: only to say which tool and which part refused, never read otherwise. */
+/**
+ * The brand's connected connections whose tool declares the cap table, by id: to say which tool and
+ * which part refused, or that the company isn't chosen yet. Never read otherwise.
+ */
 async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<Map<string, CapConnection>> {
   const manifestOf = deps.manifestOf ?? getConnector;
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 50, select: ["tenantId", "connectorId", "account", "grants"] });
   const out = new Map<string, CapConnection>();
   for (const c of rows) {
     const m = manifestOf(c.connectorId);
-    if (!m || !givesUse(c, CAP_TABLE_USE, () => m)) continue;
-    out.set(c.id, { id: c.id, name: m.name, noun: mcpAccountNoun(m) ?? "account", lists: new Map(m.produces.map((p) => [p.stream, p.measures] as const)) });
+    if (!m || !(m.uses ?? []).includes(CAP_TABLE_USE)) continue;
+    out.set(c.id, { id: c.id, name: m.name, gives: givesUse(c, CAP_TABLE_USE, () => m), picked: Boolean(c.account), noun: mcpAccountNoun(m) ?? "account", lists: new Map(m.produces.map((p) => [p.stream, p.measures] as const)) });
   }
   return out;
 }
@@ -257,7 +266,11 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
   // The connection used: the first that answered any list.
   const answered = r.reads[0]?.connectionId;
   if (!answered) {
-    if (!r.failed.length) return { state: "none" };
+    if (!r.failed.length) {
+      // Signed in, but the company isn't chosen yet: only the person who signed in can choose it.
+      const unpicked = [...(await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).values()].find((c) => !c.picked);
+      return unpicked ? { state: "unpicked", connector: unpicked.name, noun: unpicked.noun } : { state: "none" };
+    }
     const whys = r.failed.map((f) => capTableWhy(f.code));
     if (whys.every((w) => w === "busy")) return { state: "busy" };
     const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());

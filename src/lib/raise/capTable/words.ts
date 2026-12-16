@@ -1,4 +1,4 @@
-import { roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import { roleRefusedMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { formatMoney, formatNumber } from "@/lib/raise/docs/text";
 import { CURRENCIES, type Currency } from "@/lib/raise/docs/types";
 import type { CapRound, CapTable, CapTablePart, CapTableWhy } from "./read";
@@ -60,6 +60,11 @@ export function capWhyWords(why: CapTableWhy, tool: string, noun = "account"): s
   return CAP_TABLE_COPY.failed(tool);
 }
 
+/** A tool signed in with no company chosen yet, in the connectors' own words: "Choose which company this connection reads first. Only the person who signed in to Carta can choose the company." */
+export function capUnpickedWords(tool: string, noun: string): string {
+  return `${signedInAccountNeededMessage(noun)} ${signerPicksMessage(tool || "your cap table tool", noun)}`;
+}
+
 const KIND_WORDS = { priced: "Priced round", convertible: "SAFEs or notes" } as const;
 
 /** A round by its kind and the day it closed, never a name: "Priced round, 3 Mar 2026". */
@@ -92,6 +97,7 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   if (t.state === "off") return {};
   if (t.state === "busy") return { cap_table: CAP_TABLE_COPY.busy };
   if (t.state === "none") return { cap_table: CAP_TABLE_COPY.none };
+  if (t.state === "unpicked") return { cap_table: capUnpickedWords(t.connector, t.noun) };
   if (t.state === "unread") return { cap_table: capWhyWords(t.why, t.connector, t.noun) };
   const f = t.figures;
   const from = CAP_TABLE_COPY.from(t.connector);

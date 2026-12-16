@@ -21,7 +21,7 @@ const req = () => new Request("http://localhost/api/admin/raise/room/cap-table",
 beforeEach(() => {
   vi.clearAllMocks();
   store.db = new FakeFirestore();
-  for (const k of ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_CARTA_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
+  for (const k of ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("GRANTED_ONLY_FEATURES", "");
   vi.stubEnv("PLANS_ENABLED", "");
   session.getAdminContext.mockResolvedValue(admin);
@@ -30,8 +30,8 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("/api/admin/raise/room/cap-table", () => {
   it("404s with any switch it needs off, before sign in", async () => {
-    for (const k of ["RAISE_CAP_TABLE_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTOR_CARTA_ENABLED", "RAISE_KIT_ENABLED"]) {
-      for (const on of ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_CARTA_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(on, "true");
+    for (const k of ["RAISE_CAP_TABLE_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "RAISE_KIT_ENABLED"]) {
+      for (const on of ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(on, "true");
       vi.stubEnv(k, "false");
       session.getAdminContext.mockResolvedValue(null);
       const res = await route.GET(req());

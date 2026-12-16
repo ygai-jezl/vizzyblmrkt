@@ -16,7 +16,7 @@ import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { asksAboutMoney } from "./asks";
 import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
-import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines } from "./words";
+import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines, capUnpickedWords } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
 // The tool is never called: a fake read by use answers as the connector does, with the cap table
@@ -92,17 +92,19 @@ beforeEach(() => {
   vi.stubEnv("RAISE_KIT_ENABLED", "true");
   vi.stubEnv("CONNECTORS_ENABLED", "true");
   vi.stubEnv("CONNECTOR_CARTA_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_MCP_ENABLED", "true");
+  vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
   vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("reading the cap table", () => {
-  it("reads nothing with its switch off, or without the cap table connector", async () => {
-    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
-    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "off" });
-    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
-    vi.stubEnv("CONNECTOR_CARTA_ENABLED", "false");
-    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "off" });
+  it("reads nothing with its switch off, or without the cap table connector and the MCP sign ins it connects with", async () => {
+    for (const k of ["RAISE_CAP_TABLE_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "RAISE_KIT_ENABLED"]) {
+      vi.stubEnv(k, "false");
+      expect(await readCapTable(ACME, admin, deps()), k).toEqual({ state: "off" });
+      vi.stubEnv(k, "true");
+    }
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -183,6 +185,19 @@ describe("reading the cap table", () => {
 
   it("says there is no cap table when no connection gives one", async () => {
     answer = { reads: [], failed: [] };
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "none" });
+  });
+
+  it("says to choose the company when the tool is signed in but hasn't one yet, and who can", async () => {
+    answer = { reads: [], failed: [] };
+    // Empty until the person who signed in picks it.
+    await seedConnection(ACME, CONN, "ledgerly", { account: "" });
+    const t = await readCapTable(ACME, admin, deps());
+    expect(t).toEqual({ state: "unpicked", connector: "Ledgerly", noun: "company" });
+    expect(capTableItemLines(t)).toEqual({ cap_table: "Choose which company this connection reads first. Only the person who signed in to Ledgerly can choose the company." });
+    // Once chosen but not yet given to members and Vizzy, it says how to tick both.
+    db = new FakeFirestore();
+    await seedConnection(ACME, CONN, "ledgerly", { grants: [] });
     expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "none" });
   });
 
@@ -296,6 +311,7 @@ describe("the cap table's words", () => {
     expect(capTableItemLines({ state: "none" })).toEqual({ cap_table: CAP_TABLE_COPY.none });
     expect(capTableItemLines({ state: "busy" })).toEqual({ cap_table: CAP_TABLE_COPY.busy });
     expect(capTableItemLines({ state: "off" })).toEqual({});
+    expect(capUnpickedWords("Ledgerly", "company")).toBe("Choose which company this connection reads first. Only the person who signed in to Ledgerly can choose the company.");
   });
 
   it("offers figures labelled with the tool and the day, in the company's currency", () => {
@@ -317,7 +333,7 @@ describe("the cap table's words", () => {
   });
 
   it("uses no dashes", () => {
-    const all = [...Object.values(capTableItemLines(t)), ...capTableFigureLines(t), CAP_TABLE_COPY.none, CAP_TABLE_COPY.busy, CAP_TABLE_COPY.failed("Ledgerly")];
+    const all = [...Object.values(capTableItemLines(t)), ...capTableFigureLines(t), CAP_TABLE_COPY.none, CAP_TABLE_COPY.busy, CAP_TABLE_COPY.failed("Ledgerly"), capUnpickedWords("Ledgerly", "company")];
     for (const line of all) expect(dashesIn(line), line).toEqual([]);
   });
 });
@@ -345,7 +361,7 @@ function everything(): string {
   return JSON.stringify([...cols.entries()].map(([name, docs]) => [name, [...docs.entries()]]));
 }
 
-async function seedConnection(ctx: TenantContext, id: string, connectorId: string) {
+async function seedConnection(ctx: TenantContext, id: string, connectorId: string, over: Partial<{ account: string; grants: typeof PLANNING }> = {}) {
   const at = "2026-11-01T10:00:00.000Z";
   await createDataConnection(
     ctx,
@@ -357,6 +373,7 @@ async function seedConnection(ctx: TenantContext, id: string, connectorId: strin
       account: "corp_1",
       ownerUid: "usr_admin",
       grants: PLANNING,
+      ...over,
       secrets: {},
       health: healthyAt(new Date(at)),
       pausedAt: null,

@@ -5,7 +5,7 @@ import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
-import { CAP_TABLE_COPY, capWhyWords } from "@/lib/raise/capTable/words";
+import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
 import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
@@ -296,6 +296,7 @@ export default function DataRoomHelp({
           <Messages
             rows={[
               [CAP_TABLE_COPY.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [capUnpickedWords("Carta", "company"), "Carta is signed in, but nobody has chosen which company this brand reads. The person who signed in chooses it on the connection's row on Connected."],
               [CAP_TABLE_COPY.busy, "YouGrow reads your cap table tool at most a few times a minute for your brand. Open the Room tab again in a minute."],
               [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
               [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],

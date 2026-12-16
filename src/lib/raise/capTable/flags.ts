@@ -1,4 +1,4 @@
-import { isCartaConnectorEnabled } from "@/lib/connectors/flags";
+import { isCartaConnectorEnabled, isMcpOAuthEnabled } from "@/lib/connectors/flags";
 import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
@@ -9,13 +9,14 @@ import { isRaiseRoomEnabled } from "@/lib/raise/room/flags";
  * data room's Cap table, Option pool and Earlier rounds items for the team, and are offered to
  * application answers that ask about rounds, money raised or valuation. Never on a deck, an
  * investor update, Ask the room or anything an investor sees. Needs the Raise kit and the cap table
- * connector (CONNECTOR_CARTA_ENABLED, which itself needs CONNECTOR_MCP_OAUTH_ENABLED to connect).
- * Server only.
+ * connector as people can connect it: CONNECTOR_CARTA_ENABLED with CONNECTOR_MCP_ENABLED and
+ * CONNECTOR_MCP_OAUTH_ENABLED, since without them the connector isn't listed, so nothing may tell
+ * people to connect it. Server only.
  *
  * Off, nothing reads the cap table for the Raise kit, and the Room and applications are as before.
  */
 export function isRaiseCapTableEnabled(): boolean {
-  return isRaiseKitEnabled() && isCartaConnectorEnabled() && process.env.RAISE_CAP_TABLE_ENABLED === "true";
+  return isRaiseKitEnabled() && isCartaConnectorEnabled() && isMcpOAuthEnabled() && process.env.RAISE_CAP_TABLE_ENABLED === "true";
 }
 
 /** The cap table lines under the data room's items: with the data room on too (RAISE_ROOM_ENABLED). */

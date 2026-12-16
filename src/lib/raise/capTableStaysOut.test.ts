@@ -15,7 +15,8 @@ import { BLOCK_MEANINGS } from "@/lib/raise/docs/types";
  * read through the measure reader from the sources the measure registry and the outcomes table name,
  * and Ask the room answers from its pack of stored Room, deck and brand words. This holds all three.
  * The files that read connected data of their own are an explicit list, over everything raise code
- * imports, however deep (its import closure within src/, up to the connector modules themselves).
+ * imports, however deep (its import closure within src/, through the connector modules that read
+ * nothing, up to the ones that read).
  * The one raise reader of a cap table is the match (capTableMatch.ts), which gives back where a
  * figure matched and never the figure, so what Vizzy writes from the chat can be checked against it.
  */
@@ -36,19 +37,22 @@ const PATHS = ["src/lib/raise", "src/lib/canvas", "src/lib/brandMap/store.ts", "
 
 /**
  * Connector modules that read no connected data: words, types, switches, the manifests and their
- * list (data only), and the pure helpers that shape an MCP tool's answer (mcp/result). Importing anything else under src/lib/connectors (byUse, live, snapshots, service with its
- * tokens and reads, agentApi, safeFetch, files, people, handlers, mcp, oauth, collect and the rest)
- * is a read of connected data of its own.
+ * list (data only), and the pure helpers that shape an MCP tool's answer (mcp/result). The closure
+ * follows into each, so a reader one of them imports is caught as theirs. Importing anything else
+ * under src/lib/connectors (byUse, live, snapshots, service with its tokens and reads, agentApi,
+ * safeFetch, files, people, handlers, mcp, oauth, collect and the rest) is a read of connected data
+ * of its own.
  */
 const NO_DATA = /^src\/lib\/connectors\/(?:flags|manifest|messages|helpText|grants|health|paths|keys|period|lag|pickWords|registry|catalog|manifests(?:\/[\w-]+)?|mcp\/result)$/;
 
 /**
  * Every file raise code reaches that reads connected data of its own, with the connector modules it
- * imports and why. None reads a cap table: Papermark's views for the room, Drive's files for the
+ * imports and why. None but the match reads a cap table: Papermark's views for the room, Drive's files for the
  * room, Google Slides for a deck saved to Drive, the measure reader (only what the measure registry
- * and the outcomes table name, held above), and the search, review and planning reads of Search
- * Console signals and shared parts. A new one fails here until it is listed, so a cap table read
- * (D2's) is added on purpose, with its reason.
+ * and the outcomes table name, held above), the search, review and planning reads of Search
+ * Console signals and shared parts, the cap table match (issues only), and the connector list's
+ * two switch checks. A new one fails here until it is listed, so a cap table read (D2's) is added
+ * on purpose, with its reason.
  */
 const READS_ALLOWED: Record<string, string[]> = {
   // Papermark's views of the room's documents (room.views), and the words for a detail that failed.
@@ -71,6 +75,9 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
   // The one raise reader of a cap table: it returns issues only, never figures.
   "src/lib/raise/capTableMatch.ts": ["src/lib/connectors/byUse"],
+  // The connector list (reached through manifests and catalog): only whether this copy has Google
+  // sign in and share access set up (isGoogleSignInConfigured, isShareAccessConfigured), never a read.
+  "src/lib/connectors/registry.ts": ["src/lib/connectors/google", "src/lib/connectors/shareAccess"],
 };
 
 /**
@@ -124,8 +131,8 @@ function fileOf(mod: string, has: (file: string) => boolean): string | null {
 
 /**
  * Everything some files import, however deep, within src/: each file reached, and for each the
- * connector modules it imports that read connected data. A connector module is the edge: the closure
- * never goes into src/lib/connectors, as the reader check stands there.
+ * connector modules it imports that read connected data. A connector module that reads is the edge,
+ * as the reader check stands there; one that reads nothing (NO_DATA) is followed like any other file.
  */
 function closureOf(start: readonly string[], read: (file: string) => string | null): { files: string[]; reads: Record<string, string[]> } {
   const seen = new Set(start);
@@ -136,10 +143,11 @@ function closureOf(start: readonly string[], read: (file: string) => string | nu
     const text = read(file);
     if (text === null) continue;
     for (const mod of valueImports(file, text)) {
-      if (mod.startsWith("src/lib/connectors/")) {
-        if (readsData(mod)) reads[file] = [...new Set([...(reads[file] ?? []), mod])].sort();
+      if (readsData(mod)) {
+        reads[file] = [...new Set([...(reads[file] ?? []), mod])].sort();
         continue;
       }
+      if (mod.startsWith("src/lib/connectors/testing/")) continue;
       if (!mod.startsWith("src/")) continue;
       const next = fileOf(mod, (f) => read(f) !== null);
       if (next && !seen.has(next)) {
@@ -188,9 +196,18 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     const { files, reads } = closureOf(start, readRepo);
     expect(files.length).toBeGreaterThan(start.length);
     expect(reads).toEqual(READS_ALLOWED);
-    // And none of them, nor any other file they reach, names the cap table's use, Carta or a cap meaning.
+    // The connector modules that read nothing were followed, and only the list imports from a reader: two switch checks.
+    expect(files.filter((f) => f.startsWith("src/lib/connectors/")).length).toBeGreaterThan(10);
+    expect(Object.keys(reads).filter((f) => f.startsWith("src/lib/connectors/"))).toEqual(["src/lib/connectors/registry.ts"]);
+    expect(readRepo("src/lib/connectors/registry.ts")!.match(/^import [^;]+from "\.\/(?:google|shareAccess)";$/gm)).toEqual([
+      `import { isGoogleSignInConfigured, isSignInOriginAvailable } from "./google";`,
+      `import { isShareAccessConfigured } from "./shareAccess";`,
+    ]);
+    // And no file outside the connector modules (whose manifests define them) names the cap table's
+    // use, Carta or a cap meaning.
     const meaningWord = new RegExp(`\\b(?:${[...capMeanings].join("|")})\\b`);
     const naming = files.filter((file) => {
+      if (file.startsWith("src/lib/connectors/")) return false;
       const text = readRepo(file)!;
       return text.includes(CAP_USE) || /\bcarta\b/i.test(text) || meaningWord.test(text);
     });
@@ -226,6 +243,17 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     expect(files.sort()).toEqual(Object.keys(repo).sort());
     expect(reads).toEqual({ "src/lib/equity/reader/index.ts": ["src/lib/connectors/byUse"] });
     expect(files.filter((f) => repo[f]!.includes(CAP_USE))).toEqual(["src/lib/equity/reader/index.ts"]);
+  });
+
+  it("follows into the connector modules that read nothing, so a reader one of them imports is caught", () => {
+    const repo: Record<string, string> = {
+      "src/lib/raise/faq/words.ts": `import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";\nexport const W = CONNECTOR_ERRORS;`,
+      "src/lib/connectors/messages.ts": `export { helpOf } from "./helpText";`,
+      "src/lib/connectors/helpText.ts": `import { readByUse } from "./byUse";\nexport const helpOf = readByUse;`,
+    };
+    const { files, reads } = closureOf(["src/lib/raise/faq/words.ts"], (f) => repo[f] ?? null);
+    expect(files.sort()).toEqual(Object.keys(repo).sort());
+    expect(reads).toEqual({ "src/lib/connectors/helpText.ts": ["src/lib/connectors/byUse"] });
   });
 
   it("catches every way of importing a reader: by @/, relative, re-exported or loaded later, never a type alone", () => {

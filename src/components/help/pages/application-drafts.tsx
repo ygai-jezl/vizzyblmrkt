@@ -121,7 +121,12 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
             <li>
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits a few
               seconds for them. If your tool is busy or slow, figures in sentences about money raised or your cap table aren&apos;t flagged,
-              and the page asks again. YouGrow keeps none of them. Decks, investor updates and Ask the room never show cap table figures.
+              and the page asks again. Decks, investor updates and Ask the room never show cap table figures.
+            </li>
+            <li>
+              Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
+              type. While the cap table is on, answers to these questions stay out of brand search, so a figure in one never turns up in
+              search or in Vizzy&apos;s other work.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}
@@ -134,6 +139,13 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
       <H2 id="what-is-kept">What YouGrow keeps</H2>
       <UL>
         <li>The application&apos;s name, its questions with their limits, and each answer with who wrote it and when.</li>
+        {raiseCapTable ? (
+          <li>
+            Nothing from reading your cap table, apart from a line on the connection saying who read it and when. A cap table figure is
+            kept only when someone puts it in an answer, and then it stays out of brand search.{" "}
+            <Open href="#cap-table">Figures from your cap table</Open> has the rest.
+          </li>
+        ) : null}
         <li>YouGrow never sends or submits an application. You copy each answer into the form yourself.</li>
         <li>
           <strong>{APPLICATION_WORDS.deleteApplication}</strong> removes it and its answers for good.

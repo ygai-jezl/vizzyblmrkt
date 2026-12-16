@@ -244,7 +244,7 @@ async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<M
   return out;
 }
 
-/** The brand's cap table now, for the Room tab or an application, read as `actor`. Never kept. */
+/** The brand's cap table now, for the Room tab or an application, read as `actor`. The read keeps no figure. */
 export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps = {}): Promise<CapTable> {
   if (!isRaiseCapTableEnabled()) return { state: "off" };
   const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, CAP_TABLE_LIMIT, { db: deps.db }));

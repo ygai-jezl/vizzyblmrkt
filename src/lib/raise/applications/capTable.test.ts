@@ -7,6 +7,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
 import { CAP_TABLE_SAVE_WAIT_MS, capOfferOf, type CapOffer } from "@/lib/raise/capTable/applications";
 import { APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead } from "./api";
+import { applicationSource, applicationVersion } from "./search";
 import { readApplication } from "./store";
 import type { ApplicationCapTable, ApplicationView } from "./types";
 
@@ -175,6 +176,28 @@ describe("the cap table in application drafts", () => {
     expect(out.ok && out.warnings).toEqual([]);
     const slow = await save({ capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 });
     expect(slow.ok).toBe(true);
+  });
+
+  it("keeps money answers out of brand search while the cap table is on, even with Carta off, and indexes again when it turns", () => {
+    const a = {
+      id: "rap_abcdefghijkl",
+      name: "Spring",
+      version: 3,
+      questions: [
+        { id: "aq_aaaaaaaa", q: "How much have you raised to date?", answer: "We raised $1,500,000; our post money valuation was $8,000,000." },
+        { id: "aq_bbbbbbbb", q: "Why now?", answer: "Cafés want it." },
+      ],
+    };
+    const held = applicationSource(a);
+    expect(held.parts![0]!.text).toBe("How much have you raised to date?");
+    expect(JSON.stringify(held)).not.toContain("8,000,000");
+    expect(held.parts![1]!.text).toBe("Why now?\nCafés want it.");
+    vi.stubEnv("CONNECTOR_CARTA_ENABLED", "false");
+    expect(applicationSource(a).parts![0]!.text).toBe("How much have you raised to date?");
+    const heldVersion = applicationVersion(a);
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
+    expect(applicationSource(a).parts![0]!.text).toContain("8,000,000");
+    expect(applicationVersion(a)).not.toBe(heldVersion);
   });
 
   it("keeps nothing from the cap table: the stored application has no figure from it", async () => {

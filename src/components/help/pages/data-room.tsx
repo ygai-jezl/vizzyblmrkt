@@ -113,7 +113,8 @@ export default function DataRoomHelp({
         ) : null}
         {raiseCapTable ? (
           <li>
-            Nothing from your cap table: its lines are read from your cap table tool each time the Room tab opens.{" "}
+            No cap table figure: its lines are read from your cap table tool each time the Room tab opens, and the connection keeps only
+            a line saying who read it and when.{" "}
             <Open href="#cap-table">Your cap table under three items</Open> has the rest.
           </li>
         ) : null}
@@ -276,8 +277,8 @@ export default function DataRoomHelp({
           <UL>
             <li>
               YouGrow reads it from a cap table connection on Settings › Connections › Connected that has both{" "}
-              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens.
-              Nothing from it is kept.
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens,
+              as the person who opened it. The read keeps no figure: the connection&apos;s activity only says who read it and when.
             </li>
             <li>
               Totals only: fully diluted shares, share classes, the option pool, the latest round, and SAFEs and notes. Never who holds
@@ -301,7 +302,7 @@ export default function DataRoomHelp({
               [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
               [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],
               [capWhyWords("account_refused", "Carta", "company"), "The Carta login can't read the company this brand picked any more, or Carta answered for another company. Whoever connected Carta signs in again with a login that can see it, or picks another company, on Connected."],
-              [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Nothing was kept, so open the Room tab again later."],
+              [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Open the Room tab again later."],
             ]}
           />
         </>

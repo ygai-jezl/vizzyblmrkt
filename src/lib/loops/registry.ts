@@ -405,7 +405,7 @@ export const LOOPS = {
     LATER,
   ),
   cap_table_asks: none(
-    "The cap table's figures are only offered to questions about rounds, money raised or valuation, never written into an answer, and the answers are copied out of YouGrow into another organisation's form, so nothing shows which offer helped.",
+    "The cap table's figures are only offered to questions about rounds, money raised or valuation; whoever writes the answer chooses what goes in it, and the answers are copied out of YouGrow into another organisation's form, so nothing shows which offer helped.",
   ),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),

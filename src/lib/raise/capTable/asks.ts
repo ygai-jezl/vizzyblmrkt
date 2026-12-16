@@ -5,7 +5,8 @@ import type { SiteLang } from "@/lib/site/langs";
  * Which application questions are offered the cap table's figures (RULE_DECISIONS.cap_table_asks):
  * a question that asks about funding rounds, money raised, investors, valuation, ownership, shares
  * or the option pool. A fixed rule in code, the same for every brand: the figures are only offered
- * there, never put in an answer, and the team still writes or accepts every answer. Pure.
+ * there, and whoever writes the answer chooses what goes in it. A figure put in an answer is saved
+ * with it, like anything typed, and kept out of brand search (search.ts). Pure.
  *
  * Phrases, never single words: "share", "safe", "equity", "round", "raise", "invested", "valuation"
  * and "ownership" are everyday words ("share a demo video", "keep patient data safe", "equity and

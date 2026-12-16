@@ -6,6 +6,7 @@ import { FlaskConical, Plug, Plus } from "lucide-react";
 import { ENVIRONMENT_LABEL, groupProducts, type ProductGroup } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { api, errorText, timeAgo, type PublicConnection } from "./api";
+import type { Base44Ai } from "./Base44AiKey";
 import { SetupWizard } from "./SetupWizard";
 import { Badge, Banner, Button } from "./ui";
 
@@ -62,12 +63,12 @@ export function ProductsHome({
 }: {
   canEdit: boolean;
   /** Set while BASE44_CONNECT_ENABLED is on: Connect a product asks how the app is built. */
-  base44?: { guideUrl: string | null } | null;
+  base44?: { guideUrl: string | null; ai?: Base44Ai | null } | null;
 }) {
   const [connections, setConnections] = useState<PublicConnection[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<"custom" | "sandbox" | null>(null);
-  const [preset, setPreset] = useState<{ name: string; environment: "staging" | "production" } | null>(null);
+  const [preset, setPreset] = useState<{ name: string; environment: "staging" | "production"; builtWith?: "base44" } | null>(null);
 
   const load = useCallback(async () => {
     const r = await api<{ connections: PublicConnection[] }>("/api/admin/connections");
@@ -127,7 +128,9 @@ export function ProductsHome({
                       onConnect={
                         canEdit
                           ? (environment) => {
-                              setPreset({ name: g.product, environment });
+                              // The other copy of a Base44 app is built with Base44 too, so Base44's AI finds both.
+                              const base44Copy = [...g.staging, ...g.production].some((c) => c.builtWith?.platform === "base44");
+                              setPreset({ name: g.product, environment, ...(base44Copy ? { builtWith: "base44" as const } : {}) });
                               setWizard("custom");
                             }
                           : undefined

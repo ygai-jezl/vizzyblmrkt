@@ -51,6 +51,7 @@ const facts = {
   expiryDays: [30, 90, 365] as const,
   defaultExpiryDays: 90,
   sites: false,
+  base44: false,
 };
 const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
   page: { name: "Lumen", brand: { id: "ten_lumen", name: "Lumen Notes" }, intro: WORK_KEY_LINES.intro, everyone: { scope: "organisation", leavers: WORK_KEY_LINES.leavers, otherBrands: null }, ...facts },
@@ -161,6 +162,15 @@ describe("making a key", () => {
     expect(permissionsFor(form, true)).toEqual(["work"]);
     expect(permissionsFor({ app: "antigravity" }, true)).toEqual(["sites"]);
     expect(permissionsFor({ app: "antigravity", permissions: ["sites", "work"] }, true)).toEqual(["work", "sites"]);
+    // Base44 (Work task 34): only while its tools are on; Sites and Products, never Work.
+    expect(appsFor(true)).not.toContain("base44");
+    expect(appsFor(true, false)).not.toContain("base44");
+    expect(appsFor(false, true)).not.toContain("base44");
+    expect(appsFor(true, true)).toContain("base44");
+    expect(permissionsFor({ app: "base44" }, true)).toEqual(["sites", "products"]);
+    expect(permissionsFor({ app: "base44", permissions: ["work", "sites"] }, true)).toEqual(["sites"]);
+    expect(permissionsFor({ app: "cursor", permissions: ["products", "sites"] }, true)).toEqual(["sites"]);
+    expect(recordsFor({ app: "base44", access: "read_write", permissions: ["sites", "products"] }, true)).toBeNull();
     const none = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { ...form, permissions: [] }, onChange: () => {} }));
     expect(none).toContain(KEYS_PAGE_COPY.opensNone);
     // A key that doesn't open Work records no coding sessions.

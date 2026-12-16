@@ -18,6 +18,16 @@ import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
  * the server read it: the connection and file ids, its name, kind and edit date, and the last check
  * (in the trash, gone, or who can open it, by kind only). The ids never leave the server: the tab,
  * Vizzy and the investor page get the name, kind, edit date and check.
+ *
+ * An item whose link is one of the brand's Papermark links (RAISE_ROOM_VIEWS_ENABLED) keeps what
+ * Papermark last said about it (src/lib/raise/room/papermark.ts): the link it was about, its totals
+ * (views, people, seconds), and, while this copy reads personal data from connectors, the brand's own
+ * people who opened it by person id, with their last time and seconds. Never an email, a
+ * place or a device; anyone not in the brand is only counted. Names are read when shown, so a person
+ * deleted from the brand is never named. Beside it, the last check that couldn't finish: when, and
+ * whether a read failed or the link wasn't in a list Papermark cut short. A link to one document
+ * inside a data room (/view/<link>/d/<document>) keeps no totals and no one: Papermark counts views
+ * for the data room's own link, whoever opened any document in it.
  */
 
 export const ROOM_KITS = ["investor", "funding"] as const;
@@ -33,7 +43,7 @@ export type RoomWhere = (typeof ROOM_WHERE)[number];
 export const ROOM_GROUPS = ["company", "money", "customers", "team", "legal", "plan", "grant", "other"] as const;
 export type RoomGroup = (typeof ROOM_GROUPS)[number];
 
-export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500, fileName: 200 } as const;
+export const ROOM_LIMITS = { custom: 30, name: 80, hint: 120, note: 200, link: 500, items: 80, links: 500, fileName: 200, viewers: 20 } as const;
 const L = ROOM_LIMITS;
 
 export const STARTER_ITEM_ID = /^s_[a-z0-9_]{2,40}$/;
@@ -200,6 +210,105 @@ const RoomFileSchema = z.object({
 });
 export type RoomFile = z.infer<typeof RoomFileSchema>;
 
+/**
+ * What Papermark last said about an item's link: read (ok), the link isn't in the connected Papermark
+ * account (not_listed), or no Papermark connection members and Vizzy may read (no_connection). And
+ * one Papermark isn't asked about: a link to one document inside a data room (in_room), whose views
+ * Papermark counts only for the data room's own link.
+ */
+export const ROOM_VIEWS_STATES = ["ok", "not_listed", "no_connection", "in_room"] as const;
+export type RoomViewsState = (typeof ROOM_VIEWS_STATES)[number];
+
+/**
+ * A Papermark check that couldn't finish: a read failed (Papermark refused or was slow, or a limit
+ * was reached: failed), the link wasn't in a list of links Papermark cut short, so whether it is
+ * there can't be told yet (cut_short), or YouGrow couldn't check who is in the brand
+ * (people_unavailable), which waits 10 minutes instead of an hour. Kept beside the last check, never
+ * in its place.
+ */
+export const ROOM_VIEWS_TRIED_STATES = ["failed", "cut_short", "people_unavailable"] as const;
+export type RoomViewsTriedState = (typeof ROOM_VIEWS_TRIED_STATES)[number];
+
+/** A person's id on the board (ct_ and 40 hex). */
+export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
+
+/**
+ * True for a Papermark link to one document inside a data room: /view/<link>/d/<document>, on any
+ * host. Papermark counts its views only for the data room's own link (/view/<link>), so anyone who
+ * opened any document in the room would show under it: nothing is read or kept for it.
+ */
+export function papermarkRoomDocument(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    return /^\/view\/[^/]+\/d\/[^/]+\/?$/.test(new URL(raw.trim()).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when a kept check, as stored and whether or not it reads, holds anything about people: anyone
+ * named (people that is anything but an empty list), a count of anyone else, or whether it asked who
+ * opened it, saw views that named no one, the list went on or some times weren't read. What clears
+ * with personal data off (clearRoomViewsPeople).
+ */
+export function keepsPeople(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  const named = o.people !== undefined && !(Array.isArray(o.people) && o.people.length === 0);
+  return named || (typeof o.others === "number" && o.others > 0) || o.withPeople === true || o.more === true || o.untimed === true || o.unnamed === true;
+}
+
+const RoomViewerSchema = z.object({
+  /** Their person id in this brand: never an email. */
+  person: z.string().regex(ROOM_PERSON_ID),
+  /** When they last opened it. */
+  at: z.string().max(40),
+  /** Seconds on their latest view, when Papermark timed it. */
+  seconds: z.number().min(0).nullable(),
+});
+export type RoomViewer = z.infer<typeof RoomViewerSchema>;
+
+export const RoomViewsSchema = z.object({
+  at: z.string().max(40),
+  /** The link this check was about: it shows only while the item's link is still this one. */
+  link: z.string().max(L.link),
+  state: z.enum(ROOM_VIEWS_STATES),
+  /** Papermark's totals for the link's whole life; null for a data room link, which has none, or when Papermark gave none. */
+  views: z.number().int().min(0).nullable(),
+  viewers: z.number().int().min(0).nullable(),
+  seconds: z.number().min(0).nullable(),
+  /** The brand's own people who opened it, newest first; empty while personal data is off. */
+  people: z.array(RoomViewerSchema).max(L.viewers),
+  /** People not in this brand who opened it: counted, never kept. */
+  others: z.number().int().min(0),
+  /** Papermark has more views of the link than one check reads, so the people may go on. Absent in checks kept before it was. */
+  more: z.boolean().optional(),
+  /**
+   * The check asked Papermark who opened it (personal data was on). A check made without it is due
+   * again once personal data is on, and never says to turn on Require email. Absent: it didn't.
+   */
+  withPeople: z.boolean().optional(),
+  /** Papermark didn't give every time this check (a timing call failed), so some people show none. */
+  untimed: z.boolean().optional(),
+  /**
+   * On a check that asked who opened it: whether some views named no one (a visitor who typed no
+   * email), the one case Require email would help. Absent in checks kept before it was.
+   */
+  unnamed: z.boolean().optional(),
+  /** The link opens a data room, which has no totals. Absent: a document link, or a check kept before it was. */
+  dataroom: z.boolean().optional(),
+});
+export type RoomViews = z.infer<typeof RoomViewsSchema>;
+
+export const RoomViewsTriedSchema = z.object({
+  at: z.string().max(40),
+  /** The link that was tried: it counts only while the item's link is still this one. */
+  link: z.string().max(L.link),
+  state: z.enum(ROOM_VIEWS_TRIED_STATES),
+});
+export type RoomViewsTried = z.infer<typeof RoomViewsTriedSchema>;
+
 const ItemStateSchema = z.object({
   status: z.enum(ROOM_STATUSES).optional(),
   link: z.string().max(L.link).optional(),
@@ -208,6 +317,10 @@ const ItemStateSchema = z.object({
   hidden: z.boolean().optional(),
   /** A file picked from Google Drive: its link is the item's link. One that doesn't read is left out, never the room. */
   file: RoomFileSchema.optional().catch(undefined),
+  /** What Papermark last said about its link (RAISE_ROOM_VIEWS_ENABLED). One that doesn't read is left out, never the room. */
+  views: RoomViewsSchema.optional().catch(undefined),
+  /** The last Papermark check that couldn't finish, when it came after the last check kept. One that doesn't read is left out. */
+  viewsTried: RoomViewsTriedSchema.optional().catch(undefined),
   at: z.string().max(40),
   by: z.string().max(128).optional(),
 });
@@ -228,8 +341,6 @@ export type RoomCustomItem = z.infer<typeof CustomItemSchema>;
  * admin can copy it again; the routing table (src/lib/tenant/roomLinks.ts) keeps only its hash.
  */
 export const ROOM_TOKEN = /^r-[A-Za-z0-9_-]{24}$/;
-/** A person's id on the board (ct_ and 40 hex). */
-export const ROOM_PERSON_ID = /^ct_[0-9a-f]{40}$/;
 
 const RoomLinkSchema = z.object({
   token: z.string().regex(ROOM_TOKEN),
@@ -267,6 +378,40 @@ export interface RoomFileView {
   check: RoomFileCheck;
 }
 
+/** One of the brand's own people who opened an item's Papermark link, named when shown. */
+export interface RoomViewerView extends RoomViewer {
+  /** Their name now; absent until the server names them (and a person no longer in the brand is dropped). */
+  name?: string;
+}
+
+/** What Papermark last said about an item's link, as the tab and Vizzy see it. */
+export interface RoomViewsView {
+  at: string;
+  state: RoomViewsState;
+  views: number | null;
+  viewers: number | null;
+  seconds: number | null;
+  /** Only while this copy reads personal data from connectors; else empty. */
+  people: RoomViewerView[];
+  others: number;
+  /** Papermark has more views than one check reads, so the people may go on: only with people shown. */
+  more: boolean;
+  /** The check asked who opened it: only with people shown. */
+  withPeople: boolean;
+  /** Some times weren't read this check: only with people shown. */
+  untimed: boolean;
+  /** Some views named no one (a visitor who typed no email): only with people shown; null for a check kept before this was. */
+  unnamed: boolean | null;
+  /** The link opens a data room, which has no totals. */
+  dataroom: boolean;
+}
+
+/** A Papermark check that couldn't finish, as the tab sees it. */
+export interface RoomViewsTriedView {
+  at: string;
+  state: RoomViewsTriedState;
+}
+
 /** One item as the Room tab shows it. */
 export interface RoomItemView {
   id: string;
@@ -282,6 +427,10 @@ export interface RoomItemView {
   custom: boolean;
   /** The file picked from Google Drive, with Drive on (`files`); null otherwise. */
   file: RoomFileView | null;
+  /** What Papermark last said about its link, with room views on (`views`) and the link still the one checked; null otherwise. */
+  views: RoomViewsView | null;
+  /** The last Papermark check that couldn't finish, with room views on, when it came after the last check of the same link; null otherwise. */
+  viewsTried: RoomViewsTriedView | null;
 }
 
 export interface RoomView {
@@ -327,7 +476,61 @@ export const filledIn = (s: RoomItemState | undefined) => !!s && ((s.status !== 
 
 const fileView = (f: RoomFile): RoomFileView => ({ name: f.name, mimeType: f.mimeType, editedAt: f.modifiedTime, check: f.check });
 
-const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean, files: boolean): RoomItemView => ({
+/**
+ * The kept check, as shown: only for a Papermark item whose link is still the one checked, people
+ * only with `people`. A link to one document inside a data room shows only that (in_room), whatever
+ * a check kept before said: no totals and no one.
+ */
+export function viewsView(s: RoomItemState | undefined, people: boolean): RoomViewsView | null {
+  const v = s?.views;
+  if (!v || s?.where !== "papermark" || !s.link || v.link !== s.link) return null;
+  if (papermarkRoomDocument(s.link)) {
+    return { at: v.at, state: "in_room", views: null, viewers: null, seconds: null, people: [], others: 0, more: false, withPeople: false, untimed: false, unnamed: false, dataroom: false };
+  }
+  return {
+    at: v.at,
+    state: v.state,
+    views: v.views,
+    viewers: v.viewers,
+    seconds: v.seconds,
+    people: people ? v.people.map((p) => ({ ...p })) : [],
+    others: people ? v.others : 0,
+    more: people && v.more === true,
+    withPeople: people && v.withPeople === true,
+    untimed: people && v.untimed === true,
+    unnamed: people ? (v.unnamed ?? null) : false,
+    dataroom: v.dataroom === true,
+  };
+}
+
+/** One Papermark item a person opened, by its name, as the last check kept it. */
+export interface RoomOpened {
+  item: string;
+  at: string;
+  seconds: number | null;
+}
+
+/** Every item (hidden ones too) whose kept Papermark check, as shown, names this person, newest first. */
+export function openedBy(view: { items: RoomItemView[]; hidden: RoomItemView[] }, personId: string): RoomOpened[] {
+  const out: RoomOpened[] = [];
+  for (const i of [...view.items, ...view.hidden]) {
+    const p = i.views?.people.find((v) => v.person === personId);
+    if (p) out.push({ item: i.name, at: p.at, seconds: p.seconds });
+  }
+  return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+
+/** The last check that couldn't finish, as shown: only for a Papermark item whose link is still the one tried, and only when it came after the last check of that link. */
+export function viewsTriedView(s: RoomItemState | undefined): RoomViewsTriedView | null {
+  const t = s?.viewsTried;
+  if (!t || s?.where !== "papermark" || !s.link || t.link !== s.link) return null;
+  const checked = s.views && s.views.link === s.link ? Date.parse(s.views.at) || 0 : 0;
+  return (Date.parse(t.at) || 0) > checked ? { at: t.at, state: t.state } : null;
+}
+
+type ViewOpts = { files: boolean; views: boolean; people: boolean };
+
+const view = (base: { id: string; name: string; hint?: string; group: RoomGroup }, s: RoomItemState | undefined, custom: boolean, o: ViewOpts): RoomItemView => ({
   id: base.id,
   name: base.name,
   hint: base.hint ?? null,
@@ -338,7 +541,9 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
   note: s?.note ?? null,
   hidden: !!s?.hidden,
   custom,
-  file: files && s?.file ? fileView(s.file) : null,
+  file: o.files && s?.file ? fileView(s.file) : null,
+  views: o.views ? viewsView(s, o.people) : null,
+  viewsTried: o.views ? viewsTriedView(s) : null,
 });
 
 /**
@@ -346,10 +551,12 @@ const view = (base: { id: string; name: string; hint?: string; group: RoomGroup 
  * switching the list never hides what was filled in), and the brand's own items, less the hidden
  * ones. A brand with no room yet sees the investor list, all Missing. `files`: Drive is on
  * (isRoomDriveEnabled), so a picked file's name and check show; off, the room reads as it did before
- * Drive. Pure.
+ * Drive. `views`: room views are on (isRoomViewsEnabled), so what Papermark last said about a
+ * Papermark item's link shows; `people`: and personal data too (isRoomViewsPeopleEnabled), so the
+ * brand's own people who opened it are listed (by id: the server names them). Pure.
  */
-export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit, opts: { files?: boolean } = {}): RoomView {
-  const files = opts.files === true;
+export function roomView(doc: Pick<RoomDoc, "kit" | "items" | "custom" | "updatedAt"> | null, kit?: RoomKit, opts: { files?: boolean; views?: boolean; people?: boolean } = {}): RoomView {
+  const files: ViewOpts = { files: opts.files === true, views: opts.views === true, people: opts.views === true && opts.people === true };
   const k = kit ?? doc?.kit ?? "investor";
   const items = doc?.items ?? {};
   const own = STARTER_LISTS[k];

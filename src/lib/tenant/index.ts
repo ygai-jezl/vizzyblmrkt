@@ -209,6 +209,9 @@ export type {
 } from "./ontologyEvents";
 // Consent (piece F): the one writer of a person's consent record and its proof.
 export { forgetProductConsents, moveProductConsents, recordConsent } from "./consent";
+// Messages to a person: the one writer of a message and its contact change, together.
+export { joinHistory, movePersonMessages, recordPersonMessage } from "./personMessages";
+export type { HistoryJoin, MessagesStart, MovePersonMessagesResult, PersonMessagePlan } from "./personMessages";
 export type { RecordConsentOptions, RecordConsentResult } from "./consent";
 // Consent (piece F2): what a send reads to ask the record, one getAll per 100 people.
 export { CONSENT_READ_BATCH, readConsentDocs } from "./consentReads";
@@ -425,6 +428,8 @@ export type { BrandMoveCheck, BrandMoveRefusal, OrganisationContext, VerifiedPer
 // Connected data sign in states: made at Sign in, claimed once by the callback, then deleted.
 export { createConnectionState, consumeConnectionState, STATE_VALID_MS } from "./dataConnectionStates";
 export type { NewConnectionState, StoredConnectionState, ConsumeOutcome } from "./dataConnectionStates";
+export { CONNECTOR_OAUTH_CLIENTS, CLIENT_KEEP_DAYS, getConnectorOAuthClient, keepConnectorOAuthClient, forgetConnectorOAuthClient } from "./connectorOAuthClients";
+export type { ConnectorOAuthClient } from "./connectorOAuthClients";
 // Emailed codes and links for password sign-in: one hashed code and one hashed link per account,
 // each checked in a transaction.
 export {

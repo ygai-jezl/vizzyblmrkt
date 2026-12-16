@@ -750,6 +750,13 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # YouGrow inside Base44's AI: the Base44 key and its Products permission, the Base44 page kit,
+  # the connect tools and catalog proposals on the Sites server, and the second way in Connect your
+  # Base44 app (needs BASE44_CONNECT_ENABLED and SITES_MCP_ENABLED).
+  - variable: BASE44_MCP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # The person view, Vizzy reading one person (needs the view), and a plan per person
   # (needs the brief).
   - variable: AUDIENCE_PERSON_VIEW
@@ -1382,6 +1389,14 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Messages to a person: every I sent it keeps a message on their record, with or without words, as
+  # the first message or a follow up, with Vizzy's draft beside the words sent; an intro is stamped and
+  # counted kept or edited for the learning loops (needs RAISE_INTRO_KEEP_ENABLED). Off, only intros
+  # with words are kept, the newest 10 on the person, as before.
+  - variable: RAISE_MESSAGE_HISTORY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Investors that fit: Vizzy reads the firms of the people on the board with their fields, shortlists
   # the ones that fit the brand (firms only, never a person) and proposes a list of their people as one
   # card an admin adds (needs RAISE_PIPELINE_ENABLED, VIZZY_RAISE_ENABLED, VIZZY_COMPANY_FIELDS_ENABLED
@@ -1428,6 +1443,17 @@ env:
   # which waits under the item on the Room tab and in Review until an admin confirms or dismisses it.
   # Needs RAISE_ROOM_ENABLED and VIZZY_RAISE_ENABLED; each call needs the brand's Raise kit grant.
   - variable: RAISE_ROOM_VIZZY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Who opened the room's Papermark links: an item whose link is one of the brand's Papermark links
+  # shows how often and by how many people it was opened, checked when the Room tab opens and on
+  # Check again, kept on the item as totals. With CONNECTOR_PERSONAL_DATA_ENABLED it names the
+  # brand's own people who opened it (person ids kept, never an email; anyone else only counted),
+  # on the item, on each person's page and for Vizzy. Needs RAISE_ROOM_ENABLED,
+  # CONNECTOR_PAPERMARK_ENABLED and CONNECTOR_MCP_ENABLED, and a Papermark connection members and
+  # Vizzy may read.
+  - variable: RAISE_ROOM_VIEWS_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1972,6 +1998,13 @@ env:
   # Connectors that read their vendor's own MCP server with a pasted key, run by one engine
   # (ADR-0019; needs CONNECTORS_ENABLED). Each MCP connector also has its own switch below.
   - variable: CONNECTOR_MCP_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Sign in to a vendor's MCP server with OAuth instead of a pasted key: discovery, a client of
+  # our own (pre-registered, client metadata document or registration), refresh and revoke
+  # (ADR-0046; needs CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED). No connector uses it yet.
+  - variable: CONNECTOR_MCP_OAUTH_ENABLED
     value: "false"
     availability:
       - RUNTIME

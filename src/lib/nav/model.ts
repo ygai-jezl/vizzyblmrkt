@@ -7,7 +7,8 @@
  * Grow lists the areas in the order a customer reaches them.
  */
 
-import { connectorName } from "@/lib/connectors/manifests";
+import { connectorName, MANIFESTS } from "@/lib/connectors/manifests";
+import { chooseWords, pickNounOf } from "@/lib/connectors/pickWords";
 import { ideaWord } from "./terms";
 
 export type NavKey =
@@ -306,14 +307,16 @@ const CONNECTIONS = "/admin/account/connections";
 /**
  * Settings › Connections and its pages (NEXT_PUBLIC_CONNECTORS_ENABLED): the Accounts, Browse and
  * Connected sub-tabs are all "Connections"; a connector's Listing, reached from Browse, adds its
- * name, and the picker after signing in adds "Choose a property". Null for the tab itself.
+ * name, and the picker after signing in adds "Choose a property", or for a sign in to an MCP server
+ * that picks one of several accounts, the vendor's word for one ("Choose a company"). Null for the
+ * tab itself.
  */
 function connectionsCrumbs(settings: Crumb, tab: string, rest: string[]): Crumb[] | null {
   const [sub, leaf] = rest;
   if (!sub || sub === "browse" || sub === "connected") return null;
   const connections: Crumb = { label: tab, href: `${CONNECTIONS}/browse` };
   const name = connectorName(sub) ?? titleCase(sub);
-  if (leaf === "pick") return [settings, connections, { label: name, href: `${CONNECTIONS}/${sub}` }, { label: "Choose a property" }];
+  if (leaf === "pick") return [settings, connections, { label: name, href: `${CONNECTIONS}/${sub}` }, { label: chooseWords(pickNounOf(MANIFESTS.find((m) => m.id === sub))) }];
   return [settings, connections, { label: name }];
 }
 

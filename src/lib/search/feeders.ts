@@ -19,7 +19,7 @@ import type { LearnedEntry } from "@/lib/types/autopilot";
 import { isAutopilotLearningEnabled } from "@/lib/autopilot/flags";
 import { learnedLine, listLearned } from "@/lib/autopilot/learned";
 import { listLifecycleJourneys } from "@/lib/lifecycle/service";
-import { listRepoAnalyses } from "@/lib/connect/repoAnalysis";
+import { latestUsableMap } from "@/lib/connect/repoAnalysis";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { raiseDocStub } from "@/lib/raise/docs/search";
 import { listDecksForSearch } from "@/lib/raise/docs/store";
@@ -591,7 +591,8 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["repo_map"], async () => {
     const out: SearchStub[] = [];
     for (const conn of await repo.productConnections.find({ limit: 50 })) {
-      const latest = (await listRepoAnalyses(ctx, conn.id)).find((a) => a.status === "done" || a.status === "incomplete");
+      // Never a proposal from Base44's AI that no one reviewed (mapIsUsable).
+      const latest = await latestUsableMap(ctx, conn.id);
       const src = latest ? repoMapSource(latest) : null;
       if (src) out.push(stubOf(src));
     }

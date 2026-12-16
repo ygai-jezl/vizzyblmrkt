@@ -2,7 +2,7 @@ import { meaningsOf } from "@/lib/metrics/meanings";
 import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
-import { collectedStream, givesFiles, keepsWords, mcpMethod, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpKeyOf, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "./messages";
 
 /**
@@ -42,6 +42,8 @@ export interface ConnectorHelp {
   } | null;
   /** How to connect by signing in with Google, when it can: the steps and what it reads. */
   signIn: { steps: string[]; reads: string[] } | null;
+  /** How to connect by signing in to the tool's own MCP server (ADR-0046): the steps, and how to remove access there. */
+  mcpSignIn: { steps: string[]; remove: string } | null;
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
   share: { role: string; steps: string[]; reads: string[] } | null;
   disconnect: string;
@@ -78,7 +80,8 @@ export const PEOPLE_ONLY = "Only once whoever runs your copy turns on personal d
 
 export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const token = m.connect.find((c) => c.method === "token_fields");
-  const key = mcpMethod(m);
+  const key = mcpKeyOf(m);
+  const mcpSignIn = mcpOAuthOf(m);
   const signIn = oauthMethod(m);
   const share = shareMethod(m);
   // A stream read by month waits on its own switch (CONNECTOR_MONTHS_ENABLED), so the page describes
@@ -123,6 +126,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
           ? { kind: "key", permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
           : null,
     signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
+    mcpSignIn: mcpSignIn ? { steps: mcpSignIn.steps, remove: mcpSignIn.auth.remove } : null,
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }
       : null,
@@ -201,6 +205,15 @@ export const SIGN_IN_HELP = {
   disconnect:
     "Disconnect deletes the sign in YouGrow keeps, so nothing more is read, but leaves the access in your Google account: remove it there as well. A copy can turn on revoking at Google when someone disconnects; then every connection signed in with that Google account has to sign in again.",
   message: CONNECTOR_ERRORS.signin_refused,
+} as const;
+
+/** Signing in to a tool's own MCP server (ADR-0046), for the help page. */
+export const MCP_SIGN_IN_HELP = {
+  what: "Some tools let you sign in on their own screen instead of pasting a key. YouGrow asks only for what that tool's section lists, and keeps the sign in sealed for this brand and this connection.",
+  pick: "When your sign in can see more than one account in the tool, choose the one this brand uses. Every number is read from that account only. Until you do, Connected asks you to choose one, in the tool's own word for it, such as Choose a company.",
+  refresh: "YouGrow keeps the sign in working by itself. When the tool ends it, the connection says Sign in again: press Reconnect on Connected.",
+  disconnect:
+    "Disconnect ends YouGrow's access at the tool too when the tool allows it. When it doesn't, the message says where to remove YouGrow in the tool. While another connection to the same tool in this brand signs in the same way, YouGrow doesn't end the access at the tool, because that could end the other connection too, and the message says where to remove it there. A tool may end a person's sign in in every brand when one brand disconnects, if they used the same login to the tool there.",
 } as const;
 
 /**
@@ -333,6 +346,8 @@ export interface ConnectedDataHelp {
   /** What the troubleshooting page quotes. */
   troubleshooting: typeof TROUBLESHOOTING_QUOTES;
   signInReasons: typeof SIGNIN_REASONS;
+  /** Signing in to a tool's own MCP server (ADR-0046). */
+  mcpSignIn: typeof MCP_SIGN_IN_HELP;
   health: typeof HEALTH_HELP;
   healthOrder: ReadonlyArray<HealthState | "disconnected">;
   grants: readonly string[];
@@ -350,6 +365,7 @@ export function connectedDataHelp(manifests: readonly ConnectorManifest[] = allC
   return {
     connectors: manifests.map(connectorHelp),
     signIn: SIGN_IN_HELP,
+    mcpSignIn: MCP_SIGN_IN_HELP,
     share: SHARE_ACCESS_HELP,
     vizzy: VIZZY_HELP,
     troubleshooting: TROUBLESHOOTING_QUOTES,

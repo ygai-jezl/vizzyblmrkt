@@ -1,4 +1,4 @@
-import { forTenant, moveListEntries, moveProductConsents, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
+import { forTenant, moveListEntries, movePersonMessages, moveProductConsents, moveRecordFieldValues, repointHistoryPage, type HistoryStore } from "@/lib/tenant";
 import { personIdOf, personKeyOf, syncPersonSafe } from "@/lib/audience/personSync";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -193,9 +193,11 @@ export async function processPersonRepointJob(
       try {
         // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+        // And the messages the team recorded to them (person_messages), on the same terms.
+        const messages = await movePersonMessages(ctx, { from, to }, { db });
         // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
         await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
-        if (!(await moveFieldValuesFrom(from, to, at))) left.add(from);
+        if (!(await moveFieldValuesFrom(from, to, at, messages))) left.add(from);
       } catch (err) {
         left.add(from);
         console.warn(`[ontology] moving field values failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 120) : "error");
@@ -208,25 +210,55 @@ export async function processPersonRepointJob(
    * One person's values onto `to`. True once they are settled: moved, nothing to move, or kept by
    * design (the new record's own value, too large, or a record that is still someone in People).
    */
-  async function moveFieldValuesFrom(from: ContactPersonId, to: ContactPersonId, at: string): Promise<boolean> {
+  async function moveFieldValuesFrom(from: ContactPersonId, to: ContactPersonId, at: string, messages: Awaited<ReturnType<typeof movePersonMessages>>): Promise<boolean> {
     let r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
     let entries: Awaited<ReturnType<typeof moveListEntries>> | null = null;
+    let messagesMoved = messages.moved;
+    let waitForSync = false;
+    // More messages than one call moves: the rest go on the next try, as values that didn't move do.
+    let moreMessages = !!messages.more;
     if (r.outcome === "skipped" && (r.reason === "no_target" || r.owesSync)) {
       // A sync a product write couldn't make: make it now, then try once more.
       const key = r.reason === "no_target" ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
+      // Their messages before their values: their history is judged on both records as they were.
+      const second = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += second.moved;
+      moreMessages = !!second.more;
       r = await moveRecordFieldValues(ctx, { from, to, nowIso: at }, { db });
       // That sync may have taken the old record out of Everyone, or let it go: its list entries
       // follow now (they were skipped before it), so none stay under a person with no record.
       entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+    } else if (r.outcome === "unchanged" && r.fromKey && messages.skipped === "still_a_person" && messages.owesSync && messages.holds) {
+      // A record with no values of its own but messages, still owing its sync: make it, so its
+      // messages and list entries follow as values would.
+      await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+      const again = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += again.moved;
+      moreMessages = !!again.more;
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+      // A sync that failed leaves it in Everyone, still owing and holding them; or they have no record
+      // to go to yet, which the next try makes: wait for it, as values do.
+      waitForSync = (again.skipped === "still_a_person" && !!again.owesSync && !!again.holds) || !!again.noTarget;
+    } else if (r.outcome === "unchanged" && messages.noTarget) {
+      // Messages with no record to go to yet (a sync a product write couldn't make): make it, then
+      // move them, as values do; wait for the next try while it isn't there.
+      const key = await keyOfTarget(to);
+      if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
+      const again = await movePersonMessages(ctx, { from, to }, { db });
+      messagesMoved += again.moved;
+      moreMessages = !!again.more;
+      entries = await moveListEntries(ctx, { from, to, nowIso: at }, { db });
+      waitForSync = !!again.noTarget;
     }
     // Codes and counts only: never a value, an address or an id.
     if (r.tooLarge.length) console.warn(`[ontology] move_field_values_too_large tenant=${ctx.tenantId} count=${r.tooLarge.length}`);
     if (r.outcome === "moved" && r.emptied) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
-    // Entries that moved only now leave a record a sync keeps for them: one more sync lets it go.
-    else if (entries && entries.moved + entries.merged > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
+    // Entries or messages that moved only now leave a record a sync keeps for them: one more sync lets it go.
+    else if ((entries?.moved ?? 0) + (entries?.merged ?? 0) + messagesMoved > 0 && r.fromKey) await syncPersonSafe(ctx, r.fromKey, { db, nowMs: started });
     // Entries still kept by a record that owes its sync wait with the values for the next try.
     if (entries?.skipped === "still_a_person" && r.outcome === "skipped" && r.owesSync) return false;
+    if (waitForSync || moreMessages) return false;
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;

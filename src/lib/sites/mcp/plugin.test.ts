@@ -8,10 +8,10 @@ import { ANTIGRAVITY_EVENTS } from "../../../../sdk/node/src/workHook/run";
 import { pathsFor } from "../../../../sdk/node/src/workHook/state";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { ANTIGRAVITY_REMOVE_LINES, ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
-import { SITES_TOOLS } from "./catalog";
+import { SERVER_TOOLS, SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginSource } from "./plugin";
-import { SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
+import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
 
 // The YouGrow plugin for Antigravity (slice 4), plugins/yougrow, checked against what Antigravity's
 // plugin docs (antigravity.google/docs/plugins) say a plugin holds, and against this server. The
@@ -221,7 +221,9 @@ describe("the words", () => {
       SITES_TOOL_NOTE,
       ...Object.values(SITES_READ_WORDS),
       ...Object.values(SITES_WRITE_WORDS).flat(),
-      ...SITES_TOOLS.flatMap((t) => [t.title, t.description]),
+      PRODUCTS_INSTRUCTIONS,
+      ...Object.values(PRODUCTS_WORDS),
+      ...SERVER_TOOLS.flatMap((t) => [t.title, t.description]),
     ];
     for (const line of lines) {
       expect(dashesIn(line), line.slice(0, 80)).toEqual([]);

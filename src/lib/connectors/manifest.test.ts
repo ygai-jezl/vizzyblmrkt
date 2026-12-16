@@ -267,12 +267,13 @@ describe("sharing one connection across an organisation's brands (Connectors 3)"
 describe("connectors that read an MCP server (ADR-0019)", () => {
   const mcp = (): ConnectorManifestInput => clone(testMcpManifest) as unknown as ConnectorManifestInput;
   const method = (m: ConnectorManifestInput) => m.connect[0] as Extract<ConnectorManifestInput["connect"][number], { method: "mcp" }>;
+  type KeyAuth = Extract<ReturnType<typeof method>["auth"], { kind: "bearer" }>;
 
   it("parses a data only connector: the engine's hooks, every stream with its tool and rows", () => {
     const m = parseManifest(mcp());
     expect(mcpMethod(m)?.url).toBe("https://mcp.example.test/v1/mcp");
     expect(m.hooks).toEqual({ live: MCP_HOOKS.live, collect: MCP_HOOKS.collect });
-    expect(pastedFieldsOf(m)).toEqual({ fields: [method(mcp()).auth.field], bearer: "apiKey", account: null });
+    expect(pastedFieldsOf(m)).toEqual({ fields: [(method(mcp()).auth as KeyAuth).field], bearer: "apiKey", account: null });
     expect(pastedFieldsOf(parseManifest(cloudflareManifest))).toMatchObject({ bearer: "token", account: "zoneId" });
     expect(clone(mcp())).toEqual(mcp());
   });
@@ -289,7 +290,7 @@ describe("connectors that read an MCP server (ADR-0019)", () => {
   it("refuses a server off its hosts, a key that isn't secret, and a permission with no shares line", () => {
     const m = mcp();
     expect(issues({ ...m, connect: [{ ...method(m), url: "https://mcp.elsewhere.test/v1/mcp" }] }).join()).toContain("not on a declared host");
-    expect(issues({ ...m, connect: [{ ...method(m), auth: { kind: "bearer", field: { ...method(m).auth.field, secret: false } } }] }).join()).toContain("secret field");
+    expect(issues({ ...m, connect: [{ ...method(m), auth: { kind: "bearer", field: { ...(method(m).auth as KeyAuth).field, secret: false } } }] }).join()).toContain("secret field");
     expect(issues({ ...m, connect: [{ ...method(m), permissions: ["Write everything"] }] }).join()).toContain("has no shares line");
     expect(issues({ ...m, connect: [{ ...method(m), auth: { kind: "oauth" } }] }).length).toBeGreaterThan(0);
     expect(issues({ ...m, connect: [method(m), clone(cloudflareManifest).connect[0]!] }).join()).toContain("connects by mcp alone");

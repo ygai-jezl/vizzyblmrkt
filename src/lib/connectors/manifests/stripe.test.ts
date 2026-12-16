@@ -5,7 +5,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
 import { checkLiveRequest, readLive } from "../live";
-import { collectedStream, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
+import { collectedStream, mcpKeyOf, mcpMethod, parseManifest, MCP_HOOKS } from "../manifest";
 import { keyCheckRefusedMessage } from "../messages";
 import { mcpVerify, noCurrencyNote, noRowsNote } from "../mcp/hooks";
 import { cappedNote, nothingYetNote, wholeMonthsNote } from "../period";
@@ -172,7 +172,7 @@ describe("the Stripe manifest", () => {
   });
 
   it("takes only a restricted key, never a secret or publishable one", () => {
-    const pattern = new RegExp(mcpMethod(manifest)!.auth.field.pattern);
+    const pattern = new RegExp(mcpKeyOf(manifest)!.auth.field.pattern);
     for (const ok of [KEY, "rk_live_madeup000000000"]) expect(pattern.test(ok), ok).toBe(true);
     for (const bad of ["sk_test_madeup000000000", "sk_live_madeup000000000", "pk_test_madeup000000000", "rk_test_made-up-0000000"]) expect(pattern.test(bad), bad).toBe(false);
   });

@@ -10,6 +10,7 @@ import { readListsSetting } from "@/lib/lists/definitions";
 import type { ListEntry } from "@/lib/types/list";
 import type { RecordField } from "@/lib/types/recordField";
 import { roomQuestionForExport } from "@/lib/raise/room/chat/questions";
+import { roomOpenedFor } from "@/lib/raise/room/store";
 
 /**
  * Everything YouGrow holds about one product user, as the stored documents — for
@@ -45,6 +46,7 @@ const EXPORT_LIMITS = {
   events: 5000,
   agentActions: 500,
   roomQuestions: 500,
+  messages: 500,
 } as const;
 type Section = keyof typeof EXPORT_LIMITS;
 type Limits = Partial<Record<Section, number>>;
@@ -190,7 +192,8 @@ const SIGNUP_SECRET = new Set(["verificationToken"]);
  * ones the record links and any with their address), and their event history and agent actions
  * (each row once: one already in a product's section is not repeated), and their field values
  * with each field's label, archived ones marked, the voice chat themes that hold one of their
- * sign-ups (ADR-0032), and the lists they are in (piece E). What "Erase everywhere"
+ * sign-ups (ADR-0032), the lists they are in (piece E), and the data room items whose Papermark check
+ * names them. What "Erase everywhere"
  * deletes (src/lib/crm/eraseWorker.ts): a store added to one belongs in the other.
  */
 export async function exportWholePerson(
@@ -253,20 +256,40 @@ export async function exportWholePerson(
   ];
   // The launches' voice chat themes that hold one of their sign-ups (ADR-0032), whatever any switch says.
   // And what they asked on their data room page (Ask the room, ROOM_CHAT_ENABLED), by equality only.
-  const [voiceThemes, roomQuestions] = await Promise.all([
+  // And the messages the team recorded with I sent it (RAISE_MESSAGE_HISTORY_ENABLED), whatever any switch says.
+  // And the data room items whose last Papermark check names them (RAISE_ROOM_VIEWS_ENABLED), whatever any switch says.
+  const [voiceThemes, roomQuestions, messages, roomOpened] = await Promise.all([
     themesForExport(ctx, [...signups.values()], deps.db),
     repo.roomQuestions.find({ where: [["personId", "==", contact.id]], limit: limit("roomQuestions") }).catch(() => []),
+    repo.personMessages.find({ where: [["personId", "==", contact.id]], limit: limit("messages") }).catch(() => []),
+    roomOpenedFor(ctx, contact.id, deps.db),
   ]);
   if (roomQuestions.length >= limit("roomQuestions")) full.push("roomQuestions");
-  const complete = productDocs.every((d) => d.complete === true) && full.length === 0;
+  if (messages.length >= limit("messages")) full.push("messages");
+  // A room that names them where no entry could be read: the section may miss some.
+  const unread = roomOpened.complete ? [] : ["roomOpened"];
+  const complete = productDocs.every((d) => d.complete === true) && full.length === 0 && unread.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
+  // The intro draft's loop stamp is YouGrow's own working mark, as on the messages.
+  const intro = person.raiseIntro as { draft?: Record<string, unknown> | null } | undefined;
+  if (intro?.draft && "made" in intro.draft) {
+    const { made: _made, ...draft } = intro.draft;
+    person.raiseIntro = { ...intro, draft };
+  }
   return {
     found: true,
     document: {
       format: WHOLE_PERSON_EXPORT_FORMAT,
       exportedAt: new Date(deps.nowMs ?? Date.now()).toISOString(),
       complete,
-      ...(full.length ? { truncated: Object.fromEntries(full.map((name) => [name, "this section reached its limit: there may be more"])) } : {}),
+      ...(full.length || unread.length
+        ? {
+            truncated: Object.fromEntries([
+              ...full.map((name) => [name, "this section reached its limit: there may be more"]),
+              ...unread.map((name) => [name, "part of what is kept couldn't be read: there may be more"]),
+            ]),
+          }
+        : {}),
       person,
       fields: fieldList ? labelledValues(fieldList.items, contact.fields) : [],
       lists: inLists.lists,
@@ -278,6 +301,10 @@ export async function exportWholePerson(
       ...(voiceThemes.length ? { voiceThemes } : {}),
       // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
       ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
+      // Oldest first, without the loop stamp, which is YouGrow's own working mark.
+      ...(messages.length ? { messages: [...messages].sort((a, b) => a.at.localeCompare(b.at)).map(({ made: _made, ...m }) => plain(m)) } : {}),
+      // Each item by its name, with when they last opened its Papermark link and for how long.
+      ...(roomOpened.opened.length ? { roomOpened: roomOpened.opened } : {}),
       optOuts: optOuts.map(plain),
       moves: [...moves.values()].map(plain),
       events: events.map(plain),

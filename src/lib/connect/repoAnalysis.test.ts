@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, TenantCollection } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { buildProductMapRunRequest } from "@/lib/knowledge/runJob";
 import { createConnection } from "./keys";
 import { SANDBOX_CATALOG } from "./sandbox";
-import { ANALYSES_PER_DAY, acceptProductMap, listRepoAnalyses, parseRepoUrl, startRepoAnalysis } from "./repoAnalysis";
+import { readdirSync, readFileSync } from "node:fs";
+import { ANALYSES_PER_DAY, acceptProductMap, latestUsableMap, newAnalysisId, proposalId, listRepoAnalyses, parseRepoUrl, PROPOSALS_PER_DAY, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
 import { patchConnection } from "./adminApi";
 import { listCatalogRevisions } from "./catalogHistory";
 
@@ -221,6 +222,496 @@ describe("starting an analysis", () => {
     const r = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "gitlab.com/acme/api" }] }, { db, nowMs: NOW, trigger, prepareGit });
     expect(r.ok).toBe(true);
     expect(triggered).toHaveLength(1);
+  });
+});
+
+describe("a map Base44's AI proposed (Work task 34)", () => {
+  const STEPS = [
+    { id: "Create project", label: "Make your first project", completion: "A Project exists for them", path: "/projects/new" },
+    { id: "invite_friend", label: "Invite a friend" },
+  ];
+  const FACTS = [{ id: "projectsMade", label: "Projects made", source: "Project entity" }];
+
+  it("waits as a finished run with no repos and no evidence, with tidy ids, and changes nothing in the catalog", async () => {
+    const { db, connection } = await world();
+    const before = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    const r = await proposeProductMap(ctx, connection.id, { summary: "Notes for teams.", steps: STEPS, facts: FACTS }, { db, nowMs: NOW });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.replaced).toBe(0);
+    expect(r.value.analysis).toMatchObject({ connectionId: connection.id, productName: "Acme", source: "base44", status: "done", repos: [], createdBy: "jez@acme.test" });
+    const stored = (await listRepoAnalyses(ctx, connection.id, db))[0]!;
+    expect(stored.map?.onboardingSteps.map((x) => [x.id, x.evidence.length, x.confidence])).toEqual([
+      ["create_project", 0, "medium"],
+      ["invite_friend", 0, "medium"],
+    ]);
+    expect(stored.map?.facts.map((f) => [f.id, f.type, f.source])).toEqual([["projects_made", "number", "Project entity"]]);
+    const after = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    expect(after.catalog).toEqual(before.catalog);
+    expect(after.catalogRev ?? 0).toBe(before.catalogRev ?? 0);
+    // A person accepts it the way they accept a map learned from code.
+    const ok = await acceptProductMap(ctx, connection.id, stored.id, { steps: ["create_project"], facts: ["projects_made"] }, { db, nowMs: NOW });
+    expect(ok.ok).toBe(true);
+    const kept = (await forTenant(ctx, db).productConnections.getById(connection.id))!;
+    expect(kept.catalog.onboardingSteps.map((x) => x.id)).toContain("create_project");
+    expect(kept.catalog.onboardingSteps.map((x) => x.id)).not.toContain("invite_friend");
+  });
+
+  it("refuses nothing, a repeated id, a map that doesn't fit, another brand's product and a revoked one", async () => {
+    const { db, connection } = await world();
+    expect(await proposeProductMap(ctx, connection.id, { steps: [], facts: [] }, { db })).toMatchObject({ ok: false, status: 400, error: "nothing_proposed" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: [STEPS[0]!, { id: "create_project", label: "Again" }], facts: [] }, { db })).toMatchObject({ error: "duplicate_id", detail: "create_project" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: [{ id: "x", label: "y".repeat(200) }], facts: [] }, { db })).toMatchObject({ status: 400, error: "invalid_input" });
+    expect(await proposeProductMap({ ...ctx, tenantId: "ten_B" }, connection.id, { steps: STEPS, facts: [] }, { db })).toMatchObject({ status: 404 });
+    await forTenant(ctx, db).productConnections.update(connection.id, { status: "revoked" });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db })).toMatchObject({ status: 404 });
+    expect(db.dump("repo_analyses")).toHaveLength(0);
+  });
+
+  it("marks the one waiting replaced, still acceptable, deletes it on the next, and keeps one a person accepted", async () => {
+    const { db, connection } = await world();
+    const repo = forTenant(ctx, db);
+    const idOf = (r: Awaited<ReturnType<typeof proposeProductMap>>) => (r.ok ? r.value.analysis.id : "");
+    const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const second = await proposeProductMap(ctx, connection.id, { steps: [STEPS[1]!], facts: [] }, { db, nowMs: NOW + 1000 });
+    expect(second.ok && second.value.replaced).toBe(1);
+    expect(await repo.repoAnalyses.getById(idOf(first))).toMatchObject({ status: "failed", error: "superseded", map: expect.any(Object) });
+    expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe(idOf(second));
+    // A page still open on the replaced one can accept it: the person chose it, and it's a kept record again.
+    expect((await acceptProductMap(ctx, connection.id, idOf(first), { steps: ["create_project"] }, { db, nowMs: NOW + 1500 })).ok).toBe(true);
+    expect(await repo.repoAnalyses.getById(idOf(first))).toMatchObject({ status: "done", error: null, acceptedAt: expect.any(String) });
+    expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toContain(idOf(first));
+
+    const third = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: FACTS }, { db, nowMs: NOW + 2000 });
+    expect(third.ok && third.value.replaced).toBe(1);
+    const ids = async () => (await repo.repoAnalyses.find({ limit: 50 })).map((d) => d.id).sort();
+    // The same day, the replaced ones stay: they count toward the day's proposals.
+    expect(await ids()).toEqual([idOf(first), idOf(second), idOf(third)].sort());
+    // A later day's proposal deletes the ones replaced before; the accepted one stays as the record.
+    const fourth = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 86_400_000 });
+    expect(fourth.ok && fourth.value.replaced).toBe(1);
+    expect(await ids()).toEqual([idOf(first), idOf(third), idOf(fourth)].sort());
+    expect(await repo.repoAnalyses.getById(idOf(third))).toMatchObject({ status: "failed", error: "superseded" });
+    expect(await repo.repoAnalyses.getById(idOf(fourth))).toMatchObject({ status: "done" });
+  });
+
+  it("keeps one replaced on a later day than it was made until a proposal on a later day than it was replaced", async () => {
+    const { db, connection } = await world();
+    const repo = forTenant(ctx, db);
+    const DAY = 86_400_000;
+    const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const id = first.ok ? first.value.analysis.id : "";
+    await proposeProductMap(ctx, connection.id, { steps: [STEPS[1]!], facts: [] }, { db, nowMs: NOW + DAY });
+    await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + DAY + 60_000 });
+    // Made on day 0, replaced on day 1: a page open on it still accepts it on day 1.
+    expect(await repo.repoAnalyses.getById(id)).toMatchObject({ status: "failed", error: "superseded" });
+    expect((await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + DAY + 120_000 })).ok).toBe(true);
+  });
+
+  it("is never used by other features, even once a person accepted from it", async () => {
+    const { db, connection } = await world();
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP, acceptedAt: new Date(NOW - 500).toISOString(), createdAt: new Date(NOW - 1000).toISOString() });
+    const p = await proposeProductMap(ctx, connection.id, { summary: "Says Base44's AI.", steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const id = p.ok ? p.value.analysis.id : "";
+    // Search, strategy, the Raise pack, the integration guide and Vizzy keep the map learned from code.
+    expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe("ra_code");
+    expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe(id);
+    // What the person keeps reaches them through the catalog; the proposal's own words never do.
+    await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + 1000 });
+    expect((await latestUsableMap(ctx, connection.id, db))?.id).toBe("ra_code");
+    expect((await forTenant(ctx, db).productConnections.getById(connection.id))!.catalog.onboardingSteps.map((x) => x.id)).toContain("create_project");
+  });
+
+  it("is read by the Learn from repo tab, Review and Vizzy only, each of which knows a proposal; every other reader takes latestUsableMap", () => {
+    const callers = (needle: string) =>
+      (readdirSync("src", { recursive: true }) as string[])
+        .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f))
+        .filter((f) => readFileSync(`src/${f}`, "utf8").includes(needle))
+        .map((f) => `src/${f}`)
+        .sort();
+    expect(callers("listRepoAnalyses(")).toEqual(["src/app/api/admin/connections/[connectionId]/learn/route.ts", "src/lib/connect/agentRepoAnalysis.ts", "src/lib/connect/repoAnalysis.ts", "src/lib/review/summary.ts"]);
+    for (const f of ["src/lib/search/feeders.ts", "src/lib/raise/docs/pack.ts", "src/app/api/admin/connections/[connectionId]/guide/route.ts", "src/lib/sites/mcp/connect.ts"]) {
+      expect(callers("latestUsableMap("), f).toContain(f);
+    }
+  });
+
+  it("never counts a run as learning past a day, or a code map that found nothing as waiting", async () => {
+    const { db, connection } = await world();
+    const code = (over: Record<string, unknown>) => db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: null, ...over });
+    // A Job that died two days ago left its run "running".
+    code({ status: "running", createdAt: new Date(NOW - 2 * 86_400_000).toISOString() });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).ok).toBe(true);
+    const empty = { ...MAP, onboardingSteps: [], events: [], traits: [], facts: [], glossary: [] };
+    code({ status: "done", createdAt: new Date(NOW + 1000).toISOString(), map: empty });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 2000 })).ok).toBe(true);
+  });
+
+  it("never enters the agent record, so Vizzy's research keeps its own draft", async () => {
+    const { db, connection, trigger } = await world();
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+    try {
+      const run = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW - 2 * 86_400_000, trigger });
+      expect(run.ok).toBe(true);
+      if (run.ok) await forTenant(ctx, db).repoAnalyses.update(run.value.analysis.id, { status: "failed", error: "test" });
+      const before = db.dump("agent_actions");
+      expect(before).toHaveLength(1);
+      const p = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+      await acceptProductMap(ctx, connection.id, p.ok ? p.value.analysis.id : "", { steps: ["create_project"] }, { db, nowMs: NOW + 1000 });
+      expect(db.dump("agent_actions")).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("steps aside for a learn from the repo that starts while it is kept", async () => {
+    const { db, connection } = await world();
+    // The run starts between the proposal's checks and its write.
+    const create = TenantCollection.prototype.create;
+    const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: unknown, ...args: Parameters<typeof create>) {
+      const [id, data] = args;
+      if ((data as { source?: string }).source === "base44") db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "queued", createdAt: new Date(NOW - 1).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+      return create.call(this, id, data);
+    });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+    spy.mockRestore();
+    // Replaced, never deleted, so its id stays taken for the day.
+    const proposals = (await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44");
+    expect(proposals).toEqual([expect.objectContaining({ id: proposalId("ten_A", new Date(NOW).toISOString(), 0), status: "failed", error: "superseded" })]);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW))[0]!.id).toBe("ra_code");
+    // Once the learn is over, the same day's next proposal takes the next id: the first is never reused.
+    await forTenant(ctx, db).repoAnalyses.update("ra_code", { status: "failed", error: "test" });
+    const next = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 1000 });
+    expect(next.ok && next.value.analysis.id).toBe(proposalId("ten_A", new Date(NOW).toISOString(), 1));
+  });
+
+  it("stays when a person accepted from it in the moment before it steps aside", async () => {
+    const { db, connection } = await world();
+    const create = TenantCollection.prototype.create;
+    const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: unknown, ...args: Parameters<typeof create>) {
+      const [id, data] = args;
+      const made = await create.call(this, id, data);
+      if ((data as { source?: string }).source === "base44") {
+        db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "queued", createdAt: new Date(NOW - 1).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+        db.seed("repo_analyses", id, { ...(db.raw("repo_analyses", id) as object), acceptedAt: new Date(NOW).toISOString() });
+      }
+      return made;
+    });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, error: "analysis_in_progress" });
+    spy.mockRestore();
+    const kept = (await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44");
+    expect(kept).toEqual([expect.objectContaining({ status: "done", acceptedAt: expect.any(String) })]);
+    expect(kept[0]!.error ?? null).toBeNull();
+  });
+
+  it("is replaced by a learn from the repo it was kept during, unless a person accepted from it", async () => {
+    const { db, connection, trigger } = await world();
+    const proposal = (id: string, over: Record<string, unknown> = {}) =>
+      db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." }, ...over });
+    proposal("ra_b44_newer");
+    proposal("ra_b44_kept", { acceptedAt: new Date(NOW + 6).toISOString() });
+    proposal("ra_b44_older", { createdAt: new Date(NOW - 5).toISOString() });
+    proposal("ra_b44_elsewhere", { connectionId: "pcn_other" });
+    // With the switch off nothing is touched, as before.
+    expect((await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger })).ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_newer")).toMatchObject({ status: "done" });
+    for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(k, "true");
+    try {
+      for (const a of await forTenant(ctx, db).repoAnalyses.find({ where: [["status", "==", "queued"]], limit: 5 })) await forTenant(ctx, db).repoAnalyses.update(a.id, { status: "failed", error: "test" });
+      expect((await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW + 1, trigger })).ok).toBe(true);
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_newer")).toMatchObject({ status: "failed", error: "superseded" });
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_kept")).toMatchObject({ status: "done", acceptedAt: expect.any(String) });
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_older")).toMatchObject({ status: "done" });
+      expect(await forTenant(ctx, db).repoAnalyses.getById("ra_b44_elsewhere")).toMatchObject({ status: "done" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the proposal when the check after its write can't read", async () => {
+    const { db, connection } = await world();
+    const find = TenantCollection.prototype.find;
+    let reads = 0;
+    const spy = vi.spyOn(TenantCollection.prototype, "find").mockImplementation(async function (this: unknown, ...args: Parameters<typeof find>) {
+      // The proposals' own read filters on source; the second plain read by product is the check after the write.
+      const plain = args[0]?.where?.some((w) => w[0] === "connectionId") && !args[0]?.where?.some((w) => w[0] === "source");
+      if (plain && ++reads === 2) throw new Error("unavailable");
+      return find.apply(this, args) as never;
+    });
+    const r = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    spy.mockRestore();
+    expect(r.ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById(r.ok ? r.value.analysis.id : "")).toMatchObject({ status: "done" });
+  });
+
+  it("has ids every read by connection returns after the runs learned from code, the newest proposal first", () => {
+    const day = (d: string, slot: number) => proposalId("ten_A", `${d}T00:00:00.000Z`, slot);
+    const codeIds = Array.from({ length: 50 }, () => newAnalysisId());
+    // Firestore returns a read with no order by id.
+    const byId = [...codeIds, day("2026-09-23", 0), day("2026-09-23", 1), day("2026-09-24", 0), day("2026-12-31", 4)].sort();
+    expect(byId.slice(0, 50).sort()).toEqual([...codeIds].sort());
+    expect(byId.slice(50)).toEqual([day("2026-12-31", 4), day("2026-09-24", 0), day("2026-09-23", 1), day("2026-09-23", 0)]);
+    expect(new Set(byId.slice(50).map((id) => id.length)).size).toBe(1);
+  });
+
+  it("lists a learn from the repo still running first, under any proposal", async () => {
+    const { db, connection } = await world();
+    const now = Date.now();
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "running", createdAt: new Date(now - 2000).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+    db.seed("repo_analyses", "ra_zb44_x", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(now - 500).toISOString(), createdAt: new Date(now - 1000).toISOString(), repos: [], map: { summary: "Kept." } });
+    expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toEqual(["ra_code", "ra_zb44_x"]);
+  });
+
+  it("lifts only the newest learn from the repo, and only for a day", async () => {
+    const { db, connection } = await world();
+    const run = (id: string, status: string, at: number, map: unknown = null) => db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, status, createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map });
+    const proposal = (id: string, at: number) => db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(at).toISOString(), createdAt: new Date(at).toISOString(), repos: [], map: { summary: "Kept." } });
+    // An older run still "running" never rises above a newer finished map.
+    run("ra_old", "running", NOW - 3000);
+    run("ra_new", "done", NOW - 2000, MAP);
+    proposal("ra_zb44_p", NOW - 1000);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW)).map((a) => a.id)).toEqual(["ra_zb44_p", "ra_new", "ra_old"]);
+    // The newest, running, rises above the proposal for a day, then no longer.
+    run("ra_new", "running", NOW - 2000);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW))[0]!.id).toBe("ra_new");
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 86_400_000))[0]!.id).toBe("ra_zb44_p");
+  });
+
+  it("finds proposals past 20 runs learned from code", async () => {
+    const { db, connection } = await world();
+    for (let i = 0; i < 21; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId: connection.id, status: "done", acceptedAt: new Date(NOW - 90_000).toISOString(), createdAt: new Date(NOW - 100_000 + i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    // Two days on, so the first is older than the last day's read too: the proposals' own read finds it.
+    const second = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 2 * 86_400_000 });
+    // The second saw the first, past the 20, and replaced it.
+    expect(second.ok && second.value.replaced).toBe(1);
+    vi.stubEnv("BASE44_MCP_ENABLED", "true");
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "true");
+    vi.stubEnv("API_V2_ENABLED", "true");
+    for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(k, "true");
+    try {
+      expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 2 * 86_400_000 + 1000))[0]!.id).toBe(second.ok ? second.value.analysis.id : "");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(first.ok).toBe(true);
+  });
+
+  describe("past 20 runs learned from code, whose ids are random so a read by product returns any 20", () => {
+    const SWITCHES = ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"];
+    // The fake returns rows as seeded, so 21 old runs fill the read by product and the row that matters comes after.
+    const manyRuns = (db: FakeFirestore, connectionId: string, n = 21) => {
+      for (let i = 0; i < n; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId, status: "done", acceptedAt: new Date(NOW - 3 * 86_400_000).toISOString(), createdAt: new Date(NOW - 3 * 86_400_000 - i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    };
+    const running = (db: FakeFirestore, connectionId: string, at = NOW - 60_000) =>
+      db.seed("repo_analyses", "ra_ffffffffffffffffffffffff", { tenantId: "ten_A", connectionId, status: "running", createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+
+    it("still holds a proposal back for a learn from the repo that is running", async () => {
+      const { db, connection } = await world();
+      manyRuns(db, connection.id);
+      running(db, connection.id);
+      expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+      // Held back before its write, not only replaced after it.
+      expect(await forTenant(ctx, db).repoAnalyses.getById(proposalId("ten_A", new Date(NOW).toISOString(), 0))).toBeNull();
+    });
+
+    it("still steps aside for a learn from the repo that starts while it is kept", async () => {
+      const { db, connection } = await world();
+      manyRuns(db, connection.id);
+      const create = TenantCollection.prototype.create;
+      const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: unknown, ...args: Parameters<typeof create>) {
+        const [id, data] = args;
+        if ((data as { source?: string }).source === "base44") running(db, connection.id, NOW - 1);
+        return create.call(this, id, data);
+      });
+      expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+      spy.mockRestore();
+      expect(await forTenant(ctx, db).repoAnalyses.getById(proposalId("ten_A", new Date(NOW).toISOString(), 0))).toMatchObject({ status: "failed", error: "superseded" });
+    });
+
+    it("lists a learn from the repo still running first, and replaces a proposal kept while it started", async () => {
+      const { db, connection, trigger } = await world();
+      manyRuns(db, connection.id);
+      db.seed("repo_analyses", "ra_zb44_kept_meanwhile", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." } });
+      for (const k of SWITCHES) vi.stubEnv(k, "true");
+      try {
+        const started = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+        expect(await forTenant(ctx, db).repoAnalyses.getById("ra_zb44_kept_meanwhile")).toMatchObject({ status: "failed", error: "superseded" });
+        db.seed("repo_analyses", "ra_zb44_accepted", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(NOW + 10).toISOString(), createdAt: new Date(NOW + 10).toISOString(), repos: [], map: { summary: "Kept." } });
+        expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 20))[0]!.id).toBe(started.ok ? started.value.analysis.id : "");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("reads more only past 20 runs, only while the switch is on, and the last day only under proposals", async () => {
+      const reads = async (n: number, on: boolean, proposal = false) => {
+        const { db, connection } = await world();
+        manyRuns(db, connection.id, n);
+        if (proposal) db.seed("repo_analyses", "ra_zb44_p", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW - 1000).toISOString(), repos: [], map: { summary: "Kept." } });
+        if (on) for (const k of SWITCHES) vi.stubEnv(k, "true");
+        const spy = vi.spyOn(TenantCollection.prototype, "find");
+        try {
+          await listRepoAnalyses(ctx, connection.id, db, NOW);
+          return spy.mock.calls.length;
+        } finally {
+          spy.mockRestore();
+          vi.unstubAllEnvs();
+        }
+      };
+      expect(await reads(21, false, true)).toBe(1);
+      expect(await reads(20, true)).toBe(1);
+      expect(await reads(21, true)).toBe(2);
+      expect(await reads(21, true, true)).toBe(3);
+    });
+  });
+
+  it("waits for the newest code map to be reviewed, even under a proposal", async () => {
+    const { db, connection } = await world();
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", createdAt: new Date(NOW - 2000).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    db.seed("repo_analyses", "ra_zb44_old", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(NOW - 500).toISOString(), createdAt: new Date(NOW - 1000).toISOString(), repos: [], map: { summary: "Older." } });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "code_map_waiting" });
+  });
+
+  it("waits for any learn from the repo still running, even under a proposal", async () => {
+    const { db, connection } = await world();
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "running", createdAt: new Date(NOW - 2000).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+    db.seed("repo_analyses", "ra_b44_old", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW - 1000).toISOString(), repos: [], map: { summary: "Older." } });
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+  });
+
+  it("never replaces or deletes one a person accepted between the read and the write", async () => {
+    const { db, connection } = await world();
+    const accepted = { tenantId: "ten_A", connectionId: connection.id, source: "base44", repos: [], map: { summary: "Kept." }, acceptedAt: new Date(NOW - 10).toISOString() };
+    db.seed("repo_analyses", "ra_waiting", { ...accepted, status: "done", createdAt: new Date(NOW - 1000).toISOString() });
+    db.seed("repo_analyses", "ra_replaced", { ...accepted, status: "failed", error: "superseded", createdAt: new Date(NOW - 3 * 86_400_000).toISOString(), finishedAt: new Date(NOW - 2 * 86_400_000).toISOString() });
+    // The proposal reads both from before the person accepted them.
+    const find = TenantCollection.prototype.find;
+    const spy = vi.spyOn(TenantCollection.prototype, "find").mockImplementation(async function (this: unknown, ...args: Parameters<typeof find>) {
+      const rows = (await find.apply(this, args)) as Array<Record<string, unknown>>;
+      return rows.map((r) => (r.id === "ra_waiting" || r.id === "ra_replaced" ? { ...r, acceptedAt: null } : r)) as never;
+    });
+    const r = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    spy.mockRestore();
+    expect(r.ok && r.value.replaced).toBe(0);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_waiting")).toMatchObject({ status: "done", acceptedAt: expect.any(String) });
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_replaced")).toMatchObject({ acceptedAt: expect.any(String) });
+  });
+
+  it("keeps one replaced while the person pressed Add as a kept record", async () => {
+    const { db, connection } = await world();
+    const p = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const id = p.ok ? p.value.analysis.id : "";
+    // The accept read it waiting; a newer proposal replaced it before the accept's last write.
+    await forTenant(ctx, db).repoAnalyses.update(id, { status: "failed", error: "superseded" });
+    const getById = TenantCollection.prototype.getById;
+    let stale = true;
+    const spy = vi.spyOn(TenantCollection.prototype, "getById").mockImplementation(async function (this: unknown, ...args: Parameters<typeof getById>) {
+      const row = (await getById.apply(this, args)) as Record<string, unknown> | null;
+      if (!row || row.id !== id || !stale) return row as never;
+      stale = false;
+      return { ...row, status: "done", error: null } as never;
+    });
+    expect((await acceptProductMap(ctx, connection.id, id, { steps: ["create_project"] }, { db, nowMs: NOW + 1000 })).ok).toBe(true);
+    spy.mockRestore();
+    expect(await forTenant(ctx, db).repoAnalyses.getById(id)).toMatchObject({ status: "done", error: null, acceptedAt: expect.any(String) });
+    expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toContain(id);
+  });
+
+  it("holds to the day's cap when proposals arrive at the same moment, in any order", async () => {
+    const { db, connection } = await world();
+    // Later timestamps first, as calls that read before any wrote can land.
+    const n = PROPOSALS_PER_DAY + 3;
+    const all = await Promise.all(Array.from({ length: n }, (_, i) => proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + (n - i) })));
+    expect(all.flatMap((r) => (r.ok ? [r.value.analysis.id] : [])).sort()).toEqual(Array.from({ length: PROPOSALS_PER_DAY }, (_, i) => proposalId("ten_A", new Date(NOW).toISOString(), i)).sort());
+    expect(all.filter((r) => r.ok)).toHaveLength(PROPOSALS_PER_DAY);
+    expect(all.filter((r) => !r.ok).every((r) => !r.ok && r.error === "proposals_daily_cap")).toBe(true);
+    expect((await forTenant(ctx, db).repoAnalyses.find({ limit: 50 })).filter((a) => a.source === "base44")).toHaveLength(PROPOSALS_PER_DAY);
+  });
+
+  it("never lets proposals past their cap loosen Learn from repo's", async () => {
+    const { db, connection, trigger } = await world();
+    for (let i = 0; i < PROPOSALS_PER_DAY + 3; i += 1) db.seed("repo_analyses", `ra_b44_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", source: "base44", status: "failed", error: "superseded", createdAt: new Date(NOW - 100).toISOString(), repos: [] });
+    for (let i = 0; i < ANALYSES_PER_DAY; i += 1) db.seed("repo_analyses", `ra_run_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", status: "done", createdAt: new Date(NOW - 100).toISOString(), repos: [] });
+    expect(await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger })).toMatchObject({ ok: false, status: 429, error: "analysis_daily_cap" });
+  });
+
+  it("is reached only through this file, or catchUp by a recorded run's id", () => {
+    const files = (readdirSync("src", { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.includes("testing/"))
+      .filter((f) => /\.repoAnalyses\b|["'`]repo_analyses["'`]/.test(readFileSync(`src/${f}`, "utf8")))
+      .map((f) => `src/${f}`)
+      .sort();
+    // The registry, the repository and the type only name the store.
+    expect(files).toEqual(["src/lib/agentRecord/catchUp.ts", "src/lib/connect/repoAnalysis.ts", "src/lib/ontology/registry.ts", "src/lib/tenant/repository.ts", "src/lib/types/repoAnalysis.ts"]);
+  });
+
+  it("never hides the repos the last learn read behind a day of proposals", async () => {
+    const { db, connection } = await world();
+    db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "done", createdAt: new Date(NOW - 1000).toISOString(), acceptedAt: new Date(NOW - 900).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    for (let i = 0; i < PROPOSALS_PER_DAY; i += 1) await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + i });
+    // Accepted proposals stay in the list, as the record of what a person kept.
+    for (const a of await forTenant(ctx, db).repoAnalyses.find({ where: [["source", "==", "base44"]], limit: 10 })) db.seed("repo_analyses", a.id, { ...(db.raw("repo_analyses", a.id) as object), status: "done", error: null, acceptedAt: new Date(NOW).toISOString() });
+    const shown = await listRepoAnalyses(ctx, connection.id, db);
+    expect(shown).toHaveLength(6);
+    expect(shown.at(-1)!.id).toBe("ra_code");
+    expect(shown.slice(0, 5).every((a) => a.source === "base44")).toBe(true);
+  });
+
+  it("never takes the place of a learn from the repo that is running or waits for review", async () => {
+    const { db, connection } = await world();
+    const code = (status: string, at: number, over: Record<string, unknown> = {}) =>
+      db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status, createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: status === "done" || status === "incomplete" ? MAP : null, ...over });
+    const propose = (nowMs: number) => proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs });
+    for (const status of ["queued", "running"]) {
+      code(status, NOW - 1000);
+      expect(await propose(NOW), status).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+    }
+    for (const status of ["done", "incomplete"]) {
+      code(status, NOW - 1000);
+      expect(await propose(NOW), status).toMatchObject({ ok: false, status: 409, error: "code_map_waiting" });
+    }
+    expect(db.dump("repo_analyses")).toHaveLength(1);
+    // Accepted, or left unreviewed past CODE_MAP_REVIEW_DAYS, or failed: a proposal may follow, and the code run stays.
+    code("done", NOW - 1000, { acceptedAt: new Date(NOW - 500).toISOString() });
+    expect((await propose(NOW)).ok).toBe(true);
+    db.seed("repo_analyses", "ra_code", { ...(db.raw("repo_analyses", "ra_code") as object), acceptedAt: null, createdAt: new Date(NOW + 1000).toISOString() });
+    expect((await propose(NOW + 15 * 86_400_000)).ok).toBe(true);
+    code("failed", NOW + 15 * 86_400_000 + 1000);
+    expect((await propose(NOW + 15 * 86_400_000 + 2000)).ok).toBe(true);
+    expect(await forTenant(ctx, db).repoAnalyses.getById("ra_code")).toBeTruthy();
+  });
+
+  it("holds Base44's AI to its own daily cap, apart from Learn from repo's", async () => {
+    const { db, connection, trigger } = await world();
+    for (let i = 0; i < ANALYSES_PER_DAY - 1; i += 1) {
+      db.seed("repo_analyses", `ra_seed_${i}`, { tenantId: "ten_A", connectionId: "pcn_other", status: "done", createdAt: new Date(NOW - 1000).toISOString(), repos: [] });
+    }
+    // A brand near Learn from repo's cap can still take proposals ...
+    for (let i = 0; i < PROPOSALS_PER_DAY; i += 1) {
+      expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + i })).ok, `proposal ${i}`).toBe(true);
+    }
+    expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 10 })).toMatchObject({ ok: false, status: 429, error: "proposals_daily_cap" });
+    // ... and the proposals never use up Learn from repo's last run of the day.
+    const run = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW + 20, trigger });
+    expect(run.ok).toBe(true);
+    // The next day, once that run is over, proposals start again.
+    if (run.ok) await forTenant(ctx, db).repoAnalyses.update(run.value.analysis.id, { status: "failed", error: "test" });
+    expect((await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 86_400_000 })).ok).toBe(true);
+  });
+
+  it("never makes the product's next learn from its repo count as learning again", async () => {
+    const { db, connection, triggered, trigger } = await world();
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    try {
+      await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+      const first = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+      expect(first.ok).toBe(true);
+      expect(triggered.at(-1)).not.toHaveProperty("creditAction");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

@@ -2,17 +2,18 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
  * /help/send-the-room, shown only while RAISE_ROOM_LINKS_ENABLED is on. The panel's and the room
  * page's words are quoted from src/lib/raise/room/words.ts, so the page says what the screens say.
  * The examples use a made-up app, Acme, and a made-up investor, Jo Example at Meadow Seed Fund.
+ * With RAISE_ROOM_VIEWS_ENABLED (`roomViews`, isRoomViewsEnabled), a pointer to who opened a Papermark item.
  * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), what a file in the trash or gone looks like
  * to them, in the note and on the panel.
  */
-export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled() }: HelpBodyProps = {}) {
+export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Send your data room</H1>
@@ -103,7 +104,16 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
         </li>
         <li>Files stay in your own tool. Each file&apos;s own sharing setting decides who can open it.</li>
         <li>Erasing the person stops their link too.</li>
-        <li>Who opened the room, and when, isn&apos;t counted.</li>
+        <li>
+          Who opened the room page, and when, isn&apos;t counted.
+          {roomViews ? (
+            <>
+              {" "}
+              For an item in Papermark, when your YouGrow names people from connected tools, the person&apos;s page shows when they opened its link, as{" "}
+              <Open href="/help/data-room#papermark-views">the data room&apos;s help</Open> says.
+            </>
+          ) : null}
+        </li>
       </UL>
 
       <H2 id="review">In Review</H2>

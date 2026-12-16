@@ -1,3 +1,5 @@
+import { base44AppId } from "@/lib/connect/builtWith";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { serveMcp, type McpServerTool } from "@/lib/connectors/mcp/server";
 import { lookOriginFrom } from "@/lib/looks/view";
 import { inputSchemaOf } from "@/lib/work/keyTools";
@@ -5,9 +7,10 @@ import { closedDoorMcp, keyAccessOf, openKeyCall, type WorkKeyHttpDeps } from "@
 import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { isSitesMcpEnabled } from "../flags";
-import { runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
-import { SITES_TOOLS } from "./catalog";
-import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
+import { productsToolsOn, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
+import { SERVER_TOOLS } from "./catalog";
+import { keyOpens } from "@/lib/work/keys/types";
+import { PRODUCTS_INSTRUCTIONS, SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
 
 /**
  * POST /api/mcp/sites: YouGrow's Sites server for an AI editor (slice 4, SITES_MCP_ENABLED), in
@@ -18,7 +21,8 @@ import { SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
  * check, the body cap, the key read live, then the same per key and per organisation limits as
  * Work's server, counted together, then a key with Sites ticked. A sound key without Sites gets a
  * quiet answer, no tools and the no_sites words (closedDoorMcp). The brand and the
- * person come from the key, never from the request. Every call writes one log line,
+ * person come from the key, never from the request (an X-Base44-App-Id header is read as a hint
+ * for linking a Base44 app, never for access). Every call writes one log line,
  * sites_key_call, with the key id, the organisation, the tool, the status and the time taken.
  */
 
@@ -63,7 +67,7 @@ function refusalText(r: Extract<SitesAnswer, { ok: false }>): string {
 export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Promise<Response> {
   const started = Date.now();
   if (!isSitesMcpEnabled()) return said("sites_off", 404);
-  const tools = deps.tools ?? SITES_TOOLS;
+  const tools = deps.tools ?? SERVER_TOOLS;
   if (req.method !== "POST") {
     const a = await serveMcp({ method: req.method, header: () => null, body: "" }, { serverInfo: SERVER_INFO, instructions: "", tools: () => [], call: async () => ({ unknown: true }) });
     return json(a.status, a.body, a.headers);
@@ -79,13 +83,22 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     return opened.response;
   }
   const { key, brand, ctx, body, organisationId } = opened;
+  // A Base44 key does nothing here while BASE44_MCP_ENABLED is off: a quiet answer with no tools, as
+  // for a key without Sites, so turning the switch off stops every Base44 app's AI at once.
+  if (key.app === "base44" && !isBase44McpEnabled()) {
+    const c = await closedDoorMcp(req, body, SERVER_INFO, "base44_off");
+    logCall(deps, { keyId: key.id, organisationId, tool: c.rpcMethod, status: c.response.status, started });
+    return c.response;
+  }
   const call: SitesCall = { key, brand, ctx, origin: lookOriginFrom(req.headers), deps, access: keyAccessOf(key, brand, deps) };
+  // A hint only (SitesCall.base44AppId): anyone can send the header.
+  if (isBase44McpEnabled()) call.base44AppId = base44AppId(req.headers.get("x-base44-app-id"));
   let used: string | null = null;
   const a = await serveMcp(
     { method: req.method, header: (n) => req.headers.get(n), body },
     {
       serverInfo: SERVER_INFO,
-      instructions: SITES_INSTRUCTIONS,
+      instructions: productsToolsOn() && key.app === "base44" && keyOpens(key, "products") ? `${SITES_INSTRUCTIONS} ${PRODUCTS_INSTRUCTIONS}` : SITES_INSTRUCTIONS,
       tools: async () => {
         try {
           return (await sitesToolsFor(call, tools)).map(asMcpTool);

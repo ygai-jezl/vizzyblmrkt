@@ -4,7 +4,8 @@ import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpPage, isHelpPageShown } from "@/lib/help/pages";
-import GrowYourBase44AppHelp from "./grow-your-base44-app";
+import { kitFiles } from "@/lib/sites/mcp/pageKit";
+import GrowYourBase44AppHelp, { BASE44_PART, BASE44_SCRIPT } from "./grow-your-base44-app";
 import ConnectYourProductHelp from "./connect-your-product";
 import WaitlistOnAnyPageHelp from "./waitlist-on-any-page";
 
@@ -41,6 +42,23 @@ describe("Grow your Base44 app", () => {
     expect(md(() => GrowYourBase44AppHelp())).toContain("## Put your waitlist in your app");
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "false");
     expect(md(() => GrowYourBase44AppHelp())).not.toContain("## Put your waitlist in your app");
+  });
+
+  it("shows the waitlist as get_page_kit gives it for a Base44 app: the script in index.html, the part with page-key", () => {
+    const kit = kitFiles("base44", { script: "https://your-yougrow-address/sites.js", pageKey: "ygp_...", lookCss: null });
+    expect(kit.map((f) => f.code)).toEqual([BASE44_SCRIPT, BASE44_PART]);
+    const text = md(() => GrowYourBase44AppHelp());
+    expect(text).toContain(BASE44_PART);
+    expect(text).not.toContain('<yg-waitlist key="');
+  });
+
+  it("walks route 2, a key for Base44's AI, only with BASE44_MCP_ENABLED on, in the screen's own words", () => {
+    expect(md(() => GrowYourBase44AppHelp())).not.toContain("## Or let Base44's AI call YouGrow");
+    for (const k of ["BASE44_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
+    const text = md(() => GrowYourBase44AppHelp());
+    expect(text).toContain("## Or let Base44's AI call YouGrow");
+    const W = BASE44_WORDS.ai;
+    for (const words of [W.tabAi, W.title, W.keyTitle, W.makeKey, W.signIn, W.signInNote, W.shownOnce, W.addTitle, W.askTitle, W.prompt, W.askText, BASE44_WORDS.learn.from]) expect(text, words).toContain(words);
   });
 
   it("gives the tag step for a base44.app address only while page addresses are on, and the domain route otherwise", () => {

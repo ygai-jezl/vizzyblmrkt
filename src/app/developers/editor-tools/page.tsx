@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, P, Pairs, UL } from "@/components/developers/Doc";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
-import { SITES_GATE_ERRORS, SITES_TOOL_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
+import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
-import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
-import { SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
+import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { antigravityMcpLines } from "@/lib/work/keys/screenWords";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
@@ -31,7 +33,8 @@ const errorRow = (e: SitesErrorRow): [string, string, string] => [e.code, String
  * /developers/editor-tools (website builder slice 4, SITES_MCP_ENABLED): YouGrow's tools for a
  * person's own AI editor. The Sites MCP server, the YouGrow plugin for Antigravity, the key and what
  * it opens, every tool with its arguments from SITES_TOOLS, the kit, the errors and the limits.
- * Served and listed in llms.txt only while the switch is on.
+ * Served and listed in llms.txt only while the switch is on. With BASE44_MCP_ENABLED on, the
+ * Products tools for a Base44 key too (Work task 34).
  */
 export default function EditorToolsDocs() {
   if (!isSitesMcpEnabled()) notFound();
@@ -39,6 +42,8 @@ export default function EditorToolsDocs() {
   const sites = `${origin}/api/mcp/sites`;
   const reads = SITES_TOOLS.filter((t) => t.kind === "read");
   const writes = SITES_TOOLS.filter((t) => t.kind === "write");
+  const base44 = isBase44McpEnabled();
+  const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
   const config = JSON.stringify(
     {
       mcpServers: {
@@ -95,6 +100,12 @@ export default function EditorToolsDocs() {
           for Work&apos;s, or both. An Antigravity key starts with Sites only, and Work is a tick away. A key made before Sites opens
           Work only.
         </li>
+        {base44 ? (
+          <li>
+            A key made for Base44 opens <C>{WORK_KEY_PERMISSION_LABEL.sites}</C> and <C>{WORK_KEY_PERMISSION_LABEL.products}</C>, and
+            never Work. Products adds the tools for the brand&apos;s app built with Base44: see <a href="#products">Products</a>.
+          </li>
+        ) : null}
         <li>
           A sound key that doesn&apos;t open a server gets a quiet answer there, since one plugin connects both: <C>initialize</C>{" "}
           succeeds with the refusal as its instructions, <C>tools/list</C> is empty, and any <C>tools/call</C> answers an isError
@@ -126,7 +137,7 @@ export default function EditorToolsDocs() {
 
       <H2 id="kit">The kit</H2>
       <P>
-        <C>get_page_kit</C> gives the files that put the waitlist on a page, for <C>{PAGE_STACKS.join(", ")}</C>: the script, the
+        <C>get_page_kit</C> gives the files that put the waitlist on a page, for <C>{stacks.join(", ")}</C>: the script, the
         parts with the idea&apos;s page key, types for TypeScript, and the look&apos;s links once the brand picked one. If the idea has
         no page key yet, an admin&apos;s call makes one: {SITES_WRITE_WORDS.madeKey}
       </P>
@@ -135,13 +146,62 @@ export default function EditorToolsDocs() {
           <li key={r}>{r}</li>
         ))}
         <li>{SITES_WRITE_WORDS.reactKey}</li>
+        {base44 ? <li>{SITES_WRITE_WORDS.base44Kit}</li> : null}
       </UL>
+
+      {base44 ? (
+        <>
+          <H2 id="products">Products</H2>
+          <P>
+            A key made for Base44 opens Products: tools for the brand&apos;s app built with Base44, so Base44&apos;s AI can send the
+            app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Base44 it is a custom MCP server with
+            this server&apos;s address and the key. People make the key in the Base44 step of Connect a product; the steps are in{" "}
+            <Link href="/help/grow-your-base44-app">Grow your Base44 app</Link>.
+          </P>
+          <P>
+            For a key with Products, the instructions go on: &quot;{PRODUCTS_INSTRUCTIONS}&quot;
+          </P>
+          <Fields head={["Tool", "Kind", "What it does"]} rows={PRODUCTS_TOOLS.map((t) => [t.name, t.kind, t.description])} />
+          {PRODUCTS_TOOLS.map((t) => {
+            const rows = argRows(t);
+            return (
+              <div key={t.name}>
+                <H3>{t.name}</H3>
+                {rows.length ? <Fields head={["Argument", "Type", "What it takes"]} rows={rows} /> : <P>No arguments.</P>}
+              </div>
+            );
+          })}
+          <UL>
+            <li>The tools see the brand&apos;s apps built with Base44 that aren&apos;t revoked. With more than one, they ask which, by name.</li>
+            <li>{PRODUCTS_WORDS.secret}</li>
+            <li>
+              <C>check_connection</C> counts the people an app sent to {USERS_COUNTED}, and never lists anyone.
+            </li>
+            <li>
+              <C>propose_catalog</C> keeps the proposal for a person to review on the product&apos;s Learn from repo tab: nothing changes
+              until they add what they keep. A newer proposal replaces one no one has reviewed. It waits while YouGrow is learning the
+              app from its code, or that map waits for review.
+            </li>
+            <li>
+              An <C>X-Base44-App-Id</C> header, 24 hex characters, only helps choose among the brand&apos;s apps that already carry that
+              app id, and rules out an app that carries another. YouGrow never records it from a call: one key serves every app in a
+              Base44 workspace. It never decides what a key may do.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       <H2 id="errors">Errors</H2>
       <P>Before any tool runs, the server checks, in this order:</P>
       <Fields head={["Code", "Status", "Message"]} rows={SITES_GATE_ERRORS.map(errorRow)} />
       <P>Then a tool can refuse, as an isError result:</P>
-      <Fields head={["Code", "Status", "Message"]} rows={SITES_TOOL_ERRORS.map(errorRow)} />
+      <Fields head={["Code", "Status", "Message"]} rows={SITES_TOOL_ERRORS.filter((e) => base44 || e.code !== "base44_off").map(errorRow)} />
+      {base44 ? (
+        <>
+          <P>And a Products tool:</P>
+          <Fields head={["Code", "Status", "Message"]} rows={PRODUCTS_TOOL_ERRORS.map(errorRow)} />
+        </>
+      ) : null}
 
       <H2 id="limits">Limits</H2>
       <Pairs
@@ -150,6 +210,7 @@ export default function EditorToolsDocs() {
           ["Calls, shared with Work's server", `${LIMITS.callsMinute} a minute and ${n(LIMITS.callsHour)} an hour a key; ${n(LIMITS.callsOrganisationHour)} an hour an organisation`],
           ["Request body", `${n(LIMITS.bodyBytes / 1000)} KB`],
           ["connect_page", "the same checks a minute as Connect a page, and 50 pages an idea"],
+          ...(base44 ? [["propose_catalog", `${PROPOSALS_PER_DAY} proposals a day a brand, apart from Learn from repo's runs`] as [string, string]] : []),
         ]}
       />
       <P>No call runs an AI model, so the tools use no AI credits.</P>

@@ -14,7 +14,7 @@ import type { ConnectorFetchDeps } from "../safeFetch";
 export interface HookInput {
   manifest: ConnectorManifest;
   /** A brand's part names its source, so safe fetch counts it in its organisation connection's budget. */
-  connection: Pick<DataConnection, "id" | "tenantId" | "pausedAt" | "health" | "source">;
+  connection: Pick<DataConnection, "id" | "tenantId" | "pausedAt" | "health" | "source"> & { oauth?: Pick<NonNullable<DataConnection["oauth"]>, "accountIsNumber"> };
   /** The non secret account (a zone id, a site), or "" when a signed in connection has none picked yet. */
   account: string;
   /** The opened secret, used only for the call. */
@@ -30,9 +30,10 @@ export type HookFailure = { ok: false; code: ConnectorErrorCode; retryAfterSec: 
 
 /**
  * A verify hook's answer. An MCP connector's verify tool also names the account the key reads (and
- * its name, where it has one), since a pasted key has no account field (ADR-0019).
+ * its name, where it has one), since a pasted key has no account field (ADR-0019). accountIsNumber:
+ * an MCP sign in's accounts tool listed that account as a number, so calls fill it as one.
  */
-export type VerifyResult = { ok: true; account?: string; label?: string } | HookFailure;
+export type VerifyResult = { ok: true; account?: string; label?: string; accountIsNumber?: true } | HookFailure;
 
 /**
  * One live read, already checked against the manifest and the hard caps. It asks for either a

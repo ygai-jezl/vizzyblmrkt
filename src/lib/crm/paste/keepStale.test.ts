@@ -114,3 +114,74 @@ describe("the words after Add", () => {
     expect(addedLines({ added: { people: 1, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0, keep })).toContain(lines[1]);
   });
 });
+
+describe("messages the team recorded to the LinkedIn only person", () => {
+  const AT = "2026-11-03T18:00:00.000Z";
+  const message = (personId: string, at: string) => ({ tenantId: TENANT_ID, personId, direction: "out", channel: "linkedin", subject: "", body: "Hi Kim, a short note.", privacyLine: null, offered: null, drafted: false, edited: true, docId: null, n: null, source: "i_sent_it", at, by: "u_admin" });
+
+  it("follow the join, stay whole when the email person was new with nothing on record, and go with that person's erase", async () => {
+    const db = await world();
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_kimli00000000000001", message(kimLi(), AT));
+    expect(await add(db, await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000), T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([kimEmail()]);
+    expect((await forTenant(ctx, db).contacts.getById(kimEmail()))?.raiseMessages).toEqual({ since: AT, complete: true });
+    const { exportWholePerson } = await import("@/lib/audience/personExport");
+    const out = await exportWholePerson(ctx, kimEmail(), { db });
+    expect(out.found && (out.document.messages as unknown[]).length).toBe(1);
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    await processContactEraseJob(ctx, { id: "erase_1", payload: { contactId: kimEmail() } } as never, db);
+    expect(db.dump("person_messages")).toEqual([]);
+  });
+
+  it("make the email person's history not whole when the LinkedIn only person had an intro kept the old way, which comes along", async () => {
+    const db = await world();
+    const OLD = { channel: "linkedin", subject: "", body: "Hi Kim, an older note.", privacyLine: null, offered: null, drafted: false, edited: true, docId: null, n: null, at: "2026-10-01T09:00:00.000Z", by: "u_admin" };
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseIntro: { draft: null, sent: [OLD] } });
+    if (!(await add(db, await read(db, "Email,Name\nkim@example.com,Kim Sample", T0 + 2000), T0 + 2500)).ok) throw new Error("setup");
+    db.seed("contacts", kimEmail(), { ...(db.raw("contacts", kimEmail()) as object), raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_kimem00000000000001", message(kimEmail(), AT));
+    expect(await add(db, await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000), T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+    const kim = await forTenant(ctx, db).contacts.getById(kimEmail());
+    expect(kim?.raiseMessages).toEqual({ since: AT, complete: false });
+    expect(kim?.raiseIntro?.sent?.map((s) => s.body)).toEqual([OLD.body]);
+  });
+
+  it("are moved by the join itself, so an erase straight after leaves none behind", async () => {
+    const db = await world();
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_kimli00000000000001", message(kimLi(), AT));
+    if (!(await add(db, await read(db, "Email,Name\nkim@example.com,Kim Sample", T0 + 2000), T0 + 2500)).ok) throw new Error("setup");
+    const { joinIntoContact } = await import("@/lib/tenant");
+    expect(await joinIntoContact(ctx, { from: kimLi(), to: kimEmail() }, { db })).toMatchObject({ outcome: "joined" });
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([kimEmail()]);
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    await processContactEraseJob(ctx, { id: "erase_1", payload: { contactId: kimEmail() } } as never, db);
+    expect(db.dump("person_messages")).toEqual([]);
+  });
+
+  it("all follow the join when there are more than the join and one sweep move", async () => {
+    const db = await world();
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseMessages: { since: AT, complete: true } });
+    const { MESSAGES_MOVED_AT_ONCE } = await import("@/lib/tenant/personMessages");
+    const many = MESSAGES_MOVED_AT_ONCE * 4 + 1;
+    for (let i = 0; i < many; i += 1) db.seed("person_messages", `pm_kimli${String(i).padStart(13, "0")}`, message(kimLi(), AT));
+    expect(await add(db, await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000), T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(db.dump("person_messages").filter((m) => m.personId !== kimEmail())).toEqual([]);
+    expect(db.dump("person_messages")).toHaveLength(many);
+  }, 60_000);
+
+  it("keep a whole history whole only when both people's were, from the earlier start", async () => {
+    const db = await world();
+    const EARLIER = "2026-11-01T09:00:00.000Z";
+    db.seed("contacts", kimLi(), { ...(db.raw("contacts", kimLi()) as object), raiseMessages: { since: EARLIER, complete: true } });
+    db.seed("person_messages", "pm_kimli00000000000001", message(kimLi(), EARLIER));
+    // Kim by email already, with a whole history of their own.
+    if (!(await add(db, await read(db, "Email,Name\nkim@example.com,Kim Sample", T0 + 2000), T0 + 2500)).ok) throw new Error("setup");
+    db.seed("contacts", kimEmail(), { ...(db.raw("contacts", kimEmail()) as object), raiseMessages: { since: AT, complete: true } });
+    db.seed("person_messages", "pm_kimem00000000000001", message(kimEmail(), AT));
+    expect(await add(db, await read(db, `Email,Name,LinkedIn\nkim@example.com,Kim Sample,${URL}`, T0 + 3000), T0 + 4000)).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([kimEmail(), kimEmail()]);
+    expect((await forTenant(ctx, db).contacts.getById(kimEmail()))?.raiseMessages).toEqual({ since: EARLIER, complete: true });
+  });
+});

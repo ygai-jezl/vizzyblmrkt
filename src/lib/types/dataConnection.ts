@@ -20,7 +20,12 @@ export const DATA_CONNECTION_ID_RE = /^dcn_[a-z2-7]{20}$/;
  */
 export const ORGANISATION_CONNECTION_ID_RE = /^ocn_[a-z2-7]{20}$/;
 
-export const DATA_CONNECTION_METHODS = ["token_fields", "oauth_pkce", "share_access"] as const;
+/**
+ * How a connection signed in: a pasted token or MCP key (token_fields), Sign in with Google
+ * (oauth_pkce), shared access (share_access), or a sign in to a vendor's MCP server with OAuth
+ * (mcp_oauth, ADR-0046), which keeps its server and client in `oauth`.
+ */
+export const DATA_CONNECTION_METHODS = ["token_fields", "oauth_pkce", "share_access", "mcp_oauth"] as const;
 export type DataConnectionMethod = (typeof DATA_CONNECTION_METHODS)[number];
 
 /**
@@ -190,6 +195,37 @@ export const ConnectionSourceSchema = z
   .strict();
 export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
 
+/** The longest address an MCP sign in's grant keeps, and the longest client id: discovery and the start refuse longer ones. */
+export const GRANT_URL_MAX = 500;
+export const GRANT_CLIENT_ID_MAX = 1000;
+
+/**
+ * How a connection signed in to an MCP server with OAuth (ADR-0046) refreshes and revokes: the
+ * authorization server found when it signed in (its issuer, compared exactly, and its token and
+ * revocation endpoints), the client YouGrow signed in as (registered ahead, a client metadata
+ * document, or registered on the spot) and how that client proves itself, the MCP server the
+ * tokens are for (the resource), the connector's own redirect address the sign in used, and
+ * whether the server said it always names itself on the way back (RFC 9207 `iss`). None of it is
+ * secret: the tokens are sealed in `secrets`, and a registered client's secret stays in the
+ * deployment's Secret Manager.
+ */
+export const McpOAuthGrantSchema = z
+  .object({
+    issuer: z.string().url().max(GRANT_URL_MAX),
+    tokenEndpoint: z.string().url().max(GRANT_URL_MAX),
+    revocationEndpoint: z.string().url().max(GRANT_URL_MAX).nullable(),
+    clientId: z.string().min(1).max(GRANT_CLIENT_ID_MAX),
+    client: z.enum(["registered", "cimd", "dcr"]),
+    auth: z.enum(["none", "client_secret_post", "client_secret_basic"]),
+    resource: z.string().url().max(GRANT_URL_MAX),
+    redirectUri: z.string().url().max(GRANT_URL_MAX),
+    issRequired: z.boolean(),
+    /** The account picked was a number in the accounts tool's answer, so each call fills it as a number. */
+    accountIsNumber: z.literal(true).optional(),
+  })
+  .strict();
+export type McpOAuthGrant = z.infer<typeof McpOAuthGrantSchema>;
+
 export const DataConnectionSchema = z.object({
   id: z.string().regex(DATA_CONNECTION_ID_RE),
   tenantId: z.string(),
@@ -220,6 +256,8 @@ export const DataConnectionSchema = z.object({
   refresh: RefreshLeaseSchema.optional(),
   /** A shared connection's Google address. Unset for the other methods. It holds no secret. */
   serviceAccount: ServiceAccountSchema.nullable().optional(),
+  /** An MCP server's OAuth sign in (ADR-0046): where it refreshes and revokes. Unset for the other methods. */
+  oauth: McpOAuthGrantSchema.optional(),
   health: ConnectionHealthSchema,
   /** Set while an admin has paused it. */
   pausedAt: z.string().nullable(),
@@ -292,6 +330,8 @@ export interface DataConnectionState {
   organisationId?: string | null;
   /** The organisation's connection being signed in again (`ocn_`), or null. */
   sourceId?: string | null;
+  /** For a sign in to an MCP server (ADR-0046): the server, issuer and client found when it started. */
+  oauth?: McpOAuthGrant;
   createdAt: string;
   expiresAt: string;
   usedAt: string | null;

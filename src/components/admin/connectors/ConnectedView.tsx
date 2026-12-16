@@ -29,6 +29,9 @@ import {
   PART_COPY,
   accountIsConnector,
   accountWords,
+  changeWords,
+  chooseWords,
+  picksWhatItReads,
   activityOf,
   bannerWords,
   collectedCell,
@@ -334,7 +337,7 @@ export function ConnectionRow({
             ) : null}
             {c.label !== c.connectorName ? <span className={`block ${HINT}`}>{c.label}</span> : null}
             {/* A files connection's account is a Google id; its label already names the Google address. */}
-            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
+            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account, c.accountNoun) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account, c.accountNoun)}</span> : null}
           </span>
         </span>
       </td>
@@ -392,15 +395,15 @@ function ReconnectAction({ c, busy, onReconnect, onCheckAccess }: { c: Connectio
   if (c.needsAccount) {
     return (
       <Link href={pickPath(c.connectorId, c.id)} className={BUTTON_PRIMARY}>
-        Choose a property
+        {chooseWords(c.accountNoun)}
       </Link>
     );
   }
   const method = c.details?.method;
-  if (method === "oauth_pkce") {
+  if (method === "oauth_pkce" || method === "mcp_oauth") {
     return (
       <button type="button" className={BUTTON_PRIMARY} disabled={busy !== null} onClick={() => onReconnect(c)}>
-        {busy === `reconnect:${c.id}` ? "Opening Google…" : CONNECTED_COPY.reconnect}
+        {busy === `reconnect:${c.id}` ? (method === "mcp_oauth" ? "Opening…" : "Opening Google…") : CONNECTED_COPY.reconnect}
       </button>
     );
   }
@@ -507,7 +510,8 @@ function ManageCard({
   // A files connection names its Google account at sign in: no property to pick, no readers to
   // choose, and Google's Picker to try instead.
   const files = c.gives === "files";
-  const picks = !part && !files && (c.details?.method === "oauth_pkce" || c.details?.method === "share_access");
+  // An MCP sign in only when its connector picks one of several accounts (hooks.accounts): one that names its own has nothing to change.
+  const picks = picksWhatItReads(c);
   const any = busy !== null;
   const lines = collect && acts ? collectedLines(c, { planning, chat }) : [];
   const region = part ? partRegionWords(c) : null;
@@ -519,7 +523,7 @@ function ManageCard({
         <Tile c={c} />
         <span>
           {c.connectorName}
-          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
+          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("", c.accountNoun)}`}
         </span>
         {c.connectorBeta ? <BetaTag /> : null}
       </h3>
@@ -590,7 +594,7 @@ function ManageCard({
               </button>
               {picks ? (
                 <Link href={pickPath(c.connectorId, c.id)} className={BUTTON}>
-                  {c.needsAccount ? "Choose a property" : "Change property"}
+                  {c.needsAccount ? chooseWords(c.accountNoun) : changeWords(c.accountNoun)}
                 </Link>
               ) : null}
             </>

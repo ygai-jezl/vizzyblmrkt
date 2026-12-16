@@ -4,6 +4,109 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0046 · Signing in to a vendor's MCP server with OAuth: discovery, our own client, refresh and revoke (2026-12-15)
+
+**Status:** accepted, behind `CONNECTOR_MCP_OAUTH_ENABLED` (off). No connector uses it yet.
+
+**Context.** ADR-0019 connects a vendor's own MCP server with a pasted key. Some vendors only offer a
+sign in. The MCP specification says how: the server's protected resource metadata (RFC 9728) names
+its authorization server, whose metadata (RFC 8414) names the endpoints, and a client signs in with
+PKCE. A client also needs an id at that server, and a copy of YouGrow can't register with every
+vendor by hand.
+
+**Decision.**
+
+1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, issuer, client?,
+   accounts?, remove }`. Each scope has a shares line. `issuer` pins the vendor's authorization
+   server and is required: discovery that finds another is refused, so a catalogue MCP server can't
+   send its sign in on to another vendor's authorization server. `client` names the environment variables of a client
+   registered ahead, named for the connector (`CONNECTOR_<ID>_OAUTH_CLIENT_ID` and `_SECRET`; the
+   secret stays in the deployment's Secret Manager), and the issuer it was registered with: it is
+   used only when discovery finds that issuer, and otherwise the sign in doesn't start. `accounts` names the tool
+   that lists the accounts a sign in can read. `remove` says how to remove YouGrow at the vendor. The
+   method is ready only with the switch on and a sign in address (`CONNECTORS_OAUTH_ORIGIN`, or the
+   request's own outside production).
+2. Discovery (`src/lib/connectors/oauth/discovery.ts`): the 401's `resource_metadata` pointer, then
+   the well-known addresses, all on the MCP server's own origin; then the issuer's metadata. The
+   issuer in the metadata must equal the one named, character for character. PKCE S256 must be
+   listed. Whether the server always names itself on the way back
+   (`authorization_response_iss_parameter_supported`) is kept with the sign in. Every request (`oauth/http.ts`) is https on 443, through `src/lib/security/ssrf.ts`
+   (public addresses only, checked at connect time), with no redirects, a timeout and a byte cap.
+3. The client, in order (`oauth/clients.ts`): registered ahead when its id is set; else a client
+   metadata document when the server takes one, served by each copy at
+   `/api/connectors/oauth/client/<connector>` from its configured origin, one per connector; else
+   registration on the spot, kept in
+   the control database (`connector_oauth_clients`) once per connector, issuer and redirect address
+   for every brand, never once per sign in, and registered again after 90 days or when the server's
+   token endpoint says it no longer knows it (on the code swap or a refresh). An `error` on the way
+   back never forgets it: a server must not send people back for a client it doesn't know, and
+   anyone can type that address, so it would let one brand's admin make the copy register again and
+   again. A brand starts at most 5 sign ins a minute and 30 an hour (`MCP_SIGN_IN_LIMIT`). The last
+   two are public clients with PKCE S256: no new key. Every client is named for its connector
+   ("YouGrow for Acme"), in the document and in registration, so a vendor's consent screen says
+   which connector a sign in is for.
+4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
+   state, the browser cookie, the single use state record and PKCE, with one change: the vendor is
+   sent only the attempt's random nonce as `state`, and the signed state (which carries the brand
+   and the admin) rides in this attempt's own cookie, named from the nonce and sent only to its
+   connector's callback, beside the PKCE verifier, so no brand id or admin id reaches a vendor. The
+   signed state carries its purpose (`k: "mcp"`), which the finish requires, so a state signed for
+   another flow is refused. Google's flow is unchanged. The state record also keeps
+   what discovery found and the redirect address it used, so the code is swapped only at the token
+   endpoint the sign in started with, with that same redirect address. Against a mix-up (a hostile
+   server for one connector sending the person on to an honest vendor's server, hoping that
+   vendor's code comes back to its own sign in), each connector has its own callback,
+   `/api/admin/connectors/mcp-callback/<connector>`, with the cookie's path scoped to it, and its own
+   client metadata document listing only that address, so the honest vendor refuses to send a code
+   anywhere else; a code that comes back to another connector's address than the state names is
+   refused before the state is claimed. An `iss` on the way back must match (RFC 9207), and a server
+   that said it always sends one must have. A client registered ahead lists its connector's own
+   callback. Every token request names the resource (RFC 8707). The scopes asked for must be
+   granted (a wider grant is kept, and its extra scope names logged) and a refresh token must come
+   back. The connection is stored with its own method,
+   `mcp_oauth`, its tokens sealed with the brand, connection and slot bound in, and its server and
+   client in `oauth` (no secret).
+5. A sign in that can read several accounts takes the only one listed, or waits on the picker; the
+   account is pinned to the connection and filled into every call as `account`, as a number when
+   the accounts tool listed it as one. The manifest makes sure of it: every stream's call must fill
+   `account`, and such a connector has no detail calls and no `verify.currency`, which name no
+   account and would read the vendor's default one. The screens call an account by the manifest's
+   `accounts.noun` (a company, say), never Google's site or property, and offer the picker only to
+   a connector that lists accounts.
+6. The token keeper refreshes any issuer through a `Refresher`: Google's, or the connection's own
+   token endpoint. A refresh the server refuses with `invalid_grant`, `invalid_scope` or
+   `invalid_target`, or with `invalid_client` or `unauthorized_client` (the client unknown, which
+   also forgets a client registered on the spot), marks it broken with `signin_again`, whose words
+   end "Sign in again to fix it"; anything else, a bare 401 included, is soft. When the MCP server
+   refuses a token before it runs out, it is refreshed at once and the call made once more. A
+   rotated refresh token is saved again, then alone, if the first save fails. A token with no
+   `expires_in` counts as 15 minutes. A connection that signed in as a client registered ahead
+   which this copy no longer has set (its id rotated or removed, or registered with another
+   issuer) shows Sign in again; the same client with its secret missing is this copy's setup
+   (`oauth_unconfigured`).
+7. Disconnect revokes the refresh token at the server's revocation endpoint when it lists one
+   (RFC 7009), whatever the switch says now (it only calls the endpoint the sign in kept); otherwise,
+   or when that fails, its words are the manifest's `remove`, pressed again too. The operator purge
+   revokes the same way. Tokens a refused sign in throws away after the swap (scope, no refresh
+   token, the first check, the account taken, the save) are revoked too, and so is an old sign in's
+   refresh token after a sign in again for another client or server. None of these revokes while
+   this brand keeps another connection to the same connector signed in as the same client at the
+   same server (`sameGrantKept`), nor when that check fails: a vendor that ends a whole grant on
+   revoke could end that one too. Every connection of one connector signs in as the same client, so
+   this skips the revoke even when two people used different logins at the vendor; that grant then
+   stays until it is removed there. Disconnect says the access wasn't ended and why (another
+   connection, or a check that failed), and gives the manifest's `remove` steps; it promises
+   nothing about a later Disconnect. A purge of that one connection says the same in its report. A
+   purge of the whole brand, where every connection goes, revokes each one, with the tokens its
+   record holds when it is stopped. A vendor may end a person's sign in in every brand when one
+   brand disconnects, if they used the same login at the vendor there.
+
+**Consequences.** One more connection method and one control database collection. Whether revoking
+one brand's grant also ends another brand's sign in to the same vendor account is the vendor's
+choice, as with Google: RFC 7009 asks only that the grant's own tokens end. A vendor that gives
+public clients no refresh token can't be connected this way yet. Local runs reach no vendor; the
+tests use the made-up server in `src/lib/connectors/testing/oauthServer.ts`.
+
 ## ADR-0045 · What went in: the ids each Vizzy answer and article draft read, kept in the brand's region, with only hashes on Vizzy's stamp (piece 15) (2026-12-11)
 
 Context: Vizzy's stamp (ADR-0037) says which Vizzy answered a turn, and the test set (ADR-0044)

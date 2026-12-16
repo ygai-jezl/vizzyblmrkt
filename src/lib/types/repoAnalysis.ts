@@ -39,6 +39,11 @@ export interface RepoAnalysis {
   connectionId: string;
   productName: string;
   repos: AnalysisRepo[];
+  /**
+   * Who made the map when it wasn't Learn from repo: "base44" when Base44's AI proposed it through
+   * propose_catalog (Work task 34). It has no repos and no evidence, and waits for a person the same way.
+   */
+  source?: "base44";
   status: RepoAnalysisStatus;
   /** Written by the Job; re-validated by the app before use. */
   map?: ProductMap | null;

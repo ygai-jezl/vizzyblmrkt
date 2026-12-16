@@ -8,7 +8,7 @@ import { countsAsFailure, isCallPaused } from "../health";
 import { collectedStream, type ConnectorManifest } from "../manifest";
 import { todayIn } from "../period";
 import { getConnector, knownConnector } from "../registry";
-import { codeFor, connectionToken, outcomePlan, SYSTEM, type ServiceDeps } from "../service";
+import { codeFor, connectionToken, forcedMcpToken, outcomePlan, SYSTEM, type ServiceDeps } from "../service";
 import { holdSource, partFailure, sourceHeldUntil } from "../sources";
 import { rollConnection } from "../rollups";
 import { dropAgedDay, writeDayDoc } from "../snapshots";
@@ -196,10 +196,19 @@ export async function collectConnection(ctx: TenantContext, id: string, opts: { 
     const t = clock();
     return opts.deadlineMs - t >= MIN_START_MS && leaseEnds - t >= MIN_START_MS;
   };
-  const r = await hook(
-    { manifest, connection: conn, account: conn.account, token: token.token, ask: { stream, cursor: cursorOf(start), now, canStart } },
-    deps,
-  );
+  const collectWith = (t: string) => hook({ manifest, connection: conn, account: conn.account, token: t, ask: { stream, cursor: cursorOf(start), now, canStart } }, deps);
+  let r = await collectWith(token.token);
+  // An MCP server's sign in whose token was refused: refreshed at once and tried once more (ADR-0046).
+  // A forced refresh that failed was written on the connection by the keeper already.
+  let keeperRecorded = false;
+  if (r.failure?.code === "token_refused" && !r.days.length) {
+    const fresh = await forcedMcpToken(ctx, conn, manifest, "system", deps);
+    if (fresh?.ok) r = await collectWith(fresh.token);
+    else if (fresh) {
+      r = { ...r, failure: { ok: false, code: fresh.code, retryAfterSec: fresh.retryAfterSec } };
+      keeperRecorded = fresh.recorded;
+    }
+  }
 
   // 4. The days, each grouping a whole doc; a new day also drops the day 90 days before it.
   const written: Array<{ day: string; by: string; seen: number; kept: number; more: boolean }> = [];
@@ -261,7 +270,9 @@ export async function collectConnection(ctx: TenantContext, id: string, opts: { 
   await release(ctx, id, leaseId, owner.gen, deps, (cur, c) => {
     const o =
       failure && failure.code !== "rate_limited" && failure.code !== "busy"
-        ? outcomePlan(cur, failure, SYSTEM, now, null)
+        ? keeperRecorded
+          ? null
+          : outcomePlan(cur, failure, SYSTEM, now, null)
         : worked || noData
           ? outcomePlan(cur, { ok: true }, SYSTEM, now, landed.length ? "collected" : null)
           : null;

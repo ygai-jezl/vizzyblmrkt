@@ -5,6 +5,9 @@
  * Pure: plain strings, so the developer page and the help page can quote them.
  */
 
+import { BASE44_SECRET } from "@/lib/connect/base44Code";
+import { PAGE_ADDRESS_WORDS } from "../words";
+
 /** What the server tells an AI editor when it connects. */
 export const SITES_INSTRUCTIONS =
   "YouGrow's Sites tools, for the one brand this key was made in. Read the brand (get_brand), its look (get_look) and its ideas (list_ideas, get_idea), " +
@@ -42,12 +45,44 @@ export const SITES_WRITE_WORDS = {
   adminConnect: "Only an admin can connect a page. Ask an admin to connect it on the idea's Page & widget tab.",
   madeKey: "Made the idea's page key. It's public, not a secret: it goes in the page as it is.",
   reactKey: "React keeps key for itself, so the parts take the page key as page-key.",
+  base44Off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so there's no Base44 kit. The react kit works in a Base44 app too.",
+  base44Kit: "A Base44 app is React: the script goes in index.html once, next to Base44's own scripts, and the waitlist part goes in any page or component.",
+  base44Tag: `A base44.app address can't take DNS records, so a tag proves it. An admin adds the address on the idea's Page & widget tab, under ${PAGE_ADDRESS_WORDS.title}. Put its tag in the head of index.html, publish, then the admin presses ${PAGE_ADDRESS_WORDS.check}. Leave the tag in place: it's checked once a week.`,
+  base44Domain: "A base44.app address can't take DNS records, so the waitlist takes sign ups only on a domain of the app's own: connect one in Base44, then verify it in YouGrow.",
   rules: [
     "Put the waitlist on the page with these parts only: never build a sign up form of your own, and never post to YouGrow yourself.",
     "Never put an email address, a phone number or anyone's name in the page.",
     "Keep the page key as it is. It's public and works only on the brand's verified sites.",
     "Load the script once a page, and style the parts with the --yg- CSS variables, never by reaching inside them.",
   ],
+} as const;
+
+/** What the server adds to its instructions for a key with Products ticked (Work task 34). */
+export const PRODUCTS_INSTRUCTIONS =
+  "This key also opens Products, for the brand's app built with Base44: get_connect_kit gives the backend function that sends the app's sign ups to YouGrow, and the name of the secret it needs, and check_connection says whether they arrive. " +
+  `Ask the person for ${BASE44_SECRET} with a Set secrets request, never in the chat, and never put it in page code, a log or a reply.`;
+
+/** What the Products tools say (Work task 34, BASE44_MCP_ENABLED): a Base44 app's connection, for Base44's AI. */
+export const PRODUCTS_WORDS = {
+  noProducts: "This key doesn't open Products. An admin makes a key for Base44 on Work keys, with Products ticked.",
+  noApp: "This brand has no product built with Base44 yet. An admin connects the app in Connect a product, and picks Base44 when asked how it's built.",
+  whichApp: "This brand has more than one app built with Base44. Ask the person which one, then call again with its id. Its apps:",
+  sameName: "More than one of this brand's apps has that name, such as a staging and a production copy. Ask the person which one, then call again with its id:",
+  appMissing: "This brand has no app built with Base44 by that name or id. Its apps:",
+  secret: `The secret is never sent here. Ask the person for ${BASE44_SECRET} with a Set secrets request, and never in the chat. YouGrow showed it once, when the product was connected; if it's lost, an admin makes a new one with Rotate secret on the product's Settings tab, then the person enters the new one.`,
+  kitNext: "Once the app is published and a test account has signed in, call check_connection to see whether the sign up reached YouGrow.",
+  noSignUp: "No sign up has reached YouGrow from this app yet. Publish the app, sign in with a test account, then check again in a minute.",
+  signUpSeen: "Sign ups reach YouGrow from this app.",
+  waitlistLive: "The waitlist is on a live page.",
+  waitlistNotYet: "The waitlist isn't on a live page yet. Connect the page with connect_page once it's published.",
+  adminPropose: "Only an admin can propose the catalog. Ask an admin to run this with their own key, or to add the steps on the product's Catalog tab.",
+  proposed: "Proposed. Nothing changes until a person reviews it on the product's Learn from repo tab and adds what they keep to the catalog.",
+  replaced: "It replaces the proposal that was waiting, which no one had reviewed.",
+  nothingProposed: "Propose at least one step or fact.",
+  duplicateId: "Two steps, or two facts, have the same id. Give each its own.",
+  dailyCap: "This brand has had 5 proposals from Base44's AI today, the most YouGrow takes in a day. Propose again tomorrow.",
+  learning: "YouGrow is learning this app from its code right now. Propose again once that's done.",
+  codeMapWaiting: "A map YouGrow learned from this app's code is waiting for review on the product's Learn from repo tab. Ask the person to review it first, then propose again.",
 } as const;
 
 /** What any Sites tool can answer when the call itself goes wrong. */

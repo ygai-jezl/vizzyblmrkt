@@ -18,7 +18,7 @@ import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, 
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
-import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
+import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
@@ -244,6 +244,11 @@ vi.hoisted(() => {
   process.env.ROOM_CHAT_ENABLED ??= "true";
   // Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED): its section and the message it quotes on the data room page.
   process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
+  // Who opened the room's Papermark links (RAISE_ROOM_VIEWS_ENABLED, with Papermark and MCP connectors): the data room's
+  // section, its lines and messages, Connected data's Papermark section, and the line on Send the room that links to it.
+  process.env.CONNECTOR_PAPERMARK_ENABLED ??= "true";
+  process.env.CONNECTOR_MCP_ENABLED ??= "true";
+  process.env.RAISE_ROOM_VIEWS_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
   // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED, with Google Drive and Slides): the
@@ -255,6 +260,8 @@ vi.hoisted(() => {
   // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
   process.env.API_V2_ENABLED = "true";
   process.env.BASE44_CONNECT_ENABLED = "true";
+  // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
+  process.env.BASE44_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
@@ -367,6 +374,10 @@ function isAppMessage(message: string): boolean {
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
   // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
+  // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
+  if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
+  if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
+  if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   return allConnectors().some((m) =>
     [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
   );
@@ -2454,8 +2465,9 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    // Antigravity's lines are on Build your page in Antigravity: Work keys links there (slice 4).
-    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity")) {
+    // Antigravity's lines are on Build your page in Antigravity, and Base44's settings on Grow your
+    // Base44 app: Work keys links to each (slice 4, Work task 34).
+    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity" && a !== "base44")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);
       expect(text, app).toContain(l.lines.join("\n"));

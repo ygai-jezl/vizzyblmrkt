@@ -12,12 +12,12 @@ import { clearFollowUpsAfterWrite } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isRaiseRoomLinksEnabled, isRoomDriveEnabled } from "./flags";
+import { isRaiseRoomLinksEnabled, isRoomDriveEnabled, isRoomViewsPeopleEnabled } from "./flags";
 import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
 import { isRoomChatEnabled } from "./chat/flags";
 import { eraseRoomQuestions } from "./chat/store";
 import { readRoom } from "./store";
-import { ROOM_PERSON_ID, readyForInvestors, roomView } from "./types";
+import { ROOM_PERSON_ID, openedBy, readyForInvestors, roomView, type RoomOpened } from "./types";
 
 /**
  * Send the room on a person (RAISE_ROOM_LINKS_ENABLED), for admins of a brand with the Raise kit:
@@ -155,7 +155,17 @@ export interface RoomSendContext {
   setUp: boolean;
   /** Ask the room is on in this copy (ROOM_CHAT_ENABLED): switching the link off can delete their questions too. */
   askOn: boolean;
+  /**
+   * The room's Papermark items this person opened, newest first, as the last check kept them: only
+   * while RAISE_ROOM_VIEWS_ENABLED and CONNECTOR_PERSONAL_DATA_ENABLED are both on, else empty.
+   */
+  opened: RoomOpened[];
+  /** When the panel was built, so "2 days ago" reads the same on the server and in the browser. */
+  now: string;
 }
+
+/** The items a person opened (in types.ts, so a person's export reads them the same way). A link to one document inside a data room names no one. */
+export { openedBy, type RoomOpened } from "./types";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
@@ -172,7 +182,8 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
   const shared = rf.byPreset["raise.room_shared"];
   // As the investor's page will say it: with Drive on, a Ready item whose file Drive last said is
   // in the trash or gone is still on its way, in the note's list and in the panel's count beside it.
-  const view = roomView(room, undefined, { files: isRoomDriveEnabled() });
+  const views = isRoomViewsPeopleEnabled();
+  const view = roomView(room, undefined, { files: isRoomDriveEnabled(), views, people: views });
   const counted = view.items.filter((i) => i.status !== "not_needed");
   const link = links[personId];
   // A routing row lost to a failed write comes back as the panel opens, so the link it shows works.
@@ -189,5 +200,7 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
     roomShared: shared ? str(values[shared.key]) : null,
     setUp: !!shared && shared.type === "date" && !!rf.byPreset["raise.last_touch"],
     askOn: isRoomChatEnabled(),
+    opened: views ? openedBy(view, personId) : [],
+    now: (deps.now ?? (() => new Date()))().toISOString(),
   };
 }

@@ -1,16 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import { isBrandMapImportEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskEnabled, isBrandMapSituationsEnabled } from "./flags";
 
 afterEach(() => vi.unstubAllEnvs());
-
-/** The value apphosting.yaml (the public base) gives a variable, or null when it isn't there. */
-function valueIn(file: string, variable: string): string | null {
-  const text = readFileSync(join(process.cwd(), file), "utf8");
-  const m = new RegExp(`- variable: ${variable}\\n\\s+value: "([^"]*)"`).exec(text);
-  return m ? m[1]! : null;
-}
 
 describe("the brand map's switches for size, buying situations and research from a PDF", () => {
   it("each needs the map, and situations and imports need the map at any size", () => {
@@ -24,9 +16,9 @@ describe("the brand map's switches for size, buying situations and research from
     expect([isBrandMapScaleEnabled(), isBrandMapSituationsEnabled(), isBrandMapImportEnabled()]).toEqual([false, false, false]);
   });
 
-  it("are listed off in the public apphosting.yaml, like every switch", () => {
+  it("are in the switch list, off until a deployment turns them on, like every switch", () => {
     for (const v of ["BRAND_MAP_SCALE_ENABLED", "BRAND_MAP_SITUATIONS_ENABLED", "BRAND_MAP_IMPORT_ENABLED"]) {
-      expect(valueIn("apphosting.yaml", v), v).toBe("false");
+      expect(SWITCH_NAMES, v).toContain(v);
     }
   });
 });
@@ -48,9 +40,9 @@ describe("the switch for finding what people in one buying situation ask", () =>
     expect(isBrandMapSituationAskEnabled()).toBe(false);
   });
 
-  it("is listed off in the public apphosting.yaml, with its help page twin", () => {
+  it("is in the switch list with its help page twin, off until a deployment turns it on", () => {
     for (const v of ["BRAND_MAP_SITUATION_ASK_ENABLED", "NEXT_PUBLIC_BRAND_MAP_SITUATION_ASK_ENABLED"]) {
-      expect(valueIn("apphosting.yaml", v), v).toBe("false");
+      expect(SWITCH_NAMES, v).toContain(v);
     }
   });
 });

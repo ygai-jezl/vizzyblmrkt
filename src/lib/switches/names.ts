@@ -1,7 +1,15 @@
 import list from "./switches.json";
 
-/**
- * The name of every feature switch the code reads, from the switch list (switches.json). Only these
- * can be turned on through SWITCHES_ON (expand.mjs). Server only: the list is about 100 KB.
- */
-export const SWITCH_NAMES: readonly string[] = list.switches.map((s) => s.name);
+/** One switch in the switch list (ADR-0047): its name, its group, when it was added and what it turns on. */
+export interface ListedSwitch {
+  name: string;
+  group: string;
+  added: string;
+  what: string;
+}
+
+/** Every feature switch the code reads, in the switch list's order. */
+export const SWITCH_LIST: readonly ListedSwitch[] = list.switches;
+
+/** The switch list's names. */
+export const SWITCH_NAMES: readonly string[] = SWITCH_LIST.map((s) => s.name);

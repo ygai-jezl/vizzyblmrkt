@@ -79,7 +79,7 @@ describe("the work-a-task skill", () => {
   });
 
   it("adds this repo's own habits to them", () => {
-    for (const words of ["`dev`", "`feat/work-76-short-name`", "`build-a-feature`", "`add-a-switch`", "`check-my-change`", "`.github/pull_request_template.md`", "`Work task: 76`", "`src/lib/loops/registry.ts`", "`apphosting.yaml`", "switch off in production", "Ask your person before you push"]) {
+    for (const words of ["`dev`", "`feat/work-76-short-name`", "`build-a-feature`", "`add-a-switch`", "`check-my-change`", "`.github/pull_request_template.md`", "`Work task: 76`", "`src/lib/loops/registry.ts`", "`src/lib/switches/switches.json`", "switch off in production", "Ask your person before you push"]) {
       expect(body, words).toContain(words);
     }
   });

@@ -2,7 +2,7 @@ import { isBrandStrategyEnabled } from "@/lib/brandStrategy/flags";
 
 /**
  * Switches for the content strategy (Brand › Brand map › Strategy › Content plan). Each is off
- * unless "true": listed "false" in apphosting.yaml and turned on per deployment. Server switches:
+ * unless "true": in the switch list and turned on per deployment. Server switches:
  * the page passes what is on to its client components. Off: nothing reads or writes a content
  * plan, and Next up, the autopilot and the writer work exactly as before.
  */

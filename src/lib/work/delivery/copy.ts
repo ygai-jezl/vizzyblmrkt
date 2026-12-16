@@ -8,7 +8,7 @@ import { COPY_FROM, COPY_SWITCH_KEEP_MS, MAX_COPY_SWITCHES, type CopySwitch, typ
  * bundle that reads them, so no client module may import this file (clientImports.test.ts walks
  * every "use client" module's imports to check).
  *
- * A switch is read by name only when the build's own apphosting.yaml lists it (BUILD_SWITCHES), so
+ * A switch is read by name only when the build's own switch list names it (BUILD_SWITCHES), so
  * a name a task gives, such as a secret's, is never looked up: it reads not_here. The copy keeps a
  * name its build doesn't list as not here (null), so a build that adds or drops a switch counts it
  * on two readings, as the commit it comes with. It keeps only names that tasks whose pull request in
@@ -25,7 +25,7 @@ export interface BuildFacts {
   repo: string | null;
   branch: string | null;
   from: CopyFrom;
-  /** The switches the build's apphosting.yaml lists. */
+  /** The switches the build's switch list names (src/lib/switches/switches.json). */
   switches: ReadonlySet<string>;
 }
 
@@ -117,7 +117,7 @@ export type EnvReader = (name: string) => string | undefined;
 const processEnv: EnvReader = (name) => process.env[name];
 
 /**
- * One switch here: on or off when the build's apphosting.yaml lists it, and not_here for any other
+ * One switch here: on or off when the build's switch list names it, and not_here for any other
  * name, without reading it.
  */
 export function switchReading(name: string, readEnv: EnvReader = processEnv, facts: BuildFacts = buildFacts()): SwitchState {

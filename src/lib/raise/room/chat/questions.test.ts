@@ -7,7 +7,6 @@ import { getAgentAction } from "@/lib/ontology/agentActions";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { addFaqQuestions, answerFaqQuestion, FAQ_LIMITS, FAQ_QUESTION_ID, readFaq, removeFaqQuestion } from "@/lib/raise/said/faq";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
-import { CAP_TABLE_ANSWER } from "@/lib/raise/said/faqApi";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -499,9 +498,6 @@ describe("Vizzy", () => {
     const [entry] = await readFaq(ACME, db);
     await answerFaqQuestion(ACME, { id: entry!.id, answer: "61 clinics pay today.", by: "usr_admin" }, { db, now: NOW });
     expect((await draft("No, 61 clinics pay today.")).status).toBe(200);
-    // Never a cap table figure, even one the FAQ shows.
-    await answerFaqQuestion(ACME, { id: entry!.id, answer: "61 clinics pay today, and the option pool is 61 shares.", by: "usr_admin" }, { db, now: NOW });
-    expect(await draft("The option pool is 61 shares.")).toEqual({ status: 400, body: { error: "figures", issues: [CAP_TABLE_ANSWER("option pool")] } });
   });
 });
 

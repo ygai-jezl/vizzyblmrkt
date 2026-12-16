@@ -15,7 +15,7 @@ const { CHANGE_WARNINGS } = await import("./words");
 const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
-const { listRaiseDocs, readRaiseDoc } = await import("./store");
+const { readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { ACME, FERNHILL, NOW, weeksOf } = await import("./testing/fixtures");
 type DeckSlide = import("./types").Slide;
@@ -85,21 +85,6 @@ describe("drafting a deck", () => {
     expect(doc.current.slides[1]!.sources).toEqual(["P1"]);
     expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
     expect(meter.purposes).toEqual(["raise_write"]);
-  });
-
-  it("refuses a draft for Vizzy whose words give a cap table figure, and keeps the page's draft as the person asked", async () => {
-    generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising $1M at a $8M post money valuation"] }, 4: { notes: "Ownership after the round:\n- Founders: 62%" } })));
-    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps());
-    expect(r).toMatchObject({ ok: false, status: 422, error: "invalid_input" });
-    if (r.ok) throw new Error("saved");
-    expect(r.issues).toEqual([
-      expect.stringMatching(/^slides\.5\.notes: that number names ownership, a cap table figure/),
-      expect.stringMatching(/^slides\.10\.points\.1: that number names post money, a cap table figure/),
-    ]);
-    expect(await listRaiseDocs(ACME, { db })).toEqual([]);
-    // From the page, the brief is the person's own.
-    const page = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps());
-    expect(page.ok).toBe(true);
   });
 
   it("counts a deck saved with the model's words once, and an outline alone never (AI credits)", async () => {

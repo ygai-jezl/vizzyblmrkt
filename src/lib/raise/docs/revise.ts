@@ -21,8 +21,6 @@ import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePr
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { isLookKey, lookChoices, lookKeyOf, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
-import { capTableWordIn } from "@/lib/raise/capTableWords";
-import { capTableIssues } from "./capTableCheck";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import {
   BLOCK_UNITS,
@@ -625,12 +623,6 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           break;
         }
         if (op.change === "typed_number") {
-          // A cap table figure never goes on a deck from the chat, whoever said it: the person types it on the slide.
-          const cap = capTableWordIn(op.name) ?? capTableWordIn(op.quote) ?? (op.series ?? []).map((p) => capTableWordIn(p.label)).find(Boolean) ?? null;
-          if (cap) {
-            issues.push(`ops.${i}.name: ${OP_ISSUES.capTable(cap)}`);
-            break;
-          }
           // RAISE_NUMBERS_ENABLED: what it is, its month and none; off, these are left out, as in S1.
           const about = numbersOn ? op.about : undefined;
           const none = numbersOn && op.none === true;
@@ -857,11 +849,6 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     changed = r.changed;
     warnings.push(...r.warnings);
   }
-
-  // What Vizzy would save, read before it is: the model's words can name a cap table figure the
-  // ask never held, and a cap table figure never goes on a deck from the chat (capTableCheck.ts).
-  const capIssues = capTableIssues(read, slides);
-  if (capIssues.length) return fail(422, "invalid_ops", { issues: capIssues });
 
   const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =

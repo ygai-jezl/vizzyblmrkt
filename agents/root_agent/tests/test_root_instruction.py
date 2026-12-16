@@ -130,7 +130,7 @@ def _cap_table() -> str:
 
 def test_cap_table_figures_never_go_into_raise_materials():
     # A connected cap table tool (equity.cap_table, vizzy.read) is read in the chat only; the app's
-    # shared word list (src/lib/raise/capTableWords.ts) refuses what slips through.
+    # match of Carta's own numbers (src/lib/raise/capTableMatch.ts) refuses what slips through.
     line = _cap_table()
     for place in ("a deck (never with `typed_number`)", "an investor update's wins or other lines", "an FAQ answer", "a draft answer to an investor's question"):
         assert place in line

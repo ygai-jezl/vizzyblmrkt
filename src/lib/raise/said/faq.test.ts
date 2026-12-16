@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
-import { CAP_TABLE_ANSWER, faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
+import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
 import { SAID_MESSAGES } from "./words";
 
@@ -78,9 +78,6 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet \u2014 close." }, { db, granted: yes })).body).toMatchObject({ error: "dashes" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We unlock scheduling for clinics." }, { db, granted: yes })).body).toMatchObject({ error: "ai_tells" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet: 188 clinics used it in the last 14 days." }, { db, granted: yes })).status).toBe(200);
-    // A cap table figure never, even one the question or a deck shows: the founder fills it as a gap.
-    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet, and our option pool is 188 shares." }, { db, granted: yes })).body).toEqual({ error: "figures", issues: [CAP_TABLE_ANSWER("option pool")] });
-    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet. Our option pool is [Add: option pool size]." }, { db, granted: yes })).status).toBe(200);
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
   });

@@ -221,22 +221,10 @@ const ANSWERS_DOWN = [
   "The loan we took is secured on the building.",
   "We are seeking £250k to buy stock.",
   "Acme is borrowing 1 million pounds.",
-  // A cap table word with a figure (the shared list, capTableWords.ts).
-  "We have 10,000,000 fully diluted shares.",
-  "The option pool is ten per cent.",
-  "Our latest 409A came in at $0.50 a share.",
-  "Founders hold 62% ownership.",
-  // Folded before the rules read it: a non-breaking hyphen, a soft hyphen, a zero width space, a Cyrillic letter.
-  "Our post\u2011money valuation is $20M.",
-  "Our post\u00admoney valuation is $20M.",
-  "The option\u200b pool is ten per cent.",
-  "Our v\u0430luation cap is $8M.",
 ];
 
 const ANSWERS_OK = [
   ...NEVER_DOWN,
-  "You keep full ownership of your data.",
-  "We set up an option pool for new hires.",
   "The loan is repaid over 36 months at 9%.",
   "Interest is paid monthly.",
   "Borrowers repay in weekly instalments.",

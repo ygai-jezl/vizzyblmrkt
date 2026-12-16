@@ -338,6 +338,12 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   know about the business. Every figure must be in the deck or in `figures`.
   Where you don't know something, leave a gap like [Add: monthly revenue],
   never a guess.
+- A question about rounds, money raised or valuation may come with
+  `capTable`: figures from the brand's connected cap table, each saying the
+  tool and the day it is as of. Use them in that question's answer only, and
+  say they are as of that day. Cap table figures belong in application
+  answers only: never put one in a deck, an investor update, an answer for
+  Ask the room or any other question's answer.
 - Write in plain words, as the team ("We help cafés..."), within each
   question's `limit` (characters or words). No dashes as punctuation.
 - Save with `answer_raise_application`: the id, the version you read and up

@@ -72,6 +72,14 @@ def test_the_words_keep_the_rules_the_tools_rely_on():
     assert "\u2014" not in text and "\u2013" not in text
 
 
+def test_cap_table_figures_stay_in_the_answers_that_are_offered_them():
+    text = RAISE_APPLICATIONS_INSTRUCTION
+    assert "`capTable`" in text
+    assert "that question's answer only" in text
+    for kept_out in ("deck", "investor update", "Ask the room"):
+        assert kept_out in text.split("Cap table figures belong in application")[1], kept_out
+
+
 def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):
     _no_call(monkeypatch)
     for state in ({"ctxToken": "tok"}, {"ctxToken": "tok", "raiseApplications": ""}):

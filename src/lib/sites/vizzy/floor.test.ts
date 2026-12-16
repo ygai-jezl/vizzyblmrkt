@@ -56,8 +56,9 @@ describe("the small rules", () => {
     // The brand's own name stays, even when it is a web address.
     expect(stripLinks("Plantbox.co sends one plant a month", new Set(["plantbox.co"]))).toBe("Plantbox.co sends one plant a month");
     expect(stripLinks("Node.js and 2.5 kg pots stay")).toBe("Node.js and 2.5 kg pots stay");
-    // Product names written in capitals aren't addresses.
-    expect(stripLinks("Built on ASP.NET and Socket.IO, with Gift.Me cards")).toBe("Built on ASP.NET and Socket.IO, with Gift.Me cards");
+    expect(stripLinks("NOW AT GROWKIT.COM")).toBe("NOW AT");
+    // A product name the brand map writes stays.
+    expect(stripLinks("Built on ASP.NET for teams", new Set(["asp.net"]))).toBe("Built on ASP.NET for teams");
   });
 
   it("knows a contact detail and a quotation when it sees one", () => {
@@ -67,22 +68,29 @@ describe("the small rules", () => {
     expect(holdsContact("from 2024-2026, 14 days")).toBe(false);
     expect(phoneIn("Text me on 9123 4567")).toBe(true);
     expect(phoneIn("Ring 030/1234567")).toBe(true);
-    expect(phoneIn("Boxes ship from 12/03/2026, in 2024-2026 and 2024 / 2026")).toBe(false);
-    expect(quotesSomeone('As Priya said, "It changed how I grow plants."')).toBe(true);
-    expect(quotesSomeone("„Das ist ein wirklich tolles Produkt für uns“, sagt Sam")).toBe(true);
-    expect(quotesSomeone("山田さんは「毎月届く植物がとても元気で嬉しいです」と話す")).toBe(true);
-    // A button's words, scare quotes, short labels and inch marks are not someone speaking.
-    expect(quotesSomeone('Tap "Join the list" to get first access')).toBe(false);
-    expect(quotesSomeone("Our “no questions asked” returns")).toBe(false);
+    expect(phoneIn("お電話は０３－１２３４－５６７８まで")).toBe(true);
+    expect(phoneIn("Boxes ship from 12/03/2026, 2026-04-01, in 2024-2026 and 2024 / 2026")).toBe(false);
+    // Words in quotation marks the sources don't have, in any page language's marks.
+    expect(quotesSomeone('"Best plants I have bought," says Sam')).toBe(true);
+    expect(quotesSomeone("„Das ist super“, sagt Sam")).toBe(true);
+    expect(quotesSomeone("»Das ist super«, sagt Sam")).toBe(true);
+    expect(quotesSomeone("山田さんは“毎月届く植物が元気です”と話す")).toBe(true);
+    expect(quotesSomeone("山田さんは「毎月届く植物が元気です」と話す")).toBe(true);
+    // A button's words the sources have, one or two words in quotes and inch marks are not someone speaking.
+    const sources = "Join the list\nウェイトリストに参加する";
+    expect(quotesSomeone('Tap "Join the list" to get first access', sources)).toBe(false);
+    expect(quotesSomeone("「ウェイトリストに参加する」を押してください", sources)).toBe(false);
+    expect(quotesSomeone("The “no dig” way, for small flats")).toBe(false);
     expect(quotesSomeone('Choose "Yes" when asked, then "Confirm"')).toBe(false);
     expect(quotesSomeone('Our 12" pots and 14" planters')).toBe(false);
-    expect(quotesSomeone("「参加する」を押してください")).toBe(false);
+    expect(quotesSomeone("「参加」を押してください")).toBe(false);
   });
 
   it("reads numbers as written, without thousands commas", () => {
     expect(numbersIn("Over 1,200 plants, 14 days, 20% off")).toEqual(["1200", "14", "20%"]);
-    // Digits in any script count as numbers too, read as their value.
+    // Digits in any script count as numbers too, read as their value, with their own marks.
     expect(numbersIn("٥٠٠٠ and ５０００ and ٣٠")).toEqual(["5000", "5000", "30"]);
+    expect(numbersIn("خصم ٢٠٪ و ١٢٬٣٤٥ و ٣٫٥ and 20％")).toEqual(["20%", "12345", "3.5", "20%"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {
@@ -110,6 +118,11 @@ describe("applyFloor", () => {
     const r = await applyFloor({ ...input(model({ proof: ["Q9", "Q7", "Q1"] })), quotes: forged }, null);
     expect(blockOf(r.draft, "proof").quotes.map((q) => q.quote)).toEqual(["The care notes meant my calathea finally stopped dying."]);
     expect(r.droppedQuotes).toEqual(["Q9", "Q7"]);
+  });
+
+  it("keeps the join words in quotation marks, as the sources have them", async () => {
+    const r = await applyFloor(input(model({ hero: { ...model().hero, lede: 'Press "Join the list" to hear first.' } })), vi.fn<Rewrite>());
+    expect(blockOf(r.draft, "hero").lede).toBe('Press "Join the list" to hear first.');
   });
 
   it("falls back for a field that quotes someone, and for a number in another script the sources don't have", async () => {

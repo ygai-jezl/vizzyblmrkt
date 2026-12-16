@@ -66,9 +66,18 @@ const QUOTE_MIN = 20;
 // page language uses: “curly”, "straight", „German“, «French» and 「Japanese」.
 const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/g;
 // A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60
-// characters on the line. In a script without capitals (Arabic, Japanese) the name needs the comma
-// or the dash before it, so the sentence running on after a quote isn't taken for one.
-const AFTER = /^\s*(?:[,:]?\s*(?:[—–-]\s*)?(\p{Lu}[^\n"“”„«»「」()]{0,59})|(?:[,:،、]\s*(?:[—–-]\s*)?|[—–-]\s*)(\p{Lo}[^\n"“”„«»「」()（）]{0,59}))/u;
+// characters on the line. In a script without capitals (Arabic, Japanese) the name needs a comma, a
+// dash or a bracket before it, so the sentence running on after a quote isn't taken for one.
+const AFTER = /^\s{0,8}(?:[,:]?\s{0,4}(?:[—–-]\s{0,4})?(\p{Lu}[^\n"“”„«»「」()]{0,59})|(?:[,:،、]\s{0,4}(?:[—–―-]{1,2}\s{0,4})?|[—–―-]{1,2}\s{0,4}|[（(])(\p{Lo}[^\n"“”„«»「」()（）]{0,59}))/u;
+// How far after a quote its name is looked for.
+const NAME_WINDOW = 200;
+// The end of a sentence after a word: a full stop, ! or ? (؟ in Arabic) after two lower case or
+// uncased letters, so "Dr. Okafor" stays whole, or a Japanese 。.
+const SENTENCE_END = /(?<=\p{Ll}{2}|\p{Lo}{2})[.!?؟](?:\s|$)|。/u;
+// Japanese written without spaces: a name is short, and never starts with hiragana, which starts a
+// clause running on (と話す, という声).
+const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const JAPANESE_NAME_MAX = 12;
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 // What a person's name and place never hold: digits, or the marks of a file or an address.
@@ -83,8 +92,9 @@ export function passesHouseWords(text: string): boolean {
 function nameAfter(rest: string): string {
   const m = AFTER.exec(rest);
   if (!m) return "";
-  let name = (m[1] ?? m[2] ?? "").split(/(?<=[a-z]{2})[.!?](?:\s|$)|。/)[0]!.trim().replace(/[.,;:،、]+$/, "").trim();
+  let name = (m[1] ?? m[2] ?? "").split(SENTENCE_END)[0]!.trim().replace(/[.,;:،、]+$/, "").trim();
   if (name.split(/\s+/).length > 6) return "";
+  if (JAPANESE.test(name) && !/\s/.test(name) && (/^\p{Script=Hiragana}/u.test(name) || [...name].length > JAPANESE_NAME_MAX)) return "";
   if (name.length > BLOCK_LIMITS.quoteName) name = "";
   return name;
 }
@@ -97,7 +107,8 @@ export function findQuotes(passages: readonly Passage[], max: number = BLOCK_LIM
     for (const m of p.text.matchAll(QUOTED)) {
       const quote = tidy(m.slice(1).find((g) => g !== undefined) ?? "");
       if (quote.length < QUOTE_MIN || quote.length > BLOCK_LIMITS.quote || seen.has(quote.toLowerCase())) continue;
-      const name = nameAfter(p.text.slice((m.index ?? 0) + m[0].length));
+      const end = (m.index ?? 0) + m[0].length;
+      const name = nameAfter(p.text.slice(end, end + NAME_WINDOW));
       const source = tidy(p.title).slice(0, BLOCK_LIMITS.quoteFrom);
       // A quote on a page says who said it, and never carries an address, an email or a phone number.
       if (!name || NOT_A_NAME.test(name) || holdsContact(name) || holdsContact(quote)) continue;

@@ -116,20 +116,20 @@ def parse_site_page_response(status_code: int, body_text: str) -> dict:
     }
 
 
-_REPLACE = re.compile(r"\breplace\b", re.IGNORECASE)
-_NOT_REPLACE = re.compile(r"\b(?:don'?t|do not|not|never|no)\b[^.!?\n]{0,24}\breplace\b", re.IGNORECASE)
+# Replace in the page languages: English, French, German, Spanish, Japanese and Arabic.
+_REPLACE = re.compile(r"\breplac(?:e|ing)\b|\bremplac\w*|\bersetz\w*|\breemplaz\w*|置き換|差し替|استبد", re.IGNORECASE)
 _WRITE_WORDS = "write the draft for "
 
 
 def person_asked_to_replace(words: str) -> bool:
-    """Whether the operator's own message this turn asks to replace the draft: Replace the draft on
-    the plan sends those words, and so does saying replace. Write the draft never does, whatever the
-    idea is called, nor "don't replace it". Words in knowledge or a tool's answer never count, so an
-    unpublished draft is only written over when the operator asked."""
+    """Whether the operator's own message this turn says replace: Replace the draft on the plan sends
+    those words, and so does saying it. Write the draft never does, whatever the idea is called. The
+    check keeps words in knowledge or a tool's answer from writing over an unpublished draft; what the
+    operator means by their own words is Vizzy's to follow, as its instruction says."""
     text = (words or "").strip()
     if text.lower().startswith(_WRITE_WORDS):
         return False
-    return bool(_REPLACE.search(text)) and not _NOT_REPLACE.search(text)
+    return bool(_REPLACE.search(text))
 
 
 def site_page_via_canvas(

@@ -61,13 +61,21 @@ describe("findQuotes", () => {
     expect(findQuotes(k).map((x) => [x.quote, x.name])).toEqual([["Two years in and every plant from them is still thriving.", "Ola, Bristol"]]);
   });
 
-  it("finds names in scripts without capitals after a dash or comma, but not the sentence running on", () => {
+  it("finds names in scripts without capitals after a dash, comma or bracket, but not the sentence running on", () => {
     const k = [
       passage("K1", "“وصلت النباتات بحالة ممتازة ومعها ملاحظات العناية الواضحة” — سارة، القاهرة"),
       passage("K2", "「毎月届く植物がとても元気で、育て方のカードも分かりやすいです」、山田さん"),
       passage("K3", "「毎月届く植物は元気で、カードも丁寧で本当に助かっています」と話していた"),
+      passage("K4", "「届いた鉢植えはどれも元気で、説明書きも丁寧で分かりやすかったです」、そう話すのは東京在住の山田さん"),
+      passage("K5", "「梱包がとても丁寧で、植物が一つも傷まずに届いて本当に驚きました」――佐藤さん"),
+      passage("K6", "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」（鈴木さん・大阪）"),
+      passage("K7", "“كانت التجربة رائعة من البداية حتى وصول الصندوق” — ليلى. وقالت أيضا إن الخدمة سريعة"),
     ];
-    expect(findQuotes(k).map((x) => x.name)).toEqual(["سارة، القاهرة", "山田さん"]);
+    expect(findQuotes(k, 6).map((x) => x.name)).toEqual(["سارة، القاهرة", "山田さん", "佐藤さん", "鈴木さん・大阪", "ليلى"]);
+  });
+
+  it("keeps a full stop after a title in a name", () => {
+    expect(findQuotes([passage("K1", '"Every plant arrived healthy and green, as promised." Dr. Okafor, Lagos')]).map((x) => x.name)).toEqual(["Dr. Okafor, Lagos"]);
   });
 
   it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {

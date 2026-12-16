@@ -14,14 +14,15 @@ import type { PageSources } from "./sources";
  *   written in the brand's knowledge, and a quote not found word for word in the passages read
  *   for this page is dropped. A quote or name holding an address, an email or a phone number was
  *   never offered (plan.ts), and the page never says which file a quote came from. Vizzy never
- *   writes a quote, a name or a review: any other field that quotes someone falls back.
- * - Numbers: every number in a field, in any script, must be in the sources. A field with any
+ *   writes a quote, a name or a review: any other field with three words or more in quotation
+ *   marks that the sources don't have (a button's words they do) falls back.
+ * - Numbers: every number in a field, in any script and read as its value, must be in the sources. A field with any
  *   other number is written again once, then falls back to Make a page's words for that field.
  * - Dashes used as punctuation become commas.
  * - A field with an AI tell is written again once, then falls back.
  * - Links come only from settings: any address in the model's words is taken out, a bare one
- *   (claim.example/join) too unless it is the brand's or the idea's own name, and the footer's
- *   contact is the reply address from settings.
+ *   (claim.example/join) too unless the brand map or the idea writes it, and the footer's contact
+ *   is the reply address from settings.
  * - FAQ questions are the brand map's own words; the model picks them by number and answers.
  */
 
@@ -71,28 +72,36 @@ export interface FloorResult {
 
 // An address the model wrote: a web address, a bare www. address or an email address.
 const LINKS = /\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
-// A bare web address with no www., on a common ending written in lower case: claim-now.example/join.
-// Product names such as ASP.NET or Socket.IO are written in capitals, so they stay.
-const BARE_DOMAIN = /\b(?:[A-Za-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/g;
-// A number in words people read: digits in any script, with thousands or decimals, and an optional percent.
-const NUMBERS = /\p{Nd}+(?:[.,]\p{Nd}+)*%?/gu;
-// A run of digits with spaces, dots, dashes, slashes or brackets between, as a phone number is written.
-const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()./-]{5,}\p{Nd}/gu;
-// Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2024-2026.
-const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|(?:19|20)\p{Nd}{2}\s?[./-]\s?(?:19|20)\p{Nd}{2})$/u;
-// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», ‘…’, 「…」 and 『…』.
-const QUOTED_SPANS = /“(\S[^“”\n]*?\S)”|„(\S[^„“”\n]*?\S)[“”]|"(\S[^"\n]*?\S)"|«\s?(\S[^«»\n]*?\S)\s?»|‘(\S[^‘’\n]*?\S)’|「([^「」\n]+)」|『([^『』\n]+)』/gu;
-// A quotation long enough to be something someone said: six words, or twelve characters in Japanese marks.
-const QUOTE_WORDS = 6;
-const QUOTE_CHARS = 12;
+// A bare web address with no www., on a common ending: claim-now.example/join, GROWKIT.COM.
+const BARE_DOMAIN = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/gi;
+// A number in words people read: digits in any script, with thousands or decimals (Arabic ٬ and ٫
+// too), and an optional percent (%, ٪ or ％).
+const NUMBERS = /\p{Nd}+(?:[.,٫٬]\p{Nd}+)*[%٪％]?/gu;
+// A run of digits with spaces, dots, dashes, slashes or brackets between, as a phone number is
+// written, Japanese full width marks and long dashes included.
+const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()（）./\-‐‑‒–—―－ー]{5,}\p{Nd}/gu;
+// Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2026-04-01, 2024-2026.
+const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|\p{Nd}{4}[./-]\p{Nd}{1,2}[./-]\p{Nd}{1,2}|\p{Nd}{4}\s?[./\-–]\s?\p{Nd}{4})$/u;
+// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«, ‘…’, 「…」 and 『…』.
+const QUOTED_SPANS = /“(\S[^“”\n]*?\S)”|„(\S[^„“”\n]*?\S)[“”]|"(\S[^"\n]*?\S)"|«\s?(\S[^«»\n]*?\S)\s?»|»(\S[^«»\n]*?\S)«|‘(\S[^‘’\n]*?\S)’|「([^「」\n]+)」|『([^『』\n]+)』/gu;
+// Words in Japanese or Chinese script, counted by character as they have no spaces.
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+// A quotation long enough to say something: three words, or six characters in Japanese.
+const QUOTE_WORDS = 3;
+const QUOTE_CHARS = 6;
 const NONE: ReadonlySet<string> = new Set();
+const said = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The bare web addresses a text holds, as written in lower case. */
 export function bareDomainsIn(text: string): string[] {
   return (text.match(BARE_DOMAIN) ?? []).map((d) => d.toLowerCase());
 }
 
-/** Whether a text holds a phone number: eight digits or more in one run, not a date or two years. */
+/**
+ * Whether a text holds a phone number: eight digits or more in one run, not a date or two years. It
+ * keeps quotes off the page (plan.ts), where a false alarm only means one quote fewer; the lines
+ * Vizzy writes are held by the numbers check instead.
+ */
 export function phoneIn(text: string): boolean {
   return (text.match(DIGIT_RUN) ?? []).some((run) => (run.match(/\p{Nd}/gu) ?? []).length >= 8 && !DATE_RUN.test(run.trim()));
 }
@@ -103,14 +112,17 @@ export function holdsContact(text: string): boolean {
 }
 
 /**
- * Whether a text quotes someone: six words or more in quotation marks. A button's words ("Join the
- * list"), a short phrase in scare quotes and inch marks (12" pots) don't count.
+ * Whether a text quotes words the sources don't have: three words or more (six characters in
+ * Japanese) in quotation marks, in any page language's marks. A button's words the idea already
+ * uses ("Join the list"), one or two words in quotes and inch marks (12" pots) don't count.
+ * `sources` is everything the page may draw on (sourceText).
  */
-export function quotesSomeone(text: string): boolean {
+export function quotesSomeone(text: string, sources = ""): boolean {
+  const known = said(sources);
   for (const m of text.matchAll(QUOTED_SPANS)) {
-    const inner = m.slice(1).find((g) => g !== undefined) ?? "";
-    const japanese = m[0].startsWith("「") || m[0].startsWith("『");
-    if (japanese ? inner.length >= QUOTE_CHARS : inner.trim().split(/\s+/).length >= QUOTE_WORDS) return true;
+    const inner = said(m.slice(1).find((g) => g !== undefined) ?? "").replace(/[.,;:!?。、]+$/u, "");
+    const long = CJK.test(inner) ? [...inner].length >= QUOTE_CHARS : inner.split(" ").length >= QUOTE_WORDS;
+    if (long && !known.includes(inner)) return true;
   }
   return false;
 }
@@ -126,9 +138,12 @@ export function stripLinks(text: string, keep: ReadonlySet<string> = NONE): stri
     .trim();
 }
 
-/** Bare web addresses the page may keep: those in the brand's and the idea's own names. */
+/**
+ * Bare web addresses the page may keep: those the brand map and the idea write themselves (a brand
+ * named Plantbox.co, a product built on ASP.NET). Never ones from knowledge, which other people write.
+ */
 export function ownDomains(s: Pick<PageSources, "brand" | "idea">): ReadonlySet<string> {
-  return new Set([s.brand.name, s.idea.name, s.idea.product].flatMap((n) => bareDomainsIn(n ?? "")));
+  return new Set([s.brand.name, s.brand.category, s.brand.statement, s.idea.name, s.idea.product, s.idea.hypothesis].flatMap((n) => bareDomainsIn(n ?? "")));
 }
 
 /** Dashes used as punctuation become commas; a dash between digits (a range) stays. */
@@ -147,8 +162,14 @@ function asciiDigit(d: string): string {
   return String((cp - start) % 10);
 }
 
-/** A number as its value is written in ASCII digits, without thousands commas: ٣٠ and ３０ are 30. */
-const normNumber = (n: string) => n.replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : asciiDigit(d))).replace(/,/g, "").replace(/\.$/, "");
+/** A number as its value is written in ASCII digits, without thousands marks: ٣٠ and ３０ are 30, ٢٠٪ is 20%. */
+const normNumber = (n: string) =>
+  n
+    .replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : asciiDigit(d)))
+    .replace(/[,٬]/g, "")
+    .replace(/٫/g, ".")
+    .replace(/[٪％]/g, "%")
+    .replace(/\.$/, "");
 
 /** The numbers a text holds, as written without thousands commas. */
 export function numbersIn(text: string): string[] {
@@ -201,6 +222,7 @@ function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["proble
 export async function floorFields(fields: FloorField[], sources: PageSources, rewrite: Rewrite | null): Promise<{ texts: Record<string, string>; rewritten: string[]; fellBack: string[] }> {
   const known = new Set(numbersIn(sourceText(sources)));
   const own = ownDomains(sources);
+  const everything = sourceText(sources);
   const texts: Record<string, string> = {};
   for (const f of fields) {
     texts[f.key] = tidyField(f.text, f.max, own);
@@ -212,9 +234,9 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   for (const f of fields) {
     const text = texts[f.key];
     if (!text) continue;
-    // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge, and never puts a
-    // phone number on the page, even one in the sources: the field keeps its starting words.
-    if (quotesSomeone(text) || phoneIn(text)) {
+    // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge: a field quoting
+    // words the sources don't have keeps its starting words.
+    if (quotesSomeone(text, everything)) {
       texts[f.key] = f.fallback ?? "";
       fellBack.push(f.key);
       continue;
@@ -226,7 +248,7 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   for (const ask of asks) {
     const f = fields.find((x) => x.key === ask.key)!;
     const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max, own) : null;
-    if (next && !quotesSomeone(next) && !phoneIn(next) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+    if (next && !quotesSomeone(next, everything) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
       texts[f.key] = next;
       rewritten.push(f.key);
     } else {

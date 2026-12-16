@@ -118,7 +118,7 @@ export const cartaManifest: ConnectorManifestInput = {
       what: "Your company's cap table totals",
       detail: "fully diluted shares, share classes, the option pool, 409A values, rounds, SAFEs and notes",
       direction: "read",
-      where: "Read live when you ask. Nothing is kept.",
+      where: "Read live when you ask, and not stored. What Vizzy reads stays in that chat's history for as long as your Vizzy chats are kept.",
       needs: ["openid", "read_mcp_companies", "Read your companies"],
     },
     {
@@ -307,5 +307,5 @@ export const cartaManifest: ConnectorManifestInput = {
   ],
   uses: ["vizzy.read", "equity.cap_table"],
   hooks: { live: "mcp.live", accounts: "mcp.accounts" },
-  disconnect: "Disconnecting deletes the sign in YouGrow keeps and asks Carta to end it. Nothing read from Carta was kept.",
+  disconnect: "Disconnecting deletes the sign in YouGrow keeps and asks Carta to end it. Figures Vizzy read stay in those chats' history for as long as your Vizzy chats are kept.",
 };

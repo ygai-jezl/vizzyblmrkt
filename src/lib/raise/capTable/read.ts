@@ -73,7 +73,7 @@ export interface CapTableFigures {
   fullyDiluted: number | null;
   /** How many share classes the tool lists. */
   shareClasses: number | null;
-  /** The option pool across every equity plan. */
+  /** The option pool across the top equity plans in force: a total is null when a plan lacks its figure. */
   pool: { reserved: number | null; available: number | null } | null;
   latestRound: CapRound | null;
   /** How many rounds and blocks the tool lists. */
@@ -131,10 +131,6 @@ export function capTableWhy(code: string): CapTableWhy {
 
 const num = (v: number | null | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const text = (v: string | null | undefined): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
-const sumOf = (vals: Array<number | null>): number | null => {
-  const seen = vals.filter((v): v is number => v !== null);
-  return seen.length ? seen.reduce((a, b) => a + b, 0) : null;
-};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayOf = (v: string | null | undefined): string | null => (typeof v === "string" && DAY.test(v.slice(0, 10)) ? v.slice(0, 10) : null);
 
@@ -148,11 +144,28 @@ export function capRoundKind(kind: string | null | undefined): CapRoundKind {
 /** Rows by the day they closed, oldest first; rows with no day are left out. */
 const byDay = (rows: UseRead["rows"]) => rows.filter((r) => dayOf(r.keys.day)).sort((a, b) => dayOf(a.keys.day)!.localeCompare(dayOf(b.keys.day)!));
 
-/** The figures from each part's read of one connection. Pure. */
-export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>): CapTableFigures {
+/** Every figure, or none: a total missing one of its parts would be wrong, so it isn't given. */
+const totalOf = (vals: Array<number | null>): number | null => (vals.length && vals.every((v) => v !== null) ? (vals as number[]).reduce((a, b) => a + b, 0) : null);
+
+/**
+ * The option pool across the tool's top equity plans (sub plans take their shares from these, so the
+ * tool's list leaves them out), leaving out a plan that expired before today: nothing more can be
+ * awarded from it. Each total needs every plan's figure; null when the tool has no plan in force.
+ */
+function poolOf(rows: UseRead["rows"], today: string): CapTableFigures["pool"] {
+  const inForce = rows.filter((r) => {
+    const expires = dayOf(r.keys.day);
+    return !expires || expires >= today;
+  });
+  if (!inForce.length) return null;
+  return { reserved: totalOf(inForce.map((r) => num(r.m.capPoolReserved))), available: totalOf(inForce.map((r) => num(r.m.capPoolAvailable))) };
+}
+
+/** The figures from each part's read of one connection, on the day given (UTC). Pure. */
+export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>, today: string): CapTableFigures {
   const totals = reads.totals?.rows ?? [];
   const fullyDiluted = num([...totals].reverse().find((r) => num(r.m.capFullyDiluted) !== null)?.m.capFullyDiluted);
-  const pool = reads.pool ? { reserved: sumOf(reads.pool.rows.map((r) => num(r.m.capPoolReserved))), available: sumOf(reads.pool.rows.map((r) => num(r.m.capPoolAvailable))) } : null;
+  const pool = reads.pool ? poolOf(reads.pool.rows, today) : null;
   const rounds = reads.rounds?.rows ?? [];
   const last = byDay(rounds).at(-1) ?? null;
   const value = last ? (reads.values?.rows ?? []).find((v) => dayOf(v.keys.day) === dayOf(last.keys.day) && (v.keys.kind ?? null) === (last.keys.kind ?? null)) : undefined;
@@ -252,5 +265,5 @@ export async function readCapTable(ctx: TenantContext, deps: CapTableDeps = {}):
   }
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads), refused };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads, today), refused };
 }

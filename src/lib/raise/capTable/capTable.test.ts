@@ -51,6 +51,8 @@ const READS: Record<string, UseRead> = {
   option_pool: readOf("option_pool", ["capPoolReserved", "capPoolAvailable"], [
     { keys: { day: "2031-01-01", plan: "2021 Plan" }, m: { capPoolReserved: 800_000, capPoolAvailable: 300_000 } },
     { keys: { day: null, plan: "2024 Plan" }, m: { capPoolReserved: 200_000, capPoolAvailable: 120_000 } },
+    // Expired before today: nothing more can be awarded from it, so it is left out.
+    { keys: { day: "2026-01-10", plan: "2016 Plan" }, m: { capPoolReserved: 50_000, capPoolAvailable: null } },
   ]),
   rounds: readOf("rounds", ["capCashRaised"], [
     { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
@@ -131,8 +133,22 @@ describe("reading the cap table", () => {
 
   it("matches a priced round to its post money by day and kind, never by a name", () => {
     const seed = READS.rounds!.rows.slice(1, 2);
-    const f = capTableFigures({ rounds: { ...READS.rounds!, rows: seed }, values: READS.round_values });
+    const f = capTableFigures({ rounds: { ...READS.rounds!, rows: seed }, values: READS.round_values }, "2026-12-01");
     expect(f.latestRound).toEqual({ kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD", postMoney: 8_000_000, postMoneyCurrency: "USD" });
+  });
+
+  it("adds up the pool from the top plans in force only, and gives no total when a plan lacks its figure", () => {
+    const pool = READS.option_pool!;
+    const today = "2026-12-01";
+    expect(capTableFigures({ pool }, today).pool).toEqual({ reserved: 1_000_000, available: 420_000 });
+    // The expired plan counts again on a day it was still in force.
+    expect(capTableFigures({ pool }, "2025-12-01").pool).toEqual({ reserved: 1_050_000, available: null });
+    // A plan in force with no figure: that total is unknown, never counted as zero.
+    const gap = { ...pool, rows: [...pool.rows, { keys: { day: null, plan: "UK Plan" }, m: { capPoolReserved: 75_000, capPoolAvailable: null } }] };
+    expect(capTableFigures({ pool: gap }, today).pool).toEqual({ reserved: 1_075_000, available: null });
+    // Every plan expired, or none listed: no pool to show.
+    expect(capTableFigures({ pool: { ...pool, rows: pool.rows.slice(2) } }, today).pool).toBeNull();
+    expect(capTableFigures({ pool: { ...pool, rows: [] } }, today).pool).toBeNull();
   });
 
   it("says there is no cap table when no connection gives one", async () => {

@@ -6,7 +6,7 @@ import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
 import type { SitePage } from "@/lib/types/sitePage";
 import { textPairs } from "../blocks/layouts";
 import { BLOCK_KINDS, BLOCK_LIMITS, type BlockKind } from "../blocks/schema";
-import { holdsContact } from "./floor";
+import { holdsContact, SAYS_WORDS } from "./floor";
 import { SITE_EDITOR_WORDS } from "../words";
 import type { PageSources, Passage } from "./sources";
 import { LOOK_REASONS, PLAN_WORDS } from "./words";
@@ -87,6 +87,8 @@ const KANA_NAME = /^[^のはがとにをでもへやか][^のはがとにを]{0,
 const ENDS_HONORIFIC = /(?:さん|さま|くん|ちゃん|様|氏)\s*$/u;
 // A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う, 説明する, 明かす, 答える, 続ける).
 const SAYS_END = /[語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
+// A second は or が naming someone: after a word in kanji or katakana, or right before the verb.
+const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[はが][語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
 
 /**
  * A Japanese name as written: kanji, katakana, spaces and marks with their honorifics (鈴木さん・大阪,
@@ -116,19 +118,24 @@ function japaneseName(name: string): string {
   }
   const rest = chars.slice(i).join("");
   if (!out.trim() || !rest) return out.trim();
-  // What follows: a verb of saying, with no other person (no honorific, and no second は or が).
+  // What follows: a verb of saying, with no other person: no honorific, and no second は or が after
+  // a word in kanji or katakana (娘が喜んでいる) or right before the verb (ゆみが話す). Inside a word in
+  // hiragana (笑いながら, はじめて) they are no particle.
   const after = rest.slice(1).replace(/[\s\p{P}]+$/u, "");
-  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && !/[はが]/u.test(after) && SAYS_END.test(after) ? out.trim() : "";
+  const another = SECOND_SUBJECT.test(after);
+  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && !another && SAYS_END.test(after) ? out.trim() : "";
 }
-// A verb of saying after a name, in the page languages written with capitals (Jane said, Anna sagt).
-const SAYS_WORDS = new Set(
-  "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared sagt sagte erklärt erklärte erzählt erzählte meint meinte dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
-);
+// Words that start a clause about the person after a comma (Jane, who grows herbs).
+const RELATIVE = new Set(["who", "which", "qui", "que", "quien", "die", "der", "das"]);
 
-/** A name in a script with capitals, cut before a verb of saying after it (Jane said, Dr Okafor explains). */
+/**
+ * A name in a script with capitals, cut before a verb of saying right after it (Jane said, Dr Okafor
+ * explains), or before a clause about the person (Jane, who grows herbs).
+ */
 function capitalisedName(name: string): string {
   const words = name.split(/\s+/);
-  const at = words.findIndex((w, i) => i > 0 && SAYS_WORDS.has(w.replace(/[.,;:!?]+$/, "")));
+  const bare = (w: string) => w.replace(/[.,;:!?]+$/, "").toLowerCase();
+  const at = words.findIndex((w, i) => i > 0 && ((SAYS_WORDS.has(bare(w)) && /^\p{Lu}/u.test(words[i - 1]!)) || (RELATIVE.has(bare(w)) && /,$/.test(words[i - 1]!))));
   return at < 0 ? name : words.slice(0, at).join(" ").replace(/[.,;:]+$/, "").trim();
 }
 // An Arabic speech verb before the name (تقول ليلى): the name is what follows it.

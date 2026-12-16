@@ -120,53 +120,67 @@ const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
 // How far a single mark is read for its closing mark.
 const SINGLE_LOOK = 1000;
 
+// A verb of saying after a name, in the page languages written with capitals (Jane said, Anna sagt).
+export const SAYS_WORDS: ReadonlySet<string> = new Set(
+  "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared sagt sagte erklärt erklärte erzählt erzählte meint meinte dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
+);
+const sayingWord = (s: string) => SAYS_WORDS.has((s.match(/^\S+/)?.[0] ?? "").replace(/[.,;:!?]+$/, "").toLowerCase());
+
 /**
- * Words in single quotation marks (‘…’, '…', ‚…‘), and the words after one left open. A single mark
- * is often an apostrophe, so:
- * - a mark after a Latin letter or digit never opens (growers' picks), and a mark before a letter or
- *   digit never closes (I’m, gibt’s, a new opening mark);
+ * Words in single quotation marks (‘…’, '…', ‚…‘), and the words after one left open, one at a time.
+ * A single mark is often an apostrophe, so:
+ * - a mark after a Latin letter or digit never opens (growers' picks), and a mark before one never
+ *   closes (I’m, gibt’s); after anything else it is a new opening mark, which ends the look, as
+ *   does another opening mark of the same kind, so two quotes on a line stay two;
  * - a mark after s and before a word may be a plural possessive (our growers’ tips): the quote runs
- *   on to a later closing mark, and closes there only if none follows ('Basics' box) and it didn't
- *   open before a shortening;
- * - a new opening mark ends the look, so two quotes on a line stay two;
+ *   on to a later closing mark, and with none closes at the first such mark ('Basics' box), or at
+ *   the last when a name or a verb of saying follows it (‘…the plants’ Jane said);
  * - a mark before a shortening ('26, 'til, 'em) is an apostrophe unless a closing mark follows
- *   (‘24 hours later it grew’ says Jane).
+ *   (‘24 hours later it grew’ says Jane), or a mark after s that a verb of saying follows (‘10 out
+ *   of 10 for these seeds’ says Jane).
  */
-function singleQuoted(text: string): string[] {
+function* singleQuoted(text: string): Generator<string> {
   const c = [...text];
-  const out: string[] = [];
   for (let i = 0; i < c.length; i++) {
     const closers = SINGLE_CLOSE[c[i]!];
     if (!closers || (i > 0 && LATIN_OR_DIGIT.test(c[i - 1]!))) continue;
     const shortening = SHORTENING.test(c.slice(i + 1, i + 8).join(""));
     let close = -1;
-    let possessive = -1;
+    let first = -1;
+    let last = -1;
     for (let j = i + 1; j < c.length && j <= i + SINGLE_LOOK && c[j] !== "\n"; j++) {
       if (!SINGLE_MARKS.has(c[j]!)) continue;
       const before = c[j - 1] ?? "";
       const after = c[j + 1] ?? "";
-      if (LETTER_OR_DIGIT.test(after)) {
+      if (c[j] === c[i] && !closers.includes(c[j]!)) break;
+      if (LATIN_OR_DIGIT.test(after)) {
         if (!LATIN_OR_DIGIT.test(before)) break;
         continue;
       }
       if (!closers.includes(c[j]!)) continue;
       if (/s/i.test(before) && /\s/.test(after) && LETTER_OR_DIGIT.test(c[j + 2] ?? "")) {
-        possessive = j;
+        if (first < 0) first = j;
+        last = j;
         continue;
       }
       close = j;
       break;
     }
+    if (close < 0 && first >= 0) {
+      const next = c.slice(last + 2, last + 24).join("");
+      if (sayingWord(next)) close = last;
+      else if (!shortening) close = /^\p{Lu}/u.test(next) ? last : first;
+    }
     if (shortening && close < 0) continue;
-    if (close < 0) close = possessive;
     if (close < 0) {
-      out.push(c.slice(i + 1, i + 1 + QUOTE_LOOK).join(""));
+      // Left open: the words after it, and no new look from a mark inside them.
+      yield c.slice(i + 1, i + 1 + QUOTE_LOOK).join("");
+      i += QUOTE_LOOK;
       continue;
     }
-    out.push(c.slice(i + 1, close).join(""));
+    yield c.slice(i + 1, close).join("");
     i = close;
   }
-  return out;
 }
 // How much of a field is read whole for a quote the limit cut off: far past any field's limit, so
 // nothing past it is ever saved.

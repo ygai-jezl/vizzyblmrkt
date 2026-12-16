@@ -110,6 +110,8 @@ describe("findQuotes", () => {
     expect(names).toEqual(["佐藤 ゆみさん", "佐藤 あやさん", "佐藤ゆみさん"]);
     const says = ["、佐藤さんはそう説明する。", "、佐藤さんはこう答える。", "、佐藤さんは笑顔で明かす。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
     expect(says).toEqual(["佐藤さん", "佐藤さん", "佐藤さん"]);
+    const hiraganaWords = ["、佐藤さんは笑いながら話す。", "、佐藤さんははにかみながら語った。", "、佐藤さんは、はじめての苗に驚いたと話す。", "、佐藤さんは、娘が喜んでいると話す。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
+    expect(hiraganaWords).toEqual(["佐藤さん", "佐藤さん", "佐藤さん", undefined]);
   });
 
   it("keeps who said it as written when no verb of saying follows", () => {
@@ -127,6 +129,8 @@ describe("findQuotes", () => {
       '"Die Pflegekarten sind das Beste an der ganzen Box," Lena van Dijk',
     ].map((text) => findQuotes([passage("K1", text)])[0]?.name);
     expect(names).toEqual(["Jane", "Dr Okafor", "Anna", "Sra. de la Cruz, Sevilla", "Lena van Dijk"]);
+    const clause = [" Jane, who shares her plot with her kids", " Sam, who writes about plants in Leeds", " Marie, qui raconte son balcon"].map((who) => findQuotes([passage("K1", `"My son waters the herbs every single morning before school."${who}`)])[0]?.name);
+    expect(clause).toEqual(["Jane", "Sam", "Marie"]);
   });
 
   it("stops a Japanese name written with a space before the sentence after it", () => {

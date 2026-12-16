@@ -104,6 +104,9 @@ describe("the small rules", () => {
     quotesSomeone(`Plants monthly “a${"!".repeat(40_000)}a”`);
     quotesSomeone(` 'a`.repeat(13_000));
     quotesSomeone(` ‘a`.repeat(13_000));
+    quotesSomeone("‘".repeat(40_000));
+    quotesSomeone("‚".repeat(40_000));
+    quotesSomeone("(‘".repeat(20_000));
     expect(Date.now() - started).toBeLessThan(500);
   });
 
@@ -121,6 +124,8 @@ describe("the small rules", () => {
       "‘My kids’ Saturday job is watering the herbs every week,’ says Jane.",
       "'My kids' 10 seed packets all came up within a week,' says Jane.",
       "‘I love these plants’ Jane said.",
+      "‘My kids’ favourite job is watering the plants’ Jane said.",
+      "‘My kids’ favourite job is watering the plants’ says Jane.",
     ]) {
       expect(quotesSomeone(quote, "soil"), quote).toBe(true);
     }
@@ -137,6 +142,8 @@ describe("the small rules", () => {
       "‘10 out of 10 for this seed box’ says Jane.",
       "'Round here this soil is all we use now' says Jane.",
       "‘Til I found this box nothing grew on my balcony’ says Jane.",
+      "‘10 out of 10 for these seeds’ says Jane.",
+      "'Round here we only grow Plantbox seeds' says Jane.",
       "お客様は‘毎月届くのが本当に楽しみです’と話します。",
     ]) {
       expect(quotesSomeone(quote, "Get 10% off your first box. Each box holds 10 seed packets."), quote).toBe(true);
@@ -171,9 +178,19 @@ describe("the small rules", () => {
       "Notre box ‘Essentiels’ revient au printemps.",
       "Unsere 'Basics' sind im Frühling zurück.",
       "Try 'Basics' box or 'Greens' bundle this spring.",
+      "Our 'Basics' box is back by our members' request.",
+      "The ‘Herbs’ bundle is our customers’ favourite.",
+      "毎月届く‘季節の苗’をお楽しみください。",
+      "毎月届く'季節の苗'をお楽しみください。",
     ]) {
       expect(quotesSomeone(ok), ok).toBe(false);
     }
+  });
+
+  it("closes a Japanese quote in single marks before its particle", () => {
+    const sources = "お客様から「毎月届くのが楽しみ」という声をいただいています。";
+    expect(quotesSomeone("‘毎月届くのが楽しみ’という声をいただいています。", sources)).toBe(false);
+    expect(quotesSomeone("‘毎月届くのが本当に嬉しい’という声をいただいています。", sources)).toBe(true);
   });
 
   it("reads a long quote to its end", () => {

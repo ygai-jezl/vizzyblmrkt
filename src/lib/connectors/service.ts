@@ -11,10 +11,10 @@ import { can, feedsPlanning, grantsCode, normaliseGrants, type ConnectorActor } 
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { stopPlanningFrom } from "./signals/reconcile";
 import { dropAiAnswersPicks } from "./signals/aiAnswersPicks";
-import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
+import { COLLECT_FAILED_DAYS, countsAsFailure, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
-import type { ConnectorAccount, HookFailure } from "./handlers/types";
-import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
+import type { ConnectorAccount, HookFailure, LiveQuery } from "./handlers/types";
+import { checkLiveRequest, lagWords, readLive, readLiveMany, type LiveAnswer } from "./live";
 import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
@@ -1118,6 +1118,71 @@ export async function readLiveFor(
   // People who couldn't be looked up fail the read: no one is shown, or counted as outside the brand, by mistake.
   const matched = await matchPeople(ctx, stream, r.answer, deps.db, people).catch(() => null);
   return matched ? { ok: true, status: 200, value: matched } : refuse(503, "people_unavailable", PEOPLE_UNAVAILABLE);
+}
+
+/** The most streams one read of several asks for. */
+export const MAX_STREAMS_A_READ = 10;
+
+/**
+ * Several streams of one connection read live together, for the same people readLiveFor serves:
+ * one access check, one token (refreshed once when refused), one connection to the provider where
+ * its hook can (one MCP session: one initialize and one close for every stream), and one outcome on
+ * the connection's health for the whole read, never one per stream, so a short outage counts once
+ * toward the pause. The first failure that counts against health is the one recorded; else the read
+ * is recorded well when any stream was read. Each stream's answer, or its refusal, in the order asked.
+ */
+export async function readLiveManyFor(
+  ctx: TenantContext,
+  actor: ConnectorActor,
+  id: string,
+  rawQueries: readonly unknown[],
+  deps: ServiceDeps = {},
+  record: ActivityKind | null = null,
+): Promise<ServiceResult<Array<ServiceResult<LiveAnswer>>>> {
+  if (!rawQueries.length || rawQueries.length > MAX_STREAMS_A_READ) return refuse(400, "invalid_input");
+  const u = await usable(ctx, actor, id, "read_live", deps);
+  if (!u.ok) return u.result;
+  const now = nowOf(deps);
+  const queries: LiveQuery[] = [];
+  for (const raw of rawQueries) {
+    const checked = checkLiveRequest(u.manifest, raw, now);
+    if (!checked.ok) return refuse(400, checked.error);
+    queries.push(checked.query);
+  }
+  const people = brandPeople(ctx, deps.db);
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, async (token) => {
+    const results = await readLiveMany({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, queries, people: people.inBrand }, deps);
+    // A token turned down is the whole session's: refreshed once, and every stream read again.
+    const refused = results.find((r): r is HookFailure => !r.ok && r.code === "token_refused");
+    return refused ?? { ok: true as const, results };
+  });
+  const recorded = alreadyRecorded(tried);
+  const whole = forMethod(u.conn, tried);
+  if (!whole.ok) {
+    if (whole.code === "busy") return providerRefusal("busy");
+    const code = await partFailure(u.conn, whole.code, byOf(actor), deps);
+    if (!recorded) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ...whole, code }, actor, now, record), deps.db);
+    return connectionRefusal(u.conn, code);
+  }
+  const results = whole.results.map((r) => forMethod(u.conn, r));
+  const failures = results.filter((r): r is HookFailure => !r.ok && r.code !== "busy");
+  if (!failures.length && results.every((r) => !r.ok)) return providerRefusal("busy");
+  const counting = failures.find((r) => countsAsFailure(r.code));
+  const chosen: { ok: true } | HookFailure = counting ?? (results.some((r) => r.ok) ? { ok: true } : failures[0]!);
+  const outcome = chosen.ok ? chosen : { ...chosen, code: await partFailure(u.conn, chosen.code, byOf(actor), deps) };
+  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, record), deps.db);
+  const out: Array<ServiceResult<LiveAnswer>> = [];
+  for (const [i, r] of results.entries()) {
+    if (!r.ok) {
+      out.push(r.code === "busy" ? providerRefusal("busy") : connectionRefusal(u.conn, r.code));
+      continue;
+    }
+    const stream = streamOf(u.manifest, queries[i]!.stream);
+    // People who couldn't be looked up fail that stream: no one is shown, or counted as outside the brand, by mistake.
+    const matched = stream ? await matchPeople(ctx, stream, r.answer, deps.db, people).catch(() => null) : r.answer;
+    out.push(matched ? { ok: true, status: 200, value: matched } : refuse(503, "people_unavailable", PEOPLE_UNAVAILABLE));
+  }
+  return { ok: true, status: 200, value: out };
 }
 
 // --- Picking what a signed in connection reads -------------------------------------------------

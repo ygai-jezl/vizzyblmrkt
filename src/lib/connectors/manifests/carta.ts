@@ -97,10 +97,13 @@ export const cartaManifest: ConnectorManifestInput = {
   api: {
     hosts: ["mcp.app.carta.com"],
     // Every request counts: a read is 3 requests (initialize, initialized, the call), one more for
-    // each further page, plus a close when a session is named.
+    // each further call or page in the same read, plus a close when a session is named, so the
+    // whole cap table read together is about 10. Carta documents limits for its REST API (10 a
+    // second, 300 a minute) and none for its MCP server, so these stay well under the REST ones.
+    // To confirm on the first real connection.
     limits: {
-      connection: { perMinute: 30, perHour: 600 },
-      brand: { perMinute: 30, perHour: 600 },
+      connection: { perMinute: 120, perHour: 1800 },
+      brand: { perMinute: 120, perHour: 1800 },
     },
     // Carta warns that large companies' reads can be slow.
     timeoutMs: 20_000,

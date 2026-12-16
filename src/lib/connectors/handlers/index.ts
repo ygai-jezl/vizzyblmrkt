@@ -2,9 +2,9 @@ import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from ".
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
 import { aboutCheck } from "./googleDrive";
 import { collectDays as searchConsoleCollect, searchAnalytics, siteCheck, sites } from "./searchConsole";
-import { mcpAccounts, mcpCollect, mcpLive, mcpVerify } from "../mcp/hooks";
+import { mcpAccounts, mcpCollect, mcpLive, mcpLiveMany, mcpVerify } from "../mcp/hooks";
 import { MCP_HOOKS } from "../manifest";
-import type { AccountsHook, CollectHook, LiveHook, VerifyHook } from "./types";
+import type { AccountsHook, CollectHook, LiveHook, LiveManyHook, VerifyHook } from "./types";
 
 /**
  * Connector code by hook id: the only code a connector adds beside its manifest. A manifest names
@@ -24,6 +24,11 @@ export const LIVE_HOOKS: Readonly<Record<string, LiveHook>> = {
   "searchConsole.searchAnalytics": searchAnalytics,
   "googleAnalytics.runReport": runReport,
   [MCP_HOOKS.live]: mcpLive,
+};
+
+/** Live hooks that read several streams of one connection over one connection to the provider (one MCP session). */
+export const LIVE_MANY_HOOKS: Readonly<Record<string, LiveManyHook>> = {
+  [MCP_HOOKS.live]: mcpLiveMany,
 };
 
 /** What a signed in connection, or a pasted token before it is saved, can see, for the picker. */

@@ -217,6 +217,42 @@ describe("readByUse", () => {
   });
 });
 
+describe("numbers across several streams of one connection", () => {
+  // The made-up connector with its topic stream also read by day, so two streams answer one ask.
+  const both: ConnectorManifest = { ...answers, produces: answers.produces.map((p) => (p.stream === "now" ? { ...p, liveBy: ["topic", "day"] } : p)) };
+  const ask = { measures: ["cfRequests", "cfVisits"] as const, by: "day" as const, period: "last_7_days" as const, across: true };
+  const ok = (stream: string) => ({ ok: true as const, status: 200 as const, value: liveAnswer(stream, [{ day: "2026-11-20", cfRequests: 4, cfVisits: 2 }]) });
+
+  it("reads each number's first stream, all of a connection's in one read, each its own answer", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const liveMany = vi.fn(async (_ctx: TenantContext, _actor: unknown, _id: string, queries: readonly unknown[]) => ({
+      ok: true as const,
+      status: 200 as const,
+      value: queries.map((q) => ((q as { stream: string }).stream === "now" ? { ok: false as const, status: 409 as const, error: "role_refused" } : ok((q as { stream: string }).stream))),
+    }));
+    const { live, deps: d } = deps({ manifestOf: (id) => (id === both.id ? both : null), liveMany });
+    const r = await readByUse(A, "signals.ai_answers", ask, d);
+    expect(live).not.toHaveBeenCalled();
+    expect(liveMany).toHaveBeenCalledTimes(1);
+    expect(liveMany.mock.calls[0]![3]).toEqual([
+      { stream: "daily", period: "last_7_days", by: "day", limit: 100 },
+      { stream: "now", period: "last_7_days", by: "day", limit: 100 },
+    ]);
+    // Only the numbers each stream gives are read from it.
+    expect(r.reads).toEqual([expect.objectContaining({ stream: "daily", rows: [{ keys: { day: "2026-11-20" }, m: { cfRequests: 4 } }] })]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "role_refused", stream: "now" }]);
+  });
+
+  it("names the connection alone when the whole read is refused, and never reads a stream twice for two of its numbers", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const liveMany = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "signin_again" }));
+    const { deps: d } = deps({ manifestOf: (id) => (id === both.id ? both : null), liveMany });
+    expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "signin_again" }] });
+    await readByUse(A, "signals.ai_answers", { ...ask, measures: ["cfVisits", "cfVisits"] }, d);
+    expect((liveMany.mock.calls.at(-1) as unknown[])[3]).toEqual([{ stream: "now", period: "last_7_days", by: "day", limit: 100 }]);
+  });
+});
+
 describe("a feature that chose its connection, and kept docs only", () => {
   /** One kept 28 day doc of the made-up daily stream. */
   async function keep(connectionId: string) {

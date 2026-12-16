@@ -158,8 +158,10 @@ one (`get_connected_numbers`).
 `uses` names the kinds of data it gives, from `USES` in `src/lib/connectors/manifest.ts`
 (`vizzy.read`, `signals.search`, `signals.traffic`, `signals.bots`, `signals.ai_answers`). A
 feature asks `readByUse(ctx, use, { measures, by, period })` and gets rows by shared key and
-meaning, from connections that feed planning only. Add a use when a new kind of data needs one;
-never import a manifest into a feature.
+meaning, from connections that feed planning only. A feature that needs numbers several streams
+give adds `across: true`: each number's first stream is read, all of one connection's in one read
+(one MCP session, one outcome on its health), so count a whole read's requests against
+`api.limits`. Add a use when a new kind of data needs one; never import a manifest into a feature.
 
 ## 6. What it shares, in plain words
 

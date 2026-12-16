@@ -1,5 +1,6 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveHookResult, LiveManyHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import type { ReadPeriod } from "../period";
 import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
@@ -386,14 +387,31 @@ function byDayThenNone(a: unknown, b: unknown): number {
 /** Takes the days of a call, as days or as their first and last moments: whether a stream's numbers are for the days read or as they stand. */
 const takesDays = (block: McpStream) => Object.values(block.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
-export const mcpLive: LiveHook = async (input, deps) => {
+/** A live read worked out before any call: where it reads, what it sends, or its answer already (nothing to read yet). */
+type LivePlan =
+  | { done: LiveHookResult }
+  | {
+      done?: undefined;
+      stream: ProducedStream;
+      block: McpStream;
+      args: Record<string, unknown>;
+      limit: number;
+      dated: boolean;
+      byMonth: boolean;
+      lastComplete: string;
+      window: { from: string; to: string; capped?: boolean };
+      monthsChanged: boolean;
+      period: ReadPeriod;
+    };
+
+/** One live read's window, arguments and early answers, as mcpLive works them out. Pure. */
+function planLive(input: LiveInput): LivePlan {
   const { query, manifest } = input;
   const stream = streamOf(manifest, query.stream);
   const block = stream?.mcp;
-  const target = targetOf(input);
-  if (!stream || !block || !target || !stream.liveBy.includes(query.by)) return failed("query_refused");
-  if (needsPage(block) && !query.page) return failed("query_refused");
-  if (needsId(block) && !query.id) return failed("query_refused");
+  if (!stream || !block || !targetOf(input) || !stream.liveBy.includes(query.by)) return { done: failed("query_refused") };
+  if (needsPage(block) && !query.page) return { done: failed("query_refused") };
+  if (needsId(block) && !query.id) return { done: failed("query_refused") };
   const lastComplete = addDays(input.today, -Math.max(1, stream.lagDays));
   const asked = resolveWindow(query, lastComplete);
   const byMonth = query.by === "month";
@@ -404,33 +422,45 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (window.empty && dated) {
     const from = byMonth ? monthStart(asked.from) : window.from;
     const to = byMonth ? monthEnd(asked.to) : window.to;
-    return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false };
+    return { done: { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false } };
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
   const limit = Math.min(query.limit, rowsCapOf(stream));
   const args = callArgs(block, fillsFor(input, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
-  if (!args) return failed("query_refused");
+  if (!args) return { done: failed("query_refused") };
+  return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
+}
 
-  // One session: the stream's call (page by page for a list with a cursor), the account's currency
-  // only when a row names none, then any detail calls.
+type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
+
+/**
+ * One planned read in an open session: the stream's call (page by page for a list with a cursor),
+ * the account's currency only when a row names none, then any detail calls.
+ */
+async function readInSession(session: McpSession, input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>): Promise<InSession> {
+  const { stream, block, args, limit } = plan;
   const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
-  const r = await withMcpSession(target, deps, async (session) => {
-    const called = await callPages(session, block, args, limit, (data) => echoRefused(input, data));
-    if (!called.ok) return called;
-    const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, manifest) : null;
-    const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
-    // Rows that aren't where the manifest says, on any page, give none.
-    if (read.some((page) => page === null)) return { ok: true as const, mapped: null, details: [] as string[], stoppedEarly: false };
-    const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced) };
-    // Newest first for events, before the details pick each person's latest.
-    if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
-    const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name, input.people);
-    return { ok: true as const, mapped, details, stoppedEarly: called.stoppedEarly };
-  });
+  const called = await callPages(session, block, args, limit, (data) => echoRefused(input, data));
+  if (!called.ok) return called;
+  const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
+  const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
+  // Rows that aren't where the manifest says, on any page, give none.
+  if (read.some((page) => page === null)) return { ok: true, mapped: null, details: [], stoppedEarly: false };
+  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced) };
+  // Newest first for events, before the details pick each person's latest.
+  if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
+  const details = await addDetails(session, mapped.rows.slice(0, limit), stream, input.manifest.name, input.people);
+  return { ok: true, mapped, details, stoppedEarly: called.stoppedEarly };
+}
+
+/** A planned read's answer from what the session read: its notes, and its rows in their order. Pure. */
+function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>, r: InSession): LiveHookResult {
   if (!r.ok) return r;
+  const { manifest, query } = input;
+  const { stream, block, dated, byMonth, lastComplete, window, period } = plan;
   const mapped = r.mapped;
   const notes: string[] = [];
-  if (months?.changed) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
+  if (plan.monthsChanged) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
   else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(stream.shape === "numbers" ? asTheyStandNote(manifest.name) : listedNowNote(manifest.name));
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
@@ -450,6 +480,49 @@ export const mcpLive: LiveHook = async (input, deps) => {
         : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
   return { ok: true, rows, notes, period, more: mapped.more };
+}
+
+type LiveInput = Parameters<LiveHook>[0];
+
+export const mcpLive: LiveHook = async (input, deps) => {
+  const plan = planLive(input);
+  if (plan.done) return plan.done;
+  const r = await withMcpSession(targetOf(input)!, deps, (session) => readInSession(session, input, plan));
+  return finishLive(input, plan, r);
+};
+
+/**
+ * Failures that belong to one stream's read: the others in the session still go on. Any other
+ * failure (the key, the pace, the account, the provider or the network) is the whole session's,
+ * so the streams after it aren't asked and give the same failure.
+ */
+const ONE_STREAM: ReadonlySet<ConnectorErrorCode> = new Set(["role_refused", "item_not_found", "query_refused", "bad_response", "tool_missing"]);
+
+/**
+ * Several streams of one connection read in one session (one initialize, one close), in the
+ * order asked: a feature that needs numbers from several streams spends one session's requests on
+ * them, not one session each. Each read gives its own answer. Every input names the same
+ * connection, account and key.
+ */
+export const mcpLiveMany: LiveManyHook = async (inputs, deps) => {
+  const plans = inputs.map(planLive);
+  const out: LiveHookResult[] = plans.map((p) => p.done ?? failed("query_refused"));
+  const pending = plans.flatMap((p, i) => (p.done ? [] : [i]));
+  if (!pending.length) return out;
+  const target = targetOf(inputs[pending[0]!]!)!;
+  const r = await withMcpSession(target, deps, async (session) => {
+    let stop: HookFailure | null = null;
+    for (const i of pending) {
+      const plan = plans[i] as Exclude<LivePlan, { done: LiveHookResult }>;
+      const read: InSession = stop ?? (await readInSession(session, inputs[i]!, plan));
+      if (!read.ok && !ONE_STREAM.has(read.code)) stop = read;
+      out[i] = finishLive(inputs[i]!, plan, read);
+    }
+    return { ok: true as const };
+  });
+  // The session didn't open: every read waiting on it gives that failure.
+  if (!r.ok) for (const i of pending) out[i] = r;
+  return out;
 };
 
 export const mcpCollect: CollectHook = async (input, deps) => {

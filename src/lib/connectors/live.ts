@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meanings";
-import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
-import { LIVE_HOOKS } from "./handlers";
+import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy, type ProducedStream } from "./manifest";
+import { LIVE_HOOKS, LIVE_MANY_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
 import { needsId, needsPage } from "./mcp/result";
-import type { HookFailure, HookInput, LiveQuery, LiveRow } from "./handlers/types";
+import type { HookFailure, HookInput, LiveHookResult, LiveQuery, LiveRow } from "./handlers/types";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { cleanPagePath } from "./paths";
 import { lagWords } from "./lag";
@@ -164,8 +164,34 @@ export async function readLive(
   if (!stream || !hook) return { ok: false, code: "query_refused", retryAfterSec: null };
   const now = deps.now ?? new Date();
   const r = await hook({ ...input, today: todayIn(now, stream.timeZone ?? "UTC") }, deps);
-  if (!r.ok) return r;
+  return answerOf(manifest, stream, query, r, now);
+}
 
+/**
+ * Several live reads of one connection, each its own answer in the order asked. A connector whose
+ * live hook can read them over one connection to the provider (LIVE_MANY_HOOKS: one MCP session)
+ * does; any other reads each through its own hook, at once. A query for a stream the connector
+ * doesn't have is refused on its own.
+ */
+export async function readLiveMany(
+  input: HookInput & { queries: readonly LiveQuery[] },
+  deps: ConnectorFetchDeps = {},
+): Promise<Array<{ ok: true; answer: LiveAnswer } | HookFailure>> {
+  const { manifest, queries, ...rest } = input;
+  const many = manifest.hooks.live ? LIVE_MANY_HOOKS[manifest.hooks.live] : undefined;
+  if (!many) return Promise.all(queries.map((query) => readLive({ manifest, ...rest, query }, deps)));
+  const now = deps.now ?? new Date();
+  const refused: HookFailure = { ok: false, code: "query_refused", retryAfterSec: null };
+  const asked = queries.map((query) => ({ query, stream: streamOf(manifest, query.stream) }));
+  const known = asked.filter((a) => a.stream);
+  const read = known.length ? await many(known.map((a) => ({ manifest, ...rest, query: a.query, today: todayIn(now, a.stream!.timeZone ?? "UTC") })), deps) : [];
+  let next = 0;
+  return asked.map((a) => (a.stream ? answerOf(manifest, a.stream, a.query, read[next++] ?? refused, now) : refused));
+}
+
+/** A hook's answer as a live answer: only the stream's keys and measures, at most `limit` rows. */
+function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: LiveQuery, r: LiveHookResult, now: Date): { ok: true; answer: LiveAnswer } | HookFailure {
+  if (!r.ok) return r;
   const measures = new Set<string>(stream.measures);
   const counts = new Set<string>(READ_COUNTS);
   const keys = new Set<string>(stream.keys);

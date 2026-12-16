@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant";
-import { MEANINGS } from "@/lib/metrics/meanings";
+import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import type { ConnectorActor } from "../grants";
 import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
 import { roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
@@ -48,6 +48,7 @@ const { startMcpSignIn, finishMcpSignIn } = await import("../oauth/signIn");
 const { discover } = await import("../oauth/discovery");
 const { check, listAccounts, listForActor, pickAccount, readLiveFor, setGrants } = await import("../service");
 const { agentConnections, agentLiveRead } = await import("../agentApi");
+const { readByUse } = await import("../byUse");
 const { getConnector, readyMethods } = await import("../registry");
 const { forTenant } = await import("@/lib/tenant");
 
@@ -752,6 +753,88 @@ describe("when Carta refuses", () => {
     const r = await read(s, "valuations");
     expect(r).toMatchObject({ ok: false, error: "account_refused" });
     expect(JSON.stringify(r)).not.toMatch(/Unit 101|0\.5/);
+  });
+});
+
+describe("the whole cap table in one read", () => {
+  /** Every cap table number Carta gives, as a feature asks for them by meaning (readByUse). */
+  const CAP = manifest.produces.flatMap((p) => p.measures) as MeaningKey[];
+  const ask = { measures: CAP, by: "day", period: "last_7_days", across: true } as const;
+  /** A made-up Carta that names its session, so a read's close is counted too. */
+  const named = (over: Record<string, (a: Args) => unknown> = {}) => fakeOAuthServer({ mcp: { tools: cartaTools(over), sessionId: "made-up-session" }, registration: "ok" });
+  const given = async (s: ReturnType<typeof server>) => {
+    await connected(s);
+    expect(await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s))).toMatchObject({ ok: true });
+  };
+
+  it("reads every number in one MCP session: one initialize, one call a stream and its pages, one close", async () => {
+    const s = named();
+    await given(s);
+    const before = s.mcpRequests.length;
+    const counted: string[] = [];
+    const limit = async (_subject: string, config: { prefix: string }) => (counted.push(config.prefix), false);
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), limit, job: "raise_deck" });
+    expect(CAP).toHaveLength(10);
+    expect(r.failed).toEqual([]);
+    expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "option_pool", "valuations", "rounds", "round_values", "convertibles"]);
+    expect(new Set(r.reads.flatMap((x) => Object.keys(x.meanings)))).toEqual(new Set(CAP));
+    expect(r.reads.find((x) => x.stream === "cap_totals")!.rows).toEqual([{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_000_000 } }]);
+    const sent = s.mcpRequests.slice(before);
+    expect(sent.filter((x) => x.method === "initialize")).toHaveLength(1);
+    expect(sent.filter((x) => x.httpMethod === "DELETE")).toHaveLength(1);
+    const calls = sent.filter((x) => x.method === "tools/call");
+    expect(calls.every((x) => x.params.name === "read_tool")).toBe(true);
+    // Seven streams, and share classes in two pages: initialize, initialized, eight calls, the close.
+    expect(calls).toHaveLength(8);
+    expect(sent).toHaveLength(11);
+    // Each request is counted once against the connection's limit and once against the brand's.
+    expect(counted.filter((p) => p === "connector-conn:carta")).toHaveLength(11);
+    expect(counted.filter((p) => p === "connector-brand:carta")).toHaveLength(11);
+    expect(11).toBeLessThan(manifest.api.limits.connection.perMinute);
+    // Its health stays well.
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+  });
+
+  it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {
+    const s = named({ cap_table__list__equity_plans: () => cartaError("role_required") });
+    await given(s);
+    const before = s.mcpRequests.length;
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(r.failed).toEqual([{ connectionId: ID, code: "role_refused", stream: "option_pool" }]);
+    expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "valuations", "rounds", "round_values", "convertibles"]);
+    expect(s.mcpRequests.slice(before).filter((x) => x.method === "initialize")).toHaveLength(1);
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+  });
+
+  it("counts one failure on the connection's health for the whole read when Carta is down, not one a stream, and stops calling", async () => {
+    let down = false;
+    const s = named(Object.fromEntries(ALLOWED.map((name) => [name, (a: Args) => (down ? cartaError("internal_error") : ANSWERS[name]!(a))])));
+    await given(s);
+    down = true;
+    const before = s.mcpRequests.length;
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect(r.reads).toEqual([]);
+    expect(r.failed).toHaveLength(7);
+    expect(new Set(r.failed.map((x) => x.code))).toEqual(new Set(["provider_error"]));
+    // The first refusal stops the rest: one call, not seven.
+    expect(s.mcpRequests.slice(before).filter((x) => x.method === "tools/call")).toHaveLength(1);
+    expect((await load(A, ID)).health).toMatchObject({ failures: 1, lastErrorCode: "provider_error", pausedUntil: null });
+    // Four more such reads pause it (five failures in an hour), as five single reads would.
+    for (let i = 0; i < 4; i++) await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
+    expect((await load(A, ID)).health.failures).toBe(5);
+    expect((await load(A, ID)).health.pausedUntil).not.toBeNull();
+  });
+
+  it("reads only the streams a feature asks for, and one stream alone without across", async () => {
+    const s = named();
+    await given(s);
+    const pool = await readByUse(A, "equity.cap_table", { ...ask, measures: ["capPoolReserved", "capPoolAvailable", "capFullyDiluted"] }, { ...deps(s), job: "raise_deck" });
+    expect(pool.reads.map((x) => x.stream)).toEqual(["option_pool", "cap_totals"]);
+    const alone = await readByUse(A, "equity.cap_table", { ...ask, across: false, measures: ["capPoolReserved", "capPoolAvailable"] }, { ...deps(s), job: "raise_deck" });
+    expect(alone.reads.map((x) => x.stream)).toEqual(["option_pool"]);
+    // Without across, numbers no one stream gives together read nothing.
+    const none = await readByUse(A, "equity.cap_table", { ...ask, across: false }, { ...deps(s), job: "raise_deck" });
+    expect(none).toEqual({ reads: [], failed: [] });
   });
 });
 

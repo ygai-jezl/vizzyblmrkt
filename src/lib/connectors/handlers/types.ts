@@ -95,6 +95,13 @@ export type AccountsHook = (input: HookInput, deps: ConnectorFetchDeps) => Promi
 /** `today` is the day it is now in the stream's time zone (UTC for a stream without one). */
 export type LiveHook = (input: HookInput & { query: LiveQuery; today: string }, deps: ConnectorFetchDeps) => Promise<LiveHookResult>;
 
+/**
+ * Several live reads of one connection at once, each its own answer in the order asked: for a
+ * hook that can read them all over one connection to the provider (one MCP session), so a feature
+ * asking for several streams spends one session's requests.
+ */
+export type LiveManyHook = (inputs: Array<HookInput & { query: LiveQuery; today: string }>, deps: ConnectorFetchDeps) => Promise<LiveHookResult[]>;
+
 // --- Collecting (Connectors 2, ADR-0012) ----------------------------------------------------------
 
 /** One grouping of one collected day: its totals (the day doc only), its rows and what was cut. */

@@ -10,7 +10,7 @@ import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManife
 import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
 import { getConnector } from "./registry";
-import { readLiveFor, type ServiceDeps, type ServiceResult } from "./service";
+import { MAX_STREAMS_A_READ, readLiveFor, readLiveManyFor, type ServiceDeps, type ServiceResult } from "./service";
 import { readSnapshot } from "./snapshots";
 import { readableOnly } from "./sources";
 
@@ -65,6 +65,13 @@ export interface UseAsk {
   id?: string;
   /** True for a feature that shows the brand's own people: only then is a stream about people read. */
   personal?: boolean;
+  /**
+   * The numbers may come from several streams of one connection: for each number, the first stream
+   * that gives it, grouped as asked, is read, and all of one connection's streams are read together
+   * (readLiveManyFor: one MCP session and one outcome on the connection's health), each its own read
+   * in `reads`. Without it, only a stream that gives every number asked for is read.
+   */
+  across?: boolean;
 }
 
 export interface UseRow {
@@ -95,8 +102,11 @@ export interface UseRead {
 
 export interface UseResult {
   reads: UseRead[];
-  /** Connections that feed planning with this use whose read failed this time, with the code. */
-  failed: Array<{ connectionId: string; code: string }>;
+  /**
+   * Connections that feed planning with this use whose read failed this time, with the code. With
+   * `across`, a stream that failed while the connection's others were read names its stream.
+   */
+  failed: Array<{ connectionId: string; code: string; stream?: string }>;
 }
 
 export interface UseDeps extends ServiceDeps {
@@ -106,6 +116,8 @@ export interface UseDeps extends ServiceDeps {
   manifestOf?: (connectorId: string) => ConnectorManifest | null;
   /** The live read: readLiveFor (tests pass their own). */
   live?: (ctx: TenantContext, actor: { kind: "job"; job: ConnectorJob }, id: string, query: unknown, deps: ServiceDeps) => Promise<ServiceResult<LiveAnswer>>;
+  /** The live read of several streams of one connection, for `across`: readLiveManyFor (tests pass their own). */
+  liveMany?: (ctx: TenantContext, actor: { kind: "job"; job: ConnectorJob }, id: string, queries: readonly unknown[], deps: ServiceDeps) => Promise<ServiceResult<Array<ServiceResult<LiveAnswer>>>>;
   /** Kept docs only, never a live read: for a screen that must not call a provider when it opens. */
   keptOnly?: boolean;
 }
@@ -155,6 +167,21 @@ export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<U
   );
 }
 
+/**
+ * The streams of a manifest that give the numbers asked for across them (UseAsk.across): for each
+ * number in order, the first stream that gives it, under the same rules as streamForUse. A stream
+ * is read once however many of the numbers it gives.
+ */
+export function streamsForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "personal">): ProducedStream[] {
+  const out: ProducedStream[] = [];
+  for (const k of ask.measures) {
+    if (out.some((p) => p.measures.includes(k))) continue;
+    const giving = streamForUse(m, { ...ask, measures: [k] });
+    if (giving && !out.includes(giving)) out.push(giving);
+  }
+  return out.slice(0, MAX_STREAMS_A_READ);
+}
+
 /** A key's name in a feature's eyes: the shared key it joins on, else its own. */
 const keyName = (stream: ProducedStream, key: string) => stream.joins[key] ?? key;
 
@@ -192,38 +219,68 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
-  /** One connection's read: its rows, its failure, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
-  const readOne = async (conn: DataConnection): Promise<{ read: UseRead } | { failed: { connectionId: string; code: string } } | null> => {
-    const m = manifestOf(conn.connectorId)!;
-    const stream = streamForUse(m, ask);
-    if (!stream) return null;
-    const base = { connectionId: conn.id, connectorId: m.id, connector: m.name, stream: stream.stream, meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))) };
-    const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
-    if (kept) return { read: { ...base, ...kept } };
-    if (deps.keptOnly) return null;
-    const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
-    const query = { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) };
-    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, query, deps).catch(
-      (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
-    );
-    if (!r.ok) return { failed: { connectionId: conn.id, code: r.error } };
-    const a = r.value;
-    const rows = a.rows.map((row) => {
+  const liveMany = deps.liveMany ?? readLiveManyFor;
+  type Item = { read: UseRead } | { failed: UseResult["failed"][number] };
+  const baseOf = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream) => ({
+    connectionId: conn.id,
+    connectorId: m.id,
+    connector: m.name,
+    stream: stream.stream,
+    meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))),
+  });
+  const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
+  const queryOf = (stream: ProducedStream) => ({ stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) });
+  /** A live answer as a feature reads it: keys by the shared key each joins on, numbers by meaning. */
+  const liveRead = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream, a: LiveAnswer): UseRead => ({
+    ...baseOf(conn, m, stream),
+    from: "live",
+    period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone },
+    rows: a.rows.map((row) => {
       const keys: UseRow["keys"] = {};
       for (const k of stream.keys) keys[keyName(stream, k)] = typeof row[k] === "string" ? (row[k] as string) : null;
       return { keys, m: numbersOf(stream, row) };
+    }),
+    more: a.more,
+    notes: a.notes,
+    ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
+  });
+  const network = (): ServiceResult<never> => ({ ok: false, status: 502, error: "network" });
+  /** One connection's reads: its rows, its failures, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
+  const readOne = async (conn: DataConnection): Promise<Item[]> => {
+    const m = manifestOf(conn.connectorId)!;
+    const streams = ask.across ? streamsForUse(m, ask) : [streamForUse(m, ask)].filter((p): p is ProducedStream => p !== null);
+    const items: Item[] = [];
+    const toRead: ProducedStream[] = [];
+    for (const stream of streams) {
+      const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
+      if (kept) items.push({ read: { ...baseOf(conn, m, stream), ...kept } });
+      else if (!deps.keptOnly) toRead.push(stream);
+    }
+    if (!toRead.length) return items;
+    if (!ask.across) {
+      const stream = toRead[0]!;
+      const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, queryOf(stream), deps).catch(network);
+      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: { connectionId: conn.id, code: r.error } }];
+    }
+    // Every stream of the connection in one read: one session with its provider, one outcome on its health.
+    const r = await liveMany(ctx, { kind: "job", job: deps.job }, conn.id, toRead.map(queryOf), deps).catch(network);
+    if (!r.ok) return [...items, { failed: { connectionId: conn.id, code: r.error } }];
+    toRead.forEach((stream, i) => {
+      const one = r.value[i] ?? network();
+      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: { connectionId: conn.id, code: one.error, stream: stream.stream } });
     });
-    return {
-      read: { ...base, from: "live", period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone }, rows, more: a.more, notes: a.notes, ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}) },
-    };
+    return items;
   };
   // Every connection at once: each read is its own provider's, and one slow one never holds up the rest.
   const settled = await Promise.allSettled(conns.map(readOne));
   const out: UseResult = { reads: [], failed: [] };
   settled.forEach((s, i) => {
     if (s.status === "rejected") out.failed.push({ connectionId: conns[i]!.id, code: "failed" });
-    else if (s.value && "read" in s.value) out.reads.push(s.value.read);
-    else if (s.value) out.failed.push(s.value.failed);
+    else
+      for (const item of s.value) {
+        if ("read" in item) out.reads.push(item.read);
+        else out.failed.push(item.failed);
+      }
   });
   return out;
 }

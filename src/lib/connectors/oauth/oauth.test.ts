@@ -1186,6 +1186,15 @@ describe("the manifest", () => {
     expect(() => parseManifest({ ...withClient({ idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", issuer: OAUTH_ISSUER }) })).not.toThrow();
   });
 
+  it("refuses a connector that signs in both with Google and to its MCP server", async () => {
+    const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const { MANIFESTS: all } = await import("../manifests");
+    const google = (all.find((x) => x.id === "search-console")! as ConnectorManifestInput).connect.find((c) => c.method === "oauth_pkce")!;
+    expect(google).toBeDefined();
+    expect(() => parseManifest({ ...input, connect: [...input.connect, google] } as ConnectorManifestInput)).toThrow(/signs in with Google \(oauth_pkce\) or to its MCP server, never both/);
+    expect(() => parseManifest({ ...input, connect: [google, ...input.connect] } as ConnectorManifestInput)).toThrow(/never both/);
+  });
+
   it("refuses verify.currency on a sign in that picks an account, since that call reads the default account", () => {
     const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
     const method = testMcpOAuthManifest.connect[0]!;

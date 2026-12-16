@@ -831,7 +831,11 @@ export const ConnectorManifestSchema = z
     const mcp = mcpMethod(m);
     if (mcp) {
       // Data only (ADR-0019): the one MCP engine runs it, so it names the engine's hooks and no code of its own.
-      if (m.connect.length > 1) ctx.addIssue({ code: "custom", message: "an MCP connector connects by mcp alone" });
+      // The start route and the callbacks choose the sign in by connector, so one signs in with Google
+      // or to its MCP server, never both; said first, as the plainest reason.
+      if (mcp.auth.kind === "oauth" && m.connect.some((c) => c.method === "oauth_pkce")) {
+        ctx.addIssue({ code: "custom", message: "a connector signs in with Google (oauth_pkce) or to its MCP server, never both: the start route chooses the sign in by connector" });
+      } else if (m.connect.length > 1) ctx.addIssue({ code: "custom", message: "an MCP connector connects by mcp alone" });
       if (!m.api.hosts.includes(hostOf(mcp.url))) ctx.addIssue({ code: "custom", message: "the MCP server's url is not on a declared host" });
       if (m.verify.url !== mcp.url || m.verify.method !== "POST" || m.verify.hook !== MCP_HOOKS.verify) ctx.addIssue({ code: "custom", message: `an MCP connector verifies with POST to its server's url and ${MCP_HOOKS.verify}` });
       if (m.hooks.live !== MCP_HOOKS.live) ctx.addIssue({ code: "custom", message: `an MCP connector reads live with ${MCP_HOOKS.live}` });

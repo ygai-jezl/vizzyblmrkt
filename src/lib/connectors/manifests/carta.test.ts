@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import type { ConnectorActor } from "../grants";
 import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
-import { roleRefusedMessage, signerPicksMessage, signInAgainMessage } from "../messages";
+import { roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
 import { asTheyStandNote, noCurrencyNote } from "../mcp/hooks";
 import { connectorHelp } from "../helpText";
 import { fakeOAuthServer } from "../testing/oauthServer";
@@ -107,7 +107,10 @@ describe("the Carta manifest", () => {
     expect(method.auth.scopes.some((s) => s.startsWith("readwrite"))).toBe(false);
     // No client registered ahead: Carta takes the copy's client metadata document.
     expect(method.auth.client).toBeUndefined();
-    expect(method.auth.accounts).toEqual({ tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company" });
+    expect(method.auth.accounts).toEqual({ tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company", cap: 200 });
+    // Check now and a pick read the fully diluted total, and every read must answer for the company asked.
+    expect(method.verify).toEqual({ tool: "list_accounts", args: { detail: "summary" }, stream: "cap_totals" });
+    expect(method.accountEcho).toBe("meta.company.id");
   });
 
   it("calls only read_tool with a command on the list, and the company is filled into every call", () => {
@@ -196,8 +199,9 @@ describe("the Carta manifest", () => {
       code: ["error.code", "code"],
       role: ["role_required", "scope_required"],
       rate: ["throttled"],
-      missing: ["not_found"],
       server: ["internal_error"],
+      account: ["not_found", "ambiguous"],
+      accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"] },
     });
   });
 
@@ -259,12 +263,13 @@ const ACCOUNTS = [
 ];
 
 /** A Carta error, as its tools send one back. */
-const cartaError = (code: string, flat = false): FakeToolAnswer => {
-  const error = { code, field: "corporation_id", message: "Made-up words from Carta, never kept.", fix: "Ask a company admin for a role." };
+const cartaError = (code: string, flat = false, field: string | null = null): FakeToolAnswer => {
+  const error = { code, ...(field ? { field } : {}), message: "Made-up words from Carta, never kept.", fix: "Ask a company admin for a role." };
   return { isError: true, text: JSON.stringify(flat ? error : { error }) };
 };
 
-const meta = { company: { id: 101, name: "Acme Robotics Ltd" }, as_of: "2026-12-15" };
+/** Each answer's meta; the made-up Carta adds the company it answered for (cartaTools). */
+const meta = { as_of: "2026-12-15" };
 
 /** read_tool's answers, by command, for the made-up company 101. */
 const ANSWERS: Record<string, (a: Args) => unknown> = {
@@ -351,7 +356,14 @@ function cartaTools(over: Record<string, (a: Args) => unknown> = {}, accounts = 
     list_accounts: (a: Args) => ({ accounts: accounts.map((x) => (a.detail === "full" ? x : { ...x, name: "" })) }),
     read_tool: (a: Args) => {
       const answer = answers[String(a.name)];
-      return answer ? answer((a.arguments ?? {}) as Args) : cartaError("not_found");
+      if (!answer) return cartaError("not_found");
+      const args = (a.arguments ?? {}) as Args;
+      const out = answer(args);
+      // Each cap table read names the company it answered for, as Carta does: the one asked for, by its id.
+      const asked = args.corporation_id ?? args.company;
+      if (!out || typeof out !== "object" || !("meta" in out) || asked === undefined) return out;
+      const given = (out as { meta: { company?: unknown } }).meta;
+      return { ...out, meta: { ...given, company: given.company ?? { id: Number(asked), name: "" } } };
     },
     call_tool: () => {
       throw new Error("YouGrow never calls call_tool");
@@ -462,6 +474,27 @@ describe("connecting Carta", () => {
     expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
   });
 
+  it("says a list at Carta's cap of 200 may leave companies out, and reads a saved company missing from it directly", async () => {
+    // 200 accounts unasked, ordered by name: company 101 comes first, so 202 falls past the page.
+    const page = [ACCOUNTS[0]!, ...Array.from({ length: 199 }, (_, i) => ({ id: `fund_pk:${1000 + i}`, name: `Made-up Fund ${i}`, type: "fund" }))];
+    const s = server({}, ACCOUNTS);
+    await connected(s);
+    // Under the cap the list is whole, and a company missing from it is gone.
+    expect(await listAccounts(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { more: false } });
+    expect(await pickAccount(A, adminA, ID, { account: "303" }, deps(s))).toMatchObject({ ok: false, error: "account_refused" });
+    const capped = server({}, page);
+    ids = [ID];
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    expect(await signIn(A, adminA, capped)).toMatchObject({ ok: true });
+    // Only one company listed, but the list stopped at its cap: the picker says some may be missing.
+    expect(await listAccounts(A, adminA, ID, deps(capped))).toMatchObject({ ok: true, value: { accounts: [{ id: "101" }], more: true } });
+    // A company not on the capped page is read directly: Carta answers for it, so it is kept.
+    expect(await pickAccount(A, adminA, ID, { account: "202" }, deps(capped))).toMatchObject({ ok: true });
+    expect(await check(A, adminA, ID, deps(capped))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    expect(await load(A, ID)).toMatchObject({ account: "202" });
+  });
+
   it("takes the only company by itself", async () => {
     const s = server({}, [ACCOUNTS[0]!, ACCOUNTS[2]!]);
     await signIn(A, adminA, s);
@@ -486,7 +519,9 @@ describe("Carta's streams, read live", () => {
     expect(r).toMatchObject({ ok: true, value: { rows: [{ asOf: "2026-12-15", capFullyDiluted: 10_000_000 }], notes: [asTheyStandNote("Carta")] } });
     expect(JSON.stringify(r)).not.toContain("Ada Example");
     // One call: the summary covers every page, so the cursor isn't followed.
-    expect(readCalls(s).filter((c) => c.name === "cap_table__list__ownership")).toHaveLength(1);
+    const before = readCalls(s).length;
+    await read(s, "cap_totals");
+    expect(readCalls(s).slice(before).filter((c) => c.name === "cap_table__list__ownership")).toHaveLength(1);
   });
 
   it("lists each share class across pages, by company, oldest approval first and undated last", async () => {
@@ -662,14 +697,59 @@ describe("when Carta refuses", () => {
     const r = await read(s, "rounds");
     expect(r).toMatchObject({ ok: false, status: 502, error: "query_refused" });
     expect(JSON.stringify(r)).not.toContain("Made-up words from Carta");
-    // A company Carta no longer finds leaves the connection well, as an item that isn't there.
-    const gone = server({ cap_table__list__ownership: () => cartaError("not_found") });
+  });
+
+  it("says the company needs attention when Carta no longer finds it, finds two, or refuses the company field, on a read and on Check now", async () => {
+    const gone = signedInAccountGoneMessage("Carta", "company");
+    for (const refusal of [cartaError("not_found"), cartaError("ambiguous", true), cartaError("invalid_argument", false, "company"), cartaError("invalid_argument", true, "corporation_id")]) {
+      ids = [ID];
+      db = new FakeFirestore();
+      control = new FakeFirestore();
+      let found = true;
+      const s = server({ cap_table__list__share_classes: (a) => (found ? ANSWERS.cap_table__list__share_classes!(a) : refusal) });
+      await connected(s);
+      found = false;
+      const r = await read(s, "share_classes");
+      expect(r, refusal.text).toMatchObject({ ok: false, error: "account_refused", message: gone });
+      expect((await load(A, ID)).health, refusal.text).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
+    }
+    // A refusal about another argument is the question refused, not the company.
     ids = [ID];
     db = new FakeFirestore();
     control = new FakeFirestore();
-    await connected(gone);
-    expect(await read(gone, "cap_totals")).toMatchObject({ ok: false, status: 404, error: "item_not_found" });
-    expect((await load(A, ID)).health.state).toBe("ok");
+    const other = server({ cap_table__list__financings: () => cartaError("invalid_argument", false, "after") });
+    await connected(other);
+    expect(await read(other, "rounds")).toMatchObject({ ok: false, status: 502, error: "query_refused" });
+  });
+
+  it("catches on Check now, and on a pick, a login whose role can't read the cap table at all", async () => {
+    let refused = false;
+    const s = server({ cap_table__list__ownership: (a) => (refused ? cartaError("role_required") : ANSWERS.cap_table__list__ownership!(a)) });
+    await connected(s);
+    expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    refused = true;
+    expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message: signedInAccountGoneMessage("Carta", "company") } } });
+    expect((await load(A, ID)).health).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
+    // Picking a company the login's role can't read is refused before anything changes.
+    expect(await pickAccount(A, adminA, ID, { account: "202" }, deps(s))).toMatchObject({ ok: false, error: "account_refused" });
+    expect((await load(A, ID)).account).toBe("101");
+  });
+
+  it("refuses a read that Carta answers for another company than the one picked", async () => {
+    let otherCompany = false;
+    const s = server({
+      cap_table__list__valuations: (a) => {
+        const out = ANSWERS.cap_table__list__valuations!(a) as object;
+        // "101" matched another company's name: Carta answers for it, naming its own id.
+        return otherCompany ? { ...out, meta: { company: { id: 9101, name: "Unit 101 Ltd" } } } : out;
+      },
+    });
+    await connected(s);
+    expect(await read(s, "valuations")).toMatchObject({ ok: true });
+    otherCompany = true;
+    const r = await read(s, "valuations");
+    expect(r).toMatchObject({ ok: false, error: "account_refused" });
+    expect(JSON.stringify(r)).not.toMatch(/Unit 101|0\.5/);
   });
 });
 

@@ -62,11 +62,19 @@ export const cartaManifest: ConnectorManifestInput = {
         scopes: ["openid", "read_mcp_companies"],
         issuer: "https://mcp.app.carta.com/",
         // "summary" gives blank names, so the picker asks for "full"; only companies have a corporation_pk: id.
-        accounts: { tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company" },
+        // Unasked, Carta lists one page of at most 200 accounts, the rest only by a search
+        // (carta-captable-home-build SKILL.md:336-339), so a longer list may leave some out.
+        accounts: { tool: "list_accounts", args: { detail: "full" }, rows: "accounts", id: "id", idPrefix: "corporation_pk:", label: "name", noun: "company", cap: 200 },
         remove: "Disconnect asks Carta to end YouGrow's sign in. If Carta still shows YouGrow, ask Carta support to remove its access.",
       },
-      // Proves the sign in can call Carta at all; the company is checked against list_accounts after.
-      verify: { tool: "list_accounts", args: { detail: "summary" } },
+      // Proves the sign in can call Carta at all; the company is checked against list_accounts after,
+      // then its fully diluted total is read, so Check now and a pick catch a login that can't read
+      // the cap table at all.
+      verify: { tool: "list_accounts", args: { detail: "summary" }, stream: "cap_totals" },
+      // Carta finds a company by its id or a unique part of its name, so an id sent as text could
+      // match another company's name ("101" in "Unit 101 Ltd"). Every cap table read names the
+      // company it answered for (find-the-company.md:13): a read for another is refused.
+      accountEcho: "meta.company.id",
       toolErrors: {
         code: ["error.code", "code"],
         // The login reads the company, but its access there can't see this read (an option pool, say).
@@ -75,8 +83,12 @@ export const cartaManifest: ConnectorManifestInput = {
         // The connection stays well, and no token code is listed: a token Carta turns down is a 401.
         role: ["role_required", "scope_required"],
         rate: ["throttled"],
-        missing: ["not_found"],
         server: ["internal_error"],
+        // A company Carta doesn't find, or finds more than one of, for the id sent (carta-start
+        // SKILL.md:128-129), and any refusal about the company field (find-the-company.md:20-22):
+        // the connection can't read its company, so it needs attention. YouGrow sends no other id.
+        account: ["not_found", "ambiguous"],
+        accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"] },
       },
       permissions: ["Read your companies"],
       steps: ["Press Sign in, sign in to Carta with a login that can see your company's cap table, and allow YouGrow on Carta's screen.", "Back here, pick the company this brand reads."],

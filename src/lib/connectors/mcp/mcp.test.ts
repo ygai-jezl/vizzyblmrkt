@@ -422,6 +422,20 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     expect(toolRefusal(withRules, text("role_required"))).toBe("query_refused");
     const withRole = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, role: ["role_required"] } }] };
     expect(toolRefusal(withRole, text("role_required"))).toBe("role_refused");
+    // The account itself: a reason the manifest lists, or any refusal about the argument that carries it.
+    const withAccount = {
+      connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, code: ["error.code", "code"], role: ["role_required"], missing: ["gone"], account: ["not_found"], accountField: { at: ["error.field", "field"], names: ["workspace_id"] } } }],
+    };
+    const about = (code: string, field: string) => [{ type: "text", text: JSON.stringify({ error: { code, field } }) }];
+    expect(toolRefusal(withAccount, text("not_found"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, about("invalid_argument", "workspace_id"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, [{ type: "text", text: JSON.stringify({ code: "invalid_argument", field: "workspace_id" }) }])).toBe("account_refused");
+    expect(toolRefusal(withAccount, about("gone", "workspace_id"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, about("gone", "report_id"))).toBe("item_not_found");
+    expect(toolRefusal(withAccount, about("invalid_argument", "after"))).toBe("query_refused");
+    // The role, the key, the pace and the provider's own fault keep their own codes, whatever the field.
+    expect(toolRefusal(withAccount, about("role_required", "workspace_id"))).toBe("role_refused");
+    expect(toolRefusal(withAccount, about("forbidden", "workspace_id"))).toBe("token_refused");
     expect(toolRefusal(withRules, [{ type: "text", text: "Not JSON at all" }])).toBe("query_refused");
     // Without rules, any refusal is the provider refusing the question, as before.
     expect(toolRefusal(manifest, text("plan_restriction"))).toBe("query_refused");

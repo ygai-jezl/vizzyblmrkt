@@ -534,6 +534,12 @@ describe("records, events and reads for one id", () => {
     const collecting = clone(testMcpManifest) as unknown as { connect: Array<Record<string, unknown>> };
     collecting.connect[0]!.toolErrors = { code: "error.code", missing: ["not_found"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no missing item codes");
+    // A verify stream is one of the connector's own, read for the account with nothing else to fill.
+    for (const stream of ["nowhere", collecting.produces?.[0]?.stream ?? "visits"]) {
+      const proving = clone(testMcpManifest) as unknown as { connect: Array<{ verify: Record<string, unknown> }> };
+      proving.connect[0]!.verify.stream = stream;
+      expect(issues(proving as never).join(), stream).toContain("verify.stream names one of the connector's streams whose call takes no days, page or id");
+    }
     // Nor role codes: a role refusal leaves health alone, so the day would be retried forever.
     collecting.connect[0]!.toolErrors = { code: "error.code", role: ["role_required"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no role codes");

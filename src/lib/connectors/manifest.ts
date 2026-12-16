@@ -389,7 +389,10 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  *   lists them, where its rows are, each one's id and name, and what the vendor calls one (`noun`,
  *   lower case, such as company; account when left out), for the screens' words. `idPrefix`, when
  *   the tool lists other kinds of account too and marks the ones a connector reads by a prefix on
- *   the id: only ids with it are listed, each without it, as the vendor's tools take them. With one, it is picked by itself;
+ *   the id: only ids with it are listed, each without it, as the vendor's tools take them. `cap`,
+ *   when the tool lists at most that many accounts unasked (one page, the rest only by a search):
+ *   a list that long may leave some out, so the picker says so, and a saved account missing from
+ *   it isn't taken as gone (the verify stream, when there is one, reads it directly). With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
  *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
  *   connector has no detail calls (they send only the row's key).
@@ -411,6 +414,7 @@ const McpOAuthSchema = z
         idPrefix: z.string().regex(/^[A-Za-z0-9_.:-]{1,40}$/, "a short prefix such as account_id:").optional(),
         label: JsonPath.optional(),
         noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional(),
+        cap: z.number().int().min(1).max(10_000).optional(),
       })
       .strict()
       .optional(),
@@ -440,7 +444,14 @@ const McpMethodSchema = z
      * the connector's id, so a brand holds one such connection, and a key for another team can't be
      * told apart from the first.
      */
-    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
+    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional(), stream: z.string().optional() }).strict(),
+    /**
+     * Where each read's result names the account it answered for, for a provider that finds an
+     * account by its name as well as its id (so an id sent as text could match another account's
+     * name). A read whose result names another account is refused (account_refused); a result that
+     * names none isn't checked.
+     */
+    accountEcho: JsonPath.optional(),
     /**
      * Where a refusing tool's text names its reason (a JSON path, such as error.code, or up to three
      * tried in order when the provider's docs don't settle which, the first that holds text winning), and which
@@ -448,8 +459,17 @@ const McpMethodSchema = z
      * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
      * there (item_not_found, which leaves the connection's health alone), a role at the provider
      * that can't see this read though the login reads the account (role_refused, which leaves
-     * health alone too) or the provider's own fault (provider_error). Any other reason, or a text
-     * that isn't JSON, is query_refused. The provider's words are never kept.
+     * health alone too) or the provider's own fault (provider_error). `account` lists reasons that
+     * mean the account itself can't be read (account_refused: the provider found none, or more
+     * than one, for the account sent), and `accountField` where a refusal names the argument it is
+     * about (up to three paths) and the arguments that carry the account: a refusal about one of
+     * them is account_refused too, whatever its reason. Any other reason, or a text that isn't
+     * JSON, is query_refused. The provider's words are never kept.
+     *
+     * The verify block's `stream`, when set, is one of the connector's own streams read once on
+     * Check now and on a pick, for the account: a login that can't read it (a role that can't see
+     * it, or an account the provider doesn't find) is account_refused, so Check now catches a sign
+     * in that reads nothing. A stream whose call takes no days, page or id.
      */
     toolErrors: z
       .object({
@@ -460,6 +480,8 @@ const McpMethodSchema = z
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
         role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
+        account: z.array(z.string().min(1).max(60)).max(5).optional(),
+        accountField: z.object({ at: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]), names: z.array(ArgName).min(1).max(5) }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -893,6 +915,14 @@ export const ConnectorManifestSchema = z
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
+      // The verify stream is read once for the account, with nothing else to fill: no days, page or id.
+      if (mcp.verify.stream) {
+        const proving = m.produces.find((p) => p.stream === mcp.verify.stream);
+        const fills = Object.values(proving?.mcp?.fill ?? {});
+        if (!proving?.mcp || takesDaysOf(proving) || fills.some((f) => f === "page" || f === "pageUrl" || f === "id")) {
+          ctx.addIssue({ code: "custom", message: "verify.stream names one of the connector's streams whose call takes no days, page or id" });
+        }
+      }
       // Collecting retries a day until it is read; an item that isn't there would never say so.
       if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
       // Nor a role that can't see a read: it leaves health alone, so a day would be retried forever, without a strike.

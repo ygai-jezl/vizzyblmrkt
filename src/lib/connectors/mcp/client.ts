@@ -118,7 +118,7 @@ export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">
   if (!rules) return "query_refused";
   const reason = reasonIn(rules, content);
   if (typeof reason !== "string") return "query_refused";
-  return codeOf(rules, reason) ?? "query_refused";
+  return codeOf(rules, reason, fieldIn(rules, content)) ?? "query_refused";
 }
 
 const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined);
@@ -128,7 +128,19 @@ const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (mani
  * text block's JSON: at the first of the manifest's paths that holds text.
  */
 function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): unknown {
-  const paths = typeof rules.code === "string" ? [rules.code] : rules.code;
+  return textAt(rules.code, content, structured);
+}
+
+/** The argument a refusal says it is about, where the manifest says (accountField), or undefined. */
+function fieldIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): string | undefined {
+  if (!rules.accountField) return undefined;
+  const v = textAt(rules.accountField.at, content, structured);
+  return typeof v === "string" ? v : undefined;
+}
+
+/** The first text at one of the paths, in the structured content, else in the first text block's JSON. */
+function textAt(where: string | readonly string[], content: readonly unknown[], structured?: unknown): unknown {
+  const paths = typeof where === "string" ? [where] : where;
   const at = (data: unknown) => paths.map((p) => valueAt(data, p)).find((v) => typeof v === "string");
   const fromStructured = structured !== undefined ? at(structured) : undefined;
   if (fromStructured !== undefined) return fromStructured;
@@ -144,17 +156,23 @@ export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect
   const rules = rulesOf(manifest);
   if (!rules) return null;
   const reason = reasonIn(rules, content, structured);
-  return typeof reason === "string" ? codeOf(rules, reason) : null;
+  return typeof reason === "string" ? codeOf(rules, reason, fieldIn(rules, content, structured)) : null;
 }
 
-/** The code for a reason the manifest lists, or null. */
-function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string): ConnectorErrorCode | null {
+/**
+ * The code for a reason the manifest lists, or null. A refusal about the argument that carries the
+ * account (accountField) is about the account, whatever its reason, unless the reason says the
+ * plan, the key, the pace, the role or the provider's own fault.
+ */
+function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string, field?: string): ConnectorErrorCode | null {
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
-  if (rules.missing?.includes(reason)) return "item_not_found";
   if (rules.role?.includes(reason)) return "role_refused";
   if (rules.server?.includes(reason)) return "provider_error";
+  if (field !== undefined && rules.accountField?.names.includes(field)) return "account_refused";
+  if (rules.account?.includes(reason)) return "account_refused";
+  if (rules.missing?.includes(reason)) return "item_not_found";
   return null;
 }
 

@@ -88,9 +88,11 @@ const MAX_ACCOUNTS = 200;
  * Every account a sign in can read, from its accounts tool: each by its exact id (one line) and its
  * name, and which ids the tool gave as numbers, so calls fill those as numbers. The whole list, so
  * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS. With the
- * manifest's idPrefix, only ids that start with it are accounts, each kept without it.
+ * manifest's idPrefix, only ids that start with it are accounts, each kept without it. `capped`
+ * when the tool's own list reached the manifest's cap, before any was left out, so some may be
+ * missing from it.
  */
-async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string> } | HookFailure> {
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string>; capped: boolean } | HookFailure> {
   const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
   if (!r.ok) return r;
   const rows = valueAt(resultData(r.result), spec.rows);
@@ -109,7 +111,7 @@ async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accou
     const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
     accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
   }
-  return { ok: true, accounts, numbers };
+  return { ok: true, accounts, numbers, capped: spec.cap !== undefined && rows.length >= spec.cap };
 }
 
 export const mcpAccounts: AccountsHook = async (input, deps) => {
@@ -119,7 +121,8 @@ export const mcpAccounts: AccountsHook = async (input, deps) => {
   if (!spec || !target) return failed("query_refused");
   return withMcpSession(target, deps, async (session) => {
     const r = await accountsIn(session, spec);
-    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.accounts.length > MAX_ACCOUNTS } : r;
+    // More than the picker shows, or a tool list that stopped at its cap: some may not be listed.
+    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.capped || r.accounts.length > MAX_ACCOUNTS } : r;
   });
 };
 
@@ -144,7 +147,13 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
       if (!accounts.ok) return accounts;
       if (input.account) {
         const found = accounts.accounts.find((a) => a.id === input.account);
-        return found ? { ok: true as const, account: found.id, label: found.label, ...(accounts.numbers.has(found.id) ? { accountIsNumber: true as const } : {}) } : failed("account_refused");
+        // Not listed: gone, unless the list stopped at its cap, when the verify stream decides.
+        if (!found && !(accounts.capped && method.verify.stream)) return failed("account_refused");
+        const proved = await proveRead(session, input, method.verify.stream);
+        if (!proved.ok) return proved;
+        // Listed, the tool's own number or text; read directly, as the connection keeps it.
+        const isNumber = found ? accounts.numbers.has(found.id) : input.connection.oauth?.accountIsNumber === true;
+        return { ok: true as const, account: input.account, label: found?.label ?? input.account, ...(isNumber ? { accountIsNumber: true as const } : {}) };
       }
       const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
       return only
@@ -159,6 +168,35 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
     return { ok: true as const, account, ...(label ? { label: label.slice(0, 60) } : {}) };
   });
 };
+
+/**
+ * The verify stream's call for the account, its first page only, in the verify's session: a login
+ * whose role can't read it, or whose account the provider doesn't find, is account_refused, so
+ * Check now and a pick catch a sign in that would read nothing. Ok with no stream named.
+ */
+async function proveRead(session: McpSession, input: HookInput, streamId: string | undefined): Promise<{ ok: true } | HookFailure> {
+  const block = streamId ? streamOf(input.manifest, streamId)?.mcp : undefined;
+  if (!block) return { ok: true };
+  // The stream takes no days (the schema says so), so the day given is never sent.
+  const day = new Date().toISOString().slice(0, 10);
+  const args = callArgs(block, fillsFor(input, day, day, LIVE_LIMITS.maxRows, undefined));
+  if (!args) return failed("query_refused");
+  const r = await session.callTool(block.tool, args);
+  if (!r.ok) return r.code === "role_refused" || r.code === "item_not_found" ? failed("account_refused") : r;
+  return echoRefused(input, resultData(r.result)) ? failed("account_refused") : { ok: true };
+}
+
+/**
+ * True when a read's result names another account than the one asked for, where the manifest says
+ * each result names it (accountEcho): a provider that finds an account by name as well as id may
+ * answer for another. A result that names none, or a connection with no account yet, isn't checked.
+ */
+function echoRefused(input: Pick<HookInput, "manifest" | "account">, data: unknown): boolean {
+  const path = mcpMethod(input.manifest)?.accountEcho;
+  if (!path || !input.account) return false;
+  const echoed = keyText(valueAt(data, path));
+  return echoed !== null && echoed.toLowerCase() !== input.account.toLowerCase();
+}
 
 /** The stream's key that joins on day, when it has one. */
 const dayKeyOf = (stream: ProducedStream) => Object.entries(stream.joins).find(([, shared]) => shared === "day")?.[0] ?? null;
@@ -222,10 +260,18 @@ function nextCursor(data: unknown, path: string): string | null {
  * until it ends, `limit` rows are in, or its page cap. Each page's data, and whether the list still
  * went on after the last page read (stopped early) or after the rows asked for (more).
  */
-async function callPages(session: McpSession, block: McpStream, args: Record<string, unknown>, limit: number): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
+async function callPages(
+  session: McpSession,
+  block: McpStream,
+  args: Record<string, unknown>,
+  limit: number,
+  otherAccount: (data: unknown) => boolean = () => false,
+): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
   const first = await session.callTool(block.tool, args);
   if (!first.ok) return first;
   const pages = [resultData(first.result)];
+  // A page that answers for another account than the one asked for gives nothing (accountEcho).
+  if (otherAccount(pages[0])) return failed("account_refused");
   const paging = block.cursor;
   if (!paging) return { ok: true, pages, stoppedEarly: false, more: false };
   let rows = countRows(pages[0], block);
@@ -240,6 +286,7 @@ async function callPages(session: McpSession, block: McpStream, args: Record<str
     const r = await session.callTool(block.tool, next);
     if (!r.ok) return r;
     const data = resultData(r.result);
+    if (otherAccount(data)) return failed("account_refused");
     const after = nextCursor(data, paging.next);
     // A cursor named again means the server isn't paging (it may be answering the first page again):
     // that page is left out, and the list may go on.
@@ -368,7 +415,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   // only when a row names none, then any detail calls.
   const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
   const r = await withMcpSession(target, deps, async (session) => {
-    const called = await callPages(session, block, args, limit);
+    const called = await callPages(session, block, args, limit, (data) => echoRefused(input, data));
     if (!called.ok) return called;
     const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, manifest) : null;
     const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
@@ -428,6 +475,7 @@ export const mcpCollect: CollectHook = async (input, deps) => {
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));
   if (!r.ok) return { ...base, failure: r };
+  if (echoRefused(input, resultData(r.result))) return { ...base, failure: failed("account_refused") };
   const mapped = streamRows(resultData(r.result), block, rulesOf(stream, input.account));
   // Rows that aren't where the manifest says are never kept as days with no numbers.
   if (!mapped) return { ...base, failure: failed("bad_response") };

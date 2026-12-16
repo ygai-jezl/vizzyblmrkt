@@ -64,7 +64,14 @@ auth: {
   have `detail`, and `verify` can't name a `currency`: those calls can't name the account picked.
   `verify` can't name an `account` either: the account comes from the accounts tool. When the tool
   lists other kinds of account too, and marks the ones the connector reads by a prefix on the id,
-  `idPrefix` keeps only those, each without the prefix, as the vendor's tools take them.
+  `idPrefix` keeps only those, each without the prefix, as the vendor's tools take them. `cap`
+  is the most the tool lists unasked (the rest only by a search): the picker then says some may be
+  missing, and a saved account missing from that list isn't taken as gone.
+- Only the person who signed in lists or picks the accounts: the list is everything their login sees.
+- `accountEcho` names where each read's result says which account it answered for, for a vendor
+  that finds an account by name as well as id: a read for another is refused (account_refused).
+- `verify.stream` names one of the connector's own streams (no days, page or id) read once on
+  Check now and on a pick, so a login that can't read it is caught there.
 - `remove`: one sentence on where the brand removes YouGrow at the vendor, shown on Disconnect.
 - A connector that signs in to its MCP server lists that method alone: never beside `oauth_pkce`
   (Sign in with Google), since the start route chooses the sign in by connector.
@@ -127,8 +134,11 @@ produces: [{
   numbers only.
 - `toolErrors` says where a refusing tool names its reason, and which reasons mean a plan without
   the API (with `planNeeded`), a refused key, slow down, an item that isn't there, or a role at the
-  vendor that can't see one read (`role`, which leaves the connection well). When the vendor's docs
-  don't settle where the reason is, `code` lists up to three paths, tried in order.
+  vendor that can't see one read (`role`, which leaves the connection well, and which a connector
+  that collects can't list). `account` lists reasons that mean the account itself can't be read,
+  and `accountField` where a refusal names its argument and which arguments carry the account:
+  both are account_refused, which needs attention. When the vendor's docs don't settle where the
+  reason is, `code` lists up to three paths, tried in order.
 - An MCP stream is collected by day only, one row of totals a day, and at most one stream is
   collected. A day the tool doesn't list is kept with no numbers, never as zero.
 - The schema refuses an MCP connector with hooks of its own, a server off its hosts, a stream with

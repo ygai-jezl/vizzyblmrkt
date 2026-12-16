@@ -156,8 +156,8 @@ checks every string.
 
 Use the `add-a-switch` skill. `CONNECTOR_<NAME>_ENABLED`, read in `src/lib/connectors/flags.ts`
 (the core and its own switch), listed in `CONNECTOR_SWITCHES` in
-`src/lib/connectors/registry.ts`, off in `apphosting.yaml`'s Connectors group, empty in
-`.env.example`, and in `KEPT_OFF` in `scripts/selfhost/spec.mjs`. An MCP connector is offered
+`src/lib/connectors/registry.ts`, in the Connectors group of the switch list
+(`src/lib/switches/switches.json`), and in `KEPT_OFF` in `scripts/selfhost/spec.mjs`. An MCP connector is offered
 only while `CONNECTOR_MCP_ENABLED` is on too: the registry checks it for the method.
 
 ## 8. Its mark

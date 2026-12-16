@@ -38,7 +38,7 @@ npm run local
 - The first run takes a few minutes: it downloads the emulators, and fetches
   `firebase-tools@15.27.0` with npx when there is no Firebase CLI 14 or newer.
 - The first time, it writes `.env.local` from `scripts/local-env.template`, with every feature
-  switch in `apphosting.yaml` turned on except the few in `SWITCHES_KEPT_OFF`
+  switch in `src/lib/switches/switches.json` turned on except the few in `SWITCHES_KEPT_OFF`
   (`scripts/lib/local-env.mjs`). A `.env.local` it didn't write is left alone, and the doctor
   warns about it.
 - It seeds the demo brand and calls the scheduled-work routes (journeys, emails, posts)
